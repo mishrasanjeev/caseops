@@ -148,7 +148,7 @@ export default function ImportActivityPage() {
       {history.data.jobs.length ? (
         <div className="@container overflow-x-auto rounded-lg border border-[var(--color-line)] bg-white">
           <table className="w-full text-left text-sm @min-[840px]:min-w-[840px] @max-[840px]:stacked-table @max-[840px]:px-4" data-testid="import-activity-table">
-            <thead className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="px-4 py-3">File</th>
                 <th className="px-4 py-3">Workflow</th>

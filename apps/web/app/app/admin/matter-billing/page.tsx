@@ -1107,7 +1107,7 @@ export default function AdminMatterBillingPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-[var(--color-line)] text-left text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                    <tr className="border-b border-[var(--color-line)] text-left text-xs font-semibold text-[var(--color-mute)]">
                       <th className="px-3 py-2">Profile</th>
                       <th className="px-3 py-2">Firm GSTIN</th>
                       <th className="px-3 py-2">SAC/HSN</th>

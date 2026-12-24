@@ -819,8 +819,7 @@ export function HeroSpotlightCard({
               color: colors.sidebarMuted,
               fontFamily: fonts.sansSemiBold,
               fontSize: 11.5,
-              letterSpacing: 0.6,
-              textTransform: "uppercase",
+              letterSpacing: 0.2,
             }}
           >
             {eyebrow}

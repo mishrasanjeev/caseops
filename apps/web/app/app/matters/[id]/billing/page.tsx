@@ -406,7 +406,7 @@ export default function MatterBillingPage() {
             <div className="@container overflow-x-auto" data-testid="matter-invoices-table">
             <table className="w-full text-sm tabular @max-[48rem]:stacked-table">
               <thead>
-                <tr className="border-b border-[var(--color-line)] bg-[var(--color-bg)] text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                <tr className="border-b border-[var(--color-line)] bg-[var(--color-bg)] text-xs text-[var(--color-mute)]">
                   <th className="px-4 py-2.5 text-left font-semibold">Invoice</th>
                   <th className="px-4 py-2.5 text-left font-semibold">Issued</th>
                   <th className="px-4 py-2.5 text-right font-semibold">Total</th>

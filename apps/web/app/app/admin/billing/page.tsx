@@ -690,7 +690,7 @@ export default function TenantBillingPage() {
           ) : invoicesQuery.isSuccess ? (
             <div className="@container overflow-x-auto" data-testid="saas-invoices-table">
             <table className="min-w-full text-left text-sm @max-[40rem]:stacked-table">
-              <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+              <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                 <tr>
                   <th className="py-2 pr-4">Invoice</th>
                   <th className="py-2 pr-4">Status</th>
@@ -806,7 +806,7 @@ export default function TenantBillingPage() {
               {(visibleRows) => (
             <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+              <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                 <tr>
                   <th className="py-2 pr-4">Date</th>
                   <th className="py-2 pr-4">Bucket</th>

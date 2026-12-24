@@ -1393,7 +1393,7 @@ export default function VaultsDiligencePage() {
                                   className="min-w-[220px] px-3 py-2.5 font-semibold text-[var(--color-ink)]"
                                 >
                                   <div>{col.label}</div>
-                                  <span className="font-mono text-[10px] font-normal uppercase text-[var(--color-mute)]">
+                                  <span className="font-mono text-[10px] font-normal text-[var(--color-mute)]">
                                     {enumLabel(col.data_type)}
                                   </span>
                                 </th>

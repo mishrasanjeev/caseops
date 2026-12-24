@@ -104,7 +104,7 @@ export function WorkspaceConductGate({
     return <>{children}</>;
   const body = (
     <View testID="workspace-use-gate" style={[styles.card, { gap: 12 }]}>
-      <Text style={styles.sectionLabel}>WORKSPACE GOVERNANCE</Text>
+      <Text style={styles.sectionLabel}>Workspace Governance</Text>
       <Text accessibilityRole="header" style={styles.heading}>
         Workspace use rules
       </Text>

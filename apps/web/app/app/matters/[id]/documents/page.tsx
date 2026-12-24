@@ -1792,7 +1792,7 @@ export default function MatterDocumentsPage() {
               <table className="w-full table-auto text-sm @min-[40rem]:min-w-[72rem] @max-[40rem]:stacked-table">
                 <caption className="sr-only">Documents and available actions for this matter</caption>
                 <thead>
-                  <tr className="border-b border-[var(--color-line)] text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                  <tr className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                     <th className="w-10 px-3 py-2.5 text-left font-semibold">Select</th>
                     <th className="min-w-[16rem] px-4 py-2.5 text-left font-semibold">File</th>
                     <th className="w-36 px-3 py-2.5 text-left font-semibold">Lifecycle</th>

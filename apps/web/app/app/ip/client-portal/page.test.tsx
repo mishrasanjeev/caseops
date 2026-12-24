@@ -227,4 +227,39 @@ describe("IpClientPortalPage", () => {
     expect(await screen.findByLabelText("Acknowledgement reason for ASTER DEVICE")).toBeVisible();
     expect(screen.queryByTestId("portal-instructions-cap")).not.toBeInTheDocument();
   });
+
+  it("BUG-03 (24 Dec 2026): rejects numeric-only and special-character-only Client names before invoking invite API", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const nameInput = await screen.findByLabelText("Client name");
+    const emailInput = screen.getByLabelText("Work email");
+    const docket = screen.getByRole<HTMLSelectElement>("combobox", { name: "IP docket" });
+    await waitFor(() => expect(docket).toBeEnabled());
+    await user.selectOptions(docket, "docket-1");
+    await user.type(emailInput, "invalid-client@example.com");
+
+    for (const badName of ["123456789", "@@@@", "^^$%^"]) {
+      await user.clear(nameInput);
+      await user.type(nameInput, badName);
+      await user.click(screen.getByRole("button", { name: "Grant access" }));
+      expect(await screen.findByTestId("ip-client-name-error")).toBeVisible();
+      expect(nameInput).toHaveAttribute("aria-invalid", "true");
+      expect(mocks.invite).not.toHaveBeenCalled();
+    }
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "M/s. Singh & Associates");
+    expect(screen.queryByTestId("ip-client-name-error")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Grant access" }));
+    await waitFor(() =>
+      expect(mocks.invite).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fullName: "M/s. Singh & Associates",
+          email: "invalid-client@example.com",
+          ipDocketIds: ["docket-1"],
+        }),
+      ),
+    );
+  });
 });
+

@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 925, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 908, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 927, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 910, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -564,6 +564,14 @@ AISHWARYA_DEC23_DESKTOP_CASES = (
     (AISHWARYA_DEC23_FILE,
      "Scratch Draft and Approved Clause text validation, Notices listing balanced layout, and Vaults validation duplicate guard RBAC deletion and source verification layout"),
 )
+# Aishwarya Bug List (24 Dec 2026): BUG-01..BUG-06.
+AISHWARYA_DEC24_FILE = "aishwarya-2026-12-24-bugs.spec.ts"
+AISHWARYA_DEC24_DESKTOP_CASES = (
+    (AISHWARYA_DEC24_FILE,
+     "Cause List dynamic Notes expansion on multi-warning rows, global Title Case table headers, Title Case sidebar headers, and single User guide navigation"),
+    (AISHWARYA_DEC24_FILE,
+     "IP Client Portal strict Client Name validation and Madrid Portfolio Intake full field-level validation"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -975,6 +983,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC22_DESKTOP_CASES),
     # Aishwarya Bug List Dec23.
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC23_DESKTOP_CASES),
+    # Aishwarya Bug List Dec24.
+    *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC24_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

@@ -196,6 +196,21 @@ class PortalInvitePayload(BaseModel):
     expires_at: datetime | None = None
     tasks: list[PortalInviteTaskInput] = Field(default_factory=list, max_length=25)
 
+    @field_validator("full_name")
+    @classmethod
+    def _validate_full_name(cls, value: str) -> str:
+        from caseops_api.services.field_validation import validate_person_or_org_name
+
+        cleaned = validate_person_or_org_name(
+            value,
+            field_label="Client name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert cleaned is not None
+        return cleaned
+
 
 # ---------- response schemas ----------
 

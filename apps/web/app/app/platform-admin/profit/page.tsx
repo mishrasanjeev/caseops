@@ -32,16 +32,16 @@ function ProfitTable({ rows }: { rows: PlatformProfitRow[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full text-left text-sm">
-        <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+        <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
           <tr>
             <th className="py-2 pr-4">Company</th>
             <th className="py-2 pr-4">Earnings</th>
-            <th className="py-2 pr-4">Net revenue</th>
+            <th className="py-2 pr-4">Net Revenue</th>
             <th className="py-2 pr-4">Taxes</th>
-            <th className="py-2 pr-4">Provider cost</th>
-            <th className="py-2 pr-4">LLM cost</th>
-            <th className="py-2 pr-4">Refresh cost</th>
-            <th className="py-2 pr-4">Gross profit</th>
+            <th className="py-2 pr-4">Provider Cost</th>
+            <th className="py-2 pr-4">LLM Cost</th>
+            <th className="py-2 pr-4">Refresh Cost</th>
+            <th className="py-2 pr-4">Gross Profit</th>
             <th className="py-2 pr-4">Margin</th>
           </tr>
         </thead>

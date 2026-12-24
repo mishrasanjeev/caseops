@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BookOpenText, LogOut, Menu, ShieldCheck, Wrench } from "lucide-react";
+import { Bell, LogOut, Menu, ShieldCheck, Wrench } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -149,12 +149,6 @@ export function Topbar() {
               <Link href="/app/account/security" data-testid="user-menu-security">
                 <ShieldCheck className="h-4 w-4" aria-hidden />
                 Account security
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild>
-              <Link href="/app/guide" data-testid="user-menu-guide">
-                <BookOpenText className="h-4 w-4" aria-hidden />
-                User guide
               </Link>
             </DropdownMenuItem>
             {canAdminister ? (

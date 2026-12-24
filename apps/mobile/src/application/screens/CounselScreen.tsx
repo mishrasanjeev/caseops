@@ -109,7 +109,7 @@ export function CounselScreen({
   return (
     <ScrollView testID="screen-counsel" contentContainerStyle={styles.content}>
       <View style={{ gap: 4 }}>
-        <Text style={styles.sectionLabel}>OUTSIDE COUNSEL &amp; FINANCE</Text>
+        <Text style={styles.sectionLabel}>Outside Counsel &amp; Finance</Text>
         <Text accessibilityRole="header" style={styles.registerTitle}>
           Counsel &amp; spend
         </Text>
@@ -153,7 +153,7 @@ export function CounselScreen({
         {(page) => (
           <>
             <View style={styles.card}>
-              <Text style={styles.sectionLabel}>MATTER CONTEXT</Text>
+              <Text style={styles.sectionLabel}>Matter Context</Text>
               <View style={[styles.row, { justifyContent: "space-between" }]}>
                 <Text testID="counsel-matter-code" style={styles.mono}>
                   {page.matter_code}

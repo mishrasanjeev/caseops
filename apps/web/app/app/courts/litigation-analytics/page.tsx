@@ -386,13 +386,13 @@ export default function LitigationAnalyticsPage() {
                   >
                     <thead>
                       <tr className="border-b border-[var(--color-rule)] text-xs font-semibold text-[var(--color-mute)]">
-                        <th className="py-2.5 pr-3">Procedural vehicle</th>
+                        <th className="py-2.5 pr-3">Procedural Vehicle</th>
                         <th className="px-2 py-2.5 text-right">Decided</th>
                         <th className="px-2 py-2.5 text-right">Grant %</th>
                         <th className="px-2 py-2.5 text-right">Partial %</th>
                         <th className="px-2 py-2.5 text-right">Dismiss %</th>
                         <th className="px-2 py-2.5 text-right">Wilson 95% CI</th>
-                        <th className="px-2 py-2.5 text-right">p25 / p50 / p75 / p90 (days)</th>
+                        <th className="px-2 py-2.5 text-right">P25 / P50 / P75 / P90 (Days)</th>
                         <th className="pl-2 py-2.5 text-right">Dataset</th>
                       </tr>
                     </thead>

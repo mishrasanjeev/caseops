@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import date
+from urllib.parse import urlsplit
 
 # Reject ASCII control chars (except \n, \r, \t for multiline fields).
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -1054,3 +1055,62 @@ def validate_jurisdiction_code(
             "(for example IN, US, EP, WO)."
         )
     return cleaned
+
+
+def validate_http_url(
+    value: str | None,
+    *,
+    field_label: str = "Source URL",
+    required: bool = True,
+    max_length: int = 800,
+) -> str | None:
+    """Validate an HTTP/HTTPS web URL with a real hostname (no bare numbers/symbols)."""
+
+    if value is None:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    if _CONTROL_CHAR_RE.search(cleaned) or any(ch.isspace() for ch in cleaned):
+        raise ValueError(f"{field_label} must be a valid HTTP or HTTPS URL without spaces.")
+    if len(cleaned) > max_length:
+        raise ValueError(f"{field_label} must be at most {max_length} characters.")
+    parsed = urlsplit(cleaned)
+    if parsed.scheme.lower() not in {"http", "https"}:
+        raise ValueError(f"{field_label} must use HTTP or HTTPS.")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{field_label} has an invalid port number.") from exc
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise ValueError(
+            f"{field_label} must include a valid website host (for example https://www.wipo.int/...)."
+        )
+    if host != "localhost":
+        labels = host.split(".")
+        if (
+            len(labels) < 2
+            or not labels[-1].isascii()
+            or not labels[-1].isalpha()
+            or len(labels[-1]) < 2
+            or any(
+                not label
+                or len(label) > 63
+                or not label.isascii()
+                or not label[0].isalnum()
+                or not label[-1].isalnum()
+                or any(not (ch.isalnum() or ch == "-") for ch in label)
+                for label in labels
+            )
+        ):
+            raise ValueError(
+                f"{field_label} must be a valid HTTP or HTTPS web address "
+                "(for example https://www.wipo.int/...)."
+            )
+    return cleaned
+

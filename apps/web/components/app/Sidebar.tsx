@@ -130,7 +130,7 @@ const MORE_CLUSTERS: readonly {
 }[] = [
   {
     id: "ai-workflows",
-    label: "AI & workflows",
+    label: "AI & Workflows",
     hrefs: [
       "/app/assistant",
       "/app/workflows",
@@ -141,7 +141,7 @@ const MORE_CLUSTERS: readonly {
   },
   {
     id: "contracts-diligence",
-    label: "Contracts & diligence",
+    label: "Contracts & Diligence",
     hrefs: [
       "/app/contracts",
       "/app/vaults",
@@ -152,7 +152,7 @@ const MORE_CLUSTERS: readonly {
   },
   {
     id: "court-reference",
-    label: "Court & reference",
+    label: "Court & Reference",
     hrefs: [
       "/app/hearings",
       "/app/cause-list",
@@ -165,7 +165,7 @@ const MORE_CLUSTERS: readonly {
   },
   {
     id: "workspace-files",
-    label: "Workspace & files",
+    label: "Workspace & Files",
     hrefs: [
       "/app/mailbox",
       "/app/drive",
@@ -357,7 +357,7 @@ export function SidebarBody({
                 onClick={() => toggleGroup(group.key)}
                 data-testid={`sidebar-group-${group.key}`}
                 className={cn(
-                  "flex min-h-8 items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-[11px] font-semibold uppercase tracking-[0.11em] transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-11",
+                  "flex min-h-8 items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-xs font-semibold tracking-[0.01em] transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-11",
                   // A closed group that holds the current page reads as
                   // current; the others stay in the sidebar's muted tone.
                   holdsActive && !expanded ? "text-white" : "text-[var(--color-side-mute)]",
@@ -384,7 +384,7 @@ export function SidebarBody({
                               data-testid={`sidebar-more-cluster-${cluster.id}`}
                               data-active-cluster={clusterHoldsActive ? "true" : undefined}
                               className={cn(
-                                "flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-10",
+                                "flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-xs font-semibold tracking-[0.01em] transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-10",
                                 clusterHoldsActive
                                   ? "bg-[var(--color-side-2)]/60 text-white"
                                   : "text-[var(--color-side-mute)]",

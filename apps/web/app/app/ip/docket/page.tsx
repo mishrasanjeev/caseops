@@ -366,7 +366,7 @@ function CapacityCard({
         ) : isSuccess ? (
           <table className="w-full min-w-[32rem] text-sm">
             <thead>
-              <tr className="border-b border-[var(--color-line)] text-left text-xs uppercase tracking-wide text-[var(--color-mute)]">
+              <tr className="border-b border-[var(--color-line)] text-left text-xs text-[var(--color-mute)]">
                 <th scope="col" className="py-2 pr-3 font-medium">Member</th>
                 <th scope="col" className="py-2 pr-3 font-medium">Availability</th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">Assigned</th>

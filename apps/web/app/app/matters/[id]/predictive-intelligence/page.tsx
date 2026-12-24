@@ -310,7 +310,7 @@ function CalibratedSignalsPanel({
                   <th className="px-3 py-2 font-semibold">Signal</th>
                   <th className="px-3 py-2 font-semibold">Status</th>
                   <th className="px-3 py-2 font-semibold">Sample</th>
-                  <th className="px-3 py-2 font-semibold">Observed rate</th>
+                  <th className="px-3 py-2 font-semibold">Observed Rate</th>
                   <th className="px-3 py-2 font-semibold">Band</th>
                   <th className="px-3 py-2 font-semibold">Scope</th>
                   <th className="px-3 py-2 font-semibold">Sources</th>
@@ -366,7 +366,7 @@ function CalibratedSignalRow({
       <td data-label="Sample" className="px-3 py-2 align-top tabular-nums text-[var(--color-ink-2)]">
         {signal.sample_size}
       </td>
-      <td data-label="Observed rate" className="px-3 py-2 align-top tabular-nums text-[var(--color-ink-2)]">
+      <td data-label="Observed Rate" className="px-3 py-2 align-top tabular-nums text-[var(--color-ink-2)]">
         {formatRate(signal.observed_rate)}
         <div className="mt-1 text-[var(--color-mute)]">
           {signal.positive_count}/{signal.negative_count}/{signal.neutral_count}

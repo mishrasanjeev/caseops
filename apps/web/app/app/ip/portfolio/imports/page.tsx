@@ -602,8 +602,8 @@ export default function IpPortfolioImportsPage() {
 
           <div className="@container relative mt-5 overflow-x-auto border-y border-[var(--color-line)]" data-testid="ip-import-rows">
             <table className="w-full text-left text-sm @min-[900px]:min-w-[900px] @max-[900px]:stacked-table">
-              <thead className="bg-[var(--color-bg-2)] text-xs uppercase text-[var(--color-mute)]">
-                <tr><th className="px-3 py-2">Row</th><th className="px-3 py-2">Mark</th><th className="px-3 py-2">Application</th><th className="px-3 py-2">Class</th><th className="px-3 py-2">Applicant</th><th className="px-3 py-2">Renewal due date</th><th className="px-3 py-2">Validation</th><th className="px-3 py-2">Duplicate decision</th></tr>
+              <thead className="bg-[var(--color-bg-2)] text-xs text-[var(--color-mute)]">
+                <tr><th className="px-3 py-2">Row</th><th className="px-3 py-2">Mark</th><th className="px-3 py-2">Application</th><th className="px-3 py-2">Class</th><th className="px-3 py-2">Applicant</th><th className="px-3 py-2">Renewal Due Date</th><th className="px-3 py-2">Validation</th><th className="px-3 py-2">Duplicate Decision</th></tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-line)]">
                 {visibleRows.map((row) => (
@@ -662,7 +662,7 @@ function ImportRow({ row, decision, disabled, canEditDate, onDecision }: { row: 
       <td data-label="Application" className="px-3 py-3 font-mono text-xs">{textValue(row, "application_number")}</td>
       <td data-label="Class" className="px-3 py-3">{textValue(row, "class_numbers") === "Not recorded" ? textValue(row, "class_number") : textValue(row, "class_numbers")}</td>
       <td data-label="Applicant" className="px-3 py-3">{textValue(row, "applicant_name")}</td>
-      <td data-label="Renewal due date" className="px-3 py-3">
+      <td data-label="Renewal Due Date" className="px-3 py-3">
         <span className="block">
           {row.normalized.renewal_due_date
             ? formatLegalDate(String(row.normalized.renewal_due_date))
@@ -698,7 +698,7 @@ function ImportRow({ row, decision, disabled, canEditDate, onDecision }: { row: 
         {row.created_docket_id ? <Button href={`/app/ip?docket=${row.created_docket_id}`} variant="ghost" size="sm">Open record</Button> : null}
         {row.created_docket_id && canEditDate ? <RenewalDateEditor docketId={row.created_docket_id} /> : null}
       </td>
-      <td data-label="Duplicate decision" className="w-[260px] px-3 py-3">
+      <td data-label="Duplicate Decision" className="w-[260px] px-3 py-3">
         {row.duplicate_candidates.length ? (
           <div className="space-y-2">
             <p className="text-xs text-[var(--color-mute)]">{row.duplicate_candidates.map((candidate) => candidate.title ?? `Row ${candidate.row_number}`).join(", ")}</p>

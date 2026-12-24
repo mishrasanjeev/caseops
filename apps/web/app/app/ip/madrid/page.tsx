@@ -56,6 +56,13 @@ import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { externalHref } from "@/lib/safe-href";
 import { codeLabel, enumLabel, IP_COST_STATUS_LABELS, MADRID_AUTHORITY_LABELS } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
+import {
+  evidenceReferenceError,
+  filingReferenceError,
+  httpUrlError,
+  meaningfulTextError,
+  personOrOrgNameError,
+} from "@/lib/field-validation";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-[var(--color-danger-500)]";
@@ -346,6 +353,39 @@ function CreateMadridRecord({ onCreated }: { onCreated: (id: string) => Promise<
   const parsedClasses = parseNiceClasses(classes).classes;
   const classError = niceClassError(classes);
   const missingGoods = parsedClasses.filter((row) => !goods[String(row)]?.trim());
+  const validateIntakeFields = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    const titleErr = meaningfulTextError(title, "Docket title", { required: true, minLength: 2, maxLength: 255 });
+    if (titleErr) errors[CREATE_FIELD_IDS.docket_title] = titleErr;
+    const markErr = meaningfulTextError(mark, "Mark", { required: true, minLength: 1, maxLength: 500 });
+    if (markErr) errors[CREATE_FIELD_IDS.mark_name] = markErr;
+    const holderErr = personOrOrgNameError(holder, "Holder", { required: true, minLength: 2, maxLength: 500 });
+    if (holderErr) errors[CREATE_FIELD_IDS.holder_name] = holderErr;
+    const wipoErr = filingReferenceError(wipoReference, "WIPO reference", { required: true, minLength: 2, maxLength: 255 });
+    if (wipoErr) errors[CREATE_FIELD_IDS.wipo_reference] = wipoErr;
+    const urlErr = httpUrlError(sourceUrl, "Source URL", { required: true, maxLength: 800 });
+    if (urlErr) errors[CREATE_FIELD_IDS.source_url] = urlErr;
+    const refErr = evidenceReferenceError(sourceReference, "Source reference", { required: true, minLength: 2, maxLength: 500, requireLetter: true });
+    if (refErr) errors[CREATE_FIELD_IDS.source_reference] = refErr;
+    if (classError) errors[CREATE_FIELD_IDS.classes] = classError;
+    if (kind === "international_designation") {
+      const memberErr = filingReferenceError(member, "Member code", { required: true, minLength: 2, maxLength: 20 });
+      if (memberErr) errors[CREATE_FIELD_IDS.designated_member_code] = memberErr;
+      const officeErr = meaningfulTextError(office, "Designated office", { required: true, minLength: 2, maxLength: 120 });
+      if (officeErr) errors[CREATE_FIELD_IDS.designated_office] = officeErr;
+      if (!effectiveDate.trim()) errors[CREATE_FIELD_IDS.designation_effective_date] = "Designation date is required.";
+    }
+    for (const row of parsedClasses) {
+      const goodsErr = meaningfulTextError(goods[String(row)], `Class ${row} goods/services`, {
+        required: true,
+        minLength: 2,
+        maxLength: 4000,
+        allowMultiline: true,
+      });
+      if (goodsErr) errors[`${CREATE_FIELD_IDS.goods_services}-${row}`] = goodsErr;
+    }
+    return errors;
+  };
   const blocker = outbound && !basicApplicationId
     ? "Choose the basic mark docket and its Indian application."
     : kind === "international_designation" && !registrations.some((row) => row.id === parentId)
@@ -365,35 +405,48 @@ function CreateMadridRecord({ onCreated }: { onCreated: (id: string) => Promise<
         direction: kind === "international_designation" ? parent?.direction ?? direction : direction,
         parentRegistrationId: kind === "international_designation" ? parentId : null,
         basicApplicationId: outbound ? basicApplicationId : null,
-        docketTitle: title,
+        docketTitle: title.trim(),
         restricted,
-        wipoReference,
-        holderName: holder,
-        markName: mark,
+        wipoReference: wipoReference.trim(),
+        holderName: holder.trim(),
+        markName: mark.trim(),
         officeOfOrigin: outbound ? "IP India" : null,
-        designatedMemberCode: kind === "international_designation" ? member.toUpperCase() : null,
-        designatedOffice: kind === "international_designation" ? office : null,
-        jurisdiction: kind === "international_designation" ? member.toUpperCase() : null,
+        designatedMemberCode: kind === "international_designation" ? member.trim().toUpperCase() : null,
+        designatedOffice: kind === "international_designation" ? office.trim() : null,
+        jurisdiction: kind === "international_designation" ? member.trim().toUpperCase() : null,
         designationKind: kind === "international_designation" ? designationKind : null,
         classes: parsedClasses,
         goodsServices: Object.fromEntries(parsedClasses.map((row) => [String(row), goods[String(row)].trim()])),
         formKind: outbound ? "MM2" : null,
-        sourceUrl,
-        sourceReference,
+        sourceUrl: sourceUrl.trim(),
+        sourceReference: sourceReference.trim(),
         sourceRetrievedAt: new Date().toISOString(),
         designationEffectiveDate: kind === "international_designation" ? effectiveDate : null,
       });
     },
-    onSuccess: async (record) => { toast.success("Madrid record created."); setOpen(false); setFieldErrors({}); await onCreated(record.id); },
+    onSuccess: async (record) => { toast.success("Madrid record created."); setOpen(false); setAttempted(false); setFieldErrors({}); await onCreated(record.id); },
     onError: (error) => {
       setFieldErrors(refusalFieldErrors(error, "Could not create Madrid record.", CREATE_FIELD_IDS, CREATE_REFUSAL_RULES));
     },
   });
+  function clearFieldError(id: string) {
+    setFieldErrors((current) => {
+      if (!current[id]) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     setAttempted(true);
+    const clientErrors = validateIntakeFields();
+    if (blocker || Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      return;
+    }
     setFieldErrors({});
-    if (!blocker) mutation.mutate();
+    mutation.mutate();
   }
   const errorFor = (id: string) => fieldErrors[id] ?? null;
   const classMessage = (attempted || classes.trim()) && classError ? classError : errorFor(CREATE_FIELD_IDS.classes);
@@ -477,21 +530,32 @@ function CreateMadridRecord({ onCreated }: { onCreated: (id: string) => Promise<
             {applicationHint ? <p id={applicationHintId} className="min-w-0 break-words text-sm text-[var(--color-mute)]">{applicationHint}</p> : null}
             <FieldError id={CREATE_FIELD_IDS.basic_application_id} error={applicationError} />
           </div></> : null}
-        <Field label="Docket title" htmlFor={CREATE_FIELD_IDS.docket_title} error={errorFor(CREATE_FIELD_IDS.docket_title)}><Input {...invalidProps(CREATE_FIELD_IDS.docket_title, errorFor(CREATE_FIELD_IDS.docket_title))} value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
-        <Field label="Mark" htmlFor={CREATE_FIELD_IDS.mark_name} error={errorFor(CREATE_FIELD_IDS.mark_name)}><Input {...invalidProps(CREATE_FIELD_IDS.mark_name, errorFor(CREATE_FIELD_IDS.mark_name))} value={mark} onChange={(event) => setMark(event.target.value)} required /></Field>
-        <Field label="Holder" htmlFor={CREATE_FIELD_IDS.holder_name} error={errorFor(CREATE_FIELD_IDS.holder_name)}><Input {...invalidProps(CREATE_FIELD_IDS.holder_name, errorFor(CREATE_FIELD_IDS.holder_name))} value={holder} onChange={(event) => setHolder(event.target.value)} required /></Field>
-        <Field label="WIPO reference" htmlFor={CREATE_FIELD_IDS.wipo_reference} error={errorFor(CREATE_FIELD_IDS.wipo_reference)}><Input {...invalidProps(CREATE_FIELD_IDS.wipo_reference, errorFor(CREATE_FIELD_IDS.wipo_reference))} value={wipoReference} onChange={(event) => setWipoReference(event.target.value)} required /></Field>
+        <Field label="Docket title" htmlFor={CREATE_FIELD_IDS.docket_title} error={errorFor(CREATE_FIELD_IDS.docket_title)}><Input {...invalidProps(CREATE_FIELD_IDS.docket_title, errorFor(CREATE_FIELD_IDS.docket_title))} value={title} onChange={(event) => { setTitle(event.target.value); clearFieldError(CREATE_FIELD_IDS.docket_title); }} required /></Field>
+        <Field label="Mark" htmlFor={CREATE_FIELD_IDS.mark_name} error={errorFor(CREATE_FIELD_IDS.mark_name)}><Input {...invalidProps(CREATE_FIELD_IDS.mark_name, errorFor(CREATE_FIELD_IDS.mark_name))} value={mark} onChange={(event) => { setMark(event.target.value); clearFieldError(CREATE_FIELD_IDS.mark_name); }} required /></Field>
+        <Field label="Holder" htmlFor={CREATE_FIELD_IDS.holder_name} error={errorFor(CREATE_FIELD_IDS.holder_name)}><Input {...invalidProps(CREATE_FIELD_IDS.holder_name, errorFor(CREATE_FIELD_IDS.holder_name))} value={holder} onChange={(event) => { setHolder(event.target.value); clearFieldError(CREATE_FIELD_IDS.holder_name); }} required /></Field>
+        <Field label="WIPO reference" htmlFor={CREATE_FIELD_IDS.wipo_reference} error={errorFor(CREATE_FIELD_IDS.wipo_reference)}><Input {...invalidProps(CREATE_FIELD_IDS.wipo_reference, errorFor(CREATE_FIELD_IDS.wipo_reference))} value={wipoReference} onChange={(event) => { setWipoReference(event.target.value); clearFieldError(CREATE_FIELD_IDS.wipo_reference); }} required /></Field>
         {kind === "international_designation" ? <><Field label="Designation type"><select className={SELECT_CLASS} value={designationKind} onChange={(event) => setDesignationKind(event.target.value as "original" | "subsequent")}><option value="original">Original designation</option><option value="subsequent">Subsequent designation</option></select></Field>
-          <Field label="Member code" htmlFor={CREATE_FIELD_IDS.designated_member_code} error={errorFor(CREATE_FIELD_IDS.designated_member_code)}><Input {...invalidProps(CREATE_FIELD_IDS.designated_member_code, errorFor(CREATE_FIELD_IDS.designated_member_code))} value={member} onChange={(event) => setMember(event.target.value)} required /></Field>
-          <Field label="Designated office" htmlFor={CREATE_FIELD_IDS.designated_office} error={errorFor(CREATE_FIELD_IDS.designated_office)}><Input {...invalidProps(CREATE_FIELD_IDS.designated_office, errorFor(CREATE_FIELD_IDS.designated_office))} value={office} onChange={(event) => setOffice(event.target.value)} required /></Field>
-          <Field label="Designation date" htmlFor={CREATE_FIELD_IDS.designation_effective_date} error={errorFor(CREATE_FIELD_IDS.designation_effective_date)}><Input {...invalidProps(CREATE_FIELD_IDS.designation_effective_date, errorFor(CREATE_FIELD_IDS.designation_effective_date))} type="date" value={effectiveDate} onChange={(event) => setEffectiveDate(event.target.value)} required /></Field></> : null}
-        <Field label="Nice classes" htmlFor={CREATE_FIELD_IDS.classes} error={classMessage}><Input {...invalidProps(CREATE_FIELD_IDS.classes, classMessage)} value={classes} onChange={(event) => setClasses(event.target.value)} placeholder="9, 42" required /></Field>
-        <Field label="Source URL" htmlFor={CREATE_FIELD_IDS.source_url} error={errorFor(CREATE_FIELD_IDS.source_url)}><Input {...invalidProps(CREATE_FIELD_IDS.source_url, errorFor(CREATE_FIELD_IDS.source_url))} type="url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} required /></Field>
-        <Field label="Source reference" htmlFor={CREATE_FIELD_IDS.source_reference} error={errorFor(CREATE_FIELD_IDS.source_reference)}><Input {...invalidProps(CREATE_FIELD_IDS.source_reference, errorFor(CREATE_FIELD_IDS.source_reference))} value={sourceReference} onChange={(event) => setSourceReference(event.target.value)} required /></Field>
+          <Field label="Member code" htmlFor={CREATE_FIELD_IDS.designated_member_code} error={errorFor(CREATE_FIELD_IDS.designated_member_code)}><Input {...invalidProps(CREATE_FIELD_IDS.designated_member_code, errorFor(CREATE_FIELD_IDS.designated_member_code))} value={member} onChange={(event) => { setMember(event.target.value); clearFieldError(CREATE_FIELD_IDS.designated_member_code); }} required /></Field>
+          <Field label="Designated office" htmlFor={CREATE_FIELD_IDS.designated_office} error={errorFor(CREATE_FIELD_IDS.designated_office)}><Input {...invalidProps(CREATE_FIELD_IDS.designated_office, errorFor(CREATE_FIELD_IDS.designated_office))} value={office} onChange={(event) => { setOffice(event.target.value); clearFieldError(CREATE_FIELD_IDS.designated_office); }} required /></Field>
+          <Field label="Designation date" htmlFor={CREATE_FIELD_IDS.designation_effective_date} error={errorFor(CREATE_FIELD_IDS.designation_effective_date)}><Input {...invalidProps(CREATE_FIELD_IDS.designation_effective_date, errorFor(CREATE_FIELD_IDS.designation_effective_date))} type="date" value={effectiveDate} onChange={(event) => { setEffectiveDate(event.target.value); clearFieldError(CREATE_FIELD_IDS.designation_effective_date); }} required /></Field></> : null}
+        <Field label="Nice classes" htmlFor={CREATE_FIELD_IDS.classes} error={classMessage}><Input {...invalidProps(CREATE_FIELD_IDS.classes, classMessage)} value={classes} onChange={(event) => { setClasses(event.target.value); clearFieldError(CREATE_FIELD_IDS.classes); }} placeholder="9, 42" required /></Field>
+        <Field label="Source URL" htmlFor={CREATE_FIELD_IDS.source_url} error={errorFor(CREATE_FIELD_IDS.source_url)}><Input {...invalidProps(CREATE_FIELD_IDS.source_url, errorFor(CREATE_FIELD_IDS.source_url))} type="url" value={sourceUrl} onChange={(event) => { setSourceUrl(event.target.value); clearFieldError(CREATE_FIELD_IDS.source_url); }} required /></Field>
+        <Field label="Source reference" htmlFor={CREATE_FIELD_IDS.source_reference} error={errorFor(CREATE_FIELD_IDS.source_reference)}><Input {...invalidProps(CREATE_FIELD_IDS.source_reference, errorFor(CREATE_FIELD_IDS.source_reference))} value={sourceReference} onChange={(event) => { setSourceReference(event.target.value); clearFieldError(CREATE_FIELD_IDS.source_reference); }} required /></Field>
         {parsedClasses.map((row) => {
           const id = `${CREATE_FIELD_IDS.goods_services}-${row}`;
-          const error = attempted && !goods[String(row)]?.trim() ? `Describe the goods/services for class ${row}.` : null;
-          return <Field key={row} label={`Class ${row} goods/services`} htmlFor={id} error={error} wide><Textarea {...invalidProps(id, error)} value={goods[String(row)] ?? ""} onChange={(event) => setGoods((current) => ({ ...current, [String(row)]: event.target.value }))} rows={2} required /></Field>;
+          const error =
+            errorFor(id) ??
+            (attempted
+              ? !goods[String(row)]?.trim()
+                ? `Describe the goods/services for class ${row}.`
+                : meaningfulTextError(goods[String(row)], `Class ${row} goods/services`, {
+                    required: true,
+                    minLength: 2,
+                    maxLength: 4000,
+                    allowMultiline: true,
+                  })
+              : null);
+          return <Field key={row} label={`Class ${row} goods/services`} htmlFor={id} error={error} wide><Textarea {...invalidProps(id, error)} value={goods[String(row)] ?? ""} onChange={(event) => { setGoods((current) => ({ ...current, [String(row)]: event.target.value })); clearFieldError(id); }} rows={2} required /></Field>;
         })}
         <label className="flex items-center gap-2 text-sm md:col-span-2 xl:col-span-4"><input type="checkbox" checked={restricted} onChange={(event) => setRestricted(event.target.checked)} />Restrict this docket to explicitly granted members</label>
         <div className="flex min-w-0 flex-col gap-2 md:col-span-2 xl:col-span-4">
@@ -529,7 +593,7 @@ function SourcePanel({ workspace, canWrite, onChanged }: { workspace: MadridWork
 
 function DesignationPanel({ workspace }: { workspace: MadridWorkspace }) {
   const rows = workspace.record.record_kind === "international_registration" ? workspace.designations : workspace.parent ? [workspace.parent, workspace.record] : [workspace.record];
-  return <Card><CardHeader><CardTitle as="h3">International family</CardTitle></CardHeader><CardContent className="p-0"><div className="@container overflow-x-auto" data-testid="madrid-family-table"><table className="w-full text-left text-sm @min-[720px]:min-w-[720px] @max-[720px]:stacked-table @max-[720px]:px-4"><thead className="bg-[var(--color-bg-2)] text-xs text-[var(--color-mute)]"><tr><th className="px-4 py-3">Member</th><th className="px-4 py-3">WIPO status</th><th className="px-4 py-3">National status</th><th className="px-4 py-3">Agent</th><th className="px-4 py-3">Source</th></tr></thead><tbody className="divide-y divide-[var(--color-line)]">{rows.map((row) => <tr key={row.id}><td data-label="Member" className="px-4 py-3 font-medium">{row.record_kind === "international_registration" ? "International registration" : row.designated_member_code}</td><td data-label="WIPO status" className="px-4 py-3">{row.wipo_status ?? "Unconfirmed"}</td><td data-label="National status" className="px-4 py-3">{row.national_status ?? "Not applicable"}</td><td data-label="Agent" className="px-4 py-3">{row.local_agent_name ?? "Not instructed"}</td><td data-label="Source" className="px-4 py-3"><ExternalSourceLink className="inline-flex items-center gap-1 underline" href={row.source_url} fallback="Not linked">Open<ArrowUpRight className="h-3 w-3" /></ExternalSourceLink></td></tr>)}</tbody></table></div></CardContent></Card>;
+  return <Card><CardHeader><CardTitle as="h3">International family</CardTitle></CardHeader><CardContent className="p-0"><div className="@container overflow-x-auto" data-testid="madrid-family-table"><table className="w-full text-left text-sm @min-[720px]:min-w-[720px] @max-[720px]:stacked-table @max-[720px]:px-4"><thead className="bg-[var(--color-bg-2)] text-xs font-semibold text-[var(--color-mute)]"><tr><th className="px-4 py-3">Member</th><th className="px-4 py-3">WIPO Status</th><th className="px-4 py-3">National Status</th><th className="px-4 py-3">Agent</th><th className="px-4 py-3">Source</th></tr></thead><tbody className="divide-y divide-[var(--color-line)]">{rows.map((row) => <tr key={row.id}><td data-label="Member" className="px-4 py-3 font-medium">{row.record_kind === "international_registration" ? "International registration" : row.designated_member_code}</td><td data-label="WIPO Status" className="px-4 py-3">{row.wipo_status ?? "Unconfirmed"}</td><td data-label="National Status" className="px-4 py-3">{row.national_status ?? "Not applicable"}</td><td data-label="Agent" className="px-4 py-3">{row.local_agent_name ?? "Not instructed"}</td><td data-label="Source" className="px-4 py-3"><ExternalSourceLink className="inline-flex items-center gap-1 underline" href={row.source_url} fallback="Not linked">Open<ArrowUpRight className="h-3 w-3" /></ExternalSourceLink></td></tr>)}</tbody></table></div></CardContent></Card>;
 }
 
 function EvidencePanel({ workspace }: { workspace: MadridWorkspace }) {
@@ -558,9 +622,30 @@ function MadridActionForm({ workspace, onChanged }: { workspace: MadridWorkspace
   const [recommendedAction, setRecommendedAction] = useState("");
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   useEffect(() => { setAuthority(authorityFor(action)); setActionErrors({}); }, [action]);
-  const mutation = useMutation({ mutationFn: () => recordMadridAction({ recordId: workspace.record.id, expectedVersion: workspace.record.version, expectedLifecycleVersion: workspace.docket.lifecycle_version, actionKind: action, authority, effectiveAt: new Date(`${eventDate}T12:00:00Z`).toISOString(), responsibleMembershipId: session.context?.membership.id ?? "", reason, sourceUrl: sourceUrl || null, sourceReference, sourceRetrievedAt: new Date().toISOString(), evidenceRefs: [sourceReference], documentRefs: documentId ? [documentId] : [], deadlineRefs: deadlineId ? [deadlineId] : [], costItemRefs: action === "fee_recorded" && costId ? [costId] : [], wipoStatus: action === "source_snapshot" && authority === "wipo" ? status : null, nationalStatus: action === "source_snapshot" && authority === "national_office" ? status : null, localAgentName: action === "local_agent_instruction" ? localAgent : null, irNumber: action === "international_registration_recorded" ? irNumber : null, internationalRegistrationDate: action === "international_registration_recorded" ? eventDate : null, notificationDate: action === "wipo_notification_recorded" ? eventDate : null, publicationDate: action === "publication_recorded" ? eventDate : null, statementDate: ["grant_statement_recorded", "refusal_statement_recorded"].includes(action) ? eventDate : null, renewalDueDate: action === "renewal_transaction" ? eventDate : null, details: ["dependency_impact_review", "central_attack_impact_review"].includes(action) ? { impact_scope: impactScope.split(",").map((row) => row.trim()).filter(Boolean), recommended_action: recommendedAction } : {} }), onSuccess: async (result) => { toast.success(result.impact_review_only ? "Impact review recorded without changing legal status." : "Madrid transaction recorded."); setSourceReference(""); setReason(""); setActionErrors({}); await onChanged(); }, onError: (error) => setActionErrors(refusalFieldErrors(error, "Could not record Madrid transaction.", ACTION_FIELD_IDS, ACTION_REFUSAL_RULES)) });
-  function submit(event: FormEvent) { event.preventDefault(); setActionErrors({}); if (!actionBlocker) mutation.mutate(); }
   const external = ["wipo", "office_of_origin", "national_office"].includes(authority);
+  const mutation = useMutation({ mutationFn: () => recordMadridAction({ recordId: workspace.record.id, expectedVersion: workspace.record.version, expectedLifecycleVersion: workspace.docket.lifecycle_version, actionKind: action, authority, effectiveAt: new Date(`${eventDate}T12:00:00Z`).toISOString(), responsibleMembershipId: session.context?.membership.id ?? "", reason: reason.trim(), sourceUrl: sourceUrl.trim() || null, sourceReference: sourceReference.trim(), sourceRetrievedAt: new Date().toISOString(), evidenceRefs: [sourceReference.trim()], documentRefs: documentId ? [documentId] : [], deadlineRefs: deadlineId ? [deadlineId] : [], costItemRefs: action === "fee_recorded" && costId ? [costId] : [], wipoStatus: action === "source_snapshot" && authority === "wipo" ? status.trim() : null, nationalStatus: action === "source_snapshot" && authority === "national_office" ? status.trim() : null, localAgentName: action === "local_agent_instruction" ? localAgent.trim() : null, irNumber: action === "international_registration_recorded" ? irNumber.trim() : null, internationalRegistrationDate: action === "international_registration_recorded" ? eventDate : null, notificationDate: action === "wipo_notification_recorded" ? eventDate : null, publicationDate: action === "publication_recorded" ? eventDate : null, statementDate: ["grant_statement_recorded", "refusal_statement_recorded"].includes(action) ? eventDate : null, renewalDueDate: action === "renewal_transaction" ? eventDate : null, details: ["dependency_impact_review", "central_attack_impact_review"].includes(action) ? { impact_scope: impactScope.split(",").map((row) => row.trim()).filter(Boolean), recommended_action: recommendedAction.trim() } : {} }), onSuccess: async (result) => { toast.success(result.impact_review_only ? "Impact review recorded without changing legal status." : "Madrid transaction recorded."); setSourceReference(""); setReason(""); setActionErrors({}); await onChanged(); }, onError: (error) => setActionErrors(refusalFieldErrors(error, "Could not record Madrid transaction.", ACTION_FIELD_IDS, ACTION_REFUSAL_RULES)) });
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const errs: Record<string, string> = {};
+    const refErr = evidenceReferenceError(sourceReference, "Source reference", { required: true, minLength: 2, maxLength: 500, requireLetter: true });
+    if (refErr) errs[API_FORM_ERROR_KEY] = refErr;
+    if (external) {
+      const urlErr = httpUrlError(sourceUrl, "Source URL", { required: true, maxLength: 800 });
+      if (urlErr && !errs[API_FORM_ERROR_KEY]) errs[API_FORM_ERROR_KEY] = urlErr;
+    }
+    const reasonErr = meaningfulTextError(reason, "Reason", { required: true, minLength: 5, maxLength: 2000, allowMultiline: true });
+    if (reasonErr && !errs[API_FORM_ERROR_KEY]) errs[API_FORM_ERROR_KEY] = reasonErr;
+    if (action === "local_agent_instruction") {
+      const agentErr = personOrOrgNameError(localAgent, "Local agent", { required: true, minLength: 2, maxLength: 500 });
+      if (agentErr && !errs[API_FORM_ERROR_KEY]) errs[API_FORM_ERROR_KEY] = agentErr;
+    }
+    if (Object.keys(errs).length > 0) {
+      setActionErrors(errs);
+      return;
+    }
+    setActionErrors({});
+    if (!actionBlocker) mutation.mutate();
+  }
   // The action validator accepts only active costs on this docket.
   const activeCosts = workspace.costs.filter((row) => row.lineage_status === "active");
   const actionBlocker = action === "fee_recorded" && !costId
@@ -568,7 +653,7 @@ function MadridActionForm({ workspace, onChanged }: { workspace: MadridWorkspace
     : null;
   const docketHref = `/app/ip?docket=${encodeURIComponent(workspace.docket.id)}`;
   const documentsHref = `${docketHref}&tab=documents`;
-  return <Card><CardHeader><CardTitle as="h3"><Globe2 className="mr-2 inline h-4 w-4" />Record transaction</CardTitle></CardHeader><CardContent><form className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={submit}><Field label="Action"><select className={SELECT_CLASS} value={action} onChange={(event) => setAction(event.target.value as MadridActionKind)}>{ACTIONS.filter((row) => workspace.record.record_kind === "international_registration" ? ![..._NATIONAL_UI_ACTIONS, "local_agent_instruction", "wipo_notification_recorded"].includes(row.value) : ![..._OUTBOUND_UI_ACTIONS].includes(row.value)).map((row) => row.value === "fee_recorded" && !activeCosts.length ? <option key={row.value} value={row.value} disabled>{row.label} (needs an active cost on this docket)</option> : <option key={row.value} value={row.value}>{row.label}</option>)}</select></Field><Field label="Authority"><select className={SELECT_CLASS} value={authority} onChange={(event) => setAuthority(event.target.value as ReturnType<typeof authorityFor>)} disabled={action !== "source_snapshot"}><option value="internal">Internal</option><option value="wipo">WIPO</option><option value="office_of_origin">Office of Origin</option><option value="national_office">National office</option><option value="local_agent">Local agent</option></select></Field><Field label="Effective date"><Input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} required /></Field><Field label="Source reference"><Input value={sourceReference} onChange={(event) => setSourceReference(event.target.value)} required /></Field>{external ? <Field label="Source URL"><Input type="url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} required /></Field> : null}{action === "source_snapshot" ? <Field label={authority === "wipo" ? "WIPO status" : "National status"}><Input value={status} onChange={(event) => setStatus(event.target.value)} required /></Field> : null}{action === "local_agent_instruction" ? <Field label="Local agent"><Input value={localAgent} onChange={(event) => setLocalAgent(event.target.value)} required /></Field> : null}{action === "international_registration_recorded" ? <Field label="IR number"><Input value={irNumber} onChange={(event) => setIrNumber(event.target.value)} required /></Field> : null}{action === "fee_recorded" ? <EvidenceSelect id={ACTION_FIELD_IDS.cost_item_refs} label="Canonical cost item" value={costId} onChange={setCostId} required error={actionErrors[ACTION_FIELD_IDS.cost_item_refs]} placeholder="Select cost" options={activeCosts.map((row) => ({ value: row.id, label: row.description }))} empty={<>No active fee or cost is recorded on this docket. <Link className="font-semibold text-[var(--color-brand-700)]" href={docketHref}>Record it on the docket</Link> first.</>} /> : null}<EvidenceSelect id={ACTION_FIELD_IDS.document_refs} label="Linked document" value={documentId} onChange={setDocumentId} error={actionErrors[ACTION_FIELD_IDS.document_refs]} placeholder="No document" options={workspace.documents.map((row) => ({ value: row.id, label: `${row.title} · ${row.taxonomy_label} · v${row.current_version}` }))} empty={<>No documents on this docket yet. <Link className="font-semibold text-[var(--color-brand-700)]" href={documentsHref}>Upload one in the IP workspace Documents tab</Link> to link it here.</>} /><EvidenceSelect id={ACTION_FIELD_IDS.deadline_refs} label="Linked deadline" value={deadlineId} onChange={setDeadlineId} error={actionErrors[ACTION_FIELD_IDS.deadline_refs]} placeholder="No deadline" options={workspace.deadlines.map((row) => ({ value: row.id, label: `${row.title} · ${displayDate(row.result_on)}` }))} empty={<>No deadlines on this docket yet. <Link className="font-semibold text-[var(--color-brand-700)]" href={`${docketHref}&view=schedule`}>Add one in the docket schedule</Link> to link it here.</>} />{["dependency_impact_review", "central_attack_impact_review"].includes(action) ? <><Field label="Impact scope"><Input value={impactScope} onChange={(event) => setImpactScope(event.target.value)} required /></Field><Field label="Recommended action"><Input value={recommendedAction} onChange={(event) => setRecommendedAction(event.target.value)} required /></Field></> : null}<Field label="Reason" wide><Textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} required /></Field><div className="flex min-w-0 flex-col gap-2 md:col-span-2 xl:col-span-4">{actionErrors[API_FORM_ERROR_KEY] ? <p role="alert" className="min-w-0 break-words text-sm text-[var(--color-danger-500)]">{actionErrors[API_FORM_ERROR_KEY]}</p> : null}{actionBlocker ? <p id="madrid-action-blocker" role="status" className="min-w-0 break-words text-sm text-[var(--color-mute)]">{actionBlocker}</p> : null}<div><Button type="submit" aria-describedby={actionBlocker ? "madrid-action-blocker" : undefined} disabled={mutation.isPending || !session.context?.membership.id || Boolean(actionBlocker)}><Check className="h-4 w-4" />Record transaction</Button></div></div></form></CardContent></Card>;
+  return <Card><CardHeader><CardTitle as="h3"><Globe2 className="mr-2 inline h-4 w-4" />Record transaction</CardTitle></CardHeader><CardContent><form className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={submit} noValidate><Field label="Action"><select className={SELECT_CLASS} value={action} onChange={(event) => setAction(event.target.value as MadridActionKind)}>{ACTIONS.filter((row) => workspace.record.record_kind === "international_registration" ? ![..._NATIONAL_UI_ACTIONS, "local_agent_instruction", "wipo_notification_recorded"].includes(row.value) : ![..._OUTBOUND_UI_ACTIONS].includes(row.value)).map((row) => row.value === "fee_recorded" && !activeCosts.length ? <option key={row.value} value={row.value} disabled>{row.label} (needs an active cost on this docket)</option> : <option key={row.value} value={row.value}>{row.label}</option>)}</select></Field><Field label="Authority"><select className={SELECT_CLASS} value={authority} onChange={(event) => setAuthority(event.target.value as ReturnType<typeof authorityFor>)} disabled={action !== "source_snapshot"}><option value="internal">Internal</option><option value="wipo">WIPO</option><option value="office_of_origin">Office of Origin</option><option value="national_office">National office</option><option value="local_agent">Local agent</option></select></Field><Field label="Effective date"><Input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} required /></Field><Field label="Source reference"><Input value={sourceReference} onChange={(event) => setSourceReference(event.target.value)} required /></Field>{external ? <Field label="Source URL"><Input type="url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} required /></Field> : null}{action === "source_snapshot" ? <Field label={authority === "wipo" ? "WIPO status" : "National status"}><Input value={status} onChange={(event) => setStatus(event.target.value)} required /></Field> : null}{action === "local_agent_instruction" ? <Field label="Local agent"><Input value={localAgent} onChange={(event) => setLocalAgent(event.target.value)} required /></Field> : null}{action === "international_registration_recorded" ? <Field label="IR number"><Input value={irNumber} onChange={(event) => setIrNumber(event.target.value)} required /></Field> : null}{action === "fee_recorded" ? <EvidenceSelect id={ACTION_FIELD_IDS.cost_item_refs} label="Canonical cost item" value={costId} onChange={setCostId} required error={actionErrors[ACTION_FIELD_IDS.cost_item_refs]} placeholder="Select cost" options={activeCosts.map((row) => ({ value: row.id, label: row.description }))} empty={<>No active fee or cost is recorded on this docket. <Link className="font-semibold text-[var(--color-brand-700)]" href={docketHref}>Record it on the docket</Link> first.</>} /> : null}<EvidenceSelect id={ACTION_FIELD_IDS.document_refs} label="Linked document" value={documentId} onChange={setDocumentId} error={actionErrors[ACTION_FIELD_IDS.document_refs]} placeholder="No document" options={workspace.documents.map((row) => ({ value: row.id, label: `${row.title} · ${row.taxonomy_label} · v${row.current_version}` }))} empty={<>No documents on this docket yet. <Link className="font-semibold text-[var(--color-brand-700)]" href={documentsHref}>Upload one in the IP workspace Documents tab</Link> to link it here.</>} /><EvidenceSelect id={ACTION_FIELD_IDS.deadline_refs} label="Linked deadline" value={deadlineId} onChange={setDeadlineId} error={actionErrors[ACTION_FIELD_IDS.deadline_refs]} placeholder="No deadline" options={workspace.deadlines.map((row) => ({ value: row.id, label: `${row.title} · ${displayDate(row.result_on)}` }))} empty={<>No deadlines on this docket yet. <Link className="font-semibold text-[var(--color-brand-700)]" href={`${docketHref}&view=schedule`}>Add one in the docket schedule</Link> to link it here.</>} />{["dependency_impact_review", "central_attack_impact_review"].includes(action) ? <><Field label="Impact scope"><Input value={impactScope} onChange={(event) => setImpactScope(event.target.value)} required /></Field><Field label="Recommended action"><Input value={recommendedAction} onChange={(event) => setRecommendedAction(event.target.value)} required /></Field></> : null}<Field label="Reason" wide><Textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} required /></Field><div className="flex min-w-0 flex-col gap-2 md:col-span-2 xl:col-span-4">{actionErrors[API_FORM_ERROR_KEY] ? <p role="alert" className="min-w-0 break-words text-sm text-[var(--color-danger-500)]">{actionErrors[API_FORM_ERROR_KEY]}</p> : null}{actionBlocker ? <p id="madrid-action-blocker" role="status" className="min-w-0 break-words text-sm text-[var(--color-mute)]">{actionBlocker}</p> : null}<div><Button type="submit" aria-describedby={actionBlocker ? "madrid-action-blocker" : undefined} disabled={mutation.isPending || !session.context?.membership.id || Boolean(actionBlocker)}><Check className="h-4 w-4" />Record transaction</Button></div></div></form></CardContent></Card>;
 }
 
 const _NATIONAL_UI_ACTIONS: MadridActionKind[] = ["national_examination_recorded", "provisional_refusal_recorded", "response_filed", "publication_recorded", "opposition_recorded", "grant_statement_recorded", "refusal_statement_recorded"];
@@ -585,7 +670,7 @@ function Field({ label, children, wide = false, htmlFor, error, hint }: { label:
 }
 
 function FieldError({ id, error }: { id: string; error?: string | null }) {
-  return error ? <p id={`${id}-error`} className="min-w-0 break-words text-sm text-[var(--color-danger-500)]">{error}</p> : null;
+  return error ? <p id={`${id}-error`} data-testid={`${id}-error`} className="min-w-0 break-words text-sm text-[var(--color-danger-500)]">{error}</p> : null;
 }
 
 /**

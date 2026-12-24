@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, FileText, Loader2, Pencil, Search, Undo2, Video, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -611,15 +611,15 @@ export default function CauseListPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1160px] text-sm">
                 <thead>
-                  <tr className="border-b border-[var(--color-line)] text-left text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                  <tr className="border-b border-[var(--color-line)] text-left text-xs font-semibold text-[var(--color-mute)]">
                     <th className="px-3 py-2">Sr</th>
                     <th className="px-3 py-2">File</th>
                     <th className="px-3 py-2">Court</th>
                     <th className="px-3 py-2">Case</th>
                     <th className="px-3 py-2">Title</th>
                     <th className="px-3 py-2">Judge</th>
-                    <th className="px-3 py-2">Court number</th>
-                    <th className="px-3 py-2">Item number</th>
+                    <th className="px-3 py-2">Court Number</th>
+                    <th className="px-3 py-2">Item Number</th>
                     <th className="px-3 py-2">Lawyer</th>
                     <th className="min-w-[180px] max-w-[260px] px-3 py-2" data-testid="cause-list-col-notes">Notes</th>
                     <th className="px-3 py-2">Date</th>
@@ -727,6 +727,19 @@ export default function CauseListPage() {
   );
 }
 
+/**
+ * Compute baseline visible line budget for the Notes cell (BUG-01 2026-12-24):
+ * compact 2-line clamp when 0-1 warnings keep the row short, scaling up
+ * proportionally when multiple warnings already expand the row's height so
+ * Notes uses the available vertical space instead of leaving blank gaps.
+ */
+function baselineNoteLineClamp(warnings: readonly string[]): number {
+  if (warnings.length <= 1) return 2;
+  const warningText = warnings.join("; ");
+  const estimatedWarningLines = Math.ceil(warningText.length / 26) + 2;
+  return Math.max(3, Math.min(10, estimatedWarningLines));
+}
+
 function CauseListTableRow({
   row,
   edited,
@@ -772,7 +785,61 @@ function CauseListTableRow({
   const officialSourceHref = externalHref(safeExternalHttpsUrl(row.official_source_url));
   const officialVersion = row.official_version ?? row.official_version_number;
   const noteText = row.hearing_notes ?? "";
-  const isLongNote = noteText.length > 90 || noteText.includes("\n");
+  const warningCount = row.missing_field_warnings.length;
+  const warningKey = row.missing_field_warnings.join("|");
+  const baselineClamp = useMemo(
+    () => baselineNoteLineClamp(row.missing_field_warnings),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [warningKey],
+  );
+  const [noteLineClamp, setNoteLineClamp] = useState(baselineClamp);
+  const [measuredOverflow, setMeasuredOverflow] = useState<boolean | null>(null);
+  const warningsContentRef = useRef<HTMLDivElement | null>(null);
+  const noteSpanRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    setNoteLineClamp(baselineClamp);
+  }, [baselineClamp]);
+
+  useLayoutEffect(() => {
+    const noteEl = noteSpanRef.current;
+    const warningsEl = warningsContentRef.current;
+    if (!noteEl) {
+      setMeasuredOverflow(null);
+      return;
+    }
+
+    const syncDynamicClamp = () => {
+      if (warningCount >= 2 && warningsEl) {
+        const warningsHeight = warningsEl.getBoundingClientRect().height;
+        const computedLineHeight = parseFloat(window.getComputedStyle(noteEl).lineHeight);
+        const lineHeight = Number.isFinite(computedLineHeight) && computedLineHeight > 0 ? computedLineHeight : 16;
+        if (warningsHeight > 0) {
+          const availableForNotes = Math.max(32, warningsHeight - 18);
+          const fittedLines = Math.max(2, Math.min(12, Math.floor(availableForNotes / lineHeight)));
+          const nextClamp = Math.max(baselineClamp, fittedLines);
+          setNoteLineClamp((current) => (current === nextClamp ? current : nextClamp));
+        }
+      } else {
+        setNoteLineClamp(2);
+      }
+      if (noteEl.clientHeight > 0) {
+        setMeasuredOverflow(noteEl.scrollHeight > noteEl.clientHeight + 1);
+      } else {
+        setMeasuredOverflow(null);
+      }
+    };
+
+    syncDynamicClamp();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncDynamicClamp);
+    if (warningsEl) observer.observe(warningsEl);
+    observer.observe(noteEl);
+    return () => observer.disconnect();
+  }, [baselineClamp, noteText, warningCount, noteLineClamp]);
+
+  const heuristicLongNote = noteText.length > noteLineClamp * 34 || noteText.includes("\n");
+  const isNoteOverflowing = measuredOverflow ?? heuristicLongNote;
   const rowHref = internalAppHref(
     matterId
       ? `/app/matters/${encodeURIComponent(matterId)}/hearings${
@@ -794,8 +861,8 @@ function CauseListTableRow({
   return (
     <>
       <tr className="border-b border-[var(--color-line-2)]" data-testid={`cause-list-row-${row.serial_number}`}>
-        <td className="px-3 py-2">{row.serial_number}</td>
-        <td className="px-3 py-2 font-mono text-xs">
+        <td className="px-3 py-2 align-top">{row.serial_number}</td>
+        <td className="px-3 py-2 align-top font-mono text-xs">
           {rowHref && row.file_number !== MISSING ? (
             <Link
               href={rowHref}
@@ -807,7 +874,7 @@ function CauseListTableRow({
             row.file_number
           )}
         </td>
-        <td className="px-3 py-2">
+        <td className="px-3 py-2 align-top">
           <div>{row.court_name}</div>
           {vcHref ? (
             <a
@@ -822,7 +889,7 @@ function CauseListTableRow({
             </a>
           ) : null}
         </td>
-        <td className="px-3 py-2">
+        <td className="px-3 py-2 align-top">
           {rowHref && row.case_number !== MISSING ? (
             <Link
               href={rowHref}
@@ -834,7 +901,7 @@ function CauseListTableRow({
             row.case_number
           )}
         </td>
-        <td className="px-3 py-2" data-testid="cause-list-title-cell">
+        <td className="px-3 py-2 align-top" data-testid="cause-list-title-cell">
           <div>
             {rowHref && row.case_title !== MISSING ? (
               <Link
@@ -848,12 +915,12 @@ function CauseListTableRow({
             )}
           </div>
         </td>
-        <td className="px-3 py-2">{row.judge_name}</td>
-        <td className="px-3 py-2" data-testid="cause-list-court-number">
+        <td className="px-3 py-2 align-top">{row.judge_name}</td>
+        <td className="px-3 py-2 align-top" data-testid="cause-list-court-number">
           {row.court_number}
           {marker(edited.has("court_number") || edited.has("court_item"))}
         </td>
-        <td className="px-3 py-2" data-testid="cause-list-item-number">
+        <td className="px-3 py-2 align-top" data-testid="cause-list-item-number">
           <div>
             {row.item_number}
             {marker(edited.has("item_number") || edited.has("court_item"))}
@@ -877,7 +944,7 @@ function CauseListTableRow({
             </div>
           ) : null}
         </td>
-        <td className="px-3 py-2" data-testid="cause-list-lawyer">
+        <td className="px-3 py-2 align-top" data-testid="cause-list-lawyer">
           {row.lawyers_appearing}
           {marker(edited.has("lawyers_appearing"))}
         </td>
@@ -888,13 +955,21 @@ function CauseListTableRow({
           {noteText ? (
             <div className="flex flex-col items-start gap-1">
               <span
-                className="line-clamp-2 whitespace-pre-wrap break-words"
-                title={isLongNote ? noteText : undefined}
+                ref={noteSpanRef}
+                className="whitespace-pre-wrap break-words leading-4"
+                style={{
+                  display: "-webkit-box",
+                  WebkitBoxOrient: "vertical",
+                  WebkitLineClamp: noteLineClamp,
+                  overflow: "hidden",
+                }}
+                title={isNoteOverflowing ? noteText : undefined}
+                data-note-line-clamp={String(noteLineClamp)}
                 data-testid="cause-list-hearing-notes"
               >
                 {noteText}
               </span>
-              {isLongNote ? (
+              {isNoteOverflowing ? (
                 <button
                   type="button"
                   onClick={onViewFullNote}
@@ -907,12 +982,12 @@ function CauseListTableRow({
             </div>
           ) : null}
         </td>
-        <td className="px-3 py-2" data-testid="cause-list-date">
+        <td className="px-3 py-2 align-top" data-testid="cause-list-date">
           {formatLegalDate(row.hearing_date)}
         </td>
-        <td className="px-3 py-2">
+        <td className="px-3 py-2 align-top" data-testid="cause-list-warnings-cell">
           {row.missing_field_warnings.length ? (
-            <div className="flex flex-col gap-1">
+            <div ref={warningsContentRef} className="flex flex-col gap-1">
               <span
                 className="inline-flex w-fit items-center gap-1.5 rounded-[var(--badge-radius)] border border-[var(--color-warn-border)] bg-[var(--color-warn-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]"
                 data-testid={`cause-list-warning-badge-${row.serial_number}`}
@@ -924,7 +999,7 @@ function CauseListTableRow({
                 {row.missing_field_warnings.length}{" "}
                 {row.missing_field_warnings.length === 1 ? "warning" : "warnings"}
               </span>
-              <span className="text-xs text-[var(--color-ink-2)]">
+              <span className="text-xs leading-4 text-[var(--color-ink-2)]">
                 {row.missing_field_warnings.join("; ")}
               </span>
             </div>

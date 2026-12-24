@@ -478,10 +478,10 @@ export default function PlatformForumAliasesPage() {
         ) : aliasesQuery.data?.aliases.length ? (
           <div className="relative overflow-x-auto border-y border-[var(--color-line)]">
             <table className="w-full min-w-[980px] text-left text-sm" data-testid="forum-alias-registry">
-              <thead className="bg-[var(--color-bg-2)] text-xs uppercase text-[var(--color-mute)]">
+              <thead className="bg-[var(--color-bg-2)] text-xs text-[var(--color-mute)]">
                 <tr>
                   <th className="px-3 py-2">Alias</th>
-                  <th className="px-3 py-2">Canonical forum</th>
+                  <th className="px-3 py-2">Canonical Forum</th>
                   <th className="px-3 py-2">Context</th>
                   <th className="px-3 py-2">Review</th>
                   <th className="px-3 py-2">Source</th>

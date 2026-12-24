@@ -543,3 +543,47 @@ export function datetimeLocalError(
   }
   return null;
 }
+
+const DISALLOWED_IDENTIFIER_CHARS_RE = /[@#$%!*?^~<>{}\[\]|\\"`=+;]/;
+const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const ALPHA_TLD_RE = /^[a-z]{2,}$/;
+
+export function httpUrlError(
+  value: string | null | undefined,
+  label = "Source URL",
+  opts: { required?: boolean; maxLength?: number } = {},
+): string | null {
+  const { required = true, maxLength = 800 } = opts;
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return required ? `${label} is required.` : null;
+  if (CONTROL_CHAR_RE.test(trimmed) || /\s/.test(trimmed)) {
+    return `${label} must be a valid HTTP or HTTPS URL without spaces.`;
+  }
+  if (trimmed.length > maxLength) {
+    return `${label} must be at most ${maxLength} characters.`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return `${label} must be a valid HTTP or HTTPS web address (for example https://www.wipo.int/...).`;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return `${label} must use HTTP or HTTPS.`;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host) {
+    return `${label} must include a valid website host (for example https://www.wipo.int/...).`;
+  }
+  if (host !== "localhost") {
+    const labels = host.split(".");
+    if (
+      labels.length < 2 ||
+      !ALPHA_TLD_RE.test(labels[labels.length - 1] ?? "") ||
+      labels.some((part) => !DNS_LABEL_RE.test(part))
+    ) {
+      return `${label} must be a valid HTTP or HTTPS web address (for example https://www.wipo.int/...).`;
+    }
+  }
+  return null;
+}

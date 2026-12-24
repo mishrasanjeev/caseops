@@ -57,8 +57,8 @@ describe("TenantBillingUsagePage", () => {
     const providerTable = screen.getByTestId("provider-spend-by-account");
     expect(within(providerTable).getByText("eCourtsIndia")).toBeInTheDocument();
     expect(within(providerTable).getByText("Indian Kanoon")).toBeInTheDocument();
-    expect(within(providerTable).getByRole("columnheader", { name: "Estimated provider spend" })).toBeVisible();
-    expect(within(providerTable).getByRole("columnheader", { name: "Budget reserved" })).toBeVisible();
+    expect(within(providerTable).getByRole("columnheader", { name: "Estimated Provider Spend" })).toBeVisible();
+    expect(within(providerTable).getByRole("columnheader", { name: "Budget Reserved" })).toBeVisible();
     expect(within(providerTable).getAllByText("₹25")).toHaveLength(2);
     expect(within(providerTable).getByText("Shared account")).toBeInTheDocument();
     expect(within(providerTable).getAllByText("Unlimited")).toHaveLength(2);

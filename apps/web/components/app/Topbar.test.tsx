@@ -72,7 +72,7 @@ describe("Topbar", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
-  it("offers notifications, account security, the user guide and admin under the user's name", async () => {
+  it("offers notifications, account security and admin under the user's name without duplicating User guide", async () => {
     const user = userEvent.setup();
     render(<Topbar />);
 
@@ -93,13 +93,14 @@ describe("Topbar", () => {
       "href",
       "/app/account/security",
     );
-    expect(screen.getByRole("menuitem", { name: "User guide" })).toHaveAttribute("href", "/app/guide");
+    // BUG-06 (24 Dec 2026): User guide lives solely in the main sidebar, never duplicated in the profile dropdown.
+    expect(screen.queryByRole("menuitem", { name: "User guide" })).toBeNull();
+    expect(screen.queryByTestId("user-menu-guide")).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/app/admin");
     // One action that changes anything; the rest are plain links.
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Notifications",
       "Account security",
-      "User guide",
       "Admin",
       "Sign out",
     ]);
@@ -112,7 +113,7 @@ describe("Topbar", () => {
     await user.click(screen.getByRole("button", { name: "Open user menu" }));
 
     expect(await screen.findByRole("menuitem", { name: "Account security" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "User guide" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "User guide" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Admin" })).toBeNull();
     expect(screen.queryByTestId("user-menu-admin")).toBeNull();
   });

@@ -190,7 +190,7 @@ export function DataTable<TData, TValue>({
                       key={header.id}
                       scope="col"
                       className={cn(
-                        "px-3 py-2 text-left align-bottom text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]",
+                        "px-3 py-2 text-left align-bottom text-xs font-semibold text-[var(--color-mute)]",
                         pinLastColumn && index === group.headers.length - 1 && PINNED_HEADER,
                       )}
                     >

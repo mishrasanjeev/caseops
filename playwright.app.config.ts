@@ -130,6 +130,8 @@ export default defineConfig({
     /aishwarya-2026-12-22-bugs\.spec\.ts$/,
     // Aishwarya Bug List (23 Dec 2026): BUG-01..BUG-15 across Outside Counsel, Cause List, Active Alerts, Related Matters, Portfolio PDF, Drafts, Notices, Vaults, and Clause Bank.
     /aishwarya-2026-12-23-bugs\.spec\.ts$/,
+    // Aishwarya Bug List (24 Dec 2026): BUG-01..BUG-06 across Cause List dynamic Notes height, global Title Case table headers, IP Client Portal & Madrid Intake validation, Title Case sidebar headers, and single User guide navigation.
+    /aishwarya-2026-12-24-bugs\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

@@ -198,8 +198,8 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
         {(preview ?? result) ? (
           <div className="overflow-x-auto border border-[var(--color-line)]">
             <table className="min-w-full text-left text-sm">
-              <thead className="bg-[var(--color-bg-2)] text-xs uppercase tracking-wide">
-                <tr><th className="px-3 py-2">Row</th><th className="px-3 py-2">Matter</th><th className="px-3 py-2">Result</th><th className="px-3 py-2">Changes / errors</th></tr>
+              <thead className="bg-[var(--color-bg-2)] text-xs">
+                <tr><th className="px-3 py-2">Row</th><th className="px-3 py-2">Matter</th><th className="px-3 py-2">Result</th><th className="px-3 py-2">Changes / Errors</th></tr>
               </thead>
               <tbody>
                 {(preview ?? result)?.rows.map((row) => (
@@ -244,7 +244,7 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
         {history?.operations.length ? (
           <div className="@container overflow-x-auto border border-[var(--color-line)]" data-testid="bulk-update-history-table">
             <table className="min-w-full text-left text-sm @max-[56rem]:stacked-table @max-[56rem]:px-3">
-              <thead className="bg-[var(--color-bg-2)] text-xs uppercase"><tr><th className="px-3 py-2">File</th><th className="px-3 py-2">Uploader</th><th className="px-3 py-2">Time</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Rows</th><th className="px-3 py-2">Updated</th><th className="px-3 py-2">Skipped / failed</th><th className="px-3 py-2">Results</th></tr></thead>
+              <thead className="bg-[var(--color-bg-2)] text-xs"><tr><th className="px-3 py-2">File</th><th className="px-3 py-2">Uploader</th><th className="px-3 py-2">Time</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Rows</th><th className="px-3 py-2">Updated</th><th className="px-3 py-2">Skipped / Failed</th><th className="px-3 py-2">Results</th></tr></thead>
               <tbody>{history.operations.map((operation) => {
                 // Uploads commonly reuse one filename and can share a displayed
                 // second; the operation ID keeps each action label unique.
@@ -259,7 +259,7 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
                       <td data-label="Status" className="px-3 py-2">{codeLabel(operation.status)}</td>
                       <td data-label="Rows" className="px-3 py-2">{operation.total_rows}</td>
                       <td data-label="Updated" className="px-3 py-2">{operation.applied_rows}</td>
-                      <td data-label="Skipped / failed" className="px-3 py-2">{operation.skipped_rows} / {operation.failed_rows}</td>
+                      <td data-label="Skipped / Failed" className="px-3 py-2">{operation.skipped_rows} / {operation.failed_rows}</td>
                       <td data-label="Results" className="px-3 py-2"><div className="flex gap-1"><IconButton label={`View results for ${operation.filename} uploaded ${uploadedAt}, operation ${operation.id}`} type="button" variant="outline" aria-expanded={expandedOperationId === operation.id} onClick={() => setExpandedOperationId(expandedOperationId === operation.id ? null : operation.id)}><Eye className="h-4 w-4" /></IconButton><IconButton label={`Download results for ${operation.filename} uploaded ${uploadedAt}, operation ${operation.id}`} type="button" variant="outline" onClick={() => downloadResult(operation)}><Download className="h-4 w-4" /></IconButton></div></td>
                     </tr>
                     {expandedOperationId === operation.id ? <tr data-testid={`bulk-update-operation-results-${operation.id}`}><td colSpan={8} className="px-3 py-2"><ul className="space-y-1 text-sm">{operation.rows.map((row) => <li key={row.row_number}>Row {row.row_number}: {row.matter_code ?? "Restricted matter"} — {codeLabel(row.status)}{row.changed_fields.length ? ` (${row.changed_fields.join(", ")})` : ""}{row.errors.length ? ` — ${row.errors.join("; ")}` : ""}</li>)}</ul></td></tr> : null}

@@ -2187,7 +2187,7 @@ function ProceedingIntelligenceSection({
               data-testid="proceeding-signals-table"
             >
               <table className="w-full border-separate border-spacing-0 text-left text-sm @min-[760px]:min-w-[760px] @max-[760px]:stacked-table">
-                <thead className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                <thead className="text-xs text-[var(--color-mute)]">
                   <tr>
                     <th className="border-b border-[var(--color-line)] py-2 pr-3 font-medium">
                       Order
@@ -2196,7 +2196,7 @@ function ProceedingIntelligenceSection({
                       Direction
                     </th>
                     <th className="border-b border-[var(--color-line)] px-3 py-2 font-medium">
-                      Due / hearing
+                      Due / Hearing
                     </th>
                     <th className="border-b border-[var(--color-line)] px-3 py-2 font-medium">
                       Review
@@ -2295,7 +2295,7 @@ function ProceedingSignalRow({
           {signal.source_snippet}
         </p>
       </td>
-      <td data-label="Due / hearing" className="border-b border-[var(--color-line)] px-3 py-3 align-top text-sm text-[var(--color-ink-2)]">
+      <td data-label="Due / Hearing" className="border-b border-[var(--color-line)] px-3 py-3 align-top text-sm text-[var(--color-ink-2)]">
         {dueText ?? "Not dated"}
       </td>
       <td data-label="Review" className="border-b border-[var(--color-line)] px-3 py-3 align-top">

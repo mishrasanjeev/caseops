@@ -324,8 +324,8 @@ export function IpPortfolioRenewalTracker({ category, query = null, dateFilters 
                   <th scope="col" className="w-40 px-3 py-3">Application Date</th>
                   <th scope="col" className="w-40 px-3 py-3">Renewal Due Date</th>
                   <th scope="col" className="w-40 px-3 py-3">Reminder Start Date</th>
-                  <th scope="col" className="w-52 px-3 py-3">Next reminder</th>
-                  <th scope="col" className="w-64 px-3 py-3">Reminder status</th>
+                  <th scope="col" className="w-52 px-3 py-3">Next Reminder</th>
+                  <th scope="col" className="w-64 px-3 py-3">Reminder Status</th>
                   <th scope="col" className="w-16 px-3 py-3"><span className="sr-only">Actions</span></th>
                 </tr></thead>
                 <tbody className="divide-y divide-[var(--color-line)]">{rows.map((row) => <tr key={row.docket_id} className="align-top">
@@ -336,10 +336,10 @@ export function IpPortfolioRenewalTracker({ category, query = null, dateFilters 
                   <td data-label="Application Date" className="px-3 py-3"><PortfolioDateValue value={row.source_application_on} state={row.source_application_state} /></td>
                   <td data-label="Renewal Due Date" className="px-3 py-3"><PortfolioDateValue value={row.source_renewal_due_on} state={row.source_renewal_state} /></td>
                   <td data-label="Reminder Start Date" className="px-3 py-3"><PortfolioDateValue value={row.reminder_start_on} /></td>
-                  <td data-label="Next reminder" className="px-3 py-3"><Timestamp value={row.next_reminder_at} timezone={row.timezone} />
+                  <td data-label="Next Reminder" className="px-3 py-3"><Timestamp value={row.next_reminder_at} timezone={row.timezone} />
                     <p className="mt-1 break-words text-xs text-[var(--color-mute)]">{row.timezone} · {row.delivery_time} · {row.cadence_days === 1 ? "Daily" : `Every ${row.cadence_days} days`}</p>
                   </td>
-                  <td data-label="Reminder status" className="px-3 py-3"><ReminderState row={row} /></td>
+                  <td data-label="Reminder Status" className="px-3 py-3"><ReminderState row={row} /></td>
                   <td data-label="Actions" className="px-3 py-3"><PortfolioDateEditButton row={row} onEdit={onEdit} disabled={!row.docket_operational} /></td>
                 </tr>)}</tbody>
               </table>
