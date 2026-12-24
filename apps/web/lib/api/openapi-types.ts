@@ -3544,6 +3544,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/case-tracking/assisted-capture/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply confirmed official capture fields to a visible Matter or IP Docket. */
+        post: operations["post_case_tracking_assisted_capture_apply_api_case_tracking_assisted_capture_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/case-tracking/assisted-capture/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate, scan, and parse a human-captured official portal page or text. */
+        post: operations["post_case_tracking_assisted_capture_parse_api_case_tracking_assisted_capture_parse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/case-tracking/assisted-capture/portals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List fixed official CAPTCHA-gated portals for human-solved assisted capture. */
+        get: operations["get_case_tracking_assisted_capture_portals_api_case_tracking_assisted_capture_portals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/case-tracking/bookmarks": {
         parameters: {
             query?: never;
@@ -20617,6 +20668,232 @@ export interface components {
             /** Suggested Searches */
             suggested_searches: string[];
         };
+        /** AssistedCaptureApplyRequest */
+        AssistedCaptureApplyRequest: {
+            /** Application Number */
+            application_number?: string | null;
+            /**
+             * Apply Next Hearing
+             * @default true
+             */
+            apply_next_hearing: boolean;
+            /** Capture Sha256 */
+            capture_sha256: string;
+            /** Case Number */
+            case_number?: string | null;
+            /** Case Stage */
+            case_stage?: string | null;
+            /** Case Status */
+            case_status?: string | null;
+            /** Case Title */
+            case_title?: string | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Name */
+            court_name?: string | null;
+            /** Court Number */
+            court_number?: string | null;
+            /**
+             * Create Tracked Case Bookmark
+             * @default true
+             */
+            create_tracked_case_bookmark: boolean;
+            /** Filing Date */
+            filing_date?: string | null;
+            /** Ip Docket Id */
+            ip_docket_id?: string | null;
+            /** Ip Status */
+            ip_status?: string | null;
+            /** Ip Title */
+            ip_title?: string | null;
+            /** Judge Name */
+            judge_name?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Next Hearing On */
+            next_hearing_on?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Orders */
+            orders?: components["schemas"]["AssistedCaptureOrderRecord"][];
+            /**
+             * Portal Kind
+             * @enum {string}
+             */
+            portal_kind: "ecourts_district_portal" | "ecourts_high_court_portal" | "ipindia_patent_status" | "ipindia_design_status";
+        };
+        /** AssistedCaptureApplyResponse */
+        AssistedCaptureApplyResponse: {
+            /**
+             * Applied
+             * @default true
+             */
+            applied: boolean;
+            /**
+             * Applied At
+             * Format: date-time
+             */
+            applied_at: string;
+            /** Bookmark Id */
+            bookmark_id?: string | null;
+            /** Capture Sha256 */
+            capture_sha256: string;
+            /** Ip Docket Event Id */
+            ip_docket_event_id?: string | null;
+            /** Ip Docket Id */
+            ip_docket_id?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Next Hearing Outcome */
+            next_hearing_outcome?: string | null;
+            /** Official Url */
+            official_url: string;
+            /**
+             * Portal Kind
+             * @enum {string}
+             */
+            portal_kind: "ecourts_district_portal" | "ecourts_high_court_portal" | "ipindia_patent_status" | "ipindia_design_status";
+            /**
+             * Target Kind
+             * @enum {string}
+             */
+            target_kind: "matter" | "ip_docket";
+            /** Tracked Case Id */
+            tracked_case_id?: string | null;
+            /** Tracked Update Id */
+            tracked_update_id?: string | null;
+            /** Updated Fields */
+            updated_fields?: string[];
+        };
+        /** AssistedCaptureIpDocketCandidate */
+        AssistedCaptureIpDocketCandidate: {
+            /** Asset Family */
+            asset_family: string;
+            /** Docket Id */
+            docket_id: string;
+            /** Identifier Value */
+            identifier_value: string;
+            /** Match Reason */
+            match_reason: string;
+            /** Title */
+            title: string;
+        };
+        /** AssistedCaptureMatterCandidate */
+        AssistedCaptureMatterCandidate: {
+            /** Case Number */
+            case_number?: string | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Name */
+            court_name?: string | null;
+            /** Match Reason */
+            match_reason: string;
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id: string;
+            /** Title */
+            title: string;
+        };
+        /** AssistedCaptureOrderRecord */
+        AssistedCaptureOrderRecord: {
+            /** Order Date */
+            order_date?: string | null;
+            /** Order Number */
+            order_number?: string | null;
+            /** Summary */
+            summary: string;
+        };
+        /** AssistedCaptureParseResponse */
+        AssistedCaptureParseResponse: {
+            /** Attribution */
+            attribution: string;
+            /** Byte Size */
+            byte_size: number;
+            /** Candidate Ip Dockets */
+            candidate_ip_dockets?: components["schemas"]["AssistedCaptureIpDocketCandidate"][];
+            /** Candidate Matters */
+            candidate_matters?: components["schemas"]["AssistedCaptureMatterCandidate"][];
+            /** Capture Sha256 */
+            capture_sha256: string;
+            /**
+             * Domain Scope
+             * @enum {string}
+             */
+            domain_scope: "ecourts" | "ipindia";
+            /** Extracted Fields */
+            extracted_fields?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Input Kind
+             * @enum {string}
+             */
+            input_kind: "html" | "pdf" | "text";
+            /** Official Url */
+            official_url: string;
+            /** Orders */
+            orders?: components["schemas"]["AssistedCaptureOrderRecord"][];
+            /** Original Filename */
+            original_filename?: string | null;
+            /**
+             * Parse Status
+             * @enum {string}
+             */
+            parse_status: "parsed" | "needs_review" | "unreadable";
+            /**
+             * Parsed At
+             * Format: date-time
+             */
+            parsed_at: string;
+            /** Parser Version */
+            parser_version: string;
+            /**
+             * Portal Kind
+             * @enum {string}
+             */
+            portal_kind: "ecourts_district_portal" | "ecourts_high_court_portal" | "ipindia_patent_status" | "ipindia_design_status";
+            /** Review Items */
+            review_items?: components["schemas"]["AssistedCaptureReviewItem"][];
+        };
+        /** AssistedCapturePortalRecord */
+        AssistedCapturePortalRecord: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Domain Scope
+             * @enum {string}
+             */
+            domain_scope: "ecourts" | "ipindia";
+            /** Instructions */
+            instructions?: string[];
+            /** Official Url */
+            official_url: string;
+            /**
+             * Portal Kind
+             * @enum {string}
+             */
+            portal_kind: "ecourts_district_portal" | "ecourts_high_court_portal" | "ipindia_patent_status" | "ipindia_design_status";
+            /**
+             * Requires Captcha
+             * @default true
+             */
+            requires_captcha: boolean;
+            /** Supported Inputs */
+            supported_inputs?: string[];
+        };
+        /** AssistedCapturePortalsResponse */
+        AssistedCapturePortalsResponse: {
+            /** Portals */
+            portals?: components["schemas"]["AssistedCapturePortalRecord"][];
+        };
+        /** AssistedCaptureReviewItem */
+        AssistedCaptureReviewItem: {
+            /** Field */
+            field: string;
+            /** Reason */
+            reason: string;
+        };
         /** AttachmentRenditionsResponse */
         AttachmentRenditionsResponse: {
             /** Attachment Id */
@@ -22656,6 +22933,18 @@ export interface components {
              * @description CSV, JSON, or XLSX mapping file. Read in memory for validation only and not stored.
              */
             mapping_file: string;
+        };
+        /** Body_post_case_tracking_assisted_capture_parse_api_case_tracking_assisted_capture_parse_post */
+        Body_post_case_tracking_assisted_capture_parse_api_case_tracking_assisted_capture_parse_post: {
+            /** File */
+            file?: string | null;
+            /** Pasted Text */
+            pasted_text?: string | null;
+            /**
+             * Portal Kind
+             * @enum {string}
+             */
+            portal_kind: "ecourts_district_portal" | "ecourts_high_court_portal" | "ipindia_patent_status" | "ipindia_design_status";
         };
         /** Body_post_compose_email_attachment_api_matters__matter_id__communications_email_attachments_post */
         Body_post_compose_email_attachment_api_matters__matter_id__communications_email_attachments_post: {
@@ -73372,6 +73661,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_case_tracking_assisted_capture_apply_api_case_tracking_assisted_capture_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistedCaptureApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistedCaptureApplyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_case_tracking_assisted_capture_parse_api_case_tracking_assisted_capture_parse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_case_tracking_assisted_capture_parse_api_case_tracking_assisted_capture_parse_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistedCaptureParseResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_case_tracking_assisted_capture_portals_api_case_tracking_assisted_capture_portals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistedCapturePortalsResponse"];
                 };
             };
         };

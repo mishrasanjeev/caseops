@@ -21,6 +21,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { AssistedOfficialCaptureCard } from "@/components/case-tracking/AssistedOfficialCaptureCard";
 import { BulkOrderImportBar } from "@/components/case-tracking/BulkOrderImportBar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -679,6 +680,8 @@ export default function CaseTrackingPage() {
           </p>
         </section>
       ) : null}
+
+      <AssistedOfficialCaptureCard matterId={matterId} />
     </div>
   );
 }

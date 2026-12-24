@@ -2,11 +2,16 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import Response
 
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.schemas.case_tracking import (
+    AssistedCaptureApplyRequest,
+    AssistedCaptureApplyResponse,
+    AssistedCaptureParseResponse,
+    AssistedCapturePortalKind,
+    AssistedCapturePortalsResponse,
     BulkOrderImportJobRecord,
     BulkOrderImportPreviewResponse,
     BulkOrderImportStartRequest,
@@ -48,6 +53,12 @@ from caseops_api.services.case_tracking import (
     run_release_smoke,
     search_cases,
     update_bookmark,
+)
+from caseops_api.services.ecourts_assisted_capture import (
+    MAX_UPLOAD_BYTES,
+    apply_assisted_official_capture,
+    list_assisted_capture_portals,
+    parse_assisted_official_capture,
 )
 from caseops_api.services.production_safety import (
     list_support_matrix,
@@ -351,3 +362,63 @@ def post_case_tracking_bulk_order_import_retry(
         bookmark_id=bookmark_id,
         job_id=job_id,
     )
+
+
+@router.get(
+    "/assisted-capture/portals",
+    response_model=AssistedCapturePortalsResponse,
+    summary="List fixed official CAPTCHA-gated portals for human-solved assisted capture.",
+)
+def get_case_tracking_assisted_capture_portals(
+    context: CaseTrackingUser,
+) -> AssistedCapturePortalsResponse:
+    _ = context
+    return list_assisted_capture_portals()
+
+
+@router.post(
+    "/assisted-capture/parse",
+    response_model=AssistedCaptureParseResponse,
+    summary="Validate, scan, and parse a human-captured official portal page or text.",
+)
+def post_case_tracking_assisted_capture_parse(
+    context: CaseTrackingUser,
+    session: DbSession,
+    portal_kind: Annotated[AssistedCapturePortalKind, Form()],
+    pasted_text: Annotated[str | None, Form()] = None,
+    file: Annotated[UploadFile | None, File()] = None,
+) -> AssistedCaptureParseResponse:
+    file_bytes: bytes | None = None
+    filename: str | None = None
+    content_type: str | None = None
+    if file is not None:
+        file_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
+        filename = file.filename
+        content_type = file.content_type
+    return parse_assisted_official_capture(
+        session,
+        context=context,
+        portal_kind=portal_kind,
+        file_bytes=file_bytes,
+        filename=filename,
+        content_type=content_type,
+        pasted_text=pasted_text,
+    )
+
+
+@router.post(
+    "/assisted-capture/apply",
+    response_model=AssistedCaptureApplyResponse,
+    summary="Apply confirmed official capture fields to a visible Matter or IP Docket.",
+)
+def post_case_tracking_assisted_capture_apply(
+    payload: AssistedCaptureApplyRequest,
+    context: CaseTrackingUser,
+    session: DbSession,
+) -> AssistedCaptureApplyResponse:
+    return apply_assisted_official_capture(
+        session,
+        context=context,
+        payload=payload,
+    )
+
