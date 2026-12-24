@@ -17,6 +17,7 @@ import {
   type AssistedCaptureParseResponse,
   type AssistedCapturePortalKind,
 } from "@/lib/api/assisted-official-capture";
+import { codeLabel } from "@/lib/display-labels";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 const PORTAL_OPTIONS: Array<{
@@ -311,7 +312,7 @@ export function AssistedOfficialCaptureCard({
                 {Object.entries(parsed.extracted_fields).map(([key, val]) => (
                   <div key={key} className="rounded border border-[var(--color-line-2)] bg-white p-2">
                     <dt className="text-[10px] font-medium uppercase tracking-wide text-[var(--color-mute)]">
-                      {key.replaceAll("_", " ")}
+                      {codeLabel(key)}
                     </dt>
                     <dd className="mt-0.5 break-words font-medium text-[var(--color-ink)]">
                       {String(val)}
