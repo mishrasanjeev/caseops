@@ -54,7 +54,7 @@ test.describe("New cockpit — bootstrap + document upload", () => {
     // Land on the dashboard.
     await page.waitForURL("**/app");
     await expect(
-      page.getByRole("heading", { name: /Good to have you back/i }),
+      page.getByRole("heading", { level: 1, name: /^Today$/i }),
     ).toBeVisible();
 
     // Create a matter via the new cockpit so we have somewhere to upload.

@@ -83,7 +83,7 @@ test.describe("App spine", () => {
     // Dashboard.
     await page.waitForURL("**/app");
     await expect(
-      page.getByRole("heading", { name: /Good to have you back/i }),
+      page.getByRole("heading", { level: 1, name: /^Today$/i }),
     ).toBeVisible();
     // A workspace with no matter yet lands on the three first steps.
     const firstSteps = page.getByTestId("home-first-steps");
@@ -129,7 +129,7 @@ test.describe("App spine", () => {
     await page.goto("/app");
     await page.waitForURL("**/app");
     await expect(
-      page.getByRole("heading", { name: /Good to have you back/i }),
+      page.getByRole("heading", { level: 1, name: /^Today$/i }),
     ).toBeVisible();
     // Today is still reachable as a distinct surface via the Sidebar.
     await page.getByRole("link", { name: "Today", exact: true }).click();

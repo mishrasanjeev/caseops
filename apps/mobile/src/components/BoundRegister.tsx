@@ -936,6 +936,7 @@ export function HeroSpotlightCard({
 // Elevated KPI strip: single crisp white 14px card of tabular figures with hairline dividers.
 export function CounterStrip({
   items,
+  scrollable = false,
 }: {
   items: {
     key: string;
@@ -945,6 +946,7 @@ export function CounterStrip({
     onPress?: () => void;
     testID?: string;
   }[];
+  scrollable?: boolean;
 }) {
   const toneColor = (tone?: string) => {
     switch (tone) {
@@ -962,6 +964,90 @@ export function CounterStrip({
         return colors.ink;
     }
   };
+  const cells = items.map((item, idx) => {
+    const inner = (
+      <View
+        style={{
+          paddingVertical: 14,
+          paddingHorizontal: scrollable ? 14 : 8,
+          gap: 4,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.72}
+          style={{
+            fontFamily: fonts.sansBold,
+            fontSize: 19,
+            lineHeight: 23,
+            color: toneColor(item.tone),
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {String(item.value)}
+        </Text>
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={{
+            color: colors.muted,
+            fontFamily: fonts.sansMedium,
+            fontSize: 12,
+            lineHeight: 14,
+            textAlign: "center",
+          }}
+        >
+          {item.label}
+        </Text>
+      </View>
+    );
+    const cellStyle = {
+      ...(scrollable ? { minWidth: 96 } : { flex: 1, minWidth: 0 }),
+      borderLeftWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
+      borderLeftColor: colors.line,
+    };
+    return item.onPress ? (
+      <Pressable
+        key={item.key}
+        testID={item.testID}
+        accessibilityRole="button"
+        onPress={item.onPress}
+        style={({ pressed }) => [
+          cellStyle,
+          { backgroundColor: pressed ? colors.surfaceMuted : colors.surface },
+        ]}
+      >
+        {inner}
+      </Pressable>
+    ) : (
+      <View key={item.key} testID={item.testID} style={cellStyle}>
+        {inner}
+      </View>
+    );
+  });
+
+  if (scrollable) {
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{
+          backgroundColor: colors.surface,
+          borderWidth: 1,
+          borderColor: colors.line,
+          borderRadius: radii.xl,
+          ...cardShadow,
+        }}
+        contentContainerStyle={{ flexDirection: "row", flexGrow: 1 }}
+      >
+        {cells}
+      </ScrollView>
+    );
+  }
+
   return (
     <View
       style={{
@@ -974,71 +1060,7 @@ export function CounterStrip({
         ...cardShadow,
       }}
     >
-      {items.map((item, idx) => {
-        const inner = (
-          <View
-            style={{
-              paddingVertical: 14,
-              paddingHorizontal: 8,
-              gap: 4,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.72}
-              style={{
-                fontFamily: fonts.sansBold,
-                fontSize: 19,
-                lineHeight: 23,
-                color: toneColor(item.tone),
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {String(item.value)}
-            </Text>
-            <Text
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              style={{
-                color: colors.muted,
-                fontFamily: fonts.sansMedium,
-                fontSize: 12,
-                lineHeight: 14,
-                textAlign: "center",
-              }}
-            >
-              {item.label}
-            </Text>
-          </View>
-        );
-        const cellStyle = {
-          flex: 1,
-          minWidth: 0,
-          borderLeftWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
-          borderLeftColor: colors.line,
-        };
-        return item.onPress ? (
-          <Pressable
-            key={item.key}
-            testID={item.testID}
-            accessibilityRole="button"
-            onPress={item.onPress}
-            style={({ pressed }) => [
-              cellStyle,
-              { backgroundColor: pressed ? colors.surfaceMuted : colors.surface },
-            ]}
-          >
-            {inner}
-          </Pressable>
-        ) : (
-          <View key={item.key} testID={item.testID} style={cellStyle}>
-            {inner}
-          </View>
-        );
-      })}
+      {cells}
     </View>
   );
 }

@@ -19,6 +19,7 @@ import { colors, fonts, styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
 import type { MatterRef, Today, WorkItem } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
+import { SHARED_PAGE_NAMES } from "../../domain/shared-wording";
 import type { Resource } from "../useResource";
 
 import { TodayActiveAlertsBanner } from "./CourtIntelScreens";
@@ -26,16 +27,23 @@ import { WorkRow } from "./WorkRow";
 
 const streamLabels = {
   hearings_next_7d: "Upcoming hearings",
+  deadlines_next_7d: "Upcoming deadlines",
   tasks_due_or_overdue: "Due and overdue tasks",
   drafts_in_review: "Drafts in review",
-  deadlines_next_7d: "Upcoming deadlines",
 };
+
+const STREAM_DISPLAY_ORDER: (keyof typeof streamLabels)[] = [
+  "hearings_next_7d",
+  "deadlines_next_7d",
+  "tasks_due_or_overdue",
+  "drafts_in_review",
+];
 
 const streamIcons: Record<keyof typeof streamLabels, IconName> = {
   hearings_next_7d: "hammer-outline",
+  deadlines_next_7d: "alarm-outline",
   tasks_due_or_overdue: "checkbox-outline",
   drafts_in_review: "document-text-outline",
-  deadlines_next_7d: "alarm-outline",
 };
 
 export function TodayScreen({
@@ -85,8 +93,7 @@ export function TodayScreen({
     >
       <RegisterHeader
         testID="screen-today"
-        eyebrow="Morning Brief"
-        title="Today"
+        title={SHARED_PAGE_NAMES.today}
         subtitle="Visible work"
       />
 
@@ -112,7 +119,7 @@ export function TodayScreen({
           {openCauseList ? (
             <ActionChip
               testID="today-quick-cause-list"
-              label="Cause list"
+              label={SHARED_PAGE_NAMES.causeList}
               icon="list-outline"
               variant="secondary"
               onPress={openCauseList}
@@ -130,7 +137,7 @@ export function TodayScreen({
           {openRelatedMatters ? (
             <ActionChip
               testID="today-quick-related-matters"
-              label="Related Search"
+              label="Related search"
               icon="search-outline"
               variant="outline"
               onPress={openRelatedMatters}
@@ -139,7 +146,7 @@ export function TodayScreen({
           {openResearch ? (
             <ActionChip
               testID="today-quick-research"
-              label="Research"
+              label={SHARED_PAGE_NAMES.research}
               icon="library-outline"
               variant="outline"
               onPress={openResearch}
@@ -162,9 +169,9 @@ export function TodayScreen({
             value.streams.map((s) => [s.key, s]),
           ) as Record<keyof typeof streamLabels, (typeof value.streams)[number]>;
           const hearings = byKey.hearings_next_7d;
+          const deadlines = byKey.deadlines_next_7d;
           const tasks = byKey.tasks_due_or_overdue;
           const drafts = byKey.drafts_in_review;
-          const deadlines = byKey.deadlines_next_7d;
           const nextHearing = hearings?.items[0] ?? null;
 
           const countDisplay = (stream: (typeof value.streams)[number] | undefined) => {
@@ -174,6 +181,10 @@ export function TodayScreen({
               : stream.items.length;
           };
 
+          const orderedStreams = STREAM_DISPLAY_ORDER.map((key) => byKey[key]).filter(
+            (stream): stream is (typeof value.streams)[number] => Boolean(stream),
+          );
+
           return (
             <>
               <Text style={styles.mono}>{displayDay(value.today)}</Text>
@@ -181,7 +192,7 @@ export function TodayScreen({
               {nextHearing ? (
                 <HeroSpotlightCard
                   testID="today-next-hearing-hero"
-                  eyebrow="Next Upcoming Hearing"
+                  eyebrow="Next upcoming hearing"
                   title={nextHearing.matter.title}
                   subtitle={nextHearing.title}
                   meta={[
@@ -197,17 +208,25 @@ export function TodayScreen({
               ) : null}
 
               <CounterStrip
+                scrollable
                 items={[
                   {
                     key: "hearings",
-                    label: "Hearings",
+                    label: SHARED_PAGE_NAMES.hearings,
                     value: countDisplay(hearings),
                     tone: "accent",
                     onPress: openCalendar,
                   },
                   {
+                    key: "deadlines",
+                    label: "Deadlines",
+                    value: countDisplay(deadlines),
+                    tone: "danger",
+                    onPress: openCalendar,
+                  },
+                  {
                     key: "tasks",
-                    label: "Tasks",
+                    label: SHARED_PAGE_NAMES.tasks,
                     value: countDisplay(tasks),
                     tone: "info",
                     onPress: openWorkTab,
@@ -218,17 +237,10 @@ export function TodayScreen({
                     value: countDisplay(drafts),
                     onPress: openWorkTab,
                   },
-                  {
-                    key: "deadlines",
-                    label: "Deadlines",
-                    value: countDisplay(deadlines),
-                    tone: "danger",
-                    onPress: openCalendar,
-                  },
                 ]}
               />
 
-              {value.streams.map((stream) => (
+              {orderedStreams.map((stream) => (
                 <View key={stream.key} style={{ gap: 8 }}>
                   <SectionRule
                     title={streamLabels[stream.key]}

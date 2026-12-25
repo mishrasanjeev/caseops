@@ -256,8 +256,13 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   CaseOps is a workspace for running a legal practice end to end — matters,
                   documents, notices, drafting, hearings, contracts, outside counsel,
                   billing, and the audit trail that ties them together. After sign in,
-                  use the left navigation to open the Home dashboard, Today queue, matters,
-                  import activity, research, or the workspace administration surfaces your role permits.
+                  use the flat left navigation (<strong>Today</strong>,{" "}
+                  <strong>Matters</strong>, <strong>Calendar</strong>,{" "}
+                  <strong>Notices</strong>, <strong>Research</strong>,{" "}
+                  <strong>Documents</strong>, and <strong>Clients</strong>, plus{" "}
+                  <strong>IP</strong> when enabled and <strong>Settings</strong>), the
+                  top-bar search and <strong>Ask</strong> button, or the user menu for
+                  Notifications, User guide, and Sign out.
                 </p>
                 <Steps
                   items={[
@@ -348,10 +353,12 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
 
               <Section id="daily-operations" title="3 · Today, calendar and portfolio">
                 <p>
-                  Start routine work at <a className="underline" href="/app/today">Today</a>.
-                  It brings together hearings and deadlines in the next seven days, overdue
-                  or due-soon tasks, drafts pending review, and overdue invoices across the
-                  matters you can see.
+                  Start routine work at <a className="underline" href="/app/today">Today</a>{" "}
+                  (also the workspace landing page at <code>/app</code>). It brings
+                  together a jump strip of priority counts, hearings and deadlines in the
+                  next seven days, overdue or due-soon tasks, drafts pending review,
+                  overdue invoices, recently opened matters, and a dismissible setup
+                  checklist across the matters you can see.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>
@@ -658,16 +665,15 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                 </h3>
                 <p>
                   Opening any matter puts you in the cockpit. The top bar shows parties,
-                  forum and next hearing. Six tabs are always in view:{" "}
+                  forum and next hearing. Seven flat tabs are always in view:{" "}
                   <strong>Overview</strong>, <strong>Hearings</strong>,{" "}
-                  <strong>Documents</strong>, <strong>Drafts</strong>,{" "}
-                  <strong>Tasks &amp; Deadlines</strong> and <strong>Billing</strong>.{" "}
-                  <strong>More</strong> opens the rest: <strong>Notices</strong> and{" "}
-                  <strong>Communications</strong>; <strong>AI Recommendations</strong>,{" "}
-                  <strong>Strategy Plan</strong>, <strong>Predictive Intelligence</strong>,{" "}
-                  <strong>Intelligence Review</strong> and <strong>Knowledge Graph</strong>;{" "}
-                  <strong>Timeline</strong>, <strong>Statutes</strong>,{" "}
-                  <strong>Research</strong> and <strong>Matter Audit</strong>.
+                  <strong>Documents</strong> (Files and Drafts),{" "}
+                  <strong>Tasks</strong>, <strong>Billing</strong>,{" "}
+                  <strong>Insights</strong> (AI recommendations, Strategy plan,
+                  Predictive intelligence, Intelligence review, and Knowledge graph), and{" "}
+                  <strong>Activity</strong> (Timeline, Notices, Communications, Outside
+                  counsel, and Matter audit). <strong>Research</strong> and{" "}
+                  <strong>Statutes</strong> open directly from the Overview actions bar.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>
@@ -1519,17 +1525,21 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
 
               <Section id="drafting" title="10 · Drafting with citations">
                 <p>
-                  The Drafting Studio prepares a first draft from available matter
-                  context and retrieved sources. Proposed citations and factual
-                  statements can be wrong or incomplete. Open the cited authorities,
-                  compare them with the draft and verify the facts before use.
+                  Open <strong>Documents → Drafting</strong> (or a matter&apos;s{" "}
+                  <strong>Documents → Drafts</strong> tab) to see drafts awaiting review
+                  and recent drafts first, or click <strong>New draft</strong> to pick a
+                  matter and template. The Drafting Studio prepares a first draft from
+                  available matter context and retrieved sources. Proposed citations and
+                  factual statements can be wrong or incomplete. Open the cited
+                  authorities, compare them with the draft and verify the facts before
+                  use.
                 </p>
                 <Steps
                   items={[
                     <>
-                      In a matter, open <strong>Drafts → New draft</strong> and pick a
-                      template (bail application, §34 petition, reply to summons,
-                      quashing, etc.).
+                      Click <strong>New draft</strong> from <strong>Documents → Drafting</strong>{" "}
+                      (choose the matter, then pick a template or start from scratch) or
+                      open <strong>Documents → Drafts → New draft</strong> inside a matter.
                     </>,
                     <>
                       Add a <strong>focus note</strong> — one or two lines of what this
@@ -1968,15 +1978,20 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
               <Section id="research" title="18 · Research and authorities">
                 <p>
                   Open <code>/app/research</code> from the left navigation to run
-                  open-ended queries without tying the query to a specific draft. Choose
-                  the CaseOps corpus or, where your workspace has completed every provider
-                  gate, the licensed Indian Kanoon API.
+                  open-ended queries without tying the query to a specific draft. Use the
+                  single search bar with the <strong>Authorities</strong> /{" "}
+                  <strong>Answer</strong> switch, and refine results with the filters
+                  panel beside the list (or below results on a phone). Choose the CaseOps
+                  corpus or, where your workspace has completed every provider gate, the
+                  licensed Indian Kanoon API.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>
-                    <strong>Query.</strong> Natural language works best — phrase the
-                    issue, not a keyword. Example: <em>triple test for anticipatory bail
-                    under BNSS s.482</em>.
+                    <strong>Query.</strong> Type natural language, a citation (such as{" "}
+                    <em>AIR 1973 SC 1461</em> or <em>(1973) 4 SCC 225</em>), party names (
+                    <em>X v. Y</em>), or a statutory section (<em>Section 138 NI Act</em>).
+                    Research automatically picks citation, party, or statute mode when a
+                    query matches and lets you switch back to keyword search in one click.
                   </li>
                   <li>
                     <strong>Results.</strong> Authority cards show the available title,

@@ -58,7 +58,7 @@ async function signIn(page: Page, tenant: Pick<Tenant, "slug" | "email" | "passw
   await page.locator("#password").fill(tenant.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(/\/app(?:[/?]|$)/);
-  await expect(page.getByRole("heading", { name: /Good to have you back/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Today$/ })).toBeVisible();
 }
 
 async function newMatter(page: Page, tenant: Tenant, title: string): Promise<{ id: string; code: string }> {
@@ -166,15 +166,20 @@ test("[local-only] the landing page leads with the work waiting and the user men
   await newMatter(page, tenant, "Landing page matter");
   await page.setViewportSize({ width: 1366, height: 800 });
   await signIn(page, tenant);
-  expect(new URL(page.url()).pathname, "Home stays the landing page").toBe("/app");
+  expect(new URL(page.url()).pathname, "Home stays at /app without redirecting").toBe("/app");
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
   const needsYou = page.getByRole("region", { name: "Needs you" });
   await expect(needsYou.getByRole("link")).toHaveCount(4);
   await expect(needsYou.getByTestId("home-tile-tasks")).toContainText("Nothing due");
-  await expect(needsYou.getByTestId("home-tile-hearings")).toHaveAttribute("href", "/app/hearings");
+  await expect(needsYou.getByTestId("home-tile-hearings")).toHaveAttribute("href", "#today-hearings");
   await expect(page.getByText(/Authorities indexed/i)).toHaveCount(0);
+  await expect(page.getByTestId("today-finish-setup")).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss Finish setup" }).click();
+  await expect(page.getByTestId("today-finish-setup")).toHaveCount(0);
   await needsYou.getByTestId("home-tile-tasks").click();
-  await expect(page).toHaveURL(/\/app\/today$/);
+  await expect(page).toHaveURL(/\/app#today-tasks$/);
+  await page.goto("/app/today");
   await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
   // R5: Ask sits in the topbar beside search, and User guide lives solely in the avatar menu.

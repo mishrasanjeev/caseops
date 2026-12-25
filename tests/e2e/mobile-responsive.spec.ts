@@ -179,7 +179,9 @@ test.describe("Mobile / responsive proofs [mobile]", () => {
         destinationHeading,
         `${destination.label} should render a visible page heading`,
       ).toBeVisible();
-      if (expectedPath !== previousPath && previousHeading) {
+      const sameMergedToday =
+        previousPath === "/app" && expectedPath === "/app/today";
+      if (expectedPath !== previousPath && previousHeading && !sameMergedToday) {
         await expect
           .poll(
             async () => ((await destinationHeading.textContent()) ?? "").trim(),

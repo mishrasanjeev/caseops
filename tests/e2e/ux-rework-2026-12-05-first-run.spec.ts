@@ -68,7 +68,7 @@ async function signIn(page: Page, tenant: Tenant): Promise<void> {
   await page.locator("#password").fill(tenant.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(/\/app(?:[/?]|$)/);
-  await expect(page.getByRole("heading", { name: /Good to have you back/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Today$/ })).toBeVisible();
 }
 
 async function newMatter(page: Page, tenant: Tenant, title: string): Promise<string> {
@@ -225,7 +225,7 @@ test("[local-only] sign-in asks for the work email first and for a workspace add
   await address.fill(tenant.slug);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(/\/app(?:[/?]|$)/);
-  await expect(page.getByRole("heading", { name: /Good to have you back/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Today$/ })).toBeVisible();
 
   // The same words on the two other forms that ask for it, with the email first.
   await page.goto("/account/forgot-password");
