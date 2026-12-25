@@ -37,6 +37,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Label } from "@/components/ui/Label";
+import { NoticesViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -844,6 +845,7 @@ export default function MailboxPage() {
           </div>
         }
       />
+      <NoticesViews current="mailbox" />
 
       {needsReconnect ? (
         <p role="status" className="text-sm text-[var(--color-warning-800)]">

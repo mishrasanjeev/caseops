@@ -191,28 +191,20 @@ async function causeListActionNotesSidebarImportsAndWorkflows({ page, request })
     expect(scrollerStyle.overflowY).toBe("auto");
     expect(scrollerStyle.className).toContain("scrollbar-none");
 
-    const moreToggle = sidebar.getByTestId("sidebar-group-more");
-    await expect(moreToggle).toBeVisible();
-    if ((await moreToggle.getAttribute("aria-expanded")) !== "true") {
-      await moreToggle.click();
-    }
-    await expect(moreToggle).toHaveAttribute("aria-expanded", "true");
-
-    const aiCluster = sidebar.getByTestId("sidebar-more-cluster-ai-workflows");
-    const courtCluster = sidebar.getByTestId("sidebar-more-cluster-court-reference");
-    await expect(aiCluster).toBeVisible();
-    await expect(courtCluster).toBeVisible();
-    await expect(aiCluster).toHaveAttribute("aria-expanded", "false");
-
-    await aiCluster.click();
-    await expect(aiCluster).toHaveAttribute("aria-expanded", "true");
-    await expect(sidebar.getByRole("link", { name: "Ask Workspace", exact: true })).toBeVisible();
-
-    // Opening a second cluster collapses the first (single-open accordion keeps sidebar compact).
-    await courtCluster.click();
-    await expect(courtCluster).toHaveAttribute("aria-expanded", "true");
-    await expect(aiCluster).toHaveAttribute("aria-expanded", "false");
-    await expect(sidebar.getByRole("link", { name: "Cause list", exact: true })).toBeVisible();
+    // R5: flat sidebar without nested accordions; Ask sits in the topbar,
+    // and Cause list is reached via Calendar -> Schedule views.
+    await expect(sidebar.locator('[data-testid^="sidebar-group-"]')).toHaveCount(0);
+    await expect(sidebar.locator('[data-testid^="sidebar-more-cluster-"]')).toHaveCount(0);
+    await expect(sidebar.getByTestId("sidebar-primary").getByRole("link")).toHaveText([
+      "Today",
+      "Matters",
+      "Calendar",
+      "Notices",
+      "Research",
+      "Documents",
+      "Clients",
+    ]);
+    await expect(page.getByTestId("topbar-ask-link")).toBeVisible();
 
     // -------------------------------------------------------------------------
     // BUG-01, BUG-02, ENH-004: Cause List Action header, dedicated Notes column, Official Sync

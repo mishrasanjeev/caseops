@@ -68,16 +68,18 @@ describe("Topbar", () => {
     signOutMock.mockReset();
     toastErrorMock.mockReset();
     toastSuccessMock.mockReset();
-    capabilities.current = ["workspace:admin"];
+    capabilities.current = ["workspace:admin", "ai:generate"];
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
-  it("offers notifications, account security and admin under the user's name without duplicating User guide", async () => {
+  it("offers Ask in the topbar and Notifications, Account security, User guide, Settings and Admin in the avatar menu", async () => {
     const user = userEvent.setup();
     render(<Topbar />);
 
     // NotificationBell mounts in the topbar right cluster without requiring QueryClientProvider.
     expect(screen.getByTestId("notification-bell-trigger")).toBeInTheDocument();
+    expect(screen.getByTestId("topbar-ask-link")).toHaveAttribute("href", "/app/assistant");
+    expect(screen.getByRole("link", { name: "Ask" })).toHaveAttribute("href", "/app/assistant");
 
     await user.click(screen.getByRole("button", { name: "Open user menu" }));
 
@@ -93,27 +95,30 @@ describe("Topbar", () => {
       "href",
       "/app/account/security",
     );
-    // BUG-06 (24 Dec 2026): User guide lives solely in the main sidebar, never duplicated in the profile dropdown.
-    expect(screen.queryByRole("menuitem", { name: "User guide" })).toBeNull();
-    expect(screen.queryByTestId("user-menu-guide")).toBeNull();
+    expect(screen.getByTestId("user-menu-guide")).toHaveAttribute("href", "/app/guide");
+    expect(screen.getByTestId("user-menu-settings")).toHaveAttribute("href", "/app/settings");
     expect(screen.getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/app/admin");
-    // One action that changes anything; the rest are plain links.
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Notifications",
       "Account security",
+      "User guide",
+      "Settings",
       "Admin",
       "Sign out",
     ]);
   });
 
-  it("does not offer the admin shortcut to a person who cannot open Admin", async () => {
+  it("hides Ask and Admin when capabilities do not grant them", async () => {
     capabilities.current = [];
     const user = userEvent.setup();
     render(<Topbar />);
+
+    expect(screen.queryByTestId("topbar-ask-link")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open user menu" }));
 
     expect(await screen.findByRole("menuitem", { name: "Account security" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "User guide" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "User guide" })).toHaveAttribute("href", "/app/guide");
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveAttribute("href", "/app/settings");
     expect(screen.queryByRole("menuitem", { name: "Admin" })).toBeNull();
     expect(screen.queryByTestId("user-menu-admin")).toBeNull();
   });

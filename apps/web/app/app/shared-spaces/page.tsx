@@ -34,6 +34,7 @@ import { DateInput } from "@/components/ui/DateInput";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { DocumentsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
@@ -414,6 +415,7 @@ export default function SharedClientSpacesPage() {
           </Button>
         }
       />
+      <DocumentsViews current="shared-spaces" />
 
       {copiedLink ? (
         <div

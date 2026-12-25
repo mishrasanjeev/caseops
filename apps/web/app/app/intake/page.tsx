@@ -37,6 +37,7 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
+import { MattersViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import {
@@ -141,6 +142,7 @@ export default function IntakePage() {
         description="Inbound requests from business units. Triage, assign, and promote to a matter when scope is clear."
         actions={canSubmit ? <NewIntakeDialog /> : null}
       />
+      <MattersViews current="intake" />
 
       {!canSubmit ? (
         <EmptyState

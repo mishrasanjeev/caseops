@@ -63,8 +63,9 @@ async function bug001JudgeAliasesRemainsDiscoverable({
 }) {
   await signIn(page);
 
-  // Admin pages sit in the sidebar's Admin group, which starts closed.
-  await expect(await openSidebarGroup(page, "admin")).toHaveText("Admin");
+  // R5: Admin pages sit inside the Settings hub (reached from the flat sidebar).
+  await page.getByRole("complementary", { name: "Primary navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/settings$/);
   await expect(
     page.getByRole("link", { name: "Judge aliases", exact: true }),
   ).toBeVisible();
@@ -76,9 +77,10 @@ async function bug001JudgeAliasesRemainsDiscoverable({
   await page.goto("/app");
   await page.getByTestId("mobile-nav-trigger").click();
   const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
-  await expect(await openSidebarGroup(drawer, "admin")).toHaveText("Admin");
+  await drawer.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/settings$/);
   await expect(
-    drawer.getByRole("link", { name: "Judge aliases", exact: true }),
+    page.getByRole("link", { name: "Judge aliases", exact: true }),
   ).toBeVisible();
 }
 

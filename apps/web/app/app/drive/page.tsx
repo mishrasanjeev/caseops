@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Label } from "@/components/ui/Label";
+import { DocumentsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -563,6 +564,7 @@ export default function DrivePage() {
           </div>
         }
       />
+      <DocumentsViews current="drive" />
 
       {needsReconnect ? (
         <p role="status" className="text-sm text-[var(--color-warning-800)]">

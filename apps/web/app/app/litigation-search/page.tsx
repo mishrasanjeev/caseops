@@ -21,6 +21,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { ResearchViews } from "@/components/app/HubViews";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -348,6 +349,7 @@ function CompanyLitigationSearchContent() {
 
   return (
     <div className="flex flex-col gap-5" data-testid="company-litigation-search-page">
+      <ResearchViews current="litigation-search" />
       <PageHeader
         title="Litigant lookup"
         description="Find all cases filed against or by any company across live eCourts, 833K+ Indian judgments, direct official cause-lists, and your workspace."

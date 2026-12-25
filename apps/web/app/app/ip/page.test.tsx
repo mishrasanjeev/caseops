@@ -2019,7 +2019,7 @@ describe("IpDocketPage", () => {
     expect(enableIpWorkspaceMock).not.toHaveBeenCalled();
     const blockedCard = await screen.findByTestId("ip-workspace-configuration");
     await userEvent.click(within(blockedCard).getByRole("button", { name: "Enable manual workspace" }));
-    await screen.findByRole("heading", { name: "IP docket" });
+    await screen.findByRole("heading", { level: 1, name: "IP" });
     expect(enableIpWorkspaceMock).toHaveBeenCalledExactlyOnceWith({ version: 5, enabledAutomations: [] });
     const restored = await screen.findByRole("region", { name: "Workspace configuration" });
     expect(within(restored).getByLabelText("Renewal reminder cadence (days)")).toHaveValue(2);
@@ -2033,7 +2033,7 @@ describe("IpDocketPage", () => {
     fetchIpWorkspaceReadinessMock.mockResolvedValue({ ...setupReadiness(renewalConfiguration({ workspace_enabled: true })),
       workspace_available: true, manual_docketing_available: true });
     render(withClient(<IpDocketPage />));
-    await screen.findByRole("heading", { name: "IP docket" });
+    await screen.findByRole("heading", { level: 1, name: "IP" });
     expect(screen.queryByRole("button", { name: "Workspace configuration" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Workspace configuration" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("ip-workspace-configuration")).not.toBeInTheDocument();

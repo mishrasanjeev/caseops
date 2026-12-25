@@ -23,7 +23,7 @@ describe("IpSectionLayout", () => {
     pathname.current = "/app/ip";
   });
 
-  it("renders all 8 IP workspace section links when ip:read is granted", () => {
+  it("renders all 7 IP workspace section links when ip:read is granted", () => {
     render(
       <IpSectionLayout>
         <div data-testid="ip-child">Child view</div>
@@ -38,12 +38,11 @@ describe("IpSectionLayout", () => {
       link.getAttribute("href"),
     ])).toEqual([
       ["Overview", "/app/ip"],
-      ["Portfolio", "/app/ip/portfolio"],
-      ["Deadline control", "/app/ip/docket"],
+      ["Trademarks", "/app/ip/portfolio"],
       ["Patents", "/app/ip/patents"],
+      ["Deadlines", "/app/ip/docket"],
       ["Renewals", "/app/ip/renewals"],
-      ["Journal watch", "/app/ip/watch"],
-      ["Registry", "/app/ip/registry"],
+      ["Watch", "/app/ip/watch"],
       ["Reports", "/app/ip/reports"],
     ]);
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute(
@@ -68,7 +67,7 @@ describe("IpSectionLayout", () => {
         <div />
       </IpSectionLayout>,
     );
-    expect(screen.getByRole("link", { name: /Portfolio/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /Trademarks/ })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
   });
 

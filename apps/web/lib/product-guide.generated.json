@@ -1,14 +1,15 @@
 {
   "schema_version": 1,
   "corpus_id": "caseops-product-guide",
-  "content_version": "2026.12.05.1",
+  "content_version": "2026.12.24.1",
   "display_version": "v7",
   "language": "en-IN",
   "canonical_path": "/guide",
-  "updated_on": "2026-12-05",
+  "updated_on": "2026-12-24",
   "navigation_groups": {
-    "primary": "Daily Work",
-    "ip": "Intellectual Property",
+    "primary": "Daily work",
+    "ip": "IP",
+    "settings": "Settings",
     "more": "More",
     "admin": "Admin"
   },
@@ -507,19 +508,6 @@
   ],
   "commands": [
     {
-      "id": "home",
-      "label": "Home",
-      "href": "/app",
-      "icon": "LayoutDashboard",
-      "group": "primary",
-      "summary": "Open the workspace dashboard.",
-      "keywords": [
-        "dashboard",
-        "workspace home"
-      ],
-      "required_capabilities": []
-    },
-    {
       "id": "today",
       "label": "Today",
       "href": "/app/today",
@@ -543,7 +531,9 @@
       "keywords": [
         "cases",
         "case files",
-        "legal matters"
+        "legal matters",
+        "portfolio",
+        "imports"
       ],
       "required_capabilities": []
     },
@@ -557,7 +547,9 @@
       "keywords": [
         "schedule",
         "court calendar",
-        "due dates"
+        "due dates",
+        "hearings",
+        "cause list"
       ],
       "required_capabilities": []
     },
@@ -571,7 +563,8 @@
       "keywords": [
         "legal notice",
         "reply deadline",
-        "response"
+        "response",
+        "mailbox"
       ],
       "required_capabilities": []
     },
@@ -586,21 +579,31 @@
         "case law",
         "judgment search",
         "Indian Kanoon",
-        "citation"
+        "citation",
+        "statutes",
+        "courts",
+        "litigation analytics"
       ],
       "required_capabilities": []
     },
     {
-      "id": "drafting",
-      "label": "Drafting",
-      "href": "/app/drafting",
-      "icon": "FileSignature",
+      "id": "documents",
+      "label": "Documents",
+      "href": "/app/documents",
+      "icon": "FolderOpen",
       "group": "primary",
-      "summary": "Open legal drafting and review workflows.",
+      "summary": "Open drafts, contracts, vaults, clause library, connected drive and shared spaces.",
       "keywords": [
-        "draft pleading",
-        "generate draft",
-        "citation"
+        "documents",
+        "drafts",
+        "drafting",
+        "contracts",
+        "vaults",
+        "clause library",
+        "clauses",
+        "drive",
+        "shared spaces",
+        "files"
       ],
       "required_capabilities": []
     },
@@ -614,7 +617,8 @@
       "keywords": [
         "client list",
         "company",
-        "contact"
+        "contact",
+        "outside counsel"
       ],
       "required_capabilities": [
         "clients:view"
@@ -622,7 +626,7 @@
     },
     {
       "id": "ip-docket",
-      "label": "IP docket",
+      "label": "IP",
       "href": "/app/ip",
       "icon": "BookOpenCheck",
       "group": "ip",
@@ -630,18 +634,65 @@
       "keywords": [
         "ip",
         "trademark docket",
-        "intellectual property"
+        "intellectual property",
+        "ip docket"
       ],
       "required_capabilities": [
         "ip:read"
       ]
     },
     {
+      "id": "settings",
+      "label": "Settings",
+      "href": "/app/settings",
+      "icon": "Settings",
+      "group": "settings",
+      "summary": "Manage your notifications, security, workflows and workspace settings.",
+      "keywords": [
+        "settings",
+        "preferences",
+        "workflows",
+        "notifications",
+        "security"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "home",
+      "label": "Home",
+      "href": "/app",
+      "icon": "LayoutDashboard",
+      "group": "more",
+      "summary": "Open the workspace dashboard.",
+      "keywords": [
+        "dashboard",
+        "workspace home",
+        "landing"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "drafting",
+      "label": "Drafting",
+      "href": "/app/drafting",
+      "icon": "FileSignature",
+      "group": "more",
+      "summary": "Open legal drafting and review workflows.",
+      "keywords": [
+        "draft pleading",
+        "generate draft",
+        "citation",
+        "documents",
+        "drafts"
+      ],
+      "required_capabilities": []
+    },
+    {
       "id": "patent-intake",
       "label": "Patent intake",
       "href": "/app/ip/patents",
       "icon": "BookOpenCheck",
-      "group": "ip",
+      "group": "more",
       "summary": "Open restricted patent families, applications, party evidence and priority records.",
       "keywords": [
         "patent family",
@@ -658,7 +709,7 @@
       "label": "Trademark portfolio",
       "href": "/app/ip/portfolio",
       "icon": "PanelsTopLeft",
-      "group": "ip",
+      "group": "more",
       "summary": "Browse trademark applications, registrations, and proceedings.",
       "keywords": [
         "trade mark",
@@ -674,7 +725,7 @@
       "label": "Deadline control",
       "href": "/app/ip/docket",
       "icon": "CalendarClock",
-      "group": "ip",
+      "group": "more",
       "summary": "Review IP deadlines, responsibility, acknowledgement, and escalation.",
       "keywords": [
         "docket deadline",
@@ -690,7 +741,7 @@
       "label": "Trademark renewals",
       "href": "/app/ip/renewals",
       "icon": "Repeat2",
-      "group": "ip",
+      "group": "more",
       "summary": "Review trademark renewal eligibility, evidence, instructions, and status.",
       "keywords": [
         "renewal",
@@ -706,7 +757,7 @@
       "label": "Madrid portfolio",
       "href": "/app/ip/madrid",
       "icon": "Globe2",
-      "group": "ip",
+      "group": "more",
       "summary": "Review Madrid Protocol designations, events, deadlines, and sources.",
       "keywords": [
         "madrid",
@@ -722,7 +773,7 @@
       "label": "Post-registration",
       "href": "/app/ip/recordals",
       "icon": "FileClock",
-      "group": "ip",
+      "group": "more",
       "summary": "Manage recordals and post-registration changes.",
       "keywords": [
         "recordal",
@@ -739,7 +790,7 @@
       "label": "Foreign associates",
       "href": "/app/ip/foreign-associates",
       "icon": "Contact",
-      "group": "ip",
+      "group": "more",
       "summary": "Manage foreign-associate instructions, acknowledgements, and costs.",
       "keywords": [
         "foreign counsel",
@@ -755,7 +806,7 @@
       "label": "Registry reconciliation",
       "href": "/app/ip/registry",
       "icon": "Database",
-      "group": "ip",
+      "group": "more",
       "summary": "Compare registry evidence with canonical IP records.",
       "keywords": [
         "registry sync",
@@ -771,7 +822,7 @@
       "label": "Journal watch",
       "href": "/app/ip/watch",
       "icon": "Radar",
-      "group": "ip",
+      "group": "more",
       "summary": "Review trademark-journal watch candidates and decisions.",
       "keywords": [
         "journal",
@@ -788,7 +839,7 @@
       "label": "IP reports",
       "href": "/app/ip/reports",
       "icon": "FileChartColumn",
-      "group": "ip",
+      "group": "more",
       "summary": "Build governed IP portfolio and operations reports.",
       "keywords": [
         "ip report",
@@ -804,7 +855,7 @@
       "label": "IP client portal",
       "href": "/app/ip/client-portal",
       "icon": "UserRoundCheck",
-      "group": "ip",
+      "group": "more",
       "summary": "Manage client-portal grants for IP records.",
       "keywords": [
         "client access",
@@ -890,7 +941,7 @@
     },
     {
       "id": "firm-knowledge",
-      "label": "Knowledge & Clauses",
+      "label": "Knowledge & clauses",
       "href": "/app/knowledge",
       "icon": "LibraryBig",
       "group": "more",
@@ -899,7 +950,8 @@
         "clause bank",
         "precedents",
         "market standards",
-        "ooxml redline"
+        "ooxml redline",
+        "clause library"
       ],
       "required_capabilities": []
     },
@@ -934,7 +986,7 @@
     },
     {
       "id": "outside-counsel",
-      "label": "Outside Counsel",
+      "label": "Outside counsel",
       "href": "/app/outside-counsel",
       "icon": "Users",
       "group": "more",
@@ -942,7 +994,8 @@
       "keywords": [
         "external counsel",
         "law firm panel",
-        "legal spend"
+        "legal spend",
+        "panel counsel"
       ],
       "required_capabilities": []
     },
@@ -990,7 +1043,7 @@
     },
     {
       "id": "workspace-assistant",
-      "label": "Ask Workspace",
+      "label": "Ask",
       "href": "/app/assistant",
       "icon": "Sparkles",
       "group": "more",
@@ -1002,7 +1055,8 @@
         "record question",
         "preview action",
         "confirm task",
-        "confirm draft"
+        "confirm draft",
+        "workspace assistant"
       ],
       "required_capabilities": [
         "ai:generate"

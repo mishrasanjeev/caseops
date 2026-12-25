@@ -90,15 +90,15 @@ const PINNED_QUICK_ITEMS: {
 
 const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
   {
-    title: "Court and practice",
-    icon: "briefcase-outline",
+    title: "Notices",
+    icon: "mail-unread-outline",
     items: [
       {
-        key: "cause-list",
-        title: "Cause list",
-        subtitle: "Your hearings by date",
-        icon: "list-outline",
-        accent: colors.brand,
+        key: "notices",
+        title: "Notices",
+        subtitle: "Received and sent notices, reply dates",
+        icon: "mail-unread-outline",
+        accent: colors.warning,
       },
       {
         key: "active-alerts",
@@ -108,59 +108,16 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         accent: colors.warning,
       },
       {
-        key: "court-cards",
-        title: "Court reports",
-        subtitle: "Courts you follow and portfolio reports",
-        icon: "stats-chart-outline",
-        accent: colors.brand,
-      },
-      {
-        key: "related-matters",
-        title: "Find related cases",
-        subtitle: "Search court records and import a case",
-        icon: "search-outline",
-        accent: colors.info,
-      },
-      {
-        key: "case-tracking",
-        title: "Case tracking",
-        subtitle: "Track cases by CNR and import orders",
-        icon: "pulse-outline",
-        accent: colors.success,
-      },
-      {
-        key: "clients",
-        title: "Clients",
-        subtitle: "Contacts, tax IDs and matters",
-        icon: "people-outline",
-        accent: colors.info,
-        anyCapability: ["clients:view"],
-      },
-      {
-        key: "notices",
-        title: "Notices",
-        subtitle: "Received and sent notices, reply dates",
-        icon: "mail-unread-outline",
-        accent: colors.warning,
-      },
-      {
-        key: "intake",
-        title: "Intake",
-        subtitle: "New requests and turning them into matters",
-        icon: "file-tray-full-outline",
-        accent: colors.brand,
-      },
-      {
-        key: "outside-counsel",
-        title: "Outside counsel",
-        subtitle: "Your panel and what you spend",
-        icon: "person-add-outline",
-        accent: colors.brand,
+        key: "inbox",
+        title: "Inbox",
+        subtitle: "Reminders and notifications",
+        icon: "mail-outline",
+        accent: colors.danger,
       },
     ],
   },
   {
-    title: "Research and AI",
+    title: "Research",
     icon: "library-outline",
     items: [
       {
@@ -220,7 +177,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
     ],
   },
   {
-    title: "Contracts, IP and knowledge",
+    title: "Documents",
     icon: "folder-open-outline",
     items: [
       {
@@ -229,13 +186,6 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Clauses, obligations and reviews",
         icon: "document-text-outline",
         accent: colors.success,
-      },
-      {
-        key: "ip-hub",
-        title: "IP",
-        subtitle: "Trademarks, patents and renewals",
-        icon: "ribbon-outline",
-        accent: colors.brand,
       },
       {
         key: "vaults",
@@ -252,14 +202,6 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         accent: colors.brand,
       },
       {
-        key: "agentic-workflows",
-        title: "Workflows",
-        subtitle: "Multi-step tasks with approvals",
-        icon: "git-branch-outline",
-        accent: colors.brand,
-        anyCapability: ["authorities:search", "ai:generate", "drafts:review"],
-      },
-      {
         key: "shared-spaces",
         title: "Shared spaces",
         subtitle: "Work with clients in one place",
@@ -269,9 +211,92 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
     ],
   },
   {
+    title: "Clients",
+    icon: "people-outline",
+    items: [
+      {
+        key: "clients",
+        title: "Clients",
+        subtitle: "Contacts, tax IDs and matters",
+        icon: "people-outline",
+        accent: colors.info,
+        anyCapability: ["clients:view"],
+      },
+      {
+        key: "outside-counsel",
+        title: "Outside counsel",
+        subtitle: "Your panel and what you spend",
+        icon: "person-add-outline",
+        accent: colors.brand,
+      },
+    ],
+  },
+  {
+    title: "Matters and court",
+    icon: "briefcase-outline",
+    items: [
+      {
+        key: "cause-list",
+        title: "Cause list",
+        subtitle: "Your hearings by date",
+        icon: "list-outline",
+        accent: colors.brand,
+      },
+      {
+        key: "case-tracking",
+        title: "Case tracking",
+        subtitle: "Track cases by CNR and import orders",
+        icon: "pulse-outline",
+        accent: colors.success,
+      },
+      {
+        key: "intake",
+        title: "Intake",
+        subtitle: "New requests and turning them into matters",
+        icon: "file-tray-full-outline",
+        accent: colors.brand,
+      },
+      {
+        key: "court-cards",
+        title: "Court reports",
+        subtitle: "Courts you follow and portfolio reports",
+        icon: "stats-chart-outline",
+        accent: colors.brand,
+      },
+      {
+        key: "related-matters",
+        title: "Find related cases",
+        subtitle: "Search court records and import a case",
+        icon: "search-outline",
+        accent: colors.info,
+      },
+    ],
+  },
+  {
+    title: "IP",
+    icon: "ribbon-outline",
+    items: [
+      {
+        key: "ip-hub",
+        title: "IP",
+        subtitle: "Trademarks, patents and renewals",
+        icon: "ribbon-outline",
+        accent: colors.brand,
+      },
+    ],
+  },
+  {
     title: "Settings",
     icon: "settings-outline",
     items: [
+      {
+        key: "agentic-workflows",
+        title: "Workflows",
+        subtitle: "Multi-step tasks with approvals",
+        icon: "git-branch-outline",
+        accent: colors.brand,
+        anyCapability: ["authorities:search", "ai:generate", "drafts:review"],
+      },
       {
         key: "admin-hub",
         title: "Firm admin",
@@ -287,32 +312,11 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         ],
       },
       {
-        key: "inbox",
-        title: "Inbox",
-        subtitle: "Reminders and notifications",
-        icon: "notifications-outline",
-        accent: colors.danger,
-      },
-      {
         key: "notification-prefs",
         title: "Notifications",
         subtitle: "How and when we contact you",
         icon: "options-outline",
         accent: colors.inkSecondary,
-      },
-      {
-        key: "product-guide",
-        title: "Help",
-        subtitle: "How to do common tasks",
-        icon: "book-outline",
-        accent: colors.info,
-      },
-      {
-        key: "account",
-        title: "Account",
-        subtitle: "Sign-in, devices and privacy",
-        icon: "person-circle-outline",
-        accent: colors.brand,
       },
     ],
   },
@@ -371,9 +375,70 @@ export function WorkspaceHubScreen({
       <RegisterHeader
         testID="screen-workspace"
         eyebrow={companyName}
-        title="Workspace"
+        title="More"
         subtitle={`Signed in as ${userName} · ${formatEnumLabel(role)}`}
       />
+
+      {!filterNeedle ? (
+        <View
+          testID="workspace-profile-bar"
+          style={{
+            flexDirection: "row",
+            gap: 8,
+          }}
+        >
+          <Pressable
+            testID="workspace-tile-account"
+            accessibilityRole="button"
+            accessibilityLabel="Account"
+            onPress={() => onNavigate("account")}
+            style={({ pressed }) => ({
+              flex: 1,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              minHeight: target,
+              paddingHorizontal: 12,
+              borderRadius: radii.lg,
+              borderWidth: 1,
+              borderColor: colors.line,
+              backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
+              ...cardShadow,
+            })}
+          >
+            <ChamberIcon name="person-circle-outline" size={18} color={colors.brand} />
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14 }}>
+              Account
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="workspace-tile-product-guide"
+            accessibilityRole="button"
+            accessibilityLabel="Help"
+            onPress={() => onNavigate("product-guide")}
+            style={({ pressed }) => ({
+              flex: 1,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              minHeight: target,
+              paddingHorizontal: 12,
+              borderRadius: radii.lg,
+              borderWidth: 1,
+              borderColor: colors.line,
+              backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
+              ...cardShadow,
+            })}
+          >
+            <ChamberIcon name="book-outline" size={18} color={colors.info} />
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14 }}>
+              Help
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <Pressable
         testID="workspace-global-search"
@@ -402,7 +467,7 @@ export function WorkspaceHubScreen({
 
       {!filterNeedle && visiblePinned.length > 0 ? (
         <View testID="workspace-pinned-row" style={{ gap: 8 }}>
-          <Text style={styles.sectionLabel}>Quick Access</Text>
+          <Text style={styles.sectionLabel}>Quick access</Text>
           <View
             style={{
               flexDirection: "row",

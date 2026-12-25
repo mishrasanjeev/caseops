@@ -38,6 +38,7 @@ import {
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { SettingsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
@@ -271,6 +272,7 @@ export default function AdminPage() {
         title="Admin"
         description="People, roles and teams first. Then the workspace's records, its connections, and the settings that apply to everyone."
       />
+      <SettingsViews current="admin" />
 
       <AdminLinkGroup
         lead

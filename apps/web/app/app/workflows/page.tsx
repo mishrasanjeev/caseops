@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { SettingsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { apiDownloadRequest } from "@/lib/api/client";
 import { apiErrorMessage } from "@/lib/api/config";
@@ -537,6 +538,7 @@ export default function AgenticWorkflowsAndAudioPage() {
         title="Workflows"
         description="Execute 25 pre-built multi-step legal workflows with partner approval checkpoints, compose custom firm workflow templates, and audit speaker-diarized hearing and deposition transcripts across 7 Indian languages."
       />
+      <SettingsViews current="workflows" />
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Workflow workspace tabs">
         <Button

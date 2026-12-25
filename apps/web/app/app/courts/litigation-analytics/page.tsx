@@ -35,6 +35,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { ResearchViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -183,6 +184,7 @@ export default function LitigationAnalyticsPage() {
         title="Litigation analytics"
         description="Analyze motion grant rates with Wilson 95% confidence intervals, p25/p50/p75/p90 disposal duration quantiles, authoring vs. dissenting judge profiles with verbatim doctrinal quotes, entity-resolved counsel analytics, and 10-tribunal coverage."
       />
+      <ResearchViews current="litigation-analytics" />
 
       {/* Parallel Citation Alias Resolver Widget */}
       <Card data-testid="citation-alias-resolver-card">

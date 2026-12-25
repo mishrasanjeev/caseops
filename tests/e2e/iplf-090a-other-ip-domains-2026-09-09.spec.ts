@@ -56,8 +56,7 @@ for (const { width, group, groupIndex } of responsiveGroups) {
     for (const domain of group) {
       const contract = contracts.find((row: { domain: string }) => row.domain === domain);
       const title = `${contract.label} ${runId}`;
-      await page.goto("/app/ip");
-      await page.getByRole("link", { name: "Specialist IP intake", exact: true }).click();
+      await page.goto("/app/ip/specialist");
       await page.getByLabel("Domain", { exact: true }).selectOption(domain);
       await page.getByRole("button", { name: "New intake", exact: true }).click();
       await page.getByLabel("Title", { exact: true }).fill(title);

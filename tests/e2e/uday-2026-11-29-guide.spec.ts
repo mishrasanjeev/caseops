@@ -109,18 +109,13 @@ async function openWorkspaceHome(page: Page, rt: Runtime): Promise<string> {
   return pathname(page);
 }
 
-/** The sidebar groups are disclosures that start closed; User guide is in More. */
-async function userGuideLink(nav: Locator): Promise<Locator> {
-  await expect(await openSidebarGroup(nav, "more")).toHaveText("More");
-  const workspaceCluster = nav.getByTestId("sidebar-more-cluster-workspace-files");
-  if ((await workspaceCluster.getAttribute("aria-expanded")) !== "true") {
-    await workspaceCluster.click();
-  }
-  const link = nav.getByRole("link", { name: "User guide", exact: true });
-  await link.scrollIntoViewIfNeeded();
-  await expect(link).toBeVisible();
-  await expect(link).toHaveAttribute("href", "/app/guide");
-  return link;
+/** R5: User guide lives in the Topbar avatar menu (never duplicated in the sidebar). */
+async function openUserGuideFromMenu(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Open user menu" }).click();
+  const item = page.getByTestId("user-menu-guide");
+  await expect(item).toBeVisible();
+  await expect(item).toHaveAttribute("href", "/app/guide");
+  await item.click();
 }
 
 async function expectGuideInWorkspace(page: Page, rt: Runtime) {
@@ -175,10 +170,10 @@ test("sidebar User guide opens the guide inside the workspace on a desktop", asy
   const previous = await openWorkspaceHome(page, rt);
 
   const sidebar = page.locator('aside[aria-label="Primary navigation"]');
-  await (await userGuideLink(sidebar)).click();
+  await openUserGuideFromMenu(page);
   await expectGuideInWorkspace(page, rt);
   await expect(sidebar).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: "User guide", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(sidebar.getByRole("link", { name: "User guide", exact: true })).toHaveCount(0);
 
   // Back returns to the workspace page the reader came from; forward restores the guide.
   await page.goBack();
@@ -213,11 +208,7 @@ test("[mobile] drawer User guide opens the guide inside the workspace on a phone
   const previous = await openWorkspaceHome(page, rt);
 
   const trigger = page.getByTestId("mobile-nav-trigger");
-  await trigger.click();
-  const drawer = page.getByRole("dialog", { name: /workspace navigation/i });
-  await expect(drawer).toBeVisible();
-  await (await userGuideLink(drawer.locator("nav"))).click();
-  await expect(drawer).toBeHidden();
+  await openUserGuideFromMenu(page);
   await expectGuideInWorkspace(page, rt);
   await expect(trigger).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
@@ -239,8 +230,9 @@ test("[mobile] drawer User guide opens the guide inside the workspace on a phone
 
   // The drawer still opens from the guide, so the reader can move on inside the workspace.
   await trigger.click();
+  const drawer = page.getByRole("dialog", { name: /workspace navigation/i });
   await expect(drawer).toBeVisible();
-  await expect(drawer.getByRole("link", { name: "User guide", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(drawer.getByRole("link", { name: "Matters", exact: true })).toBeVisible();
   await rt.release();
 });
 

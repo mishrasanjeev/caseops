@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, LogOut, Menu, ShieldCheck, Wrench } from "lucide-react";
+import { Bell, BookOpenText, LogOut, Menu, Settings, ShieldCheck, Sparkles, Wrench } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -39,6 +39,7 @@ export function Topbar() {
   const user = context?.user;
   const company = context?.company;
   const canAdminister = useCapability("workspace:admin");
+  const canAsk = useCapability("ai:generate");
   // Ram-BUG-005 (2026-04-22): mobile users had no way to open the
   // sidebar nav (it's hidden md:flex). The hamburger renders only
   // below md and pops the same nav body inside a left-anchored
@@ -93,6 +94,17 @@ export function Topbar() {
         </DialogPortal>
       </Dialog>
       <WorkspaceSearch />
+      {canAsk ? (
+        <Link
+          href="/app/assistant"
+          data-testid="topbar-ask-link"
+          aria-current={pathname === "/app/assistant" ? "page" : undefined}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-3 text-sm font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+        >
+          <Sparkles className="h-4 w-4 text-[var(--color-brand-700)]" aria-hidden />
+          <span>Ask</span>
+        </Link>
+      ) : null}
       {/* Nov 24 workbook row 1: the search form stops growing at max-w-md, so
           without ml-auto this group sat after the search box instead of at the
           header's right edge. Workspace label and firm name stay stacked with
@@ -125,20 +137,9 @@ export function Topbar() {
             <DropdownMenuLabel className="-mt-1 truncate text-xs normal-case tracking-normal text-[var(--color-mute-2)]">
               {user?.email}
             </DropdownMenuLabel>
-            {/*
-              BUG-022 (Ram 2026-04-26): Profile and Workspace-settings
-              menu items were rendering as disabled placeholders. A
-              disabled menu row that does nothing on click is a worse
-              signal than no row at all — Ram (correctly) flagged them
-              as broken. Until the underlying /app/profile and
-              /app/admin/workspace routes ship, hide them entirely.
-              Per `feedback_fix_vs_mitigation`: no impossible actions
-              in the UI.
-            */}
             <DropdownMenuSeparator />
-            {/* Pages a person looks for under their own name. Each is a real
-                page that is also in the sidebar (More and Admin) under the
-                same name, so these are shortcuts, not the only way in. */}
+            {/* R5: personal destinations live in the avatar menu (User guide moved
+                out of the sidebar so there is still a single User guide entry). */}
             <DropdownMenuItem asChild>
               <Link href="/app/notification-preferences" data-testid="user-menu-notifications">
                 <Bell className="h-4 w-4" aria-hidden />
@@ -149,6 +150,18 @@ export function Topbar() {
               <Link href="/app/account/security" data-testid="user-menu-security">
                 <ShieldCheck className="h-4 w-4" aria-hidden />
                 Account security
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href="/app/guide" data-testid="user-menu-guide">
+                <BookOpenText className="h-4 w-4" aria-hidden />
+                User guide
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href="/app/settings" data-testid="user-menu-settings">
+                <Settings className="h-4 w-4" aria-hidden />
+                Settings
               </Link>
             </DropdownMenuItem>
             {canAdminister ? (

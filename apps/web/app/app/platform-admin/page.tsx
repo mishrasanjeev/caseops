@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { SettingsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
@@ -211,6 +212,7 @@ export default function PlatformAdminPage() {
           </div>
         }
       />
+      <SettingsViews current="platform-admin" />
 
       {overviewQuery.isPending ? (
         <Card>

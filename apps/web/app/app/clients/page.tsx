@@ -26,6 +26,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { ClientsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import {
@@ -257,6 +258,7 @@ export default function ClientsIndexPage() {
         description="The law firm's client book — individuals and companies represented on one or more matters."
         actions={canCreate ? <NewClientDialog /> : null}
       />
+      <ClientsViews current="clients" />
 
       {query.isPending ? (
         <div className="flex flex-col gap-3">

@@ -28,6 +28,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { ResearchViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -209,6 +210,7 @@ export default function PointInTimeStatutesPage() {
         title="Point-in-time & circulars"
         description="Inspect exact statutory text in force on any historical DD-MM-YYYY date, view word-level amendment redlines with Gazette provenance, and trace RBI, SEBI, MCA, CBIC/GST, and IBBI circular supersession chains."
       />
+      <ResearchViews current="point-in-time" />
 
       <Tabs
         value={activeWorkspaceTab}
