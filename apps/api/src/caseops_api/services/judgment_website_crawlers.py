@@ -698,7 +698,7 @@ def parse_nclat_listing_html(
         appeal_no = row[1][0].strip()
         order_date = _parse_portal_date(row[2][0])
         party_caption = row[3][0].strip()
-        section_text = row[4][0].strip()
+        section_col = row[4][0].strip()
         bench_text = row[5][0].strip()
         judges_raw = row[6][0].strip()
         pdf_url: str | None = None
@@ -719,7 +719,7 @@ def parse_nclat_listing_html(
             for part in re.split(r",\s*(?=(?:Justice|Mr\.|Ms\.|Dr\.|Shri|Justice))", judges_raw)
             if part.strip() and part.strip().upper() != "NULL"
         )
-        sections = (section_text[:120],) if section_text and section_text.upper() != "NULL" else ()
+        sections = (section_col[:120],) if section_col and section_col.upper() != "NULL" else ()
         parties = _extract_parties_from_caption(party_caption)
         bench_clean = bench_text[:180] if bench_text and bench_text.upper() != "NULL" else None
         items.append(
