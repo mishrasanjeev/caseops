@@ -159,7 +159,6 @@ export function AccountSecurityWorkspace({
       ) : null}
 
       <PageHeader
-        eyebrow="Account"
         title="Security"
         description="Manage account MFA and recent step-up authorization."
       />

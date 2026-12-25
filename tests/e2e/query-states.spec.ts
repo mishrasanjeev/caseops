@@ -86,7 +86,7 @@ test.describe("Query error and recovery", () => {
     // an empty workspace is legitimate and the EmptyState is the
     // recovery path we actually exercise.
     await expect(
-      page.getByRole("heading", { name: /Matter portfolio/i }),
+      page.getByRole("heading", { name: /^Matters$/i }),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: /Could not load matters/i }),
@@ -123,7 +123,7 @@ test.describe("Query error and recovery", () => {
     await page.getByTestId("query-error-retry").click();
 
     await expect(
-      page.getByRole("heading", { name: /Contract repository/i }),
+      page.getByRole("heading", { name: /^Contracts$/i }),
     ).toBeVisible();
   });
 

@@ -100,8 +100,8 @@ describe("Card", () => {
 
 describe("PageHeader", () => {
   it("sets the page title in Geist semibold over a double rule (Option A)", () => {
-    render(<PageHeader eyebrow="Matters" title="Matter portfolio" description="Every matter." />);
-    const title = screen.getByRole("heading", { level: 1, name: "Matter portfolio" });
+    render(<PageHeader title="Matters" description="Every matter." />);
+    const title = screen.getByRole("heading", { level: 1, name: "Matters" });
     expect(title).toHaveClass("font-semibold", "md:text-[1.75rem]");
     expect(title.className).not.toMatch(/font-(display|serif)/);
     expect(title.closest("header")).toHaveClass("rule-double");

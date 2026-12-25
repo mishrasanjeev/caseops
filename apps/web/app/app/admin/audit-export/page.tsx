@@ -97,7 +97,6 @@ export default function AuditExportPage() {
         Back to admin
       </Link>
       <PageHeader
-        eyebrow="Admin"
         title="Audit trail export"
         description="Every recorded action in this workspace: matters created, drafts moved between stages, hearing packs reviewed, access refused, and this export itself. Choose JSONL for analysis by a program or CSV for a spreadsheet. Covers the last 30 days unless you set dates. Workspace owner only."
       />

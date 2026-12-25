@@ -280,7 +280,7 @@ export function PointInTimeStatutesScreen({
         <RegisterHeader
           testID="screen-pit-statutes"
           eyebrow="Statutory & Regulatory History"
-          title="Point-in-Time & Circulars"
+          title="Statute history and circulars"
           subtitle="Historical statutory text as of any cause-of-action date, redline diffs, and regulator supersession chains"
         />
 
@@ -685,7 +685,7 @@ export function LitigationAnalyticsScreen({
         <RegisterHeader
           testID="screen-litigation-analytics"
           eyebrow="Judicial & Forum Intelligence"
-          title="Litigation Analytics"
+          title="Analytics"
           subtitle="Judge grant rates with Wilson confidence intervals, counsel track records, motion timelines, and tribunals"
         />
 

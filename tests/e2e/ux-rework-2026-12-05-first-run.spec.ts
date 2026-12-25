@@ -158,7 +158,7 @@ test("[local-only] a new workspace lands on three first steps and reaches its fi
   await expect(dialog).toBeHidden();
   // A reload does not open the form again.
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Matter portfolio" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Matters", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // With a matter the workspace has work to show, and the steps are gone.
@@ -308,7 +308,7 @@ test("[local-only] the surfaces this rework changed have no serious accessibilit
   await expect(page.locator("main").getByText("No listed matters")).toBeVisible();
   await expectAccessible(page, "Cause list");
   await page.goto("/app/hearings");
-  await expect(page.getByRole("heading", { level: 1, name: /Hearings across your portfolio/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hearings$/ })).toBeVisible();
   await expectAccessible(page, "Hearings");
 
   // Ask Workspace before a conversation, and the tax fields.

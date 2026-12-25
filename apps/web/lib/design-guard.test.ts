@@ -1,9 +1,11 @@
 // @vitest-environment node
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+
+import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
 
 // Option A, the quiet visual system (caseops-design skill, rule 8, 24 December
 // 2026). Product screens use one font (Geist), five text sizes, no uppercase or
@@ -94,6 +96,13 @@ const DESIGN_GUARD_RULES: Record<string, { pattern: RegExp; why: string }> = {
     pattern: /\bborder-[lr]-(?:2|4|8|\[\d)/g,
     why: "No coloured side stripes; show state with a marker and coloured text.",
   },
+  literalEyebrow: {
+    // R4: the page title is the sidebar link's name, so a fixed label above it
+    // repeats or contradicts it. A record page may still pass its record
+    // context (a matter code, a client name) as an expression: eyebrow={…}.
+    pattern: /\beyebrow=(?:"[^"]*"|'[^']*'|\{\s*(?:"[^"]*"|'[^']*'|`[^`$]*`)\s*\})/g,
+    why: "A page header has no fixed label above the title; the title is the link name.",
+  },
 };
 
 type Counts = Record<string, Record<string, number>>;
@@ -151,9 +160,9 @@ describe("Option A design guard (ratchet)", () => {
 
   it("detects every rule on a known offending sample and ignores the quiet version", () => {
     const loud =
-      'className="font-mono font-serif uppercase tracking-[0.14em] text-[11px] text-rose-700 bg-[#fff1f2] text-accent-600 bg-[var(--color-accent-bg)] border-l-4 disabled:opacity-60 bg-[var(--color-danger-50)]"';
+      'className="font-mono font-serif uppercase tracking-[0.14em] text-[11px] text-rose-700 bg-[#fff1f2] text-accent-600 bg-[var(--color-accent-bg)] border-l-4 disabled:opacity-60 bg-[var(--color-danger-50)]" eyebrow="Workspace"';
     const quiet =
-      'className="tabular-nums text-[13px] font-semibold text-[var(--color-danger-700)] tracking-[-0.01em] border-l border-[var(--color-line)] hover:bg-[var(--color-danger-50)] disabled:bg-[var(--color-disabled-bg)]" label="One uppercase letter (A–Z)" id: "uppercase"';
+      'className="tabular-nums text-[13px] font-semibold text-[var(--color-danger-700)] tracking-[-0.01em] border-l border-[var(--color-line)] hover:bg-[var(--color-danger-50)] disabled:bg-[var(--color-disabled-bg)]" label="One uppercase letter (A–Z)" id: "uppercase" eyebrow={matter.matter_code}';
     for (const [rule, { pattern }] of Object.entries(DESIGN_GUARD_RULES)) {
       expect(loud.match(pattern)?.length ?? 0, `${rule} should match the loud sample`).toBeGreaterThan(0);
       expect(quiet.match(pattern)?.length ?? 0, `${rule} should not match the quiet sample`).toBe(0);
@@ -189,4 +198,59 @@ describe("Option A design guard (ratchet)", () => {
       ).toEqual([]);
     });
   }
+});
+
+// R4 (24 December 2026): a page's title is the name of the link that opens it,
+// so people know where they are. Each sidebar or search command that opens a
+// product page must show that exact label as a page title (PageHeader title
+// or the page's own <h1>). Pages whose title is rendered by a shared component
+// are listed with the reason; any other page without a literal title fails.
+const TITLE_NOT_LITERAL: Record<string, string> = {
+  "/app": "Home greets the user by name; it merges into Today (plan R10).",
+  "/app/assistant": "WorkspaceAssistant renders its own header.",
+  "/app/guide": "GuideContent renders the shared guide header.",
+  "/app/ip/patents": "PatentFamilyIndex renders its own header.",
+};
+
+function literalPageTitles(source: string): string[] {
+  const titles: string[] = [];
+  for (const match of source.matchAll(/<PageHeader\b[\s\S]*?\btitle=(?:"([^"]*)"|\{\s*"([^"]*)"\s*\})/g)) {
+    titles.push(match[1] ?? match[2]);
+  }
+  for (const match of source.matchAll(/<h1\b[^>]*>\s*([^<{}]+?)\s*<\/h1>/g)) {
+    titles.push(match[1]);
+  }
+  return titles;
+}
+
+describe("Page titles match their links (R4)", () => {
+  const pages = PRODUCT_GUIDE_CATALOG.commands
+    .filter((command) => command.href.startsWith("/app"))
+    .map((command) => ({ ...command, file: `app${command.href}/page.tsx` }))
+    .filter((command) => existsSync(path.join(webRoot, command.file)));
+
+  it("checks the product pages the catalog opens", () => {
+    expect(pages.length).toBeGreaterThan(40);
+  });
+
+  it("extracts both title forms and ignores a dynamic one", () => {
+    expect(literalPageTitles('<PageHeader\n  title="Matters"\n  description="x" />')).toEqual(["Matters"]);
+    expect(literalPageTitles('<h1 className={pageTitleClass}>\n  Calendar\n</h1>')).toEqual(["Calendar"]);
+    expect(literalPageTitles("<PageHeader title={`Hello, ${name}.`} />")).toEqual([]);
+  });
+
+  it("every page shows its link label as a title", () => {
+    const wrong: string[] = [];
+    const unchecked: string[] = [];
+    for (const page of pages) {
+      const titles = literalPageTitles(readFileSync(path.join(webRoot, page.file), "utf8"));
+      if (titles.length === 0 || page.href in TITLE_NOT_LITERAL) {
+        unchecked.push(page.href);
+      } else if (!titles.includes(page.label)) {
+        wrong.push(`${page.href}: link "${page.label}", titles ${JSON.stringify(titles)}`);
+      }
+    }
+    expect(wrong, "Rename the page title to the link label (or the label in PRODUCT_GUIDE_CATALOG.json)").toEqual([]);
+    expect(unchecked.sort()).toEqual(Object.keys(TITLE_NOT_LITERAL).sort());
+  });
 });

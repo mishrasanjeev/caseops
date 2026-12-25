@@ -391,7 +391,6 @@ export default function InboundEmailAdminPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Admin"
         title="Inbound email"
         description="Configure tenant and matter forwarding aliases, sender allowlists, and review incoming email events."
         actions={

@@ -108,7 +108,6 @@ export default function EnterpriseReadinessPage() {
         Back to admin
       </Link>
       <PageHeader
-        eyebrow="Admin"
         title="Enterprise readiness"
         description="SSO/SCIM, agent trust, and AI governance status without implying unavailable features are live."
       />

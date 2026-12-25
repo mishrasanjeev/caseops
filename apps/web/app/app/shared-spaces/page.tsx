@@ -400,8 +400,7 @@ export default function SharedClientSpacesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Bilateral Collaboration & GC Operations"
-        title="Shared client spaces & cross-firm GC panel"
+        title="Shared spaces"
         description="Collaborate bilaterally in walled deal & litigation rooms, exchange Vault review tables and clause redlines, run room-isolated AI Q&A, and govern outside counsel SLAs."
         actions={
           <Button

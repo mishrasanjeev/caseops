@@ -46,7 +46,6 @@ export default function SavedResearchPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Research"
         title="Saved research"
         description="Every authority you've flagged, noted, or tagged. Newest first."
         actions={

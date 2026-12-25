@@ -263,61 +263,61 @@ function routeTitle(route: Route): string {
     case "matter":
       return "Matter";
     case "note":
-      return "Add Note";
+      return "Add note";
     case "quick-work":
-      return "Add Work";
+      return "Add work";
     case "draft":
       return "Draft";
     case "source-list":
-      return "Source Records";
+      return "Source records";
     case "source":
-      return "Source Record";
+      return "Source record";
     case "inbox":
-      return "Notifications";
+      return "Inbox";
     case "counsel":
-      return "Outside Counsel";
+      return "Outside counsel";
     case "readthrough":
       return route.target.kind === "recommendations"
         ? "Recommendations"
-        : "Hearing Pack";
+        : "Hearing pack";
     case "workspace-report":
-      return "Report Issue";
+      return "Report an issue";
     case "account":
       return "Account";
     case "global-search":
       return "Search";
     case "assistant":
-      return "Ask Workspace";
+      return "Ask";
     case "research":
-      return "Legal Research";
+      return "Research";
     case "pit-statutes":
-      return "Point-in-Time & Circulars";
+      return "Statute history and circulars";
     case "litigation-analytics":
-      return "Litigation Analytics";
+      return "Analytics";
     case "vaults":
       return "Vaults";
     case "knowledge":
-      return "Clause Bank & Precedents";
+      return "Clauses and precedents";
     case "agentic-workflows":
-      return "Agentic Workflows";
+      return "Workflows";
     case "shared-spaces":
-      return "Shared Spaces & GC Panel";
+      return "Shared spaces";
     case "brief-analyzer":
-      return "Opposing Brief Analyzer";
+      return "Check opposing brief";
     case "product-guide":
-      return "Product Guide";
+      return "Help";
     case "admin-hub":
-      return "Firm Admin & Governance";
+      return "Firm admin";
     case "cause-list":
-      return "Cause List";
+      return "Cause list";
     case "case-tracking":
-      return "Case Tracking";
+      return "Case tracking";
     case "active-alerts":
-      return "Active Alerts";
+      return "Alerts";
     case "court-cards":
-      return "Court Monitoring";
+      return "Court reports";
     case "related-matters":
-      return "Related Matters";
+      return "Find related cases";
     case "clients":
       return "Clients";
     case "notices":
@@ -327,11 +327,11 @@ function routeTitle(route: Route): string {
     case "contracts-hub":
       return "Contracts";
     case "ip-hub":
-      return "IP & Trademarks";
+      return "IP";
     case "outside-counsel-hub":
-      return "Outside Counsel";
+      return "Outside counsel";
     case "notification-prefs":
-      return "Notification Preferences";
+      return "Notifications";
     default:
       return "CaseOps";
   }

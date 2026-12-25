@@ -265,7 +265,6 @@ export default function IpRegistryPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
         title="Registry reconciliation"
         description="Match registry identities, preserve source snapshots, review changes, and reference court tracking."
         actions={

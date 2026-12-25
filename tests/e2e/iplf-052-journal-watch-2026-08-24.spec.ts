@@ -223,7 +223,7 @@ test("IPLF-052 completes journal watch, correction review, and every canonical h
 
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/app/ip/watch");
-  await expect(page.getByRole("heading", { name: "Trademark journal watch" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Journal watch", exact: true })).toBeVisible();
   const viewButtons = ["Hits", "Profiles", "Journal intake", "Runs"].map((name) =>
     page.getByRole("button", { name }),
   );

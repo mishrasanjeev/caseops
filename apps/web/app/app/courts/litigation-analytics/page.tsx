@@ -180,8 +180,7 @@ export default function LitigationAnalyticsPage() {
       </div>
 
       <PageHeader
-        eyebrow="Empirical Bench, Counsel & Procedural Intelligence"
-        title="Litigation analytics & citation crosswalk"
+        title="Litigation analytics"
         description="Analyze motion grant rates with Wilson 95% confidence intervals, p25/p50/p75/p90 disposal duration quantiles, authoring vs. dissenting judge profiles with verbatim doctrinal quotes, entity-resolved counsel analytics, and 10-tribunal coverage."
       />
 

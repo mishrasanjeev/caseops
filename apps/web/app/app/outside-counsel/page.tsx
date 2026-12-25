@@ -283,8 +283,7 @@ export default function OutsideCounselPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Outside counsel"
-        title="Outside counsel & spend"
+        title="Outside Counsel"
         description="Active panel counsel, assigned tasks, pending claims, approved spend, and payment tracking."
         actions={
           <div className="flex flex-wrap items-center gap-2">

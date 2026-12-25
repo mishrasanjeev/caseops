@@ -332,7 +332,6 @@ export default function OpposingBriefAnalysisPage() {
       </Link>
 
       <PageHeader
-        eyebrow="Legal Research"
         title="Opposing brief & pleading analyzer"
         description="Audit opposing written submissions, bail petitions, or counter-affidavits against the CaseOps judgment corpus: check Shepard's good-law signals, detect altered quotes and ellipsis omissions, crosswalk pre-2024 criminal code sections, and surface verified counter-authorities."
       />

@@ -222,7 +222,6 @@ export default function TeamsAdminPage() {
         ← Back to admin
       </Link>
       <PageHeader
-        eyebrow="Admin"
         title="Teams"
         description={
           canManage

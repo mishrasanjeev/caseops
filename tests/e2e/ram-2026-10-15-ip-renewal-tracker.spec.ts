@@ -58,7 +58,7 @@ async function verifyReminderConfiguration(page: Page, request: APIRequestContex
   expect(configuration.renewal_reminder_cadence_days).toBeLessThanOrEqual(31);
   expect(configuration.renewal_reminder_delivery_time).toMatch(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/);
   await page.goto(`${workspace.web.origin}/app/ip?docket=${encodeURIComponent(docketId)}`);
-  await expect(page.getByRole("heading", { name: "Trademark docket", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "IP docket", exact: true })).toBeVisible();
   const action = page.getByRole("button", { name: "Workspace configuration", exact: true });
   if (!canConfigure) {
     await expect(action).toHaveCount(0);

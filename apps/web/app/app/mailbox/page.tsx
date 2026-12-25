@@ -809,8 +809,7 @@ export default function MailboxPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Mailbox"
-        title="Review queue"
+        title="Mailbox"
         description="Emails from Gmail and Outlook waiting to be filed to a matter."
         actions={
           <div className="flex flex-wrap gap-2">

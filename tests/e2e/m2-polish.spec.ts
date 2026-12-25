@@ -165,7 +165,7 @@ test.describe("M2 polish — password toggle, counsel recs, team picker, judge p
     // eyebrow="Courts". Match the title exactly — the eyebrow is a
     // span, not a heading.
     await expect(
-      page.getByRole("heading", { name: /Court directory/i }),
+      page.getByRole("heading", { name: /^Courts$/i }),
     ).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("link", { name: "Official district court websites", exact: true }))
       .toHaveAttribute("href", "https://ecourts.gov.in/ecourts2.0/?p=dist_court");

@@ -80,7 +80,7 @@ test.describe("Ram 2026-08-01 deployed IP slices", () => {
     await expect(page.getByTestId("ip-readiness-workspace_core")).toContainText("Needs setup");
     await expect(page.getByText(/not in your plan/i)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "New trademark" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Trademark docket" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "IP docket", exact: true })).toHaveCount(0);
     expect(docketRequests).toEqual([]);
 
     await page.setViewportSize({ width: 360, height: 800 });

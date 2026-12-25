@@ -164,7 +164,6 @@ export default function PlatformAdminPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Platform"
           title="Access denied"
           description="Platform administration is restricted to the configured founder super-admin."
         />
@@ -186,7 +185,6 @@ export default function PlatformAdminPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Founder console"
         title="Platform admin"
         description="Cross-tenant billing, revenue, costs, margins, enrollment, and provider reconciliation."
         actions={

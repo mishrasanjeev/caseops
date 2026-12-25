@@ -386,7 +386,6 @@ export default function OfficialSearchPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
         title="Official trade mark search"
         description="Search IP India's register yourself, then bring the saved result back as source-attributed evidence."
       />

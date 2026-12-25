@@ -147,7 +147,7 @@ export default function IpDailyDocketPage() {
   if (!canRead) {
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title="Daily docket" description="Deadline control for the IP portfolio." />
+        <PageHeader title="Deadline control" description="Deadlines across the IP portfolio." />
         <EmptyState
           title="You do not have access to the IP docket"
           description="Ask an owner or admin for the IP read capability."
@@ -161,7 +161,7 @@ export default function IpDailyDocketPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        title="Daily docket"
+        title="Deadline control"
         description="Who holds which deadline, what is unacknowledged, and what must not be lost."
       />
 

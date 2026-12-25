@@ -45,7 +45,7 @@ export default function MatterDraftsPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[var(--color-ink)]">
-            Drafting studio
+            Drafts
           </h2>
           <p className="text-sm text-[var(--color-mute)]">
             Citation-grounded drafts. Every new version resets status to draft

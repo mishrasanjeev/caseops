@@ -299,7 +299,7 @@ test.describe.serial("Ram 2026-08-11 local and deployed regressions", () => {
       await page.setViewportSize(viewport);
       await page.goto(`${BASE_URL}/app/matters`);
       await expect(
-        page.getByRole("heading", { name: "Matter portfolio" }),
+        page.getByRole("heading", { name: "Matters", exact: true }),
       ).toBeVisible();
 
       // Since 5 December 2026 (owner decision) a screen narrower than 1024 px
@@ -360,7 +360,7 @@ test.describe.serial("Ram 2026-08-11 local and deployed regressions", () => {
     });
     await page.goto(`${BASE_URL}/app/research`);
     await expect(
-      page.getByRole("heading", { name: "Grounded legal research" }),
+      page.getByRole("heading", { name: "Research", exact: true }),
     ).toBeVisible();
 
     const cases = [

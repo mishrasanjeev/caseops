@@ -103,7 +103,7 @@ export function TodayScreen({
           {openAssistant ? (
             <ActionChip
               testID="today-quick-assistant"
-              label="Ask Workspace"
+              label="Ask"
               icon="chatbubbles-outline"
               variant="primary"
               onPress={openAssistant}
@@ -112,7 +112,7 @@ export function TodayScreen({
           {openCauseList ? (
             <ActionChip
               testID="today-quick-cause-list"
-              label="Cause List"
+              label="Cause list"
               icon="list-outline"
               variant="secondary"
               onPress={openCauseList}
@@ -121,7 +121,7 @@ export function TodayScreen({
           {openActiveAlerts ? (
             <ActionChip
               testID="today-quick-active-alerts"
-              label="Active Alerts"
+              label="Alerts"
               icon="notifications-outline"
               variant="outline"
               onPress={openActiveAlerts}
@@ -139,7 +139,7 @@ export function TodayScreen({
           {openResearch ? (
             <ActionChip
               testID="today-quick-research"
-              label="Legal Research"
+              label="Research"
               icon="library-outline"
               variant="outline"
               onPress={openResearch}

@@ -250,7 +250,7 @@ export default function IpJournalWatchPage() {
   if (!canRead) {
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title="Trademark journal watch" />
+        <PageHeader title="Journal watch" />
         <EmptyState title="IP access required" description="Ask an owner or admin for IP read access." />
       </div>
     );
@@ -269,8 +269,7 @@ export default function IpJournalWatchPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
-        title="Trademark journal watch"
+        title="Journal watch"
         description="Docket watch criteria, official journal evidence, attorney review, notifications, and canonical follow-on work."
         actions={
           <Button variant="outline" size="sm" onClick={() => refresh()} disabled={workspace.isFetching}>

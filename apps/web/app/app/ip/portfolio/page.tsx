@@ -406,7 +406,6 @@ export default function IpPortfolioPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="Intellectual property"
         title="Trademark portfolio"
         actions={
           <>

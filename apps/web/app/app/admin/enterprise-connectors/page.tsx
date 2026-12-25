@@ -242,8 +242,7 @@ export default function EnterpriseConnectorsAdminPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Workspace Administration"
-        title="Enterprise DMS, Microsoft 365, eSign & Office add-in hub"
+        title="DMS & Word Add-in"
         description="Configure iManage Work, NetDocuments, Microsoft 365 SharePoint/OneDrive/Outlook with ethical-wall ACL mirroring, DocuSign & Aadhaar eSign, Google Workspace native export, and centralized Word/Outlook add-in deployment."
         actions={
           <Button

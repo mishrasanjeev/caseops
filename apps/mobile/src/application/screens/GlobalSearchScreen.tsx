@@ -100,7 +100,7 @@ export function GlobalSearchScreen({
   }[] = [
     {
       key: "assistant",
-      label: "Ask Workspace",
+      label: "Ask",
       subtitle: "Grounded AI Q&A over your matters & files",
       icon: "chatbubbles-outline",
       accent: colors.brand,
@@ -108,7 +108,7 @@ export function GlobalSearchScreen({
     },
     {
       key: "research",
-      label: "Legal Research",
+      label: "Research",
       subtitle: "Search judgments, bare acts & AI memos",
       icon: "library-outline",
       accent: colors.brand,

@@ -137,8 +137,7 @@ export default function IntakePage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Intake"
-        title="Legal intake queue"
+        title="Intake"
         description="Inbound requests from business units. Triage, assign, and promote to a matter when scope is clear."
         actions={canSubmit ? <NewIntakeDialog /> : null}
       />

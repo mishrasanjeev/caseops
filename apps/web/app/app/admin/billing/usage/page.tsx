@@ -241,7 +241,6 @@ export default function TenantBillingUsagePage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Tenant usage"
         title="Usage and spend report"
         description="This tenant-facing report publishes provider spend, quantities, credits, and storage usage for this workspace."
         actions={

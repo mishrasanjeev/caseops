@@ -253,8 +253,7 @@ export default function ClientsIndexPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Clients"
-        title="Clients & engagements"
+        title="Clients"
         description="The law firm's client book — individuals and companies represented on one or more matters."
         actions={canCreate ? <NewClientDialog /> : null}
       />

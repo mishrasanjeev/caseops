@@ -287,7 +287,6 @@ export default function PlatformCostsPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Platform"
           title="Access denied"
           description="Provider cost and margin tools are restricted to the configured founder super-admin."
         />
@@ -318,8 +317,7 @@ export default function PlatformCostsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Founder console"
-        title="Costs and margin simulation"
+        title="Platform costs"
         description="Founder-only provider cost calibration and gross margin scenario checks."
         actions={
           <Button href="/app/platform-admin/integrations" variant="outline">

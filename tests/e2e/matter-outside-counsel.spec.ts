@@ -144,7 +144,7 @@ test.describe("Per-matter Outside Counsel", () => {
     await expect(page).toHaveURL(/\/app\/outside-counsel$/);
     // Page header renders → Zod parse succeeded.
     await expect(
-      page.getByRole("heading", { name: /Outside counsel & spend/i }),
+      page.getByRole("heading", { name: /^Outside Counsel$/i }),
     ).toBeVisible({ timeout: 15_000 });
     // BUG-064/068: Active tab KPIs reflect 0 active / 1 archived counsel while
     // retaining total approved spend across currencies; inactive Drift Smoke Counsel lives in Archive.

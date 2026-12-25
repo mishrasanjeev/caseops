@@ -206,8 +206,7 @@ export default function PointInTimeStatutesPage() {
       </div>
 
       <PageHeader
-        eyebrow="Point-in-Time Legislation & Regulatory Intelligence"
-        title="Point-in-time statutes & regulatory circulars"
+        title="Point-in-time & circulars"
         description="Inspect exact statutory text in force on any historical DD-MM-YYYY date, view word-level amendment redlines with Gazette provenance, and trace RBI, SEBI, MCA, CBIC/GST, and IBBI circular supersession chains."
       />
 

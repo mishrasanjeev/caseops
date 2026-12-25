@@ -69,7 +69,7 @@ describe("HearingsPage (portfolio aggregate)", () => {
     });
     render(withClient(<HearingsPage />));
     expect(
-      screen.getByText(/Hearings across your portfolio/i),
+      screen.getByRole("heading", { level: 1, name: "Hearings" }),
     ).toBeInTheDocument();
     await waitFor(() => expect(fetchMatterHearingPortfolioMock).toHaveBeenCalledWith({
       date: undefined,

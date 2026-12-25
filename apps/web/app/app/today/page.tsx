@@ -79,7 +79,6 @@ export default function TodayPage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        eyebrow="Workspace"
         title="Today"
         description="Hearings, tasks, drafts pending review, overdue invoices, and deadlines — all your matters, prioritised by urgency."
       />

@@ -1271,7 +1271,7 @@ export function ResearchScreen({
       <RegisterHeader
         testID="screen-research"
         eyebrow="Legal Reference"
-        title="Legal Research"
+        title="Research"
         subtitle="CaseOps legal corpus, 9-signal citator, grounded AI memos, bare acts, and Indian courts."
       />
 

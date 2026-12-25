@@ -43,7 +43,7 @@ describe("DraftingHubPage", () => {
     });
   });
 
-  it("renders the Drafting studio header and lists matters as drafting entry-points", async () => {
+  it("renders the Drafting header and lists matters as drafting entry-points", async () => {
     listMattersMock.mockResolvedValue({
       matters: [
         {
@@ -60,7 +60,7 @@ describe("DraftingHubPage", () => {
       ],
     });
     render(withClient(<DraftingHubPage />));
-    expect(screen.getByText(/Drafting studio/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Drafting" })).toBeInTheDocument();
     await waitFor(() => expect(listMattersMock).toHaveBeenCalled());
     expect(await screen.findByText(/Acme v Smith/i)).toBeInTheDocument();
     expect(screen.queryByTestId("drafting-hub-awaiting-review")).toBeNull();

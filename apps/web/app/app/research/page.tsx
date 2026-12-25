@@ -442,8 +442,7 @@ export default function ResearchPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Research"
-        title="Grounded legal research"
+        title="Research"
         description={
           corpusCoverage
             ? `Searching ${corpusCoverage.document_count.toLocaleString()} judgments across SC + HCs. Every result links to source.`

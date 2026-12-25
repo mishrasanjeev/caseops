@@ -297,7 +297,7 @@ export function CalendarScreen({
         />
         {openCauseList ? (
           <ActionChip
-            label="Cause List"
+            label="Cause list"
             icon="list-outline"
             variant="secondary"
             onPress={() => openCauseList(day)}
@@ -305,7 +305,7 @@ export function CalendarScreen({
         ) : null}
         {openCaseTracking ? (
           <ActionChip
-            label="Case Tracking"
+            label="Case tracking"
             icon="pulse-outline"
             variant="outline"
             onPress={openCaseTracking}

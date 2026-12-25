@@ -364,8 +364,7 @@ export default function FirmKnowledgeStudioPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Institutional Knowledge & Word Redlines"
-        title="Firm knowledge, precedents & Word playbook redliner"
+        title="Knowledge & Clauses"
         description="Curate approved preferred, fallback, and walk-away clauses, instantiate 26 statutory-checked Indian corporate & M&A precedents, benchmark deal percentiles, and generate genuine Microsoft Word Track-Changes (.docx) redlines with lawyer margin rationale comments."
       />
 

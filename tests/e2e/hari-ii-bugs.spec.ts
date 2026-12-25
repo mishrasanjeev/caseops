@@ -294,7 +294,7 @@ test.describe("Hari II bug regressions", () => {
     await page.waitForURL(/\/app/);
     await page.goto("/app/research");
     await expect(
-      page.getByRole("heading", { name: "Grounded legal research" }),
+      page.getByRole("heading", { name: "Research", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       page.getByText(

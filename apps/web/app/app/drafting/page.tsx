@@ -33,8 +33,7 @@ export default function DraftingHubPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Drafting"
-        title="Drafting studio"
+        title="Drafting"
         description="Drafts live inside a matter so every version keeps its facts, authorities, and approvals. Pick the matter you want to draft on."
       />
 

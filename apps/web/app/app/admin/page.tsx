@@ -268,8 +268,7 @@ export default function AdminPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Workspace"
-        title="Admin & governance"
+        title="Admin"
         description="People, roles and teams first. Then the workspace's records, its connections, and the settings that apply to everyone."
       />
 
@@ -844,7 +843,6 @@ export default function AdminPage() {
 
       <RoadmapStub
         icon={Wrench}
-        eyebrow="Coming soon"
         title="More admin controls on the way"
         description="Enterprise identity readiness, tenant AI policy, and plan management continue behind explicit status gates."
         prdSection="§10.9"

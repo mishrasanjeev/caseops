@@ -291,7 +291,6 @@ export default function IpJournalSearchPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
         title="Journal search"
         description="Search the official IP India journals CaseOps has stored. Every result cites the journal issue and page it was printed on."
       />

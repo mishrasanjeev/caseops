@@ -129,7 +129,6 @@ export default function TrademarkDocketDetailPage() {
       </Link>
 
       <PageHeader
-        eyebrow="Trademark record"
         title={docket.title}
         description={`${docket.primary_identifier ?? "Unfiled"} · ${recordStatusLabel(docket.status)} · v${docket.current_version}`}
         actions={
