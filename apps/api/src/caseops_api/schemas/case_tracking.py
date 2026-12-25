@@ -596,3 +596,173 @@ class AssistedCaptureApplyResponse(BaseModel):
     updated_fields: list[str] = Field(default_factory=list)
     applied_at: datetime
 
+
+CompanyLitigationRoleFilter = Literal["all", "filed_against", "filed_by", "both", "mentioned"]
+CompanyLitigationStatusFilter = Literal["all", "pending", "disposed"]
+CompanyLitigationForumFilter = Literal[
+    "all", "supreme_court", "high_court", "lower_court", "tribunal"
+]
+CompanyLitigationSourceKind = Literal[
+    "live_ecourts",
+    "judgments_corpus",
+    "official_cause_list",
+    "workspace_matter",
+    "tracked_case",
+]
+
+
+class CompanyLitigationSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_name: str = Field(..., min_length=2, max_length=200)
+    aliases: list[str] = Field(default_factory=list, max_length=5)
+    party_role: CompanyLitigationRoleFilter = "all"
+    status: CompanyLitigationStatusFilter = "all"
+    forum_level: CompanyLitigationForumFilter = "all"
+    state: str | None = Field(default=None, max_length=80)
+    court_name: str | None = Field(default=None, max_length=200)
+    case_type: str | None = Field(default=None, max_length=80)
+    year_from: int | None = Field(default=None, ge=1947, le=2100)
+    year_to: int | None = Field(default=None, ge=1947, le=2100)
+    advocate_name: str | None = Field(default=None, max_length=160)
+    judge_name: str | None = Field(default=None, max_length=160)
+    act_section: str | None = Field(default=None, max_length=160)
+    include_live_ecourts: bool = True
+    include_judgments_corpus: bool = True
+    include_official_cause_lists: bool = True
+    include_workspace: bool = True
+    page: int = Field(default=1, ge=1, le=200)
+    page_size: int = Field(default=25, ge=1, le=50)
+
+    @field_validator(
+        "company_name",
+        "state",
+        "court_name",
+        "case_type",
+        "advocate_name",
+        "judge_name",
+        "act_section",
+    )
+    @classmethod
+    def _strip_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.strip().split())
+        return cleaned or None
+
+    @field_validator("aliases")
+    @classmethod
+    def _clean_aliases(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            text = " ".join(str(item or "").strip().split())[:200]
+            if len(text) < 2:
+                continue
+            folded = text.casefold()
+            if folded in seen:
+                continue
+            seen.add(folded)
+            cleaned.append(text)
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_bounds(self) -> CompanyLitigationSearchRequest:
+        if not self.company_name or len(self.company_name) < 2:
+            raise ValueError("Provide a company or litigant name (at least 2 characters).")
+        if (
+            self.year_from is not None
+            and self.year_to is not None
+            and self.year_from > self.year_to
+        ):
+            raise ValueError("Start year cannot be greater than end year.")
+        return self
+
+
+class CompanyLitigationFacetItem(BaseModel):
+    key: str
+    label: str
+    count: int = Field(ge=0)
+
+
+class CompanyLitigationFacets(BaseModel):
+    by_forum: list[CompanyLitigationFacetItem] = Field(default_factory=list)
+    by_status: list[CompanyLitigationFacetItem] = Field(default_factory=list)
+    by_party_role: list[CompanyLitigationFacetItem] = Field(default_factory=list)
+    by_state: list[CompanyLitigationFacetItem] = Field(default_factory=list)
+    by_court: list[CompanyLitigationFacetItem] = Field(default_factory=list)
+    by_year: list[CompanyLitigationFacetItem] = Field(default_factory=list)
+
+
+class CompanyLitigationSummary(BaseModel):
+    total_records_returned: int = Field(ge=0)
+    total_filtered_records: int = Field(ge=0)
+    live_ecourts_total_hits: int = Field(ge=0)
+    live_ecourts_has_next_page: bool = False
+    live_ecourts_served_from_cache: bool = False
+    live_ecourts_status: Literal[
+        "live",
+        "cached",
+        "disabled",
+        "unconfigured",
+        "blocked_by_policy",
+        "unavailable",
+        "skipped",
+    ] = "skipped"
+    live_ecourts_message: str | None = None
+    filed_against_count: int = Field(ge=0)
+    filed_by_count: int = Field(ge=0)
+    both_roles_count: int = Field(ge=0)
+    mentioned_count: int = Field(ge=0)
+    pending_count: int = Field(ge=0)
+    disposed_count: int = Field(ge=0)
+    workspace_tracked_count: int = Field(ge=0)
+    source_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class CompanyLitigationRecord(BaseModel):
+    record_id: str
+    sources: list[CompanyLitigationSourceKind] = Field(default_factory=list)
+    primary_source: CompanyLitigationSourceKind
+    case_title: str
+    cnr_number: str | None = None
+    case_number: str | None = None
+    case_type: str | None = None
+    court_name: str
+    court_code: str | None = None
+    state: str | None = None
+    forum_level: Literal["supreme_court", "high_court", "lower_court", "tribunal"]
+    party_role: Literal["filed_against", "filed_by", "both", "mentioned"]
+    matched_variants: list[str] = Field(default_factory=list)
+    petitioners: list[str] = Field(default_factory=list)
+    respondents: list[str] = Field(default_factory=list)
+    status_bucket: Literal["pending", "disposed", "unknown"]
+    current_status: str | None = None
+    current_stage: str | None = None
+    filing_date: date | None = None
+    decision_date: date | None = None
+    next_hearing_on: date | None = None
+    case_year: int | None = None
+    judge_name: str | None = None
+    advocates: list[str] = Field(default_factory=list)
+    acts: list[str] = Field(default_factory=list)
+    outcome_label: str | None = None
+    workspace_matter_id: str | None = None
+    workspace_matter_code: str | None = None
+    tracked_case_id: str | None = None
+    authority_document_id: str | None = None
+    source_label: str
+    source_url: str | None = None
+
+
+class CompanyLitigationSearchResponse(BaseModel):
+    company_name: str
+    searched_variants: list[str] = Field(default_factory=list)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1)
+    total_pages: int = Field(ge=1)
+    has_next_page: bool = False
+    summary: CompanyLitigationSummary
+    facets: CompanyLitigationFacets
+    results: list[CompanyLitigationRecord] = Field(default_factory=list)
+    generated_at: datetime

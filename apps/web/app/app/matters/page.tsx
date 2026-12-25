@@ -892,6 +892,13 @@ export default function MattersPage() {
         description="Every matter in your workspace. Click a row to open the cockpit."
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => router.push("/app/litigation-search")}
+              data-testid="matters-open-company-search"
+            >
+              Litigant lookup
+            </Button>
             <RelatedMattersSearchPanel initialQuery={searchText} />
             <MatterPortfolioReportDialog triggerLabel="Customise report" triggerSize="md" />
             {canBulkImportMatters ? (

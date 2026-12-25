@@ -3766,6 +3766,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/case-tracking/company-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search cases filed against or by any company across courts, corpus, and workspace. */
+        post: operations["post_case_tracking_company_search_api_case_tracking_company_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/case-tracking/company-search/export-csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export filtered company litigation results as formula-safe CSV. */
+        post: operations["post_case_tracking_company_search_export_csv_api_case_tracking_company_search_export_csv_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/case-tracking/lookup-matter-details": {
         parameters: {
             query?: never;
@@ -26628,6 +26662,252 @@ export interface components {
             recipient_phone?: string | null;
             /** Subject */
             subject?: string | null;
+        };
+        /** CompanyLitigationFacetItem */
+        CompanyLitigationFacetItem: {
+            /** Count */
+            count: number;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** CompanyLitigationFacets */
+        CompanyLitigationFacets: {
+            /** By Court */
+            by_court?: components["schemas"]["CompanyLitigationFacetItem"][];
+            /** By Forum */
+            by_forum?: components["schemas"]["CompanyLitigationFacetItem"][];
+            /** By Party Role */
+            by_party_role?: components["schemas"]["CompanyLitigationFacetItem"][];
+            /** By State */
+            by_state?: components["schemas"]["CompanyLitigationFacetItem"][];
+            /** By Status */
+            by_status?: components["schemas"]["CompanyLitigationFacetItem"][];
+            /** By Year */
+            by_year?: components["schemas"]["CompanyLitigationFacetItem"][];
+        };
+        /** CompanyLitigationRecord */
+        CompanyLitigationRecord: {
+            /** Acts */
+            acts?: string[];
+            /** Advocates */
+            advocates?: string[];
+            /** Authority Document Id */
+            authority_document_id?: string | null;
+            /** Case Number */
+            case_number?: string | null;
+            /** Case Title */
+            case_title: string;
+            /** Case Type */
+            case_type?: string | null;
+            /** Case Year */
+            case_year?: number | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Code */
+            court_code?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Current Stage */
+            current_stage?: string | null;
+            /** Current Status */
+            current_status?: string | null;
+            /** Decision Date */
+            decision_date?: string | null;
+            /** Filing Date */
+            filing_date?: string | null;
+            /**
+             * Forum Level
+             * @enum {string}
+             */
+            forum_level: "supreme_court" | "high_court" | "lower_court" | "tribunal";
+            /** Judge Name */
+            judge_name?: string | null;
+            /** Matched Variants */
+            matched_variants?: string[];
+            /** Next Hearing On */
+            next_hearing_on?: string | null;
+            /** Outcome Label */
+            outcome_label?: string | null;
+            /**
+             * Party Role
+             * @enum {string}
+             */
+            party_role: "filed_against" | "filed_by" | "both" | "mentioned";
+            /** Petitioners */
+            petitioners?: string[];
+            /**
+             * Primary Source
+             * @enum {string}
+             */
+            primary_source: "live_ecourts" | "judgments_corpus" | "official_cause_list" | "workspace_matter" | "tracked_case";
+            /** Record Id */
+            record_id: string;
+            /** Respondents */
+            respondents?: string[];
+            /** Source Label */
+            source_label: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Sources */
+            sources?: ("live_ecourts" | "judgments_corpus" | "official_cause_list" | "workspace_matter" | "tracked_case")[];
+            /** State */
+            state?: string | null;
+            /**
+             * Status Bucket
+             * @enum {string}
+             */
+            status_bucket: "pending" | "disposed" | "unknown";
+            /** Tracked Case Id */
+            tracked_case_id?: string | null;
+            /** Workspace Matter Code */
+            workspace_matter_code?: string | null;
+            /** Workspace Matter Id */
+            workspace_matter_id?: string | null;
+        };
+        /** CompanyLitigationSearchRequest */
+        CompanyLitigationSearchRequest: {
+            /** Act Section */
+            act_section?: string | null;
+            /** Advocate Name */
+            advocate_name?: string | null;
+            /** Aliases */
+            aliases?: string[];
+            /** Case Type */
+            case_type?: string | null;
+            /** Company Name */
+            company_name: string;
+            /** Court Name */
+            court_name?: string | null;
+            /**
+             * Forum Level
+             * @default all
+             * @enum {string}
+             */
+            forum_level: "all" | "supreme_court" | "high_court" | "lower_court" | "tribunal";
+            /**
+             * Include Judgments Corpus
+             * @default true
+             */
+            include_judgments_corpus: boolean;
+            /**
+             * Include Live Ecourts
+             * @default true
+             */
+            include_live_ecourts: boolean;
+            /**
+             * Include Official Cause Lists
+             * @default true
+             */
+            include_official_cause_lists: boolean;
+            /**
+             * Include Workspace
+             * @default true
+             */
+            include_workspace: boolean;
+            /** Judge Name */
+            judge_name?: string | null;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Page Size
+             * @default 25
+             */
+            page_size: number;
+            /**
+             * Party Role
+             * @default all
+             * @enum {string}
+             */
+            party_role: "all" | "filed_against" | "filed_by" | "both" | "mentioned";
+            /** State */
+            state?: string | null;
+            /**
+             * Status
+             * @default all
+             * @enum {string}
+             */
+            status: "all" | "pending" | "disposed";
+            /** Year From */
+            year_from?: number | null;
+            /** Year To */
+            year_to?: number | null;
+        };
+        /** CompanyLitigationSearchResponse */
+        CompanyLitigationSearchResponse: {
+            /** Company Name */
+            company_name: string;
+            facets: components["schemas"]["CompanyLitigationFacets"];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Has Next Page
+             * @default false
+             */
+            has_next_page: boolean;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Results */
+            results?: components["schemas"]["CompanyLitigationRecord"][];
+            /** Searched Variants */
+            searched_variants?: string[];
+            summary: components["schemas"]["CompanyLitigationSummary"];
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** CompanyLitigationSummary */
+        CompanyLitigationSummary: {
+            /** Both Roles Count */
+            both_roles_count: number;
+            /** Disposed Count */
+            disposed_count: number;
+            /** Filed Against Count */
+            filed_against_count: number;
+            /** Filed By Count */
+            filed_by_count: number;
+            /**
+             * Live Ecourts Has Next Page
+             * @default false
+             */
+            live_ecourts_has_next_page: boolean;
+            /** Live Ecourts Message */
+            live_ecourts_message?: string | null;
+            /**
+             * Live Ecourts Served From Cache
+             * @default false
+             */
+            live_ecourts_served_from_cache: boolean;
+            /**
+             * Live Ecourts Status
+             * @default skipped
+             * @enum {string}
+             */
+            live_ecourts_status: "live" | "cached" | "disabled" | "unconfigured" | "blocked_by_policy" | "unavailable" | "skipped";
+            /** Live Ecourts Total Hits */
+            live_ecourts_total_hits: number;
+            /** Mentioned Count */
+            mentioned_count: number;
+            /** Pending Count */
+            pending_count: number;
+            /** Source Counts */
+            source_counts?: {
+                [key: string]: number;
+            };
+            /** Total Filtered Records */
+            total_filtered_records: number;
+            /** Total Records Returned */
+            total_records_returned: number;
+            /** Workspace Tracked Count */
+            workspace_tracked_count: number;
         };
         /** CompanyProfileResponse */
         CompanyProfileResponse: {
@@ -74115,6 +74395,72 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_case_tracking_company_search_api_case_tracking_company_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyLitigationSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLitigationSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_case_tracking_company_search_export_csv_api_case_tracking_company_search_export_csv_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyLitigationSearchRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

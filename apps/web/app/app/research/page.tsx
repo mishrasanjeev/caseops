@@ -462,6 +462,15 @@ export default function ResearchPage() {
                 </Button>
               </Link>
             ) : null}
+            <Link href="/app/litigation-search">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="research-open-company-search"
+              >
+                Litigant lookup
+              </Button>
+            </Link>
             <Link href="/app/research/brief-analysis">
               <Button
                 variant="outline"

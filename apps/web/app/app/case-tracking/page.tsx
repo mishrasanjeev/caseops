@@ -219,6 +219,13 @@ export default function CaseTrackingPage() {
       <PageHeader
         title="Case tracking"
         description="Bookmark provider-normalized court cases and receive durable in-app notifications when orders, judgments, hearings, or status change."
+        actions={
+          <Link href="/app/litigation-search">
+            <Button variant="outline" size="sm" data-testid="case-tracking-open-company-search">
+              Litigant lookup
+            </Button>
+          </Link>
+        }
       />
 
       {matterId || initialCourtName ? (
