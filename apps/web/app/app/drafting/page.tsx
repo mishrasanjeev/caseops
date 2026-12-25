@@ -7,7 +7,6 @@ import {
   ClipboardCheck,
   FileEdit,
   FileSignature,
-  FileText,
   Plus,
 } from "lucide-react";
 import Link from "next/link";
@@ -31,7 +30,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/Dialog";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -144,10 +142,9 @@ export default function DraftingHubPage() {
   const hasMatters = recentMatters.length > 0;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <PageHeader
         title="Drafting"
-        description="Your recent drafts across matters, or start a new one."
         actions={
           canCreateDraft && hasMatters ? (
             <Button
@@ -164,200 +161,213 @@ export default function DraftingHubPage() {
       />
       <DocumentsViews current="drafting" />
 
-      {draftsInReview.length > 0 ? (
-        <Card data-testid="drafting-hub-awaiting-review">
-          <CardHeader>
-            <CardTitle as="h2" className="flex items-center gap-2 text-base">
-              <ClipboardCheck
-                className="h-4 w-4 text-[var(--color-brand-700)]"
-                aria-hidden
-              />
-              Awaiting review ({draftsInReview.length})
-            </CardTitle>
-            <CardDescription>
-              Drafts currently submitted for partner review across your matters.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            <CappedList
-              items={draftsInReview}
-              cap={5}
-              noun="drafts awaiting review"
-              testId="drafting-hub-awaiting-review-cap"
-            >
-              {(visibleDrafts) => (
-                <ul className="divide-y divide-[var(--color-line-2)]">
-                  {visibleDrafts.map((draft) => (
-                    <li key={draft.id} className="py-2.5 first:pt-0 last:pb-0">
-                      <Link
-                        href={`/app/matters/${encodeURIComponent(draft.matter.id)}/drafts/${encodeURIComponent(draft.id)}`}
-                        data-testid={`drafting-hub-review-draft-${draft.id}`}
-                        className="flex min-w-0 items-center justify-between gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-[var(--color-bg-2)]"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-[var(--color-ink)]">
-                            {draft.title}
-                          </div>
-                          <div className="truncate text-xs text-[var(--color-mute)]">
-                            {draft.matter.matter_code} · {draft.matter.title} ·{" "}
-                            {codeLabel(
-                              draft.template_type ?? draft.draft_type,
-                              DRAFT_TYPE_LABELS,
-                            )}
-                            {draft.updated_at_iso
-                              ? ` · Updated ${formatLegalDate(draft.updated_at_iso)}`
-                              : ""}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <StatusBadge status="submitted_for_review" />
-                          <ArrowUpRight
-                            className="h-4 w-4 text-[var(--color-mute)]"
-                            aria-hidden
-                          />
-                        </div>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CappedList>
-          </CardContent>
-        </Card>
-      ) : null}
+      <div
+        className={
+          hasMatters || draftsInReview.length > 0
+            ? "grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start"
+            : "flex flex-col gap-4"
+        }
+      >
+        {draftsInReview.length > 0 || hasMatters ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            {draftsInReview.length > 0 ? (
+              <Card data-testid="drafting-hub-awaiting-review">
+                <CardHeader className="pb-2">
+                  <CardTitle
+                    as="h2"
+                    className="flex items-center gap-2 text-base"
+                  >
+                    <ClipboardCheck
+                      className="h-4 w-4 text-[var(--color-brand-700)]"
+                      aria-hidden
+                    />
+                    Awaiting review ({draftsInReview.length})
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  <CappedList
+                    items={draftsInReview}
+                    cap={3}
+                    noun="drafts awaiting review"
+                    testId="drafting-hub-awaiting-review-cap"
+                  >
+                    {(visibleDrafts) => (
+                      <ul className="divide-y divide-[var(--color-line-2)] max-lg:max-h-32 max-lg:overflow-y-auto">
+                        {visibleDrafts.map((draft) => (
+                          <li
+                            key={draft.id}
+                            className="py-2 first:pt-0 last:pb-0"
+                          >
+                            <Link
+                              href={`/app/matters/${encodeURIComponent(draft.matter.id)}/drafts/${encodeURIComponent(draft.id)}`}
+                              data-testid={`drafting-hub-review-draft-${draft.id}`}
+                              className="flex min-w-0 items-center justify-between gap-3 rounded-md px-2 py-1 transition-colors hover:bg-[var(--color-bg-2)]"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate text-sm font-medium text-[var(--color-ink)]">
+                                  {draft.title}
+                                </div>
+                                <div className="truncate text-xs text-[var(--color-mute)]">
+                                  {draft.matter.matter_code} ·{" "}
+                                  {draft.matter.title} ·{" "}
+                                  {codeLabel(
+                                    draft.template_type ?? draft.draft_type,
+                                    DRAFT_TYPE_LABELS,
+                                  )}
+                                  {draft.updated_at_iso
+                                    ? ` · Updated ${formatLegalDate(draft.updated_at_iso)}`
+                                    : ""}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <StatusBadge status="submitted_for_review" />
+                                <ArrowUpRight
+                                  className="h-4 w-4 text-[var(--color-mute)]"
+                                  aria-hidden
+                                />
+                              </div>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </CappedList>
+                </CardContent>
+              </Card>
+            ) : null}
 
-      {hasMatters ? (
-        <Card data-testid="drafting-hub-recent-drafts">
-          <CardHeader>
+            {hasMatters ? (
+              <Card data-testid="drafting-hub-recent-drafts">
+                <CardHeader className="pb-2">
+                  <CardTitle as="h2" className="text-base">
+                    Drafts
+                  </CardTitle>
+                  <CardDescription>
+                    {recentMatters.length > RECENT_DRAFT_MATTER_CAP
+                      ? `Most recently updated drafts across the first ${sampledMatterIds.length} of ${recentMatters.length} loaded matters; open any matter for its full draft list.`
+                      : "Most recently updated drafts across your recent matters."}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {recentDraftsQuery.isPending ? (
+                    <div className="flex flex-col gap-2">
+                      <Skeleton className="h-10 w-full" />
+                      <Skeleton className="h-10 w-full" />
+                    </div>
+                  ) : recentDrafts.length === 0 ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] px-3 py-2.5 text-sm text-[var(--color-mute)]">
+                      <span>
+                        No drafts yet. Choose a matter and template to start
+                        drafting.
+                      </span>
+                      {canCreateDraft ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => setNewDraftOpen(true)}
+                          data-testid="drafting-hub-empty-new-draft"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden />
+                          New draft
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <CappedList
+                      items={recentDrafts}
+                      cap={5}
+                      noun="drafts"
+                      testId="drafting-hub-recent-drafts-cap"
+                    >
+                      {(visibleEntries) => (
+                        <ul className="divide-y divide-[var(--color-line-2)] max-lg:max-h-44 max-lg:overflow-y-auto">
+                          {visibleEntries.map(({ draft, matter }) => {
+                            const latestRev =
+                              draft.versions.length > 0
+                                ? Math.max(
+                                    ...draft.versions.map((v) => v.revision),
+                                  )
+                                : 0;
+                            return (
+                              <li
+                                key={draft.id}
+                                className="py-2 first:pt-0 last:pb-0"
+                              >
+                                <Link
+                                  href={`/app/matters/${encodeURIComponent(matter.id)}/drafts/${encodeURIComponent(draft.id)}`}
+                                  data-testid={`drafting-hub-draft-${draft.id}`}
+                                  className="flex min-w-0 items-center justify-between gap-3 rounded-md px-2 py-1 transition-colors hover:bg-[var(--color-bg-2)]"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="truncate text-sm font-medium text-[var(--color-ink)]">
+                                      {draft.title}
+                                    </div>
+                                    <div className="truncate text-xs text-[var(--color-mute)] tabular">
+                                      {matter.matter_code} · {matter.title} ·{" "}
+                                      {codeLabel(
+                                        draft.template_type ?? draft.draft_type,
+                                        DRAFT_TYPE_LABELS,
+                                      )}
+                                      {latestRev > 0
+                                        ? ` · Revision ${latestRev}`
+                                        : " · No version yet"}
+                                      {draft.updated_at
+                                        ? ` · Updated ${formatLegalDate(draft.updated_at)}`
+                                        : ""}
+                                    </div>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-2">
+                                    <StatusBadge status={draft.status} />
+                                    <ArrowUpRight
+                                      className="h-4 w-4 text-[var(--color-mute)]"
+                                      aria-hidden
+                                    />
+                                  </div>
+                                </Link>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </CappedList>
+                  )}
+                </CardContent>
+              </Card>
+            ) : null}
+          </div>
+        ) : null}
+
+        <Card>
+          <CardHeader className="pb-2">
             <CardTitle as="h2" className="text-base">
-              Drafts
+              Open a matter&apos;s drafts
             </CardTitle>
-            <CardDescription>
-              {recentMatters.length > RECENT_DRAFT_MATTER_CAP
-                ? `Most recently updated drafts across the first ${sampledMatterIds.length} of ${recentMatters.length} loaded matters; open any matter below for its full draft list.`
-                : "Most recently updated drafts across your recent matters."}
-            </CardDescription>
           </CardHeader>
           <CardContent>
-            {recentDraftsQuery.isPending ? (
-              <div className="flex flex-col gap-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            ) : recentDrafts.length === 0 ? (
-              <EmptyState
-                icon={FileText}
-                title="No drafts yet"
-                description="Start a new draft by choosing a matter and a template."
-                action={
-                  canCreateDraft ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => setNewDraftOpen(true)}
-                      data-testid="drafting-hub-empty-new-draft"
-                    >
-                      <Plus className="h-4 w-4" aria-hidden />
-                      New draft
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
-              <CappedList
-                items={recentDrafts}
-                cap={10}
-                noun="drafts"
-                testId="drafting-hub-recent-drafts-cap"
-              >
-                {(visibleEntries) => (
-                  <ul className="divide-y divide-[var(--color-line-2)]">
-                    {visibleEntries.map(({ draft, matter }) => {
-                      const latestRev =
-                        draft.versions.length > 0
-                          ? Math.max(...draft.versions.map((v) => v.revision))
-                          : 0;
-                      return (
-                        <li
-                          key={draft.id}
-                          className="py-2.5 first:pt-0 last:pb-0"
-                        >
-                          <Link
-                            href={`/app/matters/${encodeURIComponent(matter.id)}/drafts/${encodeURIComponent(draft.id)}`}
-                            data-testid={`drafting-hub-draft-${draft.id}`}
-                            className="flex min-w-0 items-center justify-between gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-[var(--color-bg-2)]"
-                          >
-                            <div className="min-w-0">
-                              <div className="truncate text-sm font-medium text-[var(--color-ink)]">
-                                {draft.title}
-                              </div>
-                              <div className="truncate text-xs text-[var(--color-mute)] tabular">
-                                {matter.matter_code} · {matter.title} ·{" "}
-                                {codeLabel(
-                                  draft.template_type ?? draft.draft_type,
-                                  DRAFT_TYPE_LABELS,
-                                )}
-                                {latestRev > 0
-                                  ? ` · Revision ${latestRev}`
-                                  : " · No version yet"}
-                                {draft.updated_at
-                                  ? ` · Updated ${formatLegalDate(draft.updated_at)}`
-                                  : ""}
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              <StatusBadge status={draft.status} />
-                              <ArrowUpRight
-                                className="h-4 w-4 text-[var(--color-mute)]"
-                                aria-hidden
-                              />
-                            </div>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </CappedList>
-            )}
+            <MatterHubList
+              scope="drafting-hub"
+              testIdPrefix="drafting-hub"
+              hrefFor={(matter) =>
+                `/app/matters/${encodeURIComponent(matter.id)}/drafts`
+              }
+              emptyIcon={FileSignature}
+              noMattersText={
+                canCreateMatter
+                  ? "Every draft belongs to a matter, so create a matter to start drafting."
+                  : "There is no matter you can open yet. Ask a workspace admin to create one or add you to one."
+              }
+              noMattersAction={
+                canCreateMatter ? (
+                  <Button href={NEW_MATTER_LINK} size="sm">
+                    New matter
+                  </Button>
+                ) : undefined
+              }
+              onUnfilteredMattersChange={handleUnfilteredMattersChange}
+            />
           </CardContent>
         </Card>
-      ) : null}
-
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2" className="text-base">
-            Open a matter&apos;s drafts
-          </CardTitle>
-          <CardDescription>
-            Search every matter you can see by code, title, client, or case
-            number.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <MatterHubList
-            scope="drafting-hub"
-            testIdPrefix="drafting-hub"
-            hrefFor={(matter) =>
-              `/app/matters/${encodeURIComponent(matter.id)}/drafts`
-            }
-            emptyIcon={FileSignature}
-            noMattersText={
-              canCreateMatter
-                ? "Every draft belongs to a matter, so create a matter to start drafting."
-                : "There is no matter you can open yet. Ask a workspace admin to create one or add you to one."
-            }
-            noMattersAction={
-              canCreateMatter ? (
-                <Button href={NEW_MATTER_LINK} size="sm">
-                  New matter
-                </Button>
-              ) : undefined
-            }
-            onUnfilteredMattersChange={handleUnfilteredMattersChange}
-          />
-        </CardContent>
-      </Card>
+      </div>
 
       <NewDraftFlowDialog
         open={newDraftOpen}

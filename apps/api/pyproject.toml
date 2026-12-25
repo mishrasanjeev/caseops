@@ -102,6 +102,8 @@ caseops-refresh-bench-analysis-layers = "caseops_api.scripts.refresh_bench_analy
 caseops-db-index-health = "caseops_api.scripts.check_database_indexes:main"
 caseops-private-projection-maintenance = "caseops_api.scripts.private_projection_integrity:main"
 caseops-sync-instant-causelists = "caseops_api.scripts.run_instant_causelist_sync:main"
+caseops-sync-judgment-crawlers = "caseops_api.scripts.run_judgment_crawler_sync:main"
+caseops-sync-corpus-s3 = "caseops_api.scripts.run_corpus_s3_regular_sync:main"
 
 [dependency-groups]
 dev = [

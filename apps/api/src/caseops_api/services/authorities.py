@@ -1779,6 +1779,39 @@ def _postgres_corpus_estimates(session: Session) -> _PostgresCorpusEstimates:
     )
 
 
+_RARE_FORUM_LEVELS: tuple[str, ...] = ("tribunal", "lower_court")
+
+
+def _supplement_rare_forum_counts(
+    session: Session,
+    forum_counts: dict[str, int],
+) -> dict[str, int]:
+    """Overlay exact indexed counts for rare forums omitted by pg_stats MCV.
+
+    On a ~1M-row corpus dominated by High Courts and Supreme Court, smaller
+    forums like ``tribunal`` and ``lower_court`` fall below PostgreSQL's MCV
+    frequency threshold or lag behind ``ANALYZE``. Querying only those rare
+    values hits ``ix_authority_documents_forum_level`` as a fast index scan.
+    """
+    missing = [forum for forum in _RARE_FORUM_LEVELS if forum not in forum_counts]
+    if not missing:
+        return forum_counts
+    updated = dict(forum_counts)
+    try:
+        rows = session.execute(
+            select(AuthorityDocument.forum_level, func.count())
+            .where(AuthorityDocument.forum_level.in_(missing))
+            .group_by(AuthorityDocument.forum_level)
+        ).all()
+    except Exception:
+        return updated
+    for forum, count in rows:
+        numeric = int(count or 0)
+        if forum and numeric > 0:
+            updated[str(forum)] = numeric
+    return updated
+
+
 def _corpus_metrics(session: Session) -> _CorpusMetrics:
     """Read corpus health without a production corpus-table scan.
 
@@ -1816,10 +1849,13 @@ def _corpus_metrics(session: Session) -> _CorpusMetrics:
         ).one_or_none()
         if cache_enabled:
             estimates = _postgres_corpus_estimates(session)
-            document_count = estimates.document_count
+            forum_counts = _supplement_rare_forum_counts(session, estimates.forum_counts)
+            document_count = max(
+                estimates.document_count,
+                sum(forum_counts.values()),
+            )
             chunk_count = estimates.chunk_count
             embedded_chunk_count = estimates.embedded_chunk_count
-            forum_counts = estimates.forum_counts
             last_corpus_change = (
                 (latest_run.completed_at or latest_run.started_at)
                 if latest_run is not None

@@ -597,15 +597,15 @@
     {
       "id": "legal-corpus-archive-objects",
       "kind": "object_prefix_version",
-      "purpose": "Content-addressed (SHA-256) archival storage and multi-portal ingestion of public court- and tribunal-published judgment/order PDFs (raw-pdf/<court>/<year>/<sha256>.pdf, extracted canonical UTF-8 full text, and zero-CAPTCHA robots.txt-compliant official portal feeds from IBBI, NCLAT, CCI, and SEBI) under the configured legal-corpus prefix in GCS or local dev storage. Stores public judicial/regulatory documents only (never tenant uploads or private matter attachments); platform-admin RTBF takedown (execute_rtbf_takedown) purges archived PDF/text objects alongside pgvector chunks and SQL tombstones. Admin crawler sync emits an audited authorities.crawler_synced event.",
-      "legal_policy_basis": "Owner Option 1 approval (2026-12-23) and Phase 2 approval (2026-12-25) for lawful public judicial-corpus archival from CAPTCHA-free AWS Open Data S3 and official court/tribunal/regulator feeds, paired with DPDP Act 2023 RTBF purge support.",
+      "purpose": "Content-addressed (SHA-256) archival storage and automated nightly multi-portal ingestion of public court-, tribunal-, and regulator-published judgment/order/circular PDFs (raw-pdf/<court>/<year>/<sha256>.pdf, extracted canonical UTF-8 full text, AWS Open Data S3 Supreme Court & 25 High Courts regular sync at 03:30 IST, and 25 zero-CAPTCHA robots.txt-compliant official portal feeds from IBBI, NCLAT Live & Archive, CCI Antitrust & Combination, SAT, SEBI, TDSAT, and TRAI at 02:00 IST) under the configured legal-corpus prefix in GCS or local dev storage. Stores public judicial/regulatory documents only (never tenant uploads or private matter attachments); platform-admin RTBF takedown (execute_rtbf_takedown) purges archived PDF/text objects alongside pgvector chunks and SQL tombstones. Admin crawler sync emits an audited authorities.crawler_synced event and records AuthorityIngestionRun provenance.",
+      "legal_policy_basis": "Owner Option 1 approval (2026-12-23), Phase 2 approval (2026-12-25), and brutal-review expansion & regular-update approval (2026-12-25) for lawful public judicial-corpus archival from CAPTCHA-free AWS Open Data S3 and official court/tribunal/regulator feeds, paired with DPDP Act 2023 RTBF purge support.",
       "sensitivity": "public_judicial_record_with_rtbf_purge",
       "default_retention": "Retained as public legal reference until superseded or permanently purged via audited platform-admin RTBF/court-suppression takedown.",
       "tenant_configurable": false,
       "tenant_retention_bounds": "Tenant-independent global public corpus; no tenant retention override or tenant-private data is stored.",
       "disposition": "Audited platform-admin RTBF takedown deletes referenced archive objects; registry_fail_closed prevents unapproved bulk deletion.",
       "hold_behavior": "Public court records are unaffected by tenant legal holds; court suppression/RTBF orders supersede display and purge archived copies.",
-      "source_licence_limits": "Restricted to public court-, tribunal-, and regulator-published judgments/orders from CAPTCHA-free official archives (AWS Open Data S3 SC/HC buckets and 11 robots.txt-compliant official portals: IBBI NCLAT/NCLT/SC/HC/IBBI/DRAT, NCLAT direct, CCI antitrust, and SEBI adjudication/WTM/settlement). Licensed third-party texts are excluded unless expressly permitted.",
+      "source_licence_limits": "Restricted to public court-, tribunal-, and regulator-published judgments/orders/circulars from CAPTCHA-free official archives (AWS Open Data S3 SC & 25-HC buckets and 25 robots.txt-compliant official portals: IBBI x9 [NCLAT, NCLT, SC, HC, IBBI, DRAT, DRTs, IPA/RVO, Other Courts], NCLAT Live 2021-present & Pre-2021 Archive, CCI x3 [Antitrust, Combination s.31, Combination s.43A], SAT via SEBI, SEBI x7 [Adjudication, WTM, Settlement, Courts, ED/CGM, Informal Guidance, Circulars], TDSAT, and TRAI x2 [Directions, Regulations]). CAPTCHA-gated portals (NGT, CESTAT, direct Delhi HC) and robots.txt-disallowed portals (IRDAI) are strictly excluded. Licensed third-party texts are excluded unless expressly permitted.",
       "region_subprocessor": "Google Cloud Storage in the existing project (asia-south1) or local development filesystem; AWS Open Data S3 unsigned public read and allowlisted Indian government HTTPS portals only.",
       "owner": "CaseOps Engineering",
       "disposition_handler_id": "registry_fail_closed",
@@ -617,7 +617,9 @@
         "apps/api/src/caseops_api/services/s3_metadata_ingest.py",
         "apps/api/src/caseops_api/services/corpus_pipeline_budget.py",
         "apps/api/src/caseops_api/services/judgment_website_crawlers.py",
-        "apps/api/src/caseops_api/scripts/run_judgment_crawler_sync.py"
+        "apps/api/src/caseops_api/scripts/run_judgment_crawler_sync.py",
+        "apps/api/src/caseops_api/scripts/run_corpus_s3_regular_sync.py",
+        "infra/cloudrun/scheduler-inventory.json"
       ]
     },
     {

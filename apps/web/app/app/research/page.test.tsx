@@ -1391,6 +1391,33 @@ describe("ResearchPage", () => {
   });
 
   it("lazily loads official judgment portal crawlers on expand and allows authorized sync", async () => {
+    searchMock.mockResolvedValue({
+      query: "insolvency",
+      mode: "keyword",
+      provider: "caseops-authority-search-v2",
+      generated_at: "2026-12-25T00:00:00Z",
+      results: [],
+      contextual_plan: null,
+      coverage_notice: null,
+      total_after_filter: 0,
+      offset: 0,
+      outcome: "no_matching_documents",
+      diagnostics: {},
+      corpus_coverage: {
+        document_count: 833341,
+        chunk_count: 2500000,
+        embedded_chunk_count: 2500000,
+        forum_counts: {
+          supreme_court: 87853,
+          high_court: 743950,
+          tribunal: 32,
+        },
+        last_ingested_at: "2026-12-25T00:00:00Z",
+        last_indexed_at: "2026-12-25T00:00:00Z",
+        index_state: "ready",
+        scope_summary: "indexed authority corpus; en language scope",
+      },
+    });
     crawlerSourcesMock.mockResolvedValue({
       sources: [
         {
@@ -1407,9 +1434,24 @@ describe("ResearchPage", () => {
           latest_decision_date: "2026-12-09",
           last_ingested_at: "2026-12-25T00:00:00Z",
         },
+        {
+          source_key: "sat_via_sebi",
+          display_name: "Securities Appellate Tribunal (SAT) Orders",
+          court_name: "Securities Appellate Tribunal (SAT)",
+          forum_level: "tribunal",
+          document_type: "order",
+          issuing_body: "SAT",
+          source_domain: "sebi.gov.in",
+          zero_captcha: true,
+          robots_compliant: true,
+          ingested_count: 5,
+          latest_decision_date: "2026-12-20",
+          last_ingested_at: "2026-12-25T00:00:00Z",
+        },
       ],
-      total_crawler_documents: 14,
-      policy_note: "All 11 official portals are zero-CAPTCHA and robots.txt compliant.",
+      total_crawler_documents: 19,
+      policy_note:
+        "All 25 official portals are zero-CAPTCHA and robots.txt compliant.",
     });
     crawlerSyncMock.mockResolvedValue({
       started_at: "2026-12-25T00:00:00Z",
@@ -1417,7 +1459,8 @@ describe("ResearchPage", () => {
       sources_requested: ["ibbi_nclat"],
       total_discovered: 20,
       total_ingested: 3,
-      total_skipped_existing: 17,
+      total_skipped_existing: 16,
+      total_deferred_ocr: 1,
       total_failed: 0,
       total_chunks_created: 12,
       results: [],
@@ -1426,16 +1469,47 @@ describe("ResearchPage", () => {
     render(withClient(<ResearchPage />));
     expect(crawlerSourcesMock).not.toHaveBeenCalled();
 
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "insolvency" },
+    });
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    expect(
+      await screen.findByText(
+        /833,341 judgments across SC \+ HCs \+ Tribunals & Regulators/i,
+      ),
+    ).toBeInTheDocument();
+
     fireEvent.click(screen.getByTestId("research-official-crawlers-toggle"));
-    expect(await screen.findByText(/IBBI — NCLAT Insolvency Orders/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/IBBI — NCLAT Insolvency Orders/i),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("research-crawler-schedule-note")).toHaveTextContent(
+      /02:00 IST.*03:30 IST/i,
+    );
     expect(crawlerSourcesMock).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId("research-crawler-sync-button"));
-    expect(await screen.findByTestId("research-crawler-sync-summary")).toHaveTextContent(
-      /3 newly indexed/i,
-    );
+    expect(
+      await screen.findByTestId("research-crawler-sync-summary"),
+    ).toHaveTextContent(/3 newly indexed.*1 scanned PDF\(s\) queued for nightly OCR/i);
     expect(crawlerSyncMock).toHaveBeenCalledWith(
-      expect.objectContaining({ maxPerSource: 3, embedDocuments: true }),
+      expect.objectContaining({
+        sources: null,
+        maxPerSource: 3,
+        maxPages: 1,
+        embedDocuments: true,
+        allowOcr: false,
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("research-crawler-sync-sat_via_sebi"));
+    await waitFor(() =>
+      expect(crawlerSyncMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sources: ["sat_via_sebi"],
+          maxPerSource: 3,
+        }),
+      ),
     );
   });
 

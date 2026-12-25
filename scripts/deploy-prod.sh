@@ -146,6 +146,8 @@ PRIVATE_PROJECTION_SCHEDULER_HOLD="${CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD:-
 PROBE_VERTEX_DRAFTING="${CASEOPS_PROBE_VERTEX_DRAFTING:-false}"
 RUN_MISSING_HC_INGEST="${CASEOPS_RUN_MISSING_HC_INGEST:-false}"
 RUN_S3_METADATA_GRAPH_SYNC="${CASEOPS_RUN_S3_METADATA_GRAPH_SYNC:-false}"
+RUN_JUDGMENT_CRAWLER_BACKFILL="${CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL:-false}"
+RUN_CORPUS_S3_SYNC_NOW="${CASEOPS_RUN_CORPUS_S3_SYNC_NOW:-false}"
 # Only fresh admissions snapshot the versioned owner notification policy.
 # Deployments never retrofit eligibility onto historical or replayed requests.
 PUBLIC_LEAD_MAIL_ENV="CASEOPS_DEMO_NOTIFICATION_ENABLED=true|CASEOPS_DEMO_RETENTION_ENABLED=false"
@@ -184,6 +186,14 @@ if [[ "${RUN_MISSING_HC_INGEST}" != "true" && "${RUN_MISSING_HC_INGEST}" != "fal
 fi
 if [[ "${RUN_S3_METADATA_GRAPH_SYNC}" != "true" && "${RUN_S3_METADATA_GRAPH_SYNC}" != "false" ]]; then
   echo "ERROR: CASEOPS_RUN_S3_METADATA_GRAPH_SYNC must be true or false."
+  exit 2
+fi
+if [[ "${RUN_JUDGMENT_CRAWLER_BACKFILL}" != "true" && "${RUN_JUDGMENT_CRAWLER_BACKFILL}" != "false" ]]; then
+  echo "ERROR: CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL must be true or false."
+  exit 2
+fi
+if [[ "${RUN_CORPUS_S3_SYNC_NOW}" != "true" && "${RUN_CORPUS_S3_SYNC_NOW}" != "false" ]]; then
+  echo "ERROR: CASEOPS_RUN_CORPUS_S3_SYNC_NOW must be true or false."
   exit 2
 fi
 
@@ -1933,6 +1943,52 @@ if [[ "${RUN_S3_METADATA_GRAPH_SYNC}" == "true" ]]; then
   gcloud run jobs execute "${S3_GRAPH_JOB}" \
     --region "${REGION}" --project "${PROJECT}" --async --quiet
   echo "  ${S3_GRAPH_JOB} started asynchronously from ${API_IMMUTABLE_IMAGE} (zero-cost AWS Open Data S3 metadata)."
+fi
+
+if [[ "${RUN_JUDGMENT_CRAWLER_BACKFILL}" == "true" ]]; then
+  echo "--- launch 25-portal official judgment crawler backfill job (async) ---"
+  assert_current_main "pre-judgment-crawler-backfill-job gate"
+  VOYAGE_SECRET_STATE=$(gcloud secrets versions describe latest \
+    --secret caseops-voyage-api-key \
+    --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || VOYAGE_SECRET_STATE=""
+  if [[ "${VOYAGE_SECRET_STATE}" != "ENABLED" ]]; then
+    echo "ERROR: judgment crawler backfill needs an enabled caseops-voyage-api-key version."
+    exit 2
+  fi
+  CRAWLER_JOB=caseops-judgment-crawler-sync
+  CRAWLER_JOB_IMAGE=$(gcloud run jobs describe "${CRAWLER_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  if [[ "${CRAWLER_JOB_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+    echo "ERROR: ${CRAWLER_JOB} is not pinned to the candidate API digest."
+    exit 1
+  fi
+  gcloud run jobs execute "${CRAWLER_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" --async --quiet
+  echo "  ${CRAWLER_JOB} started asynchronously from ${API_IMMUTABLE_IMAGE} (25 official zero-CAPTCHA portals, full OCR + voyage-4-large)."
+fi
+
+if [[ "${RUN_CORPUS_S3_SYNC_NOW}" == "true" ]]; then
+  echo "--- launch regular SC + 25-HC AWS Open Data S3 sync job (async) ---"
+  assert_current_main "pre-corpus-s3-regular-sync-job gate"
+  VOYAGE_SECRET_STATE=$(gcloud secrets versions describe latest \
+    --secret caseops-voyage-api-key \
+    --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || VOYAGE_SECRET_STATE=""
+  if [[ "${VOYAGE_SECRET_STATE}" != "ENABLED" ]]; then
+    echo "ERROR: corpus S3 regular sync needs an enabled caseops-voyage-api-key version."
+    exit 2
+  fi
+  CORPUS_S3_JOB=caseops-corpus-s3-regular-sync
+  CORPUS_S3_JOB_IMAGE=$(gcloud run jobs describe "${CORPUS_S3_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  if [[ "${CORPUS_S3_JOB_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+    echo "ERROR: ${CORPUS_S3_JOB} is not pinned to the candidate API digest."
+    exit 1
+  fi
+  gcloud run jobs execute "${CORPUS_S3_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" --async --quiet
+  echo "  ${CORPUS_S3_JOB} started asynchronously from ${API_IMMUTABLE_IMAGE} (SC 2026/2025 + stale/thin/Tier-1 High Courts)."
 fi
 
 echo "=== deploy-prod.sh — DONE ${TAG} ==="

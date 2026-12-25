@@ -336,18 +336,30 @@ export default function ResearchPage() {
       syncJudgmentCrawlers({
         sources: sources ?? null,
         maxPerSource: 3,
+        maxPages: 1,
         forceRefresh: false,
         embedDocuments: true,
+        allowOcr: false,
       }),
     onSuccess: (summary) => {
       setLastCrawlerSync(summary);
       queryClient.invalidateQueries({
         queryKey: ["authorities", "crawlers", "sources"],
       });
+      queryClient.invalidateQueries({
+        queryKey: ["authorities", "coverage"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["authorities", "stats"],
+      });
+      const deferredSuffix =
+        summary.total_deferred_ocr > 0
+          ? ` (${summary.total_deferred_ocr} scanned PDF(s) queued for nightly OCR)`
+          : "";
       toast.success(
         summary.total_ingested > 0
-          ? `Indexed ${summary.total_ingested} new official order(s) (${summary.total_chunks_created} chunks).`
-          : `Checked ${summary.total_discovered} official order(s); all already indexed.`,
+          ? `Indexed ${summary.total_ingested} new official order(s) (${summary.total_chunks_created} chunks)${deferredSuffix}.`
+          : `Checked ${summary.total_discovered} official order(s); all already indexed${deferredSuffix}.`,
       );
     },
     onError: (err) => {
@@ -601,7 +613,9 @@ export default function ResearchPage() {
         title="Research"
         description={
           corpusCoverage
-            ? `Searching ${corpusCoverage.document_count.toLocaleString()} judgments across SC + HCs. Every result links to source.`
+            ? (corpusCoverage.forum_counts?.tribunal ?? 0) > 0
+              ? `Searching ${corpusCoverage.document_count.toLocaleString()} judgments across SC + HCs + Tribunals & Regulators. Every result links to source.`
+              : `Searching ${corpusCoverage.document_count.toLocaleString()} judgments across SC + HCs. Every result links to source.`
             : "Search judgments, statutes, and citations — every answer cited and traceable."
         }
         actions={
@@ -1572,13 +1586,25 @@ export default function ResearchPage() {
                     </p>
                   ) : crawlerSourcesQuery.data ? (
                     <>
-                      <p className="text-xs text-[var(--color-ink-2)]">
-                        {crawlerSourcesQuery.data.policy_note}{" "}
-                        <span className="font-medium tabular-nums text-[var(--color-ink)]">
-                          {crawlerSourcesQuery.data.total_crawler_documents.toLocaleString()}{" "}
-                          crawled orders indexed.
-                        </span>
-                      </p>
+                      <div className="flex flex-col gap-1 text-xs text-[var(--color-ink-2)]">
+                        <p>
+                          {crawlerSourcesQuery.data.policy_note}{" "}
+                          <span className="font-medium tabular-nums text-[var(--color-ink)]">
+                            {crawlerSourcesQuery.data.total_crawler_documents.toLocaleString()}{" "}
+                            crawled orders indexed across{" "}
+                            {crawlerSourcesQuery.data.sources.length} official
+                            portal(s).
+                          </span>
+                        </p>
+                        <p
+                          className="text-xs text-[var(--color-mute)]"
+                          data-testid="research-crawler-schedule-note"
+                        >
+                          Automated nightly updates: official tribunal &amp;
+                          regulator portals at 02:00 IST (with full OCR) · Supreme
+                          Court &amp; 25 High Courts (AWS Open Data) at 03:30 IST.
+                        </p>
+                      </div>
                       {lastCrawlerSync ? (
                         <div
                           className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)] tabular-nums"
@@ -1587,34 +1613,60 @@ export default function ResearchPage() {
                           Last sync checked {lastCrawlerSync.total_discovered} listing
                           item(s): {lastCrawlerSync.total_ingested} newly indexed,{" "}
                           {lastCrawlerSync.total_skipped_existing} already up to date,{" "}
-                          {lastCrawlerSync.total_chunks_created} chunks embedded.
+                          {lastCrawlerSync.total_chunks_created} chunks embedded
+                          {lastCrawlerSync.total_deferred_ocr > 0
+                            ? `, ${lastCrawlerSync.total_deferred_ocr} scanned PDF(s) queued for nightly OCR`
+                            : ""}
+                          .
                         </div>
                       ) : null}
                       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                        {crawlerSourcesQuery.data.sources.map((src) => (
-                          <div
-                            key={src.source_key}
-                            className="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3 text-xs"
-                          >
-                            <div className="font-semibold text-[var(--color-ink)]">
-                              {src.display_name}
+                        {crawlerSourcesQuery.data.sources.map((src) => {
+                          const syncingThisSource =
+                            crawlerSyncMutation.isPending &&
+                            Array.isArray(crawlerSyncMutation.variables) &&
+                            crawlerSyncMutation.variables.length === 1 &&
+                            crawlerSyncMutation.variables[0] === src.source_key;
+                          return (
+                            <div
+                              key={src.source_key}
+                              className="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3 text-xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="font-semibold text-[var(--color-ink)]">
+                                  {src.display_name}
+                                </div>
+                                {canIngest ? (
+                                  <button
+                                    type="button"
+                                    disabled={crawlerSyncMutation.isPending}
+                                    onClick={() =>
+                                      crawlerSyncMutation.mutate([src.source_key])
+                                    }
+                                    data-testid={`research-crawler-sync-${src.source_key}`}
+                                    className="shrink-0 rounded border border-[var(--color-line)] px-2 py-0.5 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-700)] hover:text-[var(--color-brand-700)] disabled:pointer-events-none disabled:border-transparent disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
+                                  >
+                                    {syncingThisSource ? "Syncing…" : "Sync"}
+                                  </button>
+                                ) : null}
+                              </div>
+                              <div className="mt-0.5 text-[var(--color-mute)]">
+                                {src.source_domain} ·{" "}
+                                {codeLabel(src.forum_level, FORUM_LEVEL_LABELS)}
+                              </div>
+                              <div className="mt-1.5 flex items-center justify-between text-[var(--color-ink-2)] tabular-nums">
+                                <span>
+                                  {src.ingested_count.toLocaleString()} indexed
+                                </span>
+                                <span>
+                                  {src.latest_decision_date
+                                    ? `Latest ${formatLegalDate(src.latest_decision_date)}`
+                                    : "Ready to sync"}
+                                </span>
+                              </div>
                             </div>
-                            <div className="mt-0.5 text-[var(--color-mute)]">
-                              {src.source_domain} ·{" "}
-                              {codeLabel(src.forum_level, FORUM_LEVEL_LABELS)}
-                            </div>
-                            <div className="mt-1.5 flex items-center justify-between text-[var(--color-ink-2)] tabular-nums">
-                              <span>
-                                {src.ingested_count.toLocaleString()} indexed
-                              </span>
-                              <span>
-                                {src.latest_decision_date
-                                  ? `Latest ${formatLegalDate(src.latest_decision_date)}`
-                                  : "Ready to sync"}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </>
                   ) : null}
