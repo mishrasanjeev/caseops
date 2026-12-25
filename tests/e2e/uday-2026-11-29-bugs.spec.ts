@@ -267,15 +267,17 @@ test("row 3: tags are created on a matter and filter the Matters list by one or 
   const tagFilter = page.getByRole("button", { name: "Tag filter" });
   await expect(tagFilter).toBeVisible();
 
-  async function applyTags(names: string[]) {
+  async function applyTags(names: string[], expectNetwork = true) {
     const catalog = await json<{ tags: Array<{ id: string; name: string }> }>(
       await request.get(`${rt.api.origin}/api/matter-tags/`, { headers: rt.headers }), "Tag catalog");
     const expected = names.map((name) => catalog.tags.find((tag) => tag.name === name)?.id).join(",");
-    const listed = page.waitForResponse((r) => {
-      if (r.request().method() !== "GET" || !r.url().includes("/api/matters/?")) return false;
-      const params = new URL(r.url()).searchParams;
-      return params.get("q") === prefix && params.get("tags") === expected;
-    });
+    const listed = expectNetwork
+      ? page.waitForResponse((r) => {
+          if (r.request().method() !== "GET" || !r.url().includes("/api/matters/?")) return false;
+          const params = new URL(r.url()).searchParams;
+          return params.get("q") === prefix && params.get("tags") === expected;
+        })
+      : null;
     await tagFilter.click();
     for (const name of tagNames) {
       const item = page.getByRole("menuitemcheckbox", { name });
@@ -284,19 +286,21 @@ test("row 3: tags are created on a matter and filter the Matters list by one or 
       if (checked !== names.includes(name)) await item.click();
     }
     await page.keyboard.press("Escape");
+    if (!listed) return null;
     const response = await listed;
     expect(response.status()).toBe(200);
     return response;
   }
 
-  const both = await applyTags(tagNames);
+  const both = (await applyTags(tagNames, true))!;
   expect(new URL(both.url()).searchParams.get("tags")?.split(",").length).toBe(2);
   await expect(matterRow(page, `${prefix}-A`)).toBeVisible();
   await expect(matterRow(page, `${prefix}-B`)).toBeVisible();
   await expect(matterRow(page, `${prefix}-C`)).toHaveCount(0);
   await expect(tagFilter).toHaveText(/2 tags/);
 
-  await applyTags([tagNames[0]]);
+  // R6 applies tag changes immediately, so returning to [tagNames[0]] may hit React Query cache.
+  await applyTags([tagNames[0]], false);
   await expect(matterRow(page, `${prefix}-A`)).toBeVisible();
   await expect(matterRow(page, `${prefix}-B`)).toHaveCount(0);
   await expect(matterRow(page, `${prefix}-A`)).toContainText(tagNames[0]);
