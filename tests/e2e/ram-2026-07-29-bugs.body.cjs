@@ -96,7 +96,7 @@ async function bug002TheFullAdminAction({
   await page.goto("/app/admin");
 
   for (const [label, href] of adminActions) {
-    const link = page.getByRole("link", { name: label, exact: true });
+    const link = page.locator("main section").getByRole("link", { name: label, exact: true });
     await expect(link, `${label} should be rendered on mobile Admin`).toBeVisible();
     await expect(link).toHaveAttribute("href", href);
     const box = await link.boundingBox();

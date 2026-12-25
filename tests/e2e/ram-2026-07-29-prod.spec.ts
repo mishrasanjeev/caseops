@@ -83,7 +83,7 @@ test.describe("Ram 2026-07-29 deployed production regressions", () => {
     await page.goto(`${PROD_BASE_URL}/app/admin`);
 
     for (const [label, href] of adminActions) {
-      const link = page.getByRole("link", { name: label, exact: true });
+      const link = page.locator("main section").getByRole("link", { name: label, exact: true });
       await expect(link, `${label} should be rendered on mobile Admin`).toBeVisible();
       await expect(link).toHaveAttribute("href", href);
       const box = await link.boundingBox();
