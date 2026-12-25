@@ -349,7 +349,7 @@ function CompanyLitigationSearchContent() {
   return (
     <div className="flex flex-col gap-5" data-testid="company-litigation-search-page">
       <PageHeader
-        title="Company case search"
+        title="Litigant lookup"
         description="Find all cases filed against or by any company across live eCourts, 833K+ Indian judgments, direct official cause-lists, and your workspace."
         actions={
           <div className="flex flex-wrap items-center gap-2">

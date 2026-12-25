@@ -468,7 +468,7 @@ export default function ResearchPage() {
                 size="sm"
                 data-testid="research-open-company-search"
               >
-                Company case search
+                Litigant lookup
               </Button>
             </Link>
             <Link href="/app/research/brief-analysis">

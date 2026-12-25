@@ -897,7 +897,7 @@ export default function MattersPage() {
               onClick={() => router.push("/app/litigation-search")}
               data-testid="matters-open-company-search"
             >
-              Company case search
+              Litigant lookup
             </Button>
             <RelatedMattersSearchPanel initialQuery={searchText} />
             <MatterPortfolioReportDialog triggerLabel="Customise report" triggerSize="md" />

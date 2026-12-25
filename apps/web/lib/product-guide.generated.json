@@ -1112,7 +1112,7 @@
     },
     {
       "id": "company-litigation-search",
-      "label": "Company case search",
+      "label": "Litigant lookup",
       "href": "/app/litigation-search",
       "icon": "Scale",
       "group": "more",
@@ -1120,6 +1120,7 @@
       "keywords": [
         "company cases",
         "litigation search",
+        "litigant lookup",
         "filed against",
         "respondent",
         "due diligence",

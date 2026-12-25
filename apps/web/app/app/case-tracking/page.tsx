@@ -222,7 +222,7 @@ export default function CaseTrackingPage() {
         actions={
           <Link href="/app/litigation-search">
             <Button variant="outline" size="sm" data-testid="case-tracking-open-company-search">
-              Company case search
+              Litigant lookup
             </Button>
           </Link>
         }
