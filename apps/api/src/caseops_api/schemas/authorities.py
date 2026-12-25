@@ -890,10 +890,12 @@ class JudgmentCrawlerSourcesResponse(BaseModel):
 
 
 class JudgmentCrawlerSyncRequest(BaseModel):
-    sources: list[str] | None = Field(default=None, max_length=15)
-    max_per_source: int = Field(default=3, ge=1, le=15)
+    sources: list[str] | None = Field(default=None, max_length=30)
+    max_per_source: int = Field(default=3, ge=1, le=50)
+    max_pages: int = Field(default=1, ge=1, le=20)
     force_refresh: bool = False
     embed_documents: bool = True
+    allow_ocr: bool = False
 
 
 class JudgmentCrawlerSyncSourceResult(BaseModel):
@@ -904,11 +906,14 @@ class JudgmentCrawlerSyncSourceResult(BaseModel):
         "no_new_documents",
         "refused_captcha_or_robots",
         "budget_capped",
+        "time_budget_reached",
         "error",
     ]
     discovered_count: int = 0
+    pages_fetched: int = 0
     ingested_count: int = 0
     skipped_existing_count: int = 0
+    deferred_ocr_count: int = 0
     failed_count: int = 0
     chunks_created: int = 0
     served_listing_from_cache: bool = False
@@ -922,8 +927,10 @@ class JudgmentCrawlerSyncResponse(BaseModel):
     total_discovered: int = 0
     total_ingested: int = 0
     total_skipped_existing: int = 0
+    total_deferred_ocr: int = 0
     total_failed: int = 0
     total_chunks_created: int = 0
     results: list[JudgmentCrawlerSyncSourceResult] = Field(default_factory=list)
+
 
 

@@ -16,11 +16,13 @@ from caseops_api.db.models import (
     AuthorityDocument,
     AuthorityDocumentChunk,
     AuthorityDocumentType,
+    AuthorityIngestionRun,
     Company,
     CompanyMembership,
 )
 from caseops_api.db.session import get_session_factory
 from caseops_api.schemas.authorities import JudgmentCrawlerSyncRequest
+from caseops_api.services.corpus_ingest import IngestionSummary
 from caseops_api.services.embeddings import MockProvider
 from caseops_api.services.judgment_website_crawlers import (
     OFFICIAL_JUDGMENT_PORTALS,
@@ -28,9 +30,13 @@ from caseops_api.services.judgment_website_crawlers import (
     infer_outcome_label,
     list_judgment_crawler_sources,
     parse_cci_antitrust_json,
+    parse_cci_combination_json,
     parse_ibbi_listing_html,
     parse_nclat_listing_html,
+    parse_nclat_live_home_html,
     parse_sebi_listing_html,
+    parse_tdsat_judgments_html,
+    parse_trai_listing_html,
     sync_official_judgment_portals,
 )
 from tests.test_auth_company import auth_headers
@@ -433,7 +439,7 @@ def test_crawler_sync_ingests_embeds_dedupes_and_caches_listings(client: TestCli
         assert listing_hits == {"ibbi": 1, "sebi": 1}
 
         sources_summary = list_judgment_crawler_sources(session)
-        assert len(sources_summary.sources) == len(OFFICIAL_JUDGMENT_PORTALS) == 11
+        assert len(sources_summary.sources) == len(OFFICIAL_JUDGMENT_PORTALS) == 25
         assert sources_summary.total_crawler_documents >= 2
 
 
@@ -455,11 +461,11 @@ def test_crawler_routes_auth_rbac_and_audit(
     boot = _bootstrap_workspace(client, tag)
     owner_headers = auth_headers(boot["access_token"])
 
-    # Authenticated owner lists all 11 portals
+    # Authenticated owner lists all 25 portals
     list_resp = client.get("/api/authorities/crawlers/sources", headers=owner_headers)
     assert list_resp.status_code == 200, list_resp.text
     list_body = list_resp.json()
-    assert len(list_body["sources"]) == 11
+    assert len(list_body["sources"]) == 25
 
     # Unknown source returns 422
     bad_resp = client.post(
@@ -727,3 +733,518 @@ def test_phase3_faceted_authority_search_filters_and_live_facets(client: TestCli
     )
     assert inverted.status_code == 200
     assert inverted.json()["outcome"] == "query_invalid"
+
+
+def test_parsers_cover_expanded_portal_families() -> None:
+    # 1. NCLAT Live 2021-2026 homepage judgments (skips order_type=O, handles &&)
+    nclat_home_html = """
+    <ul>
+      <li>
+        <a href="https://nclat.nic.in/display-board/view_order_pdf?fid=991011101&&l=delhi&&d=18-12-2026&&order_type=J">
+          Apex Infrastructure Ltd vs. Union Bank of India
+        </a>
+      </li>
+      <li>
+        <a href="https://nclat.nic.in/display-board/view_order_pdf?fid=991011102&amp;l=chennai&amp;d=18-12-2026&amp;order_type=O">
+          Routine Adjournment Order
+        </a>
+      </li>
+    </ul>
+    """
+    nclat_live = parse_nclat_live_home_html(
+        nclat_home_html,
+        base_url="https://nclat.nic.in/",
+        allowed_hosts=("nclat.nic.in",),
+    )
+    assert len(nclat_live) == 1
+    assert nclat_live[0].decision_date == date(2026, 12, 18)
+    assert nclat_live[0].case_reference == "Filing No. 991011101"
+    assert nclat_live[0].bench_name == "NCLAT Delhi Bench"
+    assert nclat_live[0].parties == ("Apex Infrastructure Ltd", "Union Bank of India")
+    assert "&&" not in (nclat_live[0].detail_url or "")
+
+    # 2. CCI Combination Section 31 / Section 43A DataTables JSON
+    cci_comb_json = json.dumps(
+        {
+            "recordsTotal": 2,
+            "data": [
+                {
+                    "combination_no": "C-2026/05/1140",
+                    "party_name": "Meridian Holdings Ltd and Delta Power Corp",
+                    "section": "31(1)",
+                    "order_status": "Approved",
+                    "decision_date": "14/11/2026",
+                    "order_file_content": (
+                        "[{&quot;file_name&quot;:&quot;combination\\/orders\\/en\\/c1140.pdf&quot;}]"
+                    ),
+                },
+                {
+                    "combination_no": "C-2026/06/1145",
+                    "party_name": "Vector Logistics Ltd",
+                    "order_type": "Section 43A Penalty",
+                    "date_of_order": "20/11/2026",
+                    "order_file_content": "None",
+                    "summary_file_content": (
+                        "[{&quot;file_name&quot;:&quot;combination\\/summary\\/en\\/s1145.pdf&quot;}]"
+                    ),
+                },
+            ],
+        }
+    )
+    cci_comb_items = parse_cci_combination_json(
+        cci_comb_json,
+        origin="https://www.cci.gov.in",
+        allowed_hosts=("www.cci.gov.in",),
+    )
+    assert len(cci_comb_items) == 2
+    assert cci_comb_items[0].pdf_url == "https://www.cci.gov.in/combination/orders/en/c1140.pdf"
+    assert cci_comb_items[0].case_reference == "CCI Combination No. C-2026/05/1140"
+    assert cci_comb_items[0].decision_date == date(2026, 11, 14)
+    assert cci_comb_items[0].sections == ("Section 31(1)",)
+    assert cci_comb_items[1].pdf_url == "https://www.cci.gov.in/combination/summary/en/s1145.pdf"
+
+    # 3. TDSAT judgment.php result table
+    tdsat_html = """
+    <table><tbody>
+      <tr>
+        <td>1</td>
+        <td>BP/45/2026</td>
+        <td>Hon'ble Mr. Justice D.N. Patel,</td>
+        <td>Bharti Broadband Pvt Ltd vs. Star Media Network</td>
+        <td>02-12-2026</td>
+        <td><a href="order_files/final/2026/bp45.pdf">View</a></td>
+      </tr>
+    </tbody></table>
+    """
+    tdsat_items = parse_tdsat_judgments_html(
+        tdsat_html,
+        base_url="https://tdsat.gov.in/user/judgment/judgment.php",
+        allowed_hosts=("tdsat.gov.in", "www.tdsat.gov.in"),
+    )
+    assert len(tdsat_items) == 1
+    assert tdsat_items[0].pdf_url == "https://tdsat.gov.in/user/judgment/order_files/final/2026/bp45.pdf"
+    assert tdsat_items[0].decision_date == date(2026, 12, 2)
+    assert tdsat_items[0].case_reference == "BP/45/2026"
+    assert tdsat_items[0].judges == ("Hon'ble Mr. Justice D.N. Patel",)
+
+    # 4. TRAI Drupal directions / regulations listing
+    trai_html = """
+    <div>
+      <a href="/sites/default/files/2026-12/Direction_15122026.pdf"
+         title="Download PDF for Direction on Commercial Communication Tariff - (245.5 KB)">
+        Download
+      </a>
+    </div>
+    """
+    trai_items = parse_trai_listing_html(
+        trai_html,
+        base_url="https://www.trai.gov.in/release-publication/directions",
+        allowed_hosts=("www.trai.gov.in", "trai.gov.in"),
+    )
+    assert len(trai_items) == 1
+    assert (
+        trai_items[0].pdf_url
+        == "https://www.trai.gov.in/sites/default/files/2026-12/Direction_15122026.pdf"
+    )
+    assert trai_items[0].title == "Direction on Commercial Communication Tariff"
+    assert trai_items[0].decision_date == date(2026, 12, 15)
+
+    # 5. SEBI Informal Guidance (/sebi_data/commondocs/) PDF extraction
+    sebi_guidance_detail = (
+        '<a href="/sebi_data/commondocs/dec-2026/informal_guidance_alpha_123.pdf">Download PDF</a>'
+    )
+    guidance_pdf = extract_sebi_pdf_url_from_detail(
+        sebi_guidance_detail,
+        origin="https://www.sebi.gov.in",
+        allowed_hosts=("www.sebi.gov.in",),
+    )
+    assert (
+        guidance_pdf
+        == "https://www.sebi.gov.in/sebi_data/commondocs/dec-2026/informal_guidance_alpha_123.pdf"
+    )
+
+
+def test_nclat_live_post_pdf_and_concrete_hc_sc_court_resolution(client: TestClient) -> None:
+    del client
+    nclat_pdf = _build_real_text_pdf(
+        [
+            "NATIONAL COMPANY LAW APPELLATE TRIBUNAL PRINCIPAL BENCH NEW DELHI",
+            "Company Appeal (AT) (Insolvency) No. 1420 of 2026",
+            "Apex Infrastructure Ltd vs Union Bank of India",
+            "Having heard learned counsel under Section 61 IBC the appeal is dismissed.",
+        ]
+    )
+    hc_pdf = _build_real_text_pdf(
+        [
+            "IN THE HIGH COURT OF JUDICATURE AT BOMBAY",
+            "ORDINARY ORIGINAL CIVIL JURISDICTION",
+            "Writ Petition No. 2211 of 2026 arising from National Company Law Tribunal order",
+            "Held that the National Company Law Tribunal Mumbai Bench had jurisdiction.",
+            "Accordingly the writ petition is dismissed with no order as to costs.",
+        ]
+    )
+    sc_pdf = _build_real_text_pdf(
+        [
+            "IN THE SUPREME COURT OF INDIA",
+            "CIVIL APPELLATE JURISDICTION",
+            "Civil Appeal No. 4012 of 2026 SEBI vs Nova Capital Markets Ltd",
+            "The appeal is allowed and the Securities Appellate Tribunal order is set aside.",
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/robots.txt"):
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if url == "https://nclat.nic.in/":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    '<a href="https://nclat.nic.in/display-board/view_order_pdf'
+                    '?fid=880012345&l=delhi&d=19-12-2026&order_type=J">'
+                    "Apex Infrastructure Ltd vs. Union Bank of India</a>"
+                ),
+            )
+        if url.startswith("https://nclat.nic.in/display-board/view_order_pdf"):
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    "<script>"
+                    "var fd = new FormData();"
+                    "fd.append('_token', 'nclat_form_csrf_val');"
+                    "fd.append('filing_no', '880012345');"
+                    "</script>"
+                ),
+            )
+        if url == "https://nclat.nic.in/display-board/view_order" and request.method == "POST":
+            body_text = request.content.decode("utf-8", errors="replace")
+            assert "_token=nclat_form_csrf_val" in body_text
+            assert "filing_no=880012345" in body_text
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=nclat_pdf
+            )
+        if url == "https://ibbi.gov.in/orders/high-courts":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    "<table><tbody><tr><td>1</td><td>18 Dec, 2026</td>"
+                    "<td><a href=/uploads/order/hc_bombay_2211.pdf>Acme Corp vs. Union of India "
+                    "[WP No. 2211 of 2026]</a></td><td>CIRP</td></tr></tbody></table>"
+                ),
+            )
+        if url == "https://ibbi.gov.in/uploads/order/hc_bombay_2211.pdf":
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=hc_pdf
+            )
+        if "smid=7" in url:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    "<table><tbody><tr><td>Dec 20, 2026</td>"
+                    '<td><a href="https://www.sebi.gov.in/enforcement/orders/dec-2026/sc_nova.html">'
+                    "Supreme Court Order in SEBI vs. Nova Capital Markets Ltd"
+                    "</a></tr></tbody></table>"
+                ),
+            )
+        if url == "https://www.sebi.gov.in/enforcement/orders/dec-2026/sc_nova.html":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text='<iframe src="https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/SC_NOVA.pdf"></iframe>',
+            )
+        if url == "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/SC_NOVA.pdf":
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=sc_pdf
+            )
+        return httpx.Response(404)
+
+    session_factory = get_session_factory()
+    with (
+        session_factory() as session,
+        httpx.Client(transport=httpx.MockTransport(handler)) as http_client,
+    ):
+        res = sync_official_judgment_portals(
+            session,
+            payload=JudgmentCrawlerSyncRequest(
+                sources=["nclat_live_judgments", "ibbi_high_courts", "sebi_courts"],
+                max_per_source=3,
+                force_refresh=True,
+                allow_ocr=False,
+            ),
+            http_client=http_client,
+            embedding_provider=MockProvider(dimensions=64),
+        )
+        assert res.total_ingested == 3
+        assert res.total_failed == 0
+
+        docs = list(
+            session.scalars(
+                select(AuthorityDocument).where(
+                    AuthorityDocument.source.in_(
+                        [
+                            "crawler-nclat_live_judgments",
+                            "crawler-ibbi_high_courts",
+                            "crawler-sebi_courts",
+                        ]
+                    )
+                )
+            ).all()
+        )
+        by_src = {d.source: d for d in docs}
+        assert by_src["crawler-nclat_live_judgments"].forum_level == "tribunal"
+        assert by_src["crawler-nclat_live_judgments"].decision_date == date(2026, 12, 19)
+        # Concrete High Court resolved even though PDF body mentions "National Company Law Tribunal"
+        assert by_src["crawler-ibbi_high_courts"].court_name == "Bombay High Court"
+        assert by_src["crawler-ibbi_high_courts"].forum_level == "high_court"
+        # Concrete Supreme Court resolved on SEBI Courts feed
+        assert by_src["crawler-sebi_courts"].court_name == "Supreme Court of India"
+        assert by_src["crawler-sebi_courts"].forum_level == "supreme_court"
+
+        # AuthorityIngestionRun recorded for fresh stats.last_ingested_at
+        run_row = session.scalar(
+            select(AuthorityIngestionRun)
+            .where(AuthorityIngestionRun.source == "crawler-official-portals")
+            .order_by(AuthorityIngestionRun.completed_at.desc())
+        )
+        assert run_row is not None
+        assert run_row.imported_document_count == 3
+
+
+def test_crawler_defers_scanned_pdf_paginates_and_enforces_wall_budget(client: TestClient) -> None:
+    del client
+    # Valid PDF 1.4 with NO extractable text (simulates image-only scanned SEBI order)
+    scanned_empty_pdf = _build_real_text_pdf([])
+    page2_text_pdf = _build_real_text_pdf(
+        [
+            "INSOLVENCY AND BANKRUPTCY BOARD OF INDIA",
+            "Disciplinary Committee Order on Page 2",
+            "In exercise of powers under Section 220 IBC the Board imposes a monetary penalty.",
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/robots.txt"):
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if url == "https://ibbi.gov.in/orders/ibbi":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    "<table><tbody><tr><td>1</td><td>21 Dec, 2026</td>"
+                    "<td><a href=/uploads/order/scanned_p1.pdf>Scanned Order Page 1</a></td>"
+                    "<td>DC</td></tr></tbody></table>"
+                ),
+            )
+        if url == "https://ibbi.gov.in/orders/ibbi?page=2":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    "<table><tbody><tr><td>2</td><td>20 Dec, 2026</td>"
+                    "<td><a href=/uploads/order/text_p2.pdf>Text Order Page 2</a></td>"
+                    "<td>DC</td></tr></tbody></table>"
+                ),
+            )
+        if url == "https://ibbi.gov.in/uploads/order/scanned_p1.pdf":
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=scanned_empty_pdf
+            )
+        if url == "https://ibbi.gov.in/uploads/order/text_p2.pdf":
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=page2_text_pdf
+            )
+        return httpx.Response(404)
+
+    session_factory = get_session_factory()
+    with (
+        session_factory() as session,
+        httpx.Client(transport=httpx.MockTransport(handler)) as http_client,
+    ):
+        res = sync_official_judgment_portals(
+            session,
+            payload=JudgmentCrawlerSyncRequest(
+                sources=["ibbi_regulator"],
+                max_per_source=5,
+                max_pages=2,
+                force_refresh=True,
+                allow_ocr=False,
+            ),
+            http_client=http_client,
+            embedding_provider=MockProvider(dimensions=64),
+        )
+        assert res.total_ingested == 1
+        assert res.total_deferred_ocr == 1
+        assert res.total_failed == 0
+        assert res.results[0].pages_fetched == 2
+        assert res.results[0].deferred_ocr_count == 1
+
+        # Wall-clock budget already exhausted -> clean time_budget_reached status without HTTP calls
+        timed_out = sync_official_judgment_portals(
+            session,
+            payload=JudgmentCrawlerSyncRequest(
+                sources=["ibbi_regulator"],
+                max_per_source=5,
+                max_pages=2,
+                force_refresh=True,
+                allow_ocr=False,
+            ),
+            http_client=http_client,
+            embedding_provider=MockProvider(dimensions=64),
+            max_wall_seconds=0.0,
+        )
+        assert timed_out.results[0].status == "time_budget_reached"
+
+
+def test_authorities_stats_surfaces_tribunal_forum_and_latest_ingestion(
+    client: TestClient,
+) -> None:
+    tag = uuid4().hex[:8]
+    boot = _bootstrap_workspace(client, tag)
+    headers = auth_headers(boot["access_token"])
+
+    session_factory = get_session_factory()
+    with session_factory() as session:
+        session.add(
+            AuthorityDocument(
+                source="crawler-sat_via_sebi",
+                adapter_name="official-judgment-crawler",
+                court_name="Securities Appellate Tribunal (SAT)",
+                forum_level="tribunal",
+                document_type=AuthorityDocumentType.ORDER,
+                title=f"SAT Order {tag}",
+                decision_date=date(2026, 12, 21),
+                canonical_key=f"sat-stats-{tag}",
+                source_reference=f"https://www.sebi.gov.in/sebi_data/attachdocs/sat_{tag}.pdf",
+                summary=f"SAT appellate order {tag}",
+                document_text=f"Securities Appellate Tribunal order {tag} " * 40,
+                extracted_char_count=1600,
+                language="en",
+                is_substantive_judgment=True,
+                sensitivity_status="public",
+                takedown_status="active",
+                source_access_state="available",
+            )
+        )
+        session.commit()
+
+    stats_resp = client.get("/api/authorities/stats", headers=headers)
+    assert stats_resp.status_code == 200, stats_resp.text
+    stats = stats_resp.json()
+    assert stats["forum_counts"].get("tribunal", 0) >= 1
+
+
+def test_regular_s3_sync_prioritizes_stale_thin_and_tier1_hcs_and_respects_guards(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del client
+    from caseops_api.scripts import run_corpus_s3_regular_sync as s3_sync
+
+    # All 25 unique High Courts present without alias duplicates
+    canonical = s3_sync._canonical_hc_catalog()
+    assert len(canonical) == 25
+    assert len({k for k, _ in canonical}) == 25
+
+    # Realistic production skew: Allahabad frozen at 2020, 18 thin HCs, 6 fresh Tier-1 HCs
+    coverage = {
+        "Bombay High Court": (210_145, 2025),
+        "Telangana High Court": (196_196, 2025),
+        "Delhi High Court": (132_046, 2025),
+        "Madras High Court": (105_155, 2025),
+        "Calcutta High Court": (44_519, 2025),
+        "Allahabad High Court": (31_587, 2020),  # Stale 6 years!
+        "Karnataka High Court": (20_691, 2025),
+        "Punjab and Haryana High Court": (77, 2025),
+        "Orissa High Court": (167, 2025),
+        "Jammu & Kashmir High Court": (184, 2025),
+    }
+    plan_day1 = s3_sync.select_hc_sync_plan(
+        coverage, current_year=2026, max_courts=6, day_of_year=1
+    )
+    assert len(plan_day1) == 6
+    # Slot 0 must be stale Allahabad HC syncing missing recent years 2026..2023
+    assert plan_day1[0].catalog_key == "allahabad"
+    assert plan_day1[0].priority_reason == "stale_since_2020"
+    assert plan_day1[0].years_to_sync == (2026, 2025, 2024, 2023)
+    # Next slots fill thinnest HCs (including 0-doc missing courts & Punjab/Orissa)
+    assert all(t.priority_reason == "thin_coverage_expansion" for t in plan_day1[1:4])
+    # Final 2 slots reserve Tier-1 rotation
+    assert all(t.priority_reason == "tier1_freshness_rotation" for t in plan_day1[4:6])
+
+    plan_day2 = s3_sync.select_hc_sync_plan(
+        coverage, current_year=2026, max_courts=6, day_of_year=2
+    )
+    assert [t.catalog_key for t in plan_day1[4:6]] != [t.catalog_key for t in plan_day2[4:6]]
+
+    # Test run_regular_s3_sync invokes ingest_sc_from_s3 & ingest_hc_from_s3 with exact kwargs
+    sc_calls: list[dict] = []
+    hc_calls: list[dict] = []
+
+    def _fake_sc(session, **kwargs):
+        del session
+        sc_calls.append(kwargs)
+        return IngestionSummary(inserted_documents=4, skipped_files=10, failed_files=0)
+
+    def _fake_hc(session, **kwargs):
+        del session
+        hc_calls.append(kwargs)
+        return IngestionSummary(inserted_documents=5, skipped_files=2, failed_files=0)
+
+    monkeypatch.setattr(s3_sync, "ingest_sc_from_s3", _fake_sc)
+    monkeypatch.setattr(s3_sync, "ingest_hc_from_s3", _fake_hc)
+    monkeypatch.setattr(
+        s3_sync,
+        "collect_db_storage_snapshot",
+        lambda session, db_disk_capacity_gb: {"db_headroom_gb": 80.0},
+    )
+
+    session_factory = get_session_factory()
+    with session_factory() as session:
+        report = s3_sync.run_regular_s3_sync(
+            session,
+            sc_limit=20,
+            hc_courts_per_run=2,
+            hc_limit_per_court=5,
+            min_disk_headroom_gb=20.0,
+            embedding_provider=MockProvider(dimensions=64),
+            current_year=2026,
+        )
+        assert report["stopped_reason"] is None
+        assert [c["year"] for c in sc_calls] == [2026, 2025]
+        assert all(
+            c["language_suffixes"] == ("EN",) and c["temp_root"] is not None for c in sc_calls
+        )
+        assert len(hc_calls) == 2
+        assert all(c["hc_courts"] and c["bench_balanced"] is True for c in hc_calls)
+        assert report["total_ingested"] == 18
+
+        run_row = session.scalar(
+            select(AuthorityIngestionRun)
+            .where(AuthorityIngestionRun.source == "aws-s3-regular-sync")
+            .order_by(AuthorityIngestionRun.completed_at.desc())
+        )
+        assert run_row is not None
+        assert run_row.imported_document_count == 18
+
+        # Low disk headroom halts immediately with zero ingestion calls
+        monkeypatch.setattr(
+            s3_sync,
+            "collect_db_storage_snapshot",
+            lambda session, db_disk_capacity_gb: {"db_headroom_gb": 12.0},
+        )
+        halted = s3_sync.run_regular_s3_sync(
+            session,
+            sc_limit=20,
+            hc_courts_per_run=2,
+            hc_limit_per_court=5,
+            min_disk_headroom_gb=20.0,
+            embedding_provider=MockProvider(dimensions=64),
+            current_year=2026,
+        )
+        assert halted["stopped_reason"] == "db_disk_headroom_low"
+        assert halted["total_ingested"] == 0
+

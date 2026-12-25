@@ -2710,6 +2710,8 @@ def _run_deploy_with_fakes(
     probe_vertex_drafting: str | None = None,
     vertex_probe_mode: str = "ok",
     run_missing_hc_ingest: str | None = None,
+    run_judgment_crawler_backfill: str | None = None,
+    run_corpus_s3_sync_now: str | None = None,
     voyage_secret_state: str = "ENABLED",
     sql_disk_gb: str = "200",
 ) -> subprocess.CompletedProcess[str]:
@@ -3594,6 +3596,10 @@ exec "${FAKE_REAL_PYTHON}" "$@"
         env["CASEOPS_PROBE_VERTEX_DRAFTING"] = probe_vertex_drafting
     if run_missing_hc_ingest is not None:
         env["CASEOPS_RUN_MISSING_HC_INGEST"] = run_missing_hc_ingest
+    if run_judgment_crawler_backfill is not None:
+        env["CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL"] = run_judgment_crawler_backfill
+    if run_corpus_s3_sync_now is not None:
+        env["CASEOPS_RUN_CORPUS_S3_SYNC_NOW"] = run_corpus_s3_sync_now
     command = [
         _find_working_bash(),
         "-c",
@@ -5677,11 +5683,39 @@ def test_deploy_prod_missing_hc_ingest_job_pins_voyage_4_large_and_launches_asyn
     assert "caseops-voyage-api-key" in missing_key.stdout
 
 
+def test_deploy_prod_crawler_and_s3_regular_sync_triggers_verify_digest_and_launch_async(
+    tmp_path: Path,
+) -> None:
+    ok_dir = tmp_path / "ok"
+    ok_dir.mkdir()
+    result = _run_deploy_with_fakes(
+        ok_dir,
+        run_judgment_crawler_backfill="true",
+        run_corpus_s3_sync_now="true",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "caseops-judgment-crawler-sync started asynchronously" in result.stdout
+    assert "caseops-corpus-s3-regular-sync started asynchronously" in result.stdout
+    calls = (ok_dir / "gcloud.log").read_text(encoding="utf-8")
+    assert "run jobs describe caseops-judgment-crawler-sync" in calls
+    assert "run jobs execute caseops-judgment-crawler-sync" in calls
+    assert "run jobs describe caseops-corpus-s3-regular-sync" in calls
+    assert "run jobs execute caseops-corpus-s3-regular-sync" in calls
+
+
 @pytest.mark.parametrize(
     ("env_kwargs", "expected_error"),
     [
         ({"probe_vertex_drafting": "yes"}, "CASEOPS_PROBE_VERTEX_DRAFTING must be true or false"),
         ({"run_missing_hc_ingest": "1"}, "CASEOPS_RUN_MISSING_HC_INGEST must be true or false"),
+        (
+            {"run_judgment_crawler_backfill": "yes"},
+            "CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL must be true or false",
+        ),
+        (
+            {"run_corpus_s3_sync_now": "1"},
+            "CASEOPS_RUN_CORPUS_S3_SYNC_NOW must be true or false",
+        ),
     ],
 )
 def test_deploy_prod_rejects_invalid_opt_in_boolean_flags_before_cloud_calls(
