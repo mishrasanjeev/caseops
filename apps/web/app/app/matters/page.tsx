@@ -36,6 +36,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { MattersViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import {
@@ -923,6 +924,7 @@ export default function MattersPage() {
           </div>
         }
       />
+      <MattersViews current="matters" />
 
       {/* BUG-08 (2026-12-16): separate Active matters from Disposed matters,
           paired with the below-1024px Filters trigger on one compact row. */}

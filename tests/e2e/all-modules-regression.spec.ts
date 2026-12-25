@@ -89,8 +89,8 @@ test.describe.serial("All modules and critical court operations", () => {
     await expect(sidebar).toBeVisible();
     await expect
       .poll(() => sidebar.locator("a[href]").count())
-      .toBeGreaterThan(30);
-    const routes = await sidebar.locator("a[href]").evaluateAll((links) =>
+      .toBeGreaterThanOrEqual(7);
+    const sidebarRoutes = await sidebar.locator("a[href]").evaluateAll((links) =>
       links.map((link) => ({
         href: link.getAttribute("href") ?? "",
         label:
@@ -98,8 +98,15 @@ test.describe.serial("All modules and critical court operations", () => {
       })),
     );
 
-    expect(new Set(routes.map((route) => route.href)).size).toBe(routes.length);
-    for (const route of routes) {
+    expect(new Set(sidebarRoutes.map((route) => route.href)).size).toBe(
+      sidebarRoutes.length,
+    );
+    const visited = new Set<string>();
+    const queue = [...sidebarRoutes];
+    while (queue.length > 0) {
+      const route = queue.shift()!;
+      if (!route.href || visited.has(route.href)) continue;
+      visited.add(route.href);
       const response = await page.goto(route.href);
       expect(response?.status(), `${route.label} (${route.href})`).toBeLessThan(
         400,
@@ -110,8 +117,34 @@ test.describe.serial("All modules and critical court operations", () => {
       ).toBeVisible({
         timeout: 30_000,
       });
+      // Also sweep secondary hub views and IP workspace tabs discovered on hubs.
+      const subLinks = await page
+        .locator('main nav a[href^="/app/"]')
+        .evaluateAll((links) =>
+          links
+            .map((link) => ({
+              href: link.getAttribute("href") ?? "",
+              label:
+                link.getAttribute("aria-label") ?? link.textContent?.trim() ?? "",
+            }))
+            .filter(
+              (item) =>
+                item.href.startsWith("/app/") &&
+                !item.href.includes("#") &&
+                !item.href.includes("?") &&
+                !item.href.startsWith("/app/matters/"),
+            ),
+        );
+      for (const sub of subLinks) {
+        if (!visited.has(sub.href)) {
+          queue.push(sub);
+        }
+      }
     }
 
+    expect(visited.size, "swept sidebar hubs and sub-views").toBeGreaterThanOrEqual(
+      15,
+    );
     expect(serverErrors).toEqual([]);
   });
 

@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
+import { DocumentsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -364,9 +365,10 @@ export default function FirmKnowledgeStudioPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Knowledge & Clauses"
+        title="Knowledge & clauses"
         description="Curate approved preferred, fallback, and walk-away clauses, instantiate 26 statutory-checked Indian corporate & M&A precedents, benchmark deal percentiles, and generate genuine Microsoft Word Track-Changes (.docx) redlines with lawyer margin rationale comments."
       />
+      <DocumentsViews current="knowledge" />
 
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList aria-label="Firm knowledge studio tabs">

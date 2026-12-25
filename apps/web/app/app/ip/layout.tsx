@@ -16,12 +16,11 @@ type IpSectionItem = {
 
 const IP_SECTIONS: readonly IpSectionItem[] = [
   { path: "/app/ip", label: "Overview" },
-  { path: "/app/ip/portfolio", label: "Portfolio", ariaLabel: "IP Portfolio" },
-  { path: "/app/ip/docket", label: "Deadline control" },
+  { path: "/app/ip/portfolio", label: "Trademarks", ariaLabel: "IP Trademarks" },
   { path: "/app/ip/patents", label: "Patents" },
+  { path: "/app/ip/docket", label: "Deadlines" },
   { path: "/app/ip/renewals", label: "Renewals" },
-  { path: "/app/ip/watch", label: "Journal watch" },
-  { path: "/app/ip/registry", label: "Registry" },
+  { path: "/app/ip/watch", label: "Watch" },
   { path: "/app/ip/reports", label: "Reports" },
 ];
 

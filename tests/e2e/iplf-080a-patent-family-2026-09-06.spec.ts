@@ -27,7 +27,7 @@ for (const width of [393, 768, 1280]) {
     await signInPatentTenant(page, tenant);
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/app/ip");
-    await page.getByRole("link", { name: "Patent disclosures", exact: true }).click();
+    await page.getByTestId("ip-subnav").getByRole("link", { name: "Patents", exact: true }).click();
     await page.getByRole("button", { name: "New disclosure" }).click();
     await page.getByLabel("Invention title", { exact: true }).fill(`Restricted substrate invention ${run}`);
     await page.getByLabel("Client", { exact: true }).selectOption({ label: `Patent journey client ${run}` });

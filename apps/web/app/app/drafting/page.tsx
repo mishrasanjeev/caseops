@@ -14,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { DocumentsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { fetchTodayView } from "@/lib/api/endpoints";
@@ -36,6 +37,7 @@ export default function DraftingHubPage() {
         title="Drafting"
         description="Drafts live inside a matter so every version keeps its facts, authorities, and approvals. Pick the matter you want to draft on."
       />
+      <DocumentsViews current="drafting" />
 
       {draftsInReview.length > 0 ? (
         <Card data-testid="drafting-hub-awaiting-review">

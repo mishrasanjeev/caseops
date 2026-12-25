@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ClientsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -283,7 +284,7 @@ export default function OutsideCounselPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Outside Counsel"
+        title="Outside counsel"
         description="Active panel counsel, assigned tasks, pending claims, approved spend, and payment tracking."
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -292,6 +293,7 @@ export default function OutsideCounselPage() {
           </div>
         }
       />
+      <ClientsViews current="outside-counsel" />
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <KpiCard

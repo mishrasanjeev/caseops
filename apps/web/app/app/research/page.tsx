@@ -32,6 +32,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { ResearchViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SourceAction } from "@/components/app/SourceAction";
 import { CitationTreatmentBadge } from "@/components/research/CitationTreatmentBadge";
@@ -627,6 +628,7 @@ export default function ResearchPage() {
           </div>
         }
       />
+      <ResearchViews current="research" />
 
       <div
         className="flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto sm:self-start"

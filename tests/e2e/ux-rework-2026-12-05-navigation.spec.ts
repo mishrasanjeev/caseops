@@ -16,7 +16,7 @@ import { openSidebarGroup } from "./support/sidebar";
 
 type Tenant = { slug: string; email: string; password: string; headers: Record<string, string> };
 
-const DAILY = ["Home", "Today", "Matters", "Calendar", "Notices", "Research", "Drafting", "Clients"];
+const DAILY = ["Today", "Matters", "Calendar", "Notices", "Research", "Documents", "Clients"];
 
 function requireLoopback(value: string): void {
   const url = new URL(value);
@@ -107,30 +107,27 @@ test("[local-only] the sidebar shows the daily links and keeps every other page 
 
   const sidebar = page.getByRole("complementary", { name: "Primary navigation" });
   await expect(sidebar.getByTestId("sidebar-primary").getByRole("link")).toHaveText(DAILY);
-  // Before a group is opened the daily links are the only links offered,
-  // and the list fits a 1024 x 768 screen without its own scrollbar.
-  await expect(sidebar.getByTestId("sidebar-nav-scroller").getByRole("link")).toHaveCount(DAILY.length);
-  for (const key of ["ip", "more", "admin"]) {
-    await expect(sidebar.getByTestId(`sidebar-group-${key}`)).toHaveAttribute("aria-expanded", "false");
-  }
+  await expect(sidebar.getByTestId("sidebar-secondary").getByRole("link")).toHaveText(["IP", "Settings"]);
+  // R5: flat sidebar with 7 daily links + IP + Settings, no collapsible groups,
+  // and fits a 1024 x 768 screen without its own scrollbar.
+  await expect(sidebar.getByTestId("sidebar-nav-scroller").getByRole("link")).toHaveCount(DAILY.length + 2);
+  await expect(sidebar.locator('[data-testid^="sidebar-group-"]')).toHaveCount(0);
   const scroller = await sidebar
     .getByTestId("sidebar-nav-scroller")
     .evaluate((node) => ({ scroll: node.scrollHeight, client: node.clientHeight }));
-  expect(scroller.scroll, "The closed sidebar needs no scrolling at 1024 x 768").toBeLessThanOrEqual(scroller.client);
+  expect(scroller.scroll, "The flat sidebar needs no scrolling at 1024 x 768").toBeLessThanOrEqual(scroller.client);
 
-  // A page under More is reachable via its compact sub-category accordion (BUG-03):
-  // open More, open Court & reference, open Hearings.
-  await expect(await openSidebarGroup(sidebar, "more")).toHaveText("More");
-  await sidebar.getByTestId("sidebar-more-cluster-court-reference").click();
-  await sidebar.getByRole("link", { name: "Hearings", exact: true }).click();
-  await expect(page).toHaveURL(/\/app\/hearings$/);
-  await expect(sidebar.getByRole("link", { name: "Hearings", exact: true })).toHaveAttribute("aria-current", "page");
-
-  // Calendar, Hearings and Cause list are three views of one schedule.
+  // Calendar, Hearings and Cause list are three views of one schedule hub.
+  await sidebar.getByRole("link", { name: "Calendar", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/calendar$/);
   const views = page.getByRole("navigation", { name: "Schedule views" });
   await expect(views.getByRole("link")).toHaveText(["Calendar", "Hearings", "Cause list"]);
-  await expect(views.getByRole("link", { name: "Hearings" })).toHaveAttribute("aria-current", "page");
-  await views.getByRole("link", { name: "Cause list" }).click();
+  await expect(views.getByRole("link", { name: "Calendar" })).toHaveAttribute("aria-current", "page");
+  await views.getByRole("link", { name: "Hearings" }).click();
+  await expect(page).toHaveURL(/\/app\/hearings$/);
+  await expect(sidebar.getByRole("link", { name: "Calendar", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Schedule views" }).getByRole("link", { name: "Hearings" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("navigation", { name: "Schedule views" }).getByRole("link", { name: "Cause list" }).click();
   await expect(page).toHaveURL(/\/app\/cause-list$/);
   await expect(page.getByRole("heading", { level: 1, name: "Cause list" })).toBeVisible();
   await page.getByRole("navigation", { name: "Schedule views" }).getByRole("link", { name: "Calendar" }).click();
@@ -145,24 +142,22 @@ test("[local-only] a group opened for the current page closes again on leaving, 
   await page.setViewportSize({ width: 1366, height: 800 });
   await signIn(page, tenant);
   const sidebar = page.getByRole("complementary", { name: "Primary navigation" });
-  const admin = sidebar.getByTestId("sidebar-group-admin");
+  const settings = sidebar.getByRole("link", { name: "Settings", exact: true });
 
-  // Arriving on an Admin page by its address shows the Admin group open.
+  // Arriving on an Admin sub-page highlights Settings in the flat sidebar.
   await page.goto("/app/admin/judge-aliases");
   await expect(page.getByRole("heading", { level: 1, name: "Judge aliases" })).toBeVisible();
-  await expect(admin).toHaveAttribute("aria-expanded", "true");
-  await expect(sidebar.getByRole("link", { name: "Judge aliases", exact: true })).toHaveAttribute("aria-current", "page");
-  // Leaving closes it again: the long list is not left open for good.
+  await expect(settings).toHaveAttribute("aria-current", "page");
+  // Leaving moves the active indicator to the new hub.
   await sidebar.getByRole("link", { name: "Matters", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/matters$/);
-  await expect(admin).toHaveAttribute("aria-expanded", "false");
-  // Opening it by hand is remembered across pages and a reload.
-  await admin.click();
-  await sidebar.getByRole("link", { name: "Today", exact: true }).click();
-  await expect(page).toHaveURL(/\/app\/today$/);
-  await expect(admin).toHaveAttribute("aria-expanded", "true");
-  await page.reload();
-  await expect(admin).toHaveAttribute("aria-expanded", "true");
+  await expect(settings).not.toHaveAttribute("aria-current", "page");
+  await expect(sidebar.getByRole("link", { name: "Matters", exact: true })).toHaveAttribute("aria-current", "page");
+  // Opening Settings reaches Workflows, Notifications, Security and Admin in one place.
+  await settings.click();
+  await expect(page).toHaveURL(/\/app\/settings$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(page.getByTestId("settings-group-admin")).toBeVisible();
 });
 
 test("[local-only] the landing page leads with the work waiting and the user menu holds the personal pages", async ({ page }) => {
@@ -182,13 +177,12 @@ test("[local-only] the landing page leads with the work waiting and the user men
   await expect(page).toHaveURL(/\/app\/today$/);
   await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Open user menu" }).click();
-  await expect(page.getByRole("menuitem", { name: "User guide" })).toHaveCount(0);
-  await expect(page.getByTestId("user-menu-guide")).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
+  // R5: Ask sits in the topbar beside search, and User guide lives solely in the avatar menu.
+  await expect(page.getByTestId("topbar-ask-link")).toHaveAttribute("href", "/app/assistant");
   for (const [item, path, heading] of [
     ["Notifications", "/app/notification-preferences", "Notifications"],
+    ["User guide", "/app/guide", /./],
+    ["Settings", "/app/settings", "Settings"],
     ["Admin", "/app/admin", /./],
   ] as const) {
     await page.getByRole("button", { name: "Open user menu" }).click();
@@ -328,15 +322,15 @@ test("[mobile][local-only] the phone drawer shows the daily links, opens a group
   await page.getByTestId("mobile-nav-trigger").click();
   const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
   await expect(drawer.getByTestId("sidebar-primary").getByRole("link")).toHaveText(DAILY);
-  await expect(drawer.getByTestId("sidebar-nav-scroller").getByRole("link")).toHaveCount(DAILY.length);
-  await expect(await openSidebarGroup(drawer, "more")).toHaveText("More");
-  await drawer.getByTestId("sidebar-more-cluster-court-reference").click();
-  await drawer.getByRole("link", { name: "Cause list", exact: true }).click();
+  await expect(drawer.getByTestId("sidebar-nav-scroller").getByRole("link")).toHaveCount(DAILY.length + 2);
+  await drawer.getByRole("link", { name: "Calendar", exact: true }).click();
   await expect(drawer).toBeHidden();
-  await expect(page).toHaveURL(/\/app\/cause-list$/);
+  await expect(page).toHaveURL(/\/app\/calendar$/);
 
-  // The schedule switcher and the page stay inside a 360px screen.
+  // Switch to Cause list via Schedule views and verify it stays inside a 360px screen.
   const views = page.getByRole("navigation", { name: "Schedule views" });
+  await views.getByRole("link", { name: "Cause list" }).click();
+  await expect(page).toHaveURL(/\/app\/cause-list$/);
   await expect(views.getByRole("link", { name: "Cause list" })).toHaveAttribute("aria-current", "page");
   const strip = await views.boundingBox();
   expect(strip!.x).toBeGreaterThanOrEqual(0);

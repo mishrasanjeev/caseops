@@ -219,26 +219,25 @@ test.describe("App spine", () => {
     await page.waitForURL("**/app");
     // Wait for the authenticated shell (sidebar) to render before interacting.
     await expect(
-      page.getByRole("link", { name: "Home", exact: true }),
+      page.getByRole("link", { name: "Today", exact: true }),
     ).toBeVisible();
 
-    // Sprint 8a — every top-level nav destination is a real page now.
-    // These headings assert the new surfaces exist (not RoadmapStubs).
-    const stubs = [
-      { label: "Hearings", heading: /^Hearings$/ },
-      { label: "Research", heading: /^Research$/ },
-      { label: "Drafting", heading: /^Drafting$/ },
-      { label: "Recommendations", heading: /^Recommendations$/ },
-      { label: "Contracts", heading: /^Contracts$/ },
-      { label: "Outside Counsel", heading: /^Outside Counsel$/ },
-      { label: "Portfolio", heading: /^Portfolio$/ },
-      { label: "Admin", heading: /^Admin$/ },
+    // R5: walk the flat sidebar hubs and merged hub sub-views.
+    const hubWalks: Array<{ sidebar: string; subLink?: string; heading: RegExp }> = [
+      { sidebar: "Calendar", subLink: "Hearings", heading: /^Hearings$/ },
+      { sidebar: "Research", heading: /^Research$/ },
+      { sidebar: "Documents", subLink: "Drafting", heading: /^Drafting$/ },
+      { sidebar: "Documents", subLink: "Contracts", heading: /^Contracts$/ },
+      { sidebar: "Clients", subLink: "Outside counsel", heading: /^Outside counsel$/ },
+      { sidebar: "Matters", subLink: "Portfolio", heading: /^Portfolio$/ },
+      { sidebar: "Settings", subLink: "Admin", heading: /^Admin$/ },
     ];
-    for (const stub of stubs) {
-      // Research and Drafting are daily links; the rest sit in a group that
-      // starts closed, so open the group that holds each one first.
-      await (await revealSidebarLink(page, stub.label)).click();
-      await expect(page.getByRole("heading", { name: stub.heading })).toBeVisible();
+    for (const step of hubWalks) {
+      await (await revealSidebarLink(page, step.sidebar)).click();
+      if (step.subLink) {
+        await page.locator("main nav").first().getByRole("link", { name: step.subLink, exact: true }).click();
+      }
+      await expect(page.getByRole("heading", { level: 1, name: step.heading })).toBeVisible();
     }
   });
 
@@ -264,24 +263,21 @@ test.describe("App spine", () => {
     await page.getByRole("button", { name: /^Sign in$/ }).click();
     await page.waitForURL("**/app");
 
-    await openSidebarGroup(page, "more");
-    const contractsCluster = page.getByTestId("sidebar-more-cluster-contracts-diligence");
-    if ((await contractsCluster.getAttribute("aria-expanded")) !== "true") {
-      await contractsCluster.click();
-    }
-    await page.getByRole("link", { name: "Contracts", exact: true }).click();
+    await (await revealSidebarLink(page, "Documents")).click();
+    await page.waitForURL(/\/app\/documents$/);
+    await page.getByTestId("documents-hub-views").getByRole("link", { name: "Contracts", exact: true }).click();
     await page.waitForURL(/\/app\/contracts$/);
     await expect(
-      page.getByRole("heading", { name: /^Contracts$/ }),
+      page.getByRole("heading", { level: 1, name: /^Contracts$/ }),
     ).toBeVisible();
     await expect(page.getByText(/No contracts yet/i)).toBeVisible();
 
-    await page
-      .getByRole("link", { name: "Outside Counsel", exact: true })
-      .click();
+    await (await revealSidebarLink(page, "Clients")).click();
+    await page.waitForURL(/\/app\/clients$/);
+    await page.getByTestId("clients-hub-views").getByRole("link", { name: "Outside counsel", exact: true }).click();
     await page.waitForURL(/\/app\/outside-counsel$/);
     await expect(
-      page.getByRole("heading", { name: /^Outside Counsel$/ }),
+      page.getByRole("heading", { level: 1, name: /^Outside counsel$/ }),
     ).toBeVisible();
     await expect(page.getByText(/No active counsel on panel yet/i)).toBeVisible();
     await expect(page.getByText("Active counsel", { exact: true })).toBeVisible();
@@ -328,18 +324,14 @@ test.describe("App spine", () => {
       await page.getByRole("button", { name: /^Sign in$/ }).click();
       await page.waitForURL("**/app");
       await expect(
-        page.getByRole("link", { name: "Home", exact: true }),
+        page.getByRole("link", { name: "Today", exact: true }),
       ).toBeVisible();
-      // Members never see the Admin entry in the sidebar. A closed group
-      // hides its links from every user, so the proof is that the Admin
-      // group and its link are absent from the page, while the More group
-      // (which a member does get) has rendered.
-      await expect(page.getByTestId("sidebar-group-more")).toBeVisible();
-      await expect(page.getByTestId("sidebar-group-admin")).toHaveCount(0);
+      // Members never see Admin in the sidebar or inside Settings.
       await expect(page.locator('a[href="/app/admin"]')).toHaveCount(0);
-      await expect(
-        page.getByRole("link", { name: "Admin", exact: true }),
-      ).toHaveCount(0);
+      await (await revealSidebarLink(page, "Settings")).click();
+      await page.waitForURL("**/app/settings");
+      await expect(page.getByTestId("settings-group-admin")).toHaveCount(0);
+      await expect(page.locator('a[href="/app/admin"]')).toHaveCount(0);
       // But they DO see Matters + can attempt to create (capability allows it).
       await page.getByRole("link", { name: "Matters", exact: true }).click();
       await page.waitForURL("**/app/matters");

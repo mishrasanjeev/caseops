@@ -10,6 +10,7 @@ import { NewContractDialog } from "@/components/app/NewContractDialog";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { DocumentsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -153,6 +154,7 @@ export default function ContractsPage() {
         description="Every contract under your workspace. Open one to extract clauses, run the playbook comparison, and view counterparty redlines."
         actions={canCreateContract ? <NewContractDialog /> : null}
       />
+      <DocumentsViews current="contracts" />
 
       {isPending ? (
         <div className="flex flex-col gap-3">

@@ -12,3 +12,20 @@ export function selectTab<T extends string>(
   guarded(() => setTab(next));
   return true;
 }
+
+const TAB_KEY_ALIASES: Record<string, "today" | "matters" | "calendar" | "work" | "workspace"> = {
+  today: "today",
+  home: "today",
+  matters: "matters",
+  calendar: "calendar",
+  work: "work",
+  tasks: "work",
+  workspace: "workspace",
+  more: "workspace",
+};
+
+export function normalizeTabKey(
+  raw: string,
+): "today" | "matters" | "calendar" | "work" | "workspace" | null {
+  return TAB_KEY_ALIASES[raw.trim().toLowerCase()] ?? null;
+}

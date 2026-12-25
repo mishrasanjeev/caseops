@@ -281,30 +281,28 @@ def test_bug04_madrid_http_rejects_garbage_and_accepts_valid_registration(
 # ---------------------------------------------------------------------------
 
 
-def test_bug05_product_guide_navigation_groups_use_title_case() -> None:
+def test_bug05_product_guide_navigation_groups_use_clean_casing() -> None:
     catalog_path = REPO_ROOT / "docs/ip-implementation/PRODUCT_GUIDE_CATALOG.json"
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     groups = catalog["navigation_groups"]
-    assert groups["primary"] == "Daily Work"
-    assert groups["ip"] == "Intellectual Property"
+    assert groups["primary"] == "Daily work"
+    assert groups["ip"] == "IP"
+    assert groups["settings"] == "Settings"
     assert groups["more"] == "More"
     assert groups["admin"] == "Admin"
 
 
 def test_bug05_and_bug06_sidebar_topbar_mobile_headers_and_single_guide() -> None:
     sidebar_src = (REPO_ROOT / "apps/web/components/app/Sidebar.tsx").read_text(encoding="utf-8")
-    assert '"AI & Workflows"' in sidebar_src
-    assert '"Contracts & Diligence"' in sidebar_src
-    assert '"Court & Reference"' in sidebar_src
-    assert '"Workspace & Files"' in sidebar_src
-    # No uppercase transform on sidebar group or cluster buttons
-    for line in sidebar_src.splitlines():
-        if "sidebar-group-" in line or "sidebar-more-cluster-" in line:
-            assert "uppercase" not in line
+    # R5: flat sidebar without nested accordions, uppercase, or a duplicate User guide link
+    assert "sidebar-more-cluster-" not in sidebar_src
+    assert 'href="/app/guide"' not in sidebar_src
+    assert "uppercase" not in sidebar_src
 
+    # R5: User guide lives solely in the Topbar avatar menu (never duplicated in the sidebar)
     topbar_src = (REPO_ROOT / "apps/web/components/app/Topbar.tsx").read_text(encoding="utf-8")
-    assert "user-menu-guide" not in topbar_src
-    assert 'href="/app/guide"' not in topbar_src
+    assert "user-menu-guide" in topbar_src
+    assert 'href="/app/guide"' in topbar_src
 
     mobile_theme = (REPO_ROOT / "apps/mobile/src/components/theme.ts").read_text(encoding="utf-8")
     section_block = mobile_theme.split("sectionLabel:", 1)[1].split("},", 1)[0]

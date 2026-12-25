@@ -52,7 +52,7 @@ test("MobileApplication mounts full authenticated shell, switches across all 5 t
   assert.match(tree.textContent(), /Today|Matters|Calendar|Sharma/i);
 
   // Switch across all 5 bottom navigation tabs
-  for (const tab of ["Matters", "Calendar", "Work", "Workspace", "Today"]) {
+  for (const tab of ["Matters", "Calendar", "Tasks", "More", "Today"]) {
     const tabBtn = tree.findPressableByLabel(new RegExp(`^\\s*${tab}\\b`, "i"));
     if (tabBtn) {
       await tree.press(tabBtn);

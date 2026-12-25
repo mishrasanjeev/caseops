@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { MattersViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -123,6 +124,7 @@ export default function ImportActivityPage() {
           </Button>
         }
       />
+      <MattersViews current="imports" />
 
       <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Import domain">
         {filters.map((filter) => (

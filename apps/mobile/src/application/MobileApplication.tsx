@@ -370,13 +370,13 @@ const tabs: {
   },
   {
     key: "work",
-    label: "Work",
+    label: "Tasks",
     icon: "checkbox-outline",
     activeIcon: "checkbox",
   },
   {
     key: "workspace",
-    label: "Workspace",
+    label: "More",
     icon: "grid-outline",
     activeIcon: "grid",
   },

@@ -187,180 +187,30 @@ type NavItem = {
   capability?: string;
 };
 
-// The daily links have no header: they are one list, named "Daily Work" for
-// assistive technology. Every other group is a disclosure that starts closed
-// (navigation rework, 4 December 2026; Title Case standardized 24 December 2026).
-const DAILY_GROUP = "Daily Work";
+// R5 flat sidebar: 7 daily links ("Daily work") plus IP (when enabled) and
+// Settings ("Workspace modules"), with no collapsible group accordions.
+const DAILY_GROUP = "Daily work";
 const NAV_GROUPS: ReadonlyArray<{
   label: string;
   items: readonly NavItem[];
 }> = [
   {
-    label: "Daily Work",
+    label: "Daily work",
     items: [
-      { label: "Home", href: "/app" },
       { label: "Today", href: "/app/today" },
       { label: "Matters", href: "/app/matters" },
       { label: "Calendar", href: "/app/calendar" },
       { label: "Notices", href: "/app/notices" },
       { label: "Research", href: "/app/research" },
-      { label: "Drafting", href: "/app/drafting" },
+      { label: "Documents", href: "/app/documents" },
       { label: "Clients", href: "/app/clients", capability: "clients:view" },
     ],
   },
   {
-    label: "Intellectual Property",
+    label: "Workspace modules",
     items: [
-      { label: "IP docket", href: "/app/ip", capability: "ip:read" },
-      {
-        label: "Patent intake",
-        href: "/app/ip/patents",
-        capability: "ip:read",
-      },
-      {
-        label: "Trademark portfolio",
-        href: "/app/ip/portfolio",
-        capability: "ip:read",
-      },
-      {
-        label: "Deadline control",
-        href: "/app/ip/docket",
-        capability: "ip:read",
-      },
-      {
-        label: "Trademark renewals",
-        href: "/app/ip/renewals",
-        capability: "ip:read",
-      },
-      {
-        label: "Madrid portfolio",
-        href: "/app/ip/madrid",
-        capability: "ip:read",
-      },
-      {
-        label: "Post-registration",
-        href: "/app/ip/recordals",
-        capability: "ip:read",
-      },
-      {
-        label: "Foreign associates",
-        href: "/app/ip/foreign-associates",
-        capability: "ip:read",
-      },
-      {
-        label: "Registry reconciliation",
-        href: "/app/ip/registry",
-        capability: "ip:read",
-      },
-      { label: "Journal watch", href: "/app/ip/watch", capability: "ip:read" },
-      { label: "IP reports", href: "/app/ip/reports", capability: "ip:read" },
-      {
-        label: "IP client portal",
-        href: "/app/ip/client-portal",
-        capability: "portal:manage_grants",
-      },
-    ],
-  },
-  {
-    label: "More",
-    items: [
-      {
-        label: "Ask Workspace",
-        href: "/app/assistant",
-        capability: "ai:generate",
-      },
-      { label: "Workflows", href: "/app/workflows" },
-      { label: "Recommendations", href: "/app/recommendations" },
-      { label: "Intake", href: "/app/intake", capability: "intake:submit" },
-      { label: "Portfolio", href: "/app/portfolio" },
-      { label: "Contracts", href: "/app/contracts" },
-      { label: "Vaults", href: "/app/vaults" },
-      { label: "Knowledge & Clauses", href: "/app/knowledge" },
-      { label: "Shared spaces", href: "/app/shared-spaces" },
-      { label: "Outside Counsel", href: "/app/outside-counsel" },
-      { label: "Hearings", href: "/app/hearings" },
-      { label: "Cause list", href: "/app/cause-list" },
-      { label: "Courts", href: "/app/courts" },
-      {
-        label: "Litigation analytics",
-        href: "/app/courts/litigation-analytics",
-      },
-      { label: "Statutes", href: "/app/statutes" },
-      {
-        label: "Point-in-time & circulars",
-        href: "/app/statutes/point-in-time",
-      },
-      {
-        label: "Case tracking",
-        href: "/app/case-tracking",
-        capability: "authorities:search",
-      },
-      { label: "Mailbox", href: "/app/mailbox" },
-      { label: "Drive", href: "/app/drive" },
-      { label: "Import activity", href: "/app/imports" },
-      { label: "Notifications", href: "/app/notification-preferences" },
-      { label: "User guide", href: "/app/guide" },
-    ],
-  },
-  {
-    label: "Admin",
-    items: [
-      { label: "Admin", href: "/app/admin", capability: "workspace:admin" },
-      {
-        label: "Billing",
-        href: "/app/admin/billing",
-        capability: "workspace:admin",
-      },
-      {
-        label: "Integrations",
-        href: "/app/admin/integrations",
-        capability: "workspace:admin",
-      },
-      {
-        label: "Microsoft 365",
-        href: "/app/admin/microsoft365",
-        capability: "workspace:admin",
-      },
-      {
-        label: "DMS & Word Add-in",
-        href: "/app/admin/enterprise-connectors",
-        capability: "workspace:admin",
-      },
-      {
-        label: "Enterprise IAM & DPDP",
-        href: "/app/admin/enterprise-security",
-        capability: "workspace:admin",
-      },
-      {
-        label: "Inbound email",
-        href: "/app/admin/inbound-email",
-        capability: "workspace:admin",
-      },
-      {
-        label: "Matter billing",
-        href: "/app/admin/matter-billing",
-        capability: "workspace:admin",
-      },
-      {
-        label: "Judge aliases",
-        href: "/app/admin/judge-aliases",
-        capability: "workspace:admin",
-      },
-      {
-        label: "Platform admin",
-        href: "/app/platform-admin",
-        capability: "platform:admin",
-      },
-      {
-        label: "Forum aliases",
-        href: "/app/platform-admin/forum-aliases",
-        capability: "platform:catalog_manage",
-      },
-      {
-        label: "Platform costs",
-        href: "/app/platform-admin/costs",
-        capability: "platform:admin",
-      },
+      { label: "IP", href: "/app/ip", capability: "ip:read" },
+      { label: "Settings", href: "/app/settings" },
     ],
   },
 ];
@@ -603,19 +453,14 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
     const drawer = page.getByRole("dialog", { name: /workspace navigation/i });
     await expect(drawer).toBeVisible();
 
-    // Closed groups keep their links in the DOM, so this reads every group
-    // whether or not it is open. The daily list is named by its aria-label;
-    // every other group by the text of its disclosure button.
-    const actualGroups = await drawer.locator("nav").evaluate((nav) =>
-      Array.from(nav.children).flatMap((group) => {
-        const links = Array.from(group.querySelectorAll("a[href]"));
+    // R5 flat sidebar renders two ul lists (Daily work + Workspace modules) with no disclosure toggles.
+    const actualGroups = await drawer.locator("nav ul").evaluateAll((lists) =>
+      lists.flatMap((list) => {
+        const links = Array.from(list.querySelectorAll("a[href]"));
         if (links.length === 0) return [];
         return [
           {
-            label:
-              group.getAttribute("aria-label") ??
-              group.firstElementChild?.textContent?.trim() ??
-              "",
+            label: list.getAttribute("aria-label") ?? "",
             items: links.map((link) => ({
               label: link.getAttribute("aria-label") ?? "",
               href: link.getAttribute("href") ?? "",
@@ -630,15 +475,7 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
     const actions = expected.flatMap((group) =>
       group.items.map((item) => ({ ...item, group: group.label })),
     );
-    expect(actions.filter((action) => action.group === "More").at(-1)).toEqual({
-      group: "More",
-      label: "User guide",
-      href: "/app/guide",
-    });
-    // Only the daily links are offered before any group is opened.
-    await expect(drawer.locator("nav").getByRole("link")).toHaveCount(
-      expected.find((group) => group.label === DAILY_GROUP)?.items.length ?? 0,
-    );
+    await expect(drawer.locator("nav").getByRole("link")).toHaveCount(actions.length);
 
     for (const action of actions) {
       if (!(await drawer.isVisible())) {
@@ -646,46 +483,10 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
         await trigger.click();
         await expect(drawer).toBeVisible();
       }
-      // The daily links are always in view. Each other group header is a
-      // disclosure button (Nov 24 workbook row 3), so the group is the element
-      // that holds that button and its link list.
-      let group: Locator;
-      if (action.group === DAILY_GROUP) {
-        group = drawer.getByTestId("sidebar-primary");
-      } else {
-        const groupToggle = drawer
-          .locator("nav")
-          .getByRole("button", { name: action.group, exact: true });
-        await groupToggle.scrollIntoViewIfNeeded();
-        await expect(groupToggle).toBeVisible();
-        if ((await groupToggle.getAttribute("aria-expanded")) === "false") {
-          await groupToggle.click();
-        }
-        await expect(groupToggle).toHaveAttribute("aria-expanded", "true");
-        group = groupToggle.locator("..");
-        // Nested sub-category accordion inside More (BUG-03, 2026-12-22):
-        // expand the item's cluster disclosure before verifying reachability.
-        const anchor = group.locator(
-          `a[aria-label=${JSON.stringify(action.label)}]`,
-        );
-        const clusterId = await anchor.evaluate(
-          (node) =>
-            node
-              .closest("li[data-more-cluster-item]")
-              ?.getAttribute("data-more-cluster-item") ?? "",
-        );
-        if (clusterId) {
-          const clusterToggle = group.getByTestId(
-            `sidebar-more-cluster-${clusterId}`,
-          );
-          await clusterToggle.scrollIntoViewIfNeeded();
-          await expect(clusterToggle).toBeVisible();
-          if ((await clusterToggle.getAttribute("aria-expanded")) !== "true") {
-            await clusterToggle.click();
-          }
-          await expect(clusterToggle).toHaveAttribute("aria-expanded", "true");
-        }
-      }
+      const group =
+        action.group === DAILY_GROUP
+          ? drawer.getByTestId("sidebar-primary")
+          : drawer.getByTestId("sidebar-secondary");
       const link = group.getByRole("link", {
         name: action.label,
         exact: true,

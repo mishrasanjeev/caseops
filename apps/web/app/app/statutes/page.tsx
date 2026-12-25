@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
+import { ResearchViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -164,6 +165,7 @@ export default function StatutesIndexPage() {
           `Unreviewed, quarantined, editorial, and AI material is excluded from statutory text.`
         }
       />
+      <ResearchViews current="statutes" />
 
       <Tabs
         value={activeView}

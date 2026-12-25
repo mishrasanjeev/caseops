@@ -94,7 +94,7 @@ async function chooseClass(page: Page, row: number, query: string, option: RegEx
 
 async function createTwoClassTrademark(page: Page, request: APIRequestContext, rt: TesterRuntime, mobile: boolean) {
   await page.goto(`${rt.web.origin}/app/ip`);
-  await expect(page.getByRole("heading", { name: "IP docket", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "IP", exact: true })).toBeVisible();
 
   // Readiness: the one-line summary is exactly what blocked_reasons says.
   const readiness = await json(await request.get(`${rt.api.origin}/api/ip/readiness`, { headers: rt.headers }), "Readiness oracle");

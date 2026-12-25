@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
+import { MattersViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { IconButton } from "@/components/ui/IconButton";
@@ -227,6 +228,7 @@ export default function CaseTrackingPage() {
           </Link>
         }
       />
+      <MattersViews current="case-tracking" />
 
       {matterId || initialCourtName ? (
         <Card data-testid="matter-case-resolution">

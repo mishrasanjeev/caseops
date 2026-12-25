@@ -185,7 +185,7 @@ test.describe("Ram 2026-08-01 IP law firm slices", () => {
 
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto("/app/ip");
-    await expect(page.getByRole("heading", { name: "IP docket", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "IP", exact: true })).toBeVisible();
 
     const create = page.getByRole("button", { name: "New trademark" });
     await expect(create).toBeVisible();

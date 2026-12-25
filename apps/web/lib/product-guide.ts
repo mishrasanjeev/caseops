@@ -3,9 +3,9 @@ import catalogProjection from "@/lib/product-guide.generated.json";
 import type { Capability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 
-// "primary" is the short list every user sees in the sidebar; the other
-// groups open on request (UX rework rule R1).
-export type ProductGuideNavigationGroup = "primary" | "ip" | "more" | "admin";
+// "primary", "ip" and "settings" are the flat top-level links in the sidebar;
+// "more" and "admin" stay indexed for search, hubs and deep links (R5).
+export type ProductGuideNavigationGroup = "primary" | "ip" | "settings" | "more" | "admin";
 
 export type ProductGuideSection = {
   id: string;

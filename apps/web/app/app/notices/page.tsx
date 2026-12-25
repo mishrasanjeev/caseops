@@ -60,6 +60,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { NoticesViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Textarea } from "@/components/ui/Textarea";
@@ -1861,6 +1862,7 @@ export default function NoticesPage() {
         <AnswerNoticeLinks onNew={openNewFromLink} onFind={findFromLink} />
       </Suspense>
       <PageHeader title="Notices" description="Receive, send, assign, track, and search notices across the workspace - with or without a linked matter." actions={canCreate ? <Button type="button" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> New notice</Button> : null} />
+      <NoticesViews current="notices" />
       {!canCreate ? <div className="rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 text-sm text-[var(--color-mute)]" data-testid="notices-read-only">You have read-only notice access. Ask a workspace administrator for document upload permission to create notices.</div> : null}
       <>
         <div className="grid gap-px border-y border-[var(--color-rule)] bg-[var(--color-line)] sm:grid-cols-2 xl:grid-cols-4"><SummaryCard title="Received" value={receivedTotal} description="All received notices visible in this workspace." /><SummaryCard title="Sent" value={sentTotal} description="All sent notices visible in this workspace." /><SummaryCard title="Matching your filters" testId="notice-summary-matching-results" value={matchingTotal} description="Notices that match the search and filters below." /><SummaryCard title="Shown in the list" testId="notice-summary-rows-loaded" value={notices.length} description="Loaded so far. Use Load more at the end of the list for the rest." /></div>

@@ -78,7 +78,7 @@ for (const width of [393, 768, 1280]) {
         : page.getByRole("complementary", { name: "Primary navigation" });
       const currentLink = navigation.locator('a[aria-current="page"]');
       await expect(currentLink).toHaveCount(1);
-      await expect(currentLink).toHaveAccessibleName("Patent intake");
+      await expect(currentLink).toHaveAccessibleName("IP");
       if (width < 768) await page.keyboard.press("Escape");
       await page.getByRole("tab", { name: "Priorities", exact: true }).click();
       await page.getByRole("button", { name: "Add relationship", exact: true }).click();

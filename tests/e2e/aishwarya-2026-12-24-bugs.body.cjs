@@ -194,56 +194,25 @@ async function causeListDynamicNotesGlobalTableHeadersAndSidebarHygiene({ page, 
     const sidebar = page.locator("aside").first();
     await expect(sidebar).toBeVisible({ timeout: 20_000 });
 
-    for (const [testId, expectedLabel] of [
-      ["sidebar-group-ip", "Intellectual Property"],
-      ["sidebar-group-more", "More"],
-      ["sidebar-group-admin", "Admin"],
-    ]) {
-      const btn = sidebar.getByTestId(testId);
-      await expect(btn, `Sidebar group ${testId} should be visible`).toBeVisible();
-      const details = await btn.evaluate((el) => ({
-        text: (el.textContent || "").replace(/\s+/g, " ").trim(),
-        textTransform: window.getComputedStyle(el).textTransform,
-      }));
-      expect(details.text, `BUG-05: ${testId} label`).toBe(expectedLabel);
-      expect(details.textTransform, `BUG-05: ${testId} must not be CSS uppercase`).not.toBe("uppercase");
+    // R5: flat sidebar links have zero CSS uppercase and no collapsible groups.
+    await expect(sidebar.locator('[data-testid^="sidebar-group-"]')).toHaveCount(0);
+    await expect(sidebar.locator('[data-testid^="sidebar-more-cluster-"]')).toHaveCount(0);
+    const sidebarLinks = sidebar.getByTestId("sidebar-nav-scroller").getByRole("link");
+    const linkCount = await sidebarLinks.count();
+    expect(linkCount, "Flat R5 sidebar renders at least 7 links").toBeGreaterThanOrEqual(7);
+    for (let i = 0; i < linkCount; i += 1) {
+      const transform = await sidebarLinks.nth(i).evaluate((el) => window.getComputedStyle(el).textTransform);
+      expect(transform, "BUG-05: sidebar links must not be CSS uppercase").not.toBe("uppercase");
     }
 
-    const moreToggle = sidebar.getByTestId("sidebar-group-more");
-    if ((await moreToggle.getAttribute("aria-expanded")) === "false") {
-      await moreToggle.click();
-    }
-    for (const [clusterTestId, expectedLabel] of [
-      ["sidebar-more-cluster-ai-workflows", "AI & Workflows"],
-      ["sidebar-more-cluster-contracts-diligence", "Contracts & Diligence"],
-      ["sidebar-more-cluster-court-reference", "Court & Reference"],
-      ["sidebar-more-cluster-workspace-files", "Workspace & Files"],
-    ]) {
-      const clusterBtn = sidebar.getByTestId(clusterTestId);
-      await expect(clusterBtn, `Sidebar subheader ${clusterTestId} visible`).toBeVisible();
-      const details = await clusterBtn.evaluate((el) => ({
-        text: (el.textContent || "").replace(/\s+/g, " ").trim(),
-        textTransform: window.getComputedStyle(el).textTransform,
-      }));
-      expect(details.text, `BUG-05: ${clusterTestId} label`).toBe(expectedLabel);
-      expect(details.textTransform, `BUG-05: ${clusterTestId} must not be CSS uppercase`).not.toBe("uppercase");
-    }
-
-    // BUG-06: Topbar profile menu must NOT duplicate User guide; sidebar owns it.
+    // BUG-06 + R5: User guide lives solely in the avatar menu, never duplicated in the sidebar.
+    await expect(sidebar.getByRole("link", { name: "User guide", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Open user menu" }).click();
     await expect(page.getByRole("menuitem", { name: "Account security" })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "User guide" })).toHaveCount(0);
-    await expect(page.getByTestId("user-menu-guide")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-
-    const workspaceFilesToggle = sidebar.getByTestId("sidebar-more-cluster-workspace-files");
-    if ((await workspaceFilesToggle.getAttribute("aria-expanded")) === "false") {
-      await workspaceFilesToggle.click();
-    }
-    const sidebarGuideLink = sidebar.getByRole("link", { name: "User guide", exact: true });
-    await expect(sidebarGuideLink).toBeVisible();
-    await expect(sidebarGuideLink).toHaveAttribute("href", "/app/guide");
-    await sidebarGuideLink.click();
+    const menuGuideLink = page.getByTestId("user-menu-guide");
+    await expect(menuGuideLink).toBeVisible();
+    await expect(menuGuideLink).toHaveAttribute("href", "/app/guide");
+    await menuGuideLink.click();
     await expect(page).toHaveURL(/\/app\/guide$/);
 
     // -------------------------------------------------------------------------

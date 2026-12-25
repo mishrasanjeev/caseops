@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { MattersViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -46,6 +47,7 @@ export default function PortfolioPage() {
         description="Firm-wide roll-up of every matter you can see. Break-outs by status, forum, and practice area; plus the active matters that need attention."
         actions={<MatterPortfolioReportDialog triggerLabel="Customise portfolio report" />}
       />
+      <MattersViews current="portfolio" />
 
       {healthQuery.isPending ? (
         <div className="flex flex-col gap-3">

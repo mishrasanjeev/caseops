@@ -52,8 +52,9 @@ test.describe.serial("Ram 2026-07-28 workbook regressions", () => {
   }) => {
     await signIn(page);
 
-    // Admin pages sit in the sidebar's Admin group, which starts closed.
-    await expect(await openSidebarGroup(page, "admin")).toHaveText("Admin");
+    // R5: Admin pages sit inside the Settings hub (reached from the flat sidebar).
+    await page.getByRole("complementary", { name: "Primary navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/settings$/);
     const desktopLink = page.getByRole("link", {
       name: "Judge aliases",
       exact: true,
@@ -73,8 +74,9 @@ test.describe.serial("Ram 2026-07-28 workbook regressions", () => {
     await page.goto("/app");
     await page.getByTestId("mobile-nav-trigger").click();
     const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
-    await expect(await openSidebarGroup(drawer, "admin")).toHaveText("Admin");
-    const mobileLink = drawer.getByRole("link", {
+    await drawer.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/settings$/);
+    const mobileLink = page.getByRole("link", {
       name: "Judge aliases",
       exact: true,
     });

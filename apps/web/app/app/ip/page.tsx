@@ -552,7 +552,7 @@ export default function IpDocketPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        title="IP docket"
+        title="IP"
         description="Each trade mark with its filing details, documents, deadlines, ownership history and costs."
         actions={
           canWrite || canConfigure ? (
@@ -598,12 +598,6 @@ export default function IpDocketPage() {
             onChanged={async () => { await queryClient.invalidateQueries({ queryKey: ["ip", "readiness"] }); }} />
         </section>
       ) : null}
-
-      <nav aria-label="Other IP work" className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
-        <Link href="/app/ip/patents" className="w-fit text-sm text-brand-700 underline">Patent disclosures</Link>
-        <Link href="/app/ip/specialist" className="w-fit text-sm text-brand-700 underline">Specialist IP intake</Link>
-        <Link href="/app/ip/journal-search" className="w-fit text-sm text-brand-700 underline">Journal search</Link>
-      </nav>
 
       <Tabs value={activeTab} onValueChange={changeTab} className="min-w-0">
         <TabsList className="h-auto w-full min-w-0 flex-wrap sm:w-auto" aria-label="IP workspace areas">
