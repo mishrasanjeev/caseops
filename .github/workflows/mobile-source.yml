@@ -15,6 +15,7 @@ on:
       - "apps/web/next.config.*"
       - "apps/web/proxy.ts"
       - "apps/web/app/layout.tsx"
+      - "apps/web/app/globals.css"
       - "apps/web/app/native/**"
       - "apps/web/app/.well-known/**"
       - "apps/web/app/sign-in/**"
