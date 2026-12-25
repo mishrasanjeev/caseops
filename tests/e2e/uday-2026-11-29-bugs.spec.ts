@@ -125,7 +125,7 @@ async function readMatter(request: APIRequestContext, rt: Runtime, id: string): 
 async function searchMatters(page: Page, text: string) {
   const searched = page.waitForResponse((r) => r.request().method() === "GET"
     && r.url().includes("/api/matters/?") && new URL(r.url()).searchParams.get("q") === text);
-  await page.getByRole("searchbox", { name: "Search all rows" }).fill(text);
+  await page.getByRole("searchbox", { name: "Search matters" }).fill(text);
   expect((await searched).status()).toBe(200);
   await expect(page.locator("#matter-filter-q")).toHaveValue(text);
 }
@@ -262,20 +262,12 @@ test("row 3: tags are created on a matter and filter the Matters list by one or 
   expect((await readMatter(request, rt, matterC.id)).tags.map((t) => t.name)).not.toContain(tagNames[0]);
 
   await page.goto(`${rt.web.origin}/app/matters`);
+  await searchMatters(page, prefix);
+  await page.getByTestId("matter-filters-toggle").click();
   const tagFilter = page.getByRole("button", { name: "Tag filter" });
   await expect(tagFilter).toBeVisible();
-  await searchMatters(page, prefix);
 
   async function applyTags(names: string[]) {
-    await tagFilter.click();
-    for (const name of tagNames) {
-      const item = page.getByRole("menuitemcheckbox", { name });
-      await expect(item, `The Tag filter lists ${name}`).toBeVisible();
-      const checked = (await item.getAttribute("aria-checked")) === "true";
-      if (checked !== names.includes(name)) await item.click();
-    }
-    await page.keyboard.press("Escape");
-    // The filter sends tag ids (stable across a rename), in the order chosen.
     const catalog = await json<{ tags: Array<{ id: string; name: string }> }>(
       await request.get(`${rt.api.origin}/api/matter-tags/`, { headers: rt.headers }), "Tag catalog");
     const expected = names.map((name) => catalog.tags.find((tag) => tag.name === name)?.id).join(",");
@@ -284,7 +276,14 @@ test("row 3: tags are created on a matter and filter the Matters list by one or 
       const params = new URL(r.url()).searchParams;
       return params.get("q") === prefix && params.get("tags") === expected;
     });
-    await page.getByRole("button", { name: /^Apply$/ }).click();
+    await tagFilter.click();
+    for (const name of tagNames) {
+      const item = page.getByRole("menuitemcheckbox", { name });
+      await expect(item, `The Tag filter lists ${name}`).toBeVisible();
+      const checked = (await item.getAttribute("aria-checked")) === "true";
+      if (checked !== names.includes(name)) await item.click();
+    }
+    await page.keyboard.press("Escape");
     const response = await listed;
     expect(response.status()).toBe(200);
     return response;
@@ -355,15 +354,18 @@ test("row 4: a claim is added in Edit Matter and shows in the portfolio, header,
 
   await page.goto(`${rt.web.origin}/app/matters`);
   await searchMatters(page, code);
+  await page.getByTestId("matter-filters-toggle").click();
   async function applyClaim(min: string, max: string) {
-    await page.locator("#matter-filter-min-claim").fill(min);
-    await page.locator("#matter-filter-max-claim").fill(max);
     const listed = page.waitForResponse((r) => {
       if (r.request().method() !== "GET" || !r.url().includes("/api/matters/?")) return false;
       const params = new URL(r.url()).searchParams;
-      return params.get("q") === code && params.get("min_claim_amount_minor") === String(parseClaimText(min));
+      const maxExpected = max ? String(parseClaimText(max)) : null;
+      return params.get("q") === code
+        && params.get("min_claim_amount_minor") === String(parseClaimText(min))
+        && (maxExpected === null ? !params.get("max_claim_amount_minor") : params.get("max_claim_amount_minor") === maxExpected);
     });
-    await page.getByRole("button", { name: /^Apply$/ }).click();
+    await page.locator("#matter-filter-min-claim").fill(min);
+    await page.locator("#matter-filter-max-claim").fill(max);
     return listed;
   }
   const exact = await applyClaim(typed, typed);
@@ -378,7 +380,6 @@ test("row 4: a claim is added in Edit Matter and shows in the portfolio, header,
 
   await page.locator("#matter-filter-max-claim").fill("1");
   await page.locator("#matter-filter-min-claim").fill("5");
-  await page.getByRole("button", { name: /^Apply$/ }).click();
   await expect(page.getByTestId("matter-claim-filter-error")).toHaveText("Min claim cannot be more than Max claim.");
 });
 

@@ -335,7 +335,8 @@ async function mattersTagsAndValidation({ page, request }) {
     await expect(page.getByRole("button", { name: /Tag visible/i })).toHaveCount(0);
     await expect(page.getByTestId("manage-tags-open")).toHaveCount(0);
 
-    // BUG-007: 47 tags dropdown with hidden scrollbar and overscroll containment.
+    // BUG-007 + R6: open Filters, then 47 tags dropdown with hidden scrollbar and overscroll containment.
+    await page.getByTestId("matter-filters-toggle").click();
     await page.getByTestId("matter-tag-filter").click();
     const tagList = page.getByTestId("matter-tag-filter-list");
     await expect(tagList).toBeVisible();
@@ -350,6 +351,7 @@ async function mattersTagsAndValidation({ page, request }) {
     await page.locator("main").getByTestId("new-matter-trigger").first().click();
     const dialog = page.getByRole("dialog", { name: "New matter" });
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
 
     await dialog.getByLabel("Title").fill("123456");
     await dialog.getByLabel("Matter code").fill(stamp);

@@ -302,33 +302,24 @@ test.describe.serial("Ram 2026-08-11 local and deployed regressions", () => {
         page.getByRole("heading", { name: "Matters", exact: true }),
       ).toBeVisible();
 
-      // Since 5 December 2026 (owner decision) a screen narrower than 1024 px
-      // shows the list first: the filters open from a Filters button, which
-      // must itself be on screen, and applying them closes them again.
+      // R6: single search box always visible; Filters opens on demand at every
+      // width and applies immediately with removable chips.
       const toggle = page.getByTestId("matter-filters-toggle");
       const search = page.locator("#matter-filter-q");
-      if (viewport.width < 1024) {
-        await assertElementWithinViewport(page, "Filters", toggle);
-        await expect(toggle).toHaveAttribute("aria-expanded", "false");
-        await expect(search).toBeHidden();
-      }
+      await assertElementWithinViewport(page, "Search", search);
+      await assertElementWithinViewport(page, "Filters", toggle);
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await showListFilters(page, "matter");
       await search.fill(`bounds-${viewport.width}`);
-      await page.getByRole("button", { name: /^Apply$/ }).click();
-      if (viewport.width < 1024) {
-        await expect(toggle).toHaveAttribute("aria-expanded", "false");
-        await expect(search).toBeHidden();
-      }
-      await showListFilters(page, "matter");
+      await page.getByLabel("Min claim").fill("100000");
+      await expect(toggle).toHaveAccessibleName("Filters (1)");
       const controls = [
-        ["Search", search],
         ["Status", page.getByLabel("Matter status filter")],
         ["Forum", page.getByLabel("Forum filter")],
         ["Tag", page.getByLabel("Tag filter")],
         ["Min claim", page.getByLabel("Min claim")],
         ["Max claim", page.getByLabel("Max claim")],
-        ["Apply", page.getByRole("button", { name: /^Apply$/ })],
-        ["Reset", page.getByRole("button", { name: /^Reset$/ })],
+        ["Done", page.getByTestId("matter-filters-done")],
       ] as const;
       for (const [label, locator] of controls) {
         await assertElementWithinViewport(page, label, locator);
@@ -433,43 +424,18 @@ test.describe.serial("Ram 2026-08-11 local and deployed regressions", () => {
     await page.goto(`${BASE_URL}/app/matters`);
     await page.getByTestId("new-matter-trigger").first().click();
     const dialog = page.getByRole("dialog", { name: /New matter/i });
-    await expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue(
-      "Delhi",
-      {
-        timeout: 90_000,
-      },
-    );
-
-    const categoryLabels = await dialog
-      .getByTestId("new-matter-forum-category")
-      .locator("option")
-      .allTextContents();
-    expect(categoryLabels).toEqual(
-      expect.arrayContaining([
-        "Supreme Court",
-        "High Court",
-        "District Court",
-        "NCDRC",
-        "State Commission",
-        "District Commission",
-        "DRAT / DRT",
-        "Recovery Forums",
-        "NCLAT / NCLT",
-        "TDSAT",
-        "Appellate Tribunal",
-      ]),
-    );
+    const courtBox = dialog.getByTestId("new-matter-court-combobox");
+    await expect(courtBox).toHaveValue("Delhi High Court", { timeout: 90_000 });
 
     await dialog.getByLabel("Title").fill(`Manual DRT selection ${RUN_ID}`);
     await dialog.getByLabel("Matter code").fill(uniqueCode("RAM811-MANUAL"));
     await dialog.getByLabel("Practice area").fill("Banking and Finance");
-    await dialog
-      .getByTestId("new-matter-forum-category")
-      .selectOption("drt_drat");
-    await dialog
-      .getByTestId("new-matter-forum-specialist-forum")
-      .selectOption("drt:delhi:drt-2");
-    await expect(dialog).toContainText(/DRAT \/ DRT > Delhi > DRT-2/);
+    await courtBox.fill("DRT-2");
+    const listbox = dialog.getByTestId("new-matter-court-listbox");
+    const drt2Option = listbox.getByRole("option", { name: /DRAT \/ DRT > Delhi > DRT-2/ });
+    await expect(drt2Option).toBeVisible({ timeout: 15_000 });
+    await drt2Option.click();
+    await expect(courtBox).toHaveValue("DRT-2");
 
     const createPromise = page.waitForResponse(
       (response) =>

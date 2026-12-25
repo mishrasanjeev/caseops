@@ -64,12 +64,14 @@ test.describe("Hari 2026-06-30 bugs", () => {
     await page.getByLabel("Title").fill(matterTitle);
     await page.getByLabel("Matter code").fill(matterCode);
     await page.getByLabel("Practice area").fill("Litigation");
-    await page.getByLabel("Client name").fill("Example Petitioner");
-    await page.getByLabel("Opposing party").fill("Example Respondent");
+    await page.getByLabel("Client", { exact: true }).fill("Example Petitioner");
+    await expect(page.getByTestId("new-matter-court-combobox")).toHaveValue("Delhi High Court", {
+      timeout: 15_000,
+    });
     await openNewMatterDetails(page);
+    await page.getByLabel("Opposing party").fill("Example Respondent");
     await page.getByLabel("Case number", { exact: true }).fill("WP(C) 1/2026");
     await page.getByLabel("CNR number").fill("dlhc-0100-1234-2026");
-    await expect(page.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
     await page.getByRole("button", { name: /Create matter/i }).click();
 
     await expect

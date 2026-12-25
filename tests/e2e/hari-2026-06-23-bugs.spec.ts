@@ -12,19 +12,18 @@ import { apiBaseUrl } from "./support/env";
 
 const PASSWORD = "HariJun23Bugs!";
 
-const DELHI_DISTRICT_COMPLEXES = [
-  "Central District Court, Delhi (Central Delhi)",
-  "District Court North Delhi (North Delhi)",
-  "District Court North West Delhi (North West Delhi)",
-  "Dwarka Court South West Delhi | India (South West Delhi)",
-  "East District Court, Delhi (East Delhi)",
-  "New Delhi District Court, Delhi (New Delhi)",
-  "North East District Court, Delhi (North East Delhi)",
-  "Shahdara District Court, Delhi (Shahdara)",
-  "South District Court, New Delhi (South Delhi)",
-  "South-East District Court, New Delhi (South East)",
-  "West District Court, Delhi (West Delhi)",
-  "Other district court in Delhi",
+const DELHI_DISTRICT_COURT_NAMES = [
+  "Central District Court, Delhi",
+  "District Court North Delhi",
+  "District Court North West Delhi",
+  "Dwarka Court South West Delhi | India",
+  "East District Court, Delhi",
+  "New Delhi District Court, Delhi",
+  "North East District Court, Delhi",
+  "Shahdara District Court, Delhi",
+  "South District Court, New Delhi",
+  "South-East District Court, New Delhi",
+  "West District Court, Delhi",
 ];
 
 function unique(prefix: string): string {
@@ -74,23 +73,22 @@ test.describe("Hari 2026-06-23 bugs", () => {
 
     await page.goto("/app/matters");
     await page.getByTestId("new-matter-trigger").first().click();
-    await expect(page.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
-    await page
-      .getByTestId("new-matter-forum-category")
-      .selectOption("district_court");
+    const courtBox = page.getByTestId("new-matter-court-combobox");
+    await expect(courtBox).toHaveValue("Delhi High Court", { timeout: 15_000 });
 
-    const districtSelect = page.getByTestId("new-matter-forum-district");
-    await expect(districtSelect).toHaveValue("district:india-gov:delhi:centraldelhi");
-    await expect
-      .poll(async () =>
-        districtSelect.locator("option").evaluateAll((options) =>
-          options.map((option) => option.textContent?.trim() ?? ""),
-        ),
-      )
-      .toEqual(DELHI_DISTRICT_COMPLEXES);
+    await courtBox.fill("Delhi district");
+    const listbox = page.getByTestId("new-matter-court-listbox");
+    await expect(listbox).toBeVisible();
+    for (const courtName of DELHI_DISTRICT_COURT_NAMES) {
+      await expect(
+        listbox.getByRole("option", { name: new RegExp(courtName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }),
+      ).toBeVisible();
+    }
 
-    await districtSelect.selectOption("district:india-gov:delhi:southwestdelhi");
-    await expect(districtSelect).toHaveValue("district:india-gov:delhi:southwestdelhi");
+    await listbox
+      .getByRole("option", { name: /Dwarka Court South West Delhi \| India/ })
+      .click();
+    await expect(courtBox).toHaveValue("Dwarka Court South West Delhi | India");
 
     await page.getByLabel("Title").fill("Dwarka district matter");
     const matterCode = `DW-${slug.slice(-6)}`;

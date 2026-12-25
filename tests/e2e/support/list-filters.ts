@@ -23,7 +23,7 @@ export async function showListFilters(
   const width = page.viewportSize()?.width;
   if (width === undefined) throw new Error("showListFilters needs a page with a set window size.");
   const toggle = page.getByTestId(`${list}-filters-toggle`);
-  if (width >= 1024) {
+  if (list !== "matter" && width >= 1024) {
     await expect(toggle, "no Filters button at 1024 px and wider").toBeHidden();
     return;
   }

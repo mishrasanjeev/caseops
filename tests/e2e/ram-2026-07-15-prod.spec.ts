@@ -438,8 +438,8 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
     // assertion instead of a catalog-speed race that can pass or fail based on
     // production latency. Allow one bounded multi-container autoscale cold
     // start (ClamAV readiness followed by API startup).
-    await expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue(
-      "Delhi",
+    await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(
+      "Delhi High Court",
       { timeout: 90_000 },
     );
     // Status is under More details; it still defaults to Active.
@@ -457,7 +457,7 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
     await dialog.getByLabel("Title").fill(`July 15 Active default ${RUN_ID}`);
     await dialog.getByLabel("Matter code").fill(code);
     await dialog.getByLabel("Practice area").fill("Commercial Litigation");
-    await dialog.getByLabel("Client name").fill(`Regression Client ${RUN_ID}`);
+    await dialog.getByLabel("Client", { exact: true }).fill(`Regression Client ${RUN_ID}`);
     await dialog
       .getByLabel("Opposing party")
       .fill(`Regression Opponent A ${RUN_ID}`);

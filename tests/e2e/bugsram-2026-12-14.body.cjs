@@ -382,6 +382,9 @@ async function clientAndMatterFieldValidation({ page, request }) {
   await matterDialog.getByTestId("new-matter-claim-amount").fill("250000");
   await matterDialog.getByLabel(/^Case number$/i).fill("CS(COMM) 412/2026");
   await matterDialog.getByLabel(/CNR number/i).fill("DLHC010317282026");
+  await expect(matterDialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, {
+    timeout: 15_000,
+  });
 
   const createMatterResp = page.waitForResponse(
     (res) =>

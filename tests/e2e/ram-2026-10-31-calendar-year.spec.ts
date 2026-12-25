@@ -48,10 +48,11 @@ async function createMatterThroughUi(page: Page, rt: TesterRuntime, title: strin
   await page.goto(`${rt.web.origin}/app/matters`);
   await page.getByTestId("new-matter-trigger").first().click();
   const matterDialog = page.getByRole("dialog");
+  await expect(matterDialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
   await matterDialog.getByLabel("Title").fill(title);
   await matterDialog.getByLabel("Matter code").fill(`YR-${rt.run.replace(/[^0-9A-Za-z]/g, "").slice(-14)}`);
   await matterDialog.getByLabel("Practice area").fill("Commercial");
-  await matterDialog.getByLabel("Client name").fill("Year View Client");
+  await matterDialog.getByLabel("Client", { exact: true }).fill("Year View Client");
   const matterResponse = page.waitForResponse((r) => /\/api\/matters\/?$/.test(new URL(r.url()).pathname)
     && r.request().method() === "POST");
   await matterDialog.getByRole("button", { name: "Create matter" }).click();

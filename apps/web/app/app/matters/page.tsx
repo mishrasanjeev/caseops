@@ -12,9 +12,13 @@ import {
   Archive,
   ArchiveRestore,
   Briefcase,
+  ChevronDown,
   Filter,
+  Globe2,
   Loader2,
+  MoreHorizontal,
   RotateCcw,
+  SlidersHorizontal,
   UploadCloud,
   X,
 } from "lucide-react";
@@ -22,6 +26,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { MattersViews } from "@/components/app/HubViews";
 import { NewMatterDialog } from "@/components/app/NewMatterDialog";
 import { CourtName } from "@/components/matters/CourtName";
 import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
@@ -31,12 +36,27 @@ import { NextHearingCell } from "@/components/matters/NextHearingCell";
 import { RelatedMattersSearchPanel } from "@/components/matters/RelatedMattersSearchPanel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Tooltip, TooltipProvider } from "@/components/ui/Tooltip";
 import { DataTable } from "@/components/ui/DataTable";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/Dialog";
+import { DisabledReason } from "@/components/ui/DisabledReason";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/DropdownMenu";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
-import { MattersViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import {
@@ -48,23 +68,30 @@ import {
 } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Textarea } from "@/components/ui/Textarea";
+import { Tooltip, TooltipProvider } from "@/components/ui/Tooltip";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   listMatterTags,
   listMatters,
+  transitionMatterStatus,
   updateMatter,
 } from "@/lib/api/endpoints";
 import { listMattersWithIdleDays } from "@/lib/api/matters-ext";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
-import { useServerPages } from "@/lib/use-server-pages";
 import { formatLegalDate } from "@/lib/dates";
-import { DISPOSED_MATTER_LABEL, FORUM_LEVEL_LABELS, forumLevelLabel } from "@/lib/display-labels";
+import {
+  DISPOSED_MATTER_LABEL,
+  FORUM_LEVEL_LABELS,
+  forumLevelLabel,
+} from "@/lib/display-labels";
 import {
   claimFilterError,
   formatCompactClaimAmount,
   parseClaimAmountInput,
 } from "@/lib/matter-claim";
+import { useServerPages } from "@/lib/use-server-pages";
 
 // One server page per table page. Search, paging and the total all come from
 // the server, so a Matter on a page nobody has opened yet is still found and
@@ -211,31 +238,40 @@ function TagCell({ matter }: { matter: Matter }) {
   );
 }
 
+type ActiveFilterChip = {
+  id: string;
+  label: string;
+  removeLabel: string;
+  testId?: string;
+  onRemove: () => void;
+};
+
 export default function MattersPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<MatterPortfolioTab>("active");
-  const [draftFilters, setDraftFilters] = useState<FilterState>(EMPTY_FILTERS);
-  const [appliedFilters, setAppliedFilters] =
-    useState<FilterState>(EMPTY_FILTERS);
-  // Below 1024 px the list comes first and the filters open from a button.
-  // At 1024 px and wider the panel is always shown, whatever this says.
+  const [appliedFilters, setAppliedFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [claimInputs, setClaimInputs] = useState({ min: "", max: "" });
+  const [claimError, setClaimError] = useState<string | null>(null);
+  // R6: rows always start at the top; Filters opens on demand at every width
+  // and applies changes immediately with removable chips.
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersToggleWrapRef = useRef<HTMLDivElement>(null);
-  // Closing the filters hides the button that was just pressed. Hand focus to
-  // the Filters button so it is not dropped to the top of the page. On a
-  // laptop that button is not shown, cannot take focus, and nothing moves.
+  const [relatedSearchOpen, setRelatedSearchOpen] = useState(false);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
   function closeFilters() {
     setFiltersOpen(false);
     filtersToggleWrapRef.current?.querySelector("button")?.focus();
   }
+
   const syncFromUrl = useCallback((result: UrlFilterSyncResult | null) => {
     if (!result) return;
     if (result.tab !== undefined) {
       setActiveTab(result.tab);
     }
     if (Object.keys(result.patch).length > 0) {
-      setDraftFilters((prev) => ({ ...prev, ...result.patch }));
       setAppliedFilters((prev) => ({ ...prev, ...result.patch }));
       if (result.patch.q !== undefined) {
         syncedSearchRef.current = result.patch.q;
@@ -243,19 +279,15 @@ export default function MattersPage() {
       }
     }
   }, []);
+
   const switchTab = useCallback((nextTab: MatterPortfolioTab) => {
     setActiveTab(nextTab);
+    setSelectedIds([]);
     if (nextTab === "active") {
-      setDraftFilters((prev) =>
-        prev.status === "disposed" ? { ...prev, status: "all" } : prev,
-      );
       setAppliedFilters((prev) =>
         prev.status === "disposed" ? { ...prev, status: "all" } : prev,
       );
     } else {
-      setDraftFilters((prev) =>
-        prev.idle_days !== null ? { ...prev, idle_days: null } : prev,
-      );
       setAppliedFilters((prev) =>
         prev.idle_days !== null ? { ...prev, idle_days: null } : prev,
       );
@@ -277,10 +309,13 @@ export default function MattersPage() {
       window.history.replaceState(null, "", qs ? `${basePath}?${qs}` : basePath);
     }
   }, []);
+
   const canCreateMatter = useCapability("matters:create");
   const canBulkImportMatters = useCapability("matters:bulk_import");
   const canEditMatters = useCapability("matters:edit");
   const canArchiveMatters = useCapability("matters:archive");
+  const canBulkAct = canEditMatters || canArchiveMatters;
+
   const listParams = useMemo(
     () => ({
       q: appliedFilters.q.trim() || undefined,
@@ -307,13 +342,9 @@ export default function MattersPage() {
     }),
     [activeTab, appliedFilters],
   );
-  // The table's search box and the filter panel's Search field are one
-  // server query (`q`), so typing in either searches every Matter.
+
+  // One search box for the whole page, debounced to the server query `q`.
   const [searchText, setSearchText] = useState("");
-  // The last search text copied into the filters. The debounce syncs only a
-  // real change of the table search, so its mount run (and the run after
-  // Apply or Reset, which already set `q`) cannot overwrite panel text typed
-  // in the meantime.
   const syncedSearchRef = useRef("");
   useEffect(() => {
     const next = searchText.trim();
@@ -321,10 +352,10 @@ export default function MattersPage() {
     const handle = window.setTimeout(() => {
       syncedSearchRef.current = next;
       setAppliedFilters((prev) => (prev.q === next ? prev : { ...prev, q: next }));
-      setDraftFilters((prev) => (prev.q === next ? prev : { ...prev, q: next }));
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);
   }, [searchText]);
+
   const listKey = JSON.stringify(listParams);
   const {
     data,
@@ -354,6 +385,7 @@ export default function MattersPage() {
     // Keep the table (and its search box) on screen while a new search loads.
     placeholderData: keepPreviousData,
   });
+
   const pager = useServerPages({
     listKey,
     data,
@@ -361,44 +393,177 @@ export default function MattersPage() {
     fetchNextPage,
     errorMessage: "Could not load the next page of matters.",
   });
+
   const tagQuery = useQuery({
     queryKey: ["matter-tags"],
     queryFn: listMatterTags,
     staleTime: 5 * 60_000,
   });
   const tagData = tagQuery.data;
-  const [claimError, setClaimError] = useState<string | null>(null);
+
+  // The rows on screen: the current server page.
+  const matters = useMemo(() => pager.page?.matters ?? [], [pager.page?.matters]);
+  const matterTags = useMemo(() => tagData?.tags ?? [], [tagData?.tags]);
+
+  // Keep selection strictly scoped to rows visible on the current page.
+  useEffect(() => {
+    const visibleIds = new Set(matters.map((matter) => matter.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => visibleIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [matters]);
+
+  // A tag deleted leaves the filter, so the list never silently filters by a
+  // tag that no longer exists.
+  useEffect(() => {
+    if (!tagData) return;
+    const known = new Set(tagData.tags.map((tag) => tag.id));
+    setAppliedFilters((prev) =>
+      prev.tags.every((id) => known.has(id))
+        ? prev
+        : { ...prev, tags: prev.tags.filter((id) => known.has(id)) },
+    );
+  }, [tagData]);
+
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedMatters = useMemo(
+    () => matters.filter((matter) => selectedSet.has(matter.id)),
+    [matters, selectedSet],
+  );
+  const allOnPageSelected =
+    matters.length > 0 && selectedMatters.length === matters.length;
+
   const [lifecycleTarget, setLifecycleTarget] = useState<Matter | null>(null);
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
   const lifecycleTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const statusMutation = useMutation({
-    mutationFn: (input: { matter: Matter; status: MatterStatusValue }) => {
-      if (!input.matter.updated_at) {
-        throw new Error("Refresh this matter before changing its status.");
+  const [bulkLifecycleOpen, setBulkLifecycleOpen] = useState(false);
+  const [bulkLifecycleReason, setBulkLifecycleReason] = useState("");
+
+  const bulkStatusMutation = useMutation({
+    mutationFn: async (input: { targets: Matter[]; status: MatterStatusValue }) => {
+      let updated = 0;
+      const errors: string[] = [];
+      for (const matter of input.targets) {
+        if (!matter.updated_at) {
+          errors.push(`${matter.matter_code}: refresh before changing status`);
+          continue;
+        }
+        try {
+          await updateMatter({
+            matterId: matter.id,
+            status: input.status,
+            expected_updated_at: matter.updated_at,
+          });
+          updated += 1;
+        } catch (err) {
+          errors.push(
+            `${matter.matter_code}: ${apiErrorMessage(err, "could not update status")}`,
+          );
+        }
       }
-      return updateMatter({
-        matterId: input.matter.id,
-        status: input.status,
-        expected_updated_at: input.matter.updated_at,
-      });
+      return { updated, errors, status: input.status };
     },
-    onSuccess: async (matter) => {
+    onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: ["matters"] });
-      toast.success(
-        `Status updated to ${MATTER_STATUS_LABELS[matter.status] ?? matter.status}.`,
-      );
+      const label = MATTER_STATUS_LABELS[result.status] ?? result.status;
+      if (result.updated > 0 && result.errors.length === 0) {
+        setSelectedIds([]);
+        toast.success(
+          result.updated === 1
+            ? `Status updated to ${label}.`
+            : `Updated ${result.updated} matters to ${label}.`,
+        );
+      } else if (result.updated > 0) {
+        toast.error(
+          `Updated ${result.updated} matters; ${result.errors.length} failed (${result.errors[0]}).`,
+        );
+      } else if (result.errors.length > 0) {
+        toast.error(result.errors[0]);
+      }
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err, "Could not update matter status."));
     },
   });
-  const updateStatus = statusMutation.mutate;
-  const pendingStatusMatterId = statusMutation.isPending
-    ? (statusMutation.variables?.matter.id ?? null)
-    : null;
 
-  const columns = useMemo<ColumnDef<Matter>[]>(
-    () => [
+  const bulkLifecycleMutation = useMutation({
+    mutationFn: async (input: {
+      targets: Matter[];
+      toStatus: "disposed" | "intake";
+      reason: string;
+    }) => {
+      let changed = 0;
+      const errors: string[] = [];
+      const normalizedReason = input.reason.trim().replace(/\s+/g, " ");
+      for (const matter of input.targets) {
+        if (!matter.updated_at) {
+          errors.push(`${matter.matter_code}: refresh before changing lifecycle`);
+          continue;
+        }
+        try {
+          await transitionMatterStatus({
+            matterId: matter.id,
+            to_status: input.toStatus,
+            expected_from_status: matter.status as
+              | "active"
+              | "intake"
+              | "on_hold"
+              | "disposed",
+            expected_updated_at: matter.updated_at,
+            reason: normalizedReason,
+          });
+          changed += 1;
+        } catch (err) {
+          errors.push(
+            `${matter.matter_code}: ${apiErrorMessage(err, "could not change lifecycle")}`,
+          );
+        }
+      }
+      return { changed, errors, toStatus: input.toStatus };
+    },
+    onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ["matters"] });
+      const verb = result.toStatus === "disposed" ? "Disposed" : "Reopened";
+      if (result.changed > 0 && result.errors.length === 0) {
+        setSelectedIds([]);
+        setBulkLifecycleOpen(false);
+        setBulkLifecycleReason("");
+        toast.success(`${verb} ${result.changed} matters.`);
+      } else if (result.changed > 0) {
+        setBulkLifecycleOpen(false);
+        setBulkLifecycleReason("");
+        toast.error(
+          `${verb} ${result.changed} matters; ${result.errors.length} failed (${result.errors[0]}).`,
+        );
+      } else if (result.errors.length > 0) {
+        toast.error(result.errors[0]);
+      }
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not change matter lifecycle."));
+    },
+  });
+
+  const toggleRowSelection = useCallback((matterId: string, checked: boolean) => {
+    setSelectedIds((prev) =>
+      checked
+        ? prev.includes(matterId)
+          ? prev
+          : [...prev, matterId]
+        : prev.filter((id) => id !== matterId),
+    );
+  }, []);
+
+  const toggleAllOnPage = useCallback(
+    (checked: boolean) => {
+      setSelectedIds(checked ? matters.map((matter) => matter.id) : []);
+    },
+    [matters],
+  );
+
+  const columns = useMemo<ColumnDef<Matter>[]>(() => {
+    const baseColumns: ColumnDef<Matter>[] = [
       {
         accessorKey: "matter_code",
         header: "Code",
@@ -484,7 +649,12 @@ export default function MattersPage() {
       {
         accessorKey: "next_hearing_on",
         header: "Next Hearing",
-        cell: (ctx) => <NextHearingCell matter={ctx.row.original} date={formatDate(ctx.getValue<string | null>())} />,
+        cell: (ctx) => (
+          <NextHearingCell
+            matter={ctx.row.original}
+            date={formatDate(ctx.getValue<string | null>())}
+          />
+        ),
       },
       {
         accessorKey: "claim_amount_minor",
@@ -543,143 +713,152 @@ export default function MattersPage() {
       {
         accessorKey: "status",
         header: "Status",
-        cell: (ctx) => {
-          const matter = ctx.row.original;
-          if (!canEditMatters && !canArchiveMatters) {
-            return <StatusBadge status={ctx.getValue<string>()} />;
-          }
-          const rowPending = pendingStatusMatterId === matter.id;
-          const isReopen = matter.status === "disposed";
-          return (
-            <div
-              className="flex items-center gap-2"
-              onClick={(event) => event.stopPropagation()}
-              onKeyDown={(event) => event.stopPropagation()}
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              {canEditMatters && !isReopen ? (
-                <select
-                  aria-label={`Status for ${matter.matter_code}`}
-                  className="h-8 w-[6.75rem] rounded-md border border-[var(--color-line)] bg-white px-1.5 text-[0.8125rem] text-[var(--color-ink)]"
-                  value={matter.status}
-                  disabled={rowPending || !matter.updated_at}
-                  onChange={(event) => {
-                    const nextStatus = event.target.value as MatterStatusValue;
-                    if (nextStatus !== matter.status) {
-                      updateStatus({ matter, status: nextStatus });
-                    }
-                  }}
-                >
-                  {MATTER_STATUSES.map((statusOption) => (
-                    <option key={statusOption.value} value={statusOption.value}>
-                      {statusOption.label}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <StatusBadge status={matter.status} />
-              )}
-              {canArchiveMatters ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!matter.updated_at}
-                  title={
-                    matter.updated_at
-                      ? undefined
-                      : "Refresh this matter before changing its lifecycle."
-                  }
-                  data-testid={
-                    isReopen ? "matter-reopen-trigger" : "matter-dispose-trigger"
-                  }
-                  onClick={(event) => {
-                    lifecycleTriggerRef.current = event.currentTarget;
-                    setLifecycleTarget(matter);
-                    setLifecycleOpen(true);
-                  }}
-                >
-                  {isReopen ? (
-                    <ArchiveRestore className="h-4 w-4" aria-hidden />
-                  ) : (
-                    <Archive className="h-4 w-4" aria-hidden />
-                  )}
-                  {isReopen ? "Reopen" : "Dispose"}
-                </Button>
-              ) : null}
-              {rowPending ? (
-                <Loader2 className="h-4 w-4 animate-spin text-[var(--color-mute)]" />
-              ) : null}
-            </div>
-          );
-        },
+        // R6: rows show status cleanly without inline dropdowns or Dispose buttons;
+        // status and lifecycle actions live in the bulk bar and the matter menu.
+        cell: (ctx) => <StatusBadge status={ctx.getValue<string>()} />,
       },
-    ],
-    [canArchiveMatters, canEditMatters, pendingStatusMatterId, updateStatus],
-  );
+    ];
 
-  // The rows on screen: the current server page.
-  const matters = pager.page?.matters ?? [];
-  const matterTags = tagData?.tags ?? [];
-  // A tag deleted leaves the filter, so the list never silently filters by a
-  // tag that no longer exists.
-  useEffect(() => {
-    if (!tagData) return;
-    const known = new Set(tagData.tags.map((tag) => tag.id));
-    const prune = (prev: FilterState) =>
-      prev.tags.every((id) => known.has(id))
+    if (!canBulkAct) return baseColumns;
+
+    const selectColumn: ColumnDef<Matter> = {
+      id: "select",
+      enableSorting: false,
+      header: () => (
+        <input
+          type="checkbox"
+          aria-label="Select all matters on this page"
+          checked={allOnPageSelected}
+          onChange={(event) => toggleAllOnPage(event.target.checked)}
+          className="h-4 w-4 rounded border-[var(--color-line)] accent-[var(--color-brand-700)]"
+          data-testid="matters-select-all"
+        />
+      ),
+      cell: (ctx) => {
+        const matter = ctx.row.original;
+        const checked = selectedSet.has(matter.id);
+        return (
+          <div
+            className="flex items-center"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <input
+              type="checkbox"
+              aria-label={`Select ${matter.matter_code}`}
+              checked={checked}
+              onChange={(event) => toggleRowSelection(matter.id, event.target.checked)}
+              className="h-4 w-4 rounded border-[var(--color-line)] accent-[var(--color-brand-700)]"
+              data-testid={`matter-select-${matter.id}`}
+            />
+          </div>
+        );
+      },
+    };
+
+    return [selectColumn, ...baseColumns];
+  }, [allOnPageSelected, canBulkAct, selectedSet, toggleAllOnPage, toggleRowSelection]);
+
+  const updateClaimInputs = useCallback((nextMin: string, nextMax: string) => {
+    setClaimInputs({ min: nextMin, max: nextMax });
+    const err = claimFilterError(nextMin, nextMax);
+    setClaimError(err);
+    if (err) return;
+    setAppliedFilters((prev) =>
+      prev.min_claim_amount === nextMin && prev.max_claim_amount === nextMax
         ? prev
-        : { ...prev, tags: prev.tags.filter((id) => known.has(id)) };
-    setDraftFilters(prune);
-    setAppliedFilters(prune);
-  }, [tagData]);
+        : { ...prev, min_claim_amount: nextMin, max_claim_amount: nextMax },
+    );
+  }, []);
+
   const hasActiveFilters = Object.entries(appliedFilters).some(([key, value]) =>
     Array.isArray(value)
       ? value.length > 0
       : value !== EMPTY_FILTERS[key as keyof FilterState],
   );
 
-  // The filters in force that a phone does not show until Filters is opened.
-  // The search words are not counted: they stay on screen in the list's own
-  // search box.
-  const filtersInForce = [
-    appliedFilters.status !== EMPTY_FILTERS.status,
-    appliedFilters.forum_level !== EMPTY_FILTERS.forum_level,
-    appliedFilters.tags.length > 0,
-    appliedFilters.min_claim_amount.trim() !== "",
-    appliedFilters.max_claim_amount.trim() !== "",
-    appliedFilters.idle_days !== null,
-  ].filter(Boolean).length;
+  const activeChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (activeTab === "active" && appliedFilters.status !== "all") {
+      const label = MATTER_STATUS_LABELS[appliedFilters.status] ?? appliedFilters.status;
+      chips.push({
+        id: "status",
+        label: `Status: ${label}`,
+        removeLabel: `Remove status filter ${label}`,
+        onRemove: () => setAppliedFilters((prev) => ({ ...prev, status: "all" })),
+      });
+    }
+    if (appliedFilters.forum_level !== "all") {
+      const label =
+        FORUM_LEVEL_LABELS[appliedFilters.forum_level] ?? appliedFilters.forum_level;
+      chips.push({
+        id: "forum",
+        label: `Forum: ${label}`,
+        removeLabel: `Remove forum filter ${label}`,
+        onRemove: () =>
+          setAppliedFilters((prev) => ({ ...prev, forum_level: "all" })),
+      });
+    }
+    for (const tagId of appliedFilters.tags) {
+      const name = matterTags.find((tag) => tag.id === tagId)?.name ?? "Tag";
+      chips.push({
+        id: `tag:${tagId}`,
+        label: `Tag: ${name}`,
+        removeLabel: `Remove tag filter ${name}`,
+        onRemove: () =>
+          setAppliedFilters((prev) => ({
+            ...prev,
+            tags: prev.tags.filter((id) => id !== tagId),
+          })),
+      });
+    }
+    if (appliedFilters.min_claim_amount.trim()) {
+      chips.push({
+        id: "min-claim",
+        label: `Min claim: ${appliedFilters.min_claim_amount.trim()}`,
+        removeLabel: "Remove min claim filter",
+        onRemove: () => updateClaimInputs("", claimInputs.max),
+      });
+    }
+    if (appliedFilters.max_claim_amount.trim()) {
+      chips.push({
+        id: "max-claim",
+        label: `Max claim: ${appliedFilters.max_claim_amount.trim()}`,
+        removeLabel: "Remove max claim filter",
+        onRemove: () => updateClaimInputs(claimInputs.min, ""),
+      });
+    }
+    if (activeTab === "active" && appliedFilters.idle_days !== null) {
+      chips.push({
+        id: "idle-days",
+        label: `Idle > ${appliedFilters.idle_days} days`,
+        removeLabel: "Clear idle days filter",
+        testId: "matter-idle-days-pill",
+        onRemove: () =>
+          setAppliedFilters((prev) => ({ ...prev, idle_days: null })),
+      });
+    }
+    return chips;
+  }, [activeTab, appliedFilters, claimInputs.max, claimInputs.min, matterTags, updateClaimInputs]);
 
-  function applyFilters() {
-    const error = claimFilterError(
-      draftFilters.min_claim_amount,
-      draftFilters.max_claim_amount,
-    );
-    setClaimError(error);
-    if (error) return;
-    const q = draftFilters.q.trim();
-    syncedSearchRef.current = q;
-    setAppliedFilters({ ...draftFilters, q });
-    setSearchText(q);
-    // On a phone the answer is the list, so make room for it.
-    closeFilters();
-  }
+  const filtersInForce = activeChips.length;
 
   function clearFilters() {
     setClaimError(null);
+    setClaimInputs({ min: "", max: "" });
     syncedSearchRef.current = "";
-    setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
     setSearchText("");
     closeFilters();
   }
 
   const filtersToggle = (
-    <div className="lg:hidden" ref={filtersToggleWrapRef}>
+    <div ref={filtersToggleWrapRef}>
       <Button
         type="button"
         variant="outline"
+        size="md"
         aria-expanded={filtersOpen}
         aria-controls="matter-filters"
         onClick={() => setFiltersOpen((open) => !open)}
@@ -694,41 +873,22 @@ export default function MattersPage() {
   const filterPanel = (
     <div
       id="matter-filters"
-      className={`${filtersOpen ? "flex" : "hidden lg:flex"} min-w-0 flex-col gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3`}
+      hidden={!filtersOpen}
+      className={`${filtersOpen ? "flex" : "hidden"} min-w-0 flex-col gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3`}
     >
-      {/* From 1280 px the six filters and Apply share one compact row, so the list
-          starts near the top of the screen while keeping every E2E-targeted filter visible. */}
       <div
-        className="grid min-w-0 gap-x-2.5 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_repeat(2,minmax(0,0.9fr))_auto] xl:items-end"
+        className="grid min-w-0 gap-x-2.5 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[repeat(3,minmax(0,1fr))_repeat(2,minmax(0,0.9fr))_auto] xl:items-end"
         role="group"
         aria-label="Matter filters"
         data-testid="matter-filter-grid"
       >
         <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor="matter-filter-q" className="text-xs">Search</Label>
-          <Input
-            id="matter-filter-q"
-            value={draftFilters.q}
-            onChange={(event) =>
-              setDraftFilters((prev) => ({ ...prev, q: event.target.value }))
-            }
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                applyFilters();
-              }
-            }}
-            placeholder="Party, code, court"
-            maxLength={SEARCH_MAX_LENGTH}
-          />
-        </div>
-        <div className="flex min-w-0 flex-col gap-1">
           <Label className="text-xs">Status</Label>
           <Select
-            value={activeTab === "disposed" ? "disposed" : draftFilters.status}
+            value={activeTab === "disposed" ? "disposed" : appliedFilters.status}
             disabled={activeTab === "disposed"}
             onValueChange={(value) =>
-              setDraftFilters((prev) => ({ ...prev, status: value }))
+              setAppliedFilters((prev) => ({ ...prev, status: value }))
             }
           >
             <SelectTrigger aria-label="Matter status filter">
@@ -751,9 +911,9 @@ export default function MattersPage() {
         <div className="flex min-w-0 flex-col gap-1">
           <Label className="text-xs">Forum</Label>
           <Select
-            value={draftFilters.forum_level}
+            value={appliedFilters.forum_level}
             onValueChange={(value) =>
-              setDraftFilters((prev) => ({ ...prev, forum_level: value }))
+              setAppliedFilters((prev) => ({ ...prev, forum_level: value }))
             }
           >
             <SelectTrigger aria-label="Forum filter">
@@ -772,9 +932,9 @@ export default function MattersPage() {
         <div className="flex min-w-0 flex-col gap-1">
           <Label className="text-xs">Tag</Label>
           <MatterTagFilter
-            value={draftFilters.tags}
+            value={appliedFilters.tags}
             onChange={(next) =>
-              setDraftFilters((prev) => ({ ...prev, tags: next }))
+              setAppliedFilters((prev) => ({ ...prev, tags: next }))
             }
             tags={matterTags}
             isPending={tagQuery.isPending}
@@ -783,47 +943,29 @@ export default function MattersPage() {
           />
         </div>
         <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor="matter-filter-min-claim" className="text-xs">Min claim</Label>
+          <Label htmlFor="matter-filter-min-claim" className="text-xs">
+            Min claim
+          </Label>
           <Input
             id="matter-filter-min-claim"
             inputMode="decimal"
             placeholder="e.g. 2,50,000"
             aria-invalid={claimError?.startsWith("Min") ? true : undefined}
-            value={draftFilters.min_claim_amount}
-            onChange={(event) =>
-              setDraftFilters((prev) => ({
-                ...prev,
-                min_claim_amount: event.target.value,
-              }))
-            }
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                applyFilters();
-              }
-            }}
+            value={claimInputs.min}
+            onChange={(event) => updateClaimInputs(event.target.value, claimInputs.max)}
           />
         </div>
         <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor="matter-filter-max-claim" className="text-xs">Max claim</Label>
+          <Label htmlFor="matter-filter-max-claim" className="text-xs">
+            Max claim
+          </Label>
           <Input
             id="matter-filter-max-claim"
             inputMode="decimal"
             placeholder="e.g. 2,50,000"
             aria-invalid={claimError?.startsWith("Max") ? true : undefined}
-            value={draftFilters.max_claim_amount}
-            onChange={(event) =>
-              setDraftFilters((prev) => ({
-                ...prev,
-                max_claim_amount: event.target.value,
-              }))
-            }
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                applyFilters();
-              }
-            }}
+            value={claimInputs.max}
+            onChange={(event) => updateClaimInputs(claimInputs.min, event.target.value)}
           />
         </div>
         {claimError ? (
@@ -836,242 +978,507 @@ export default function MattersPage() {
           </p>
         ) : null}
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-1">
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full sm:w-auto"
-            onClick={applyFilters}
-          >
-            <Filter className="h-4 w-4" /> Apply
-          </Button>
-          {activeTab === "active" && appliedFilters.idle_days !== null ? (
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] py-1 pl-3 pr-1.5 text-xs font-medium text-[var(--color-ink-2)]"
-              data-testid="matter-idle-days-pill"
-            >
-              Idle &gt; {appliedFilters.idle_days} days
-              <Tooltip label="Clear idle days filter">
-                <button
-                  type="button"
-                  aria-label="Clear idle days filter"
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
-                  onClick={() => {
-                    setDraftFilters((prev) => ({ ...prev, idle_days: null }));
-                    setAppliedFilters((prev) => ({ ...prev, idle_days: null }));
-                  }}
-                >
-                  <X className="h-3 w-3" aria-hidden />
-                </button>
-              </Tooltip>
-            </span>
-          ) : null}
           {hasActiveFilters ? (
             <Button
               type="button"
               variant="ghost"
-              className="w-full sm:w-auto"
+              size="sm"
               onClick={clearFilters}
             >
-              <RotateCcw className="h-4 w-4" /> Reset
+              <RotateCcw className="h-4 w-4" aria-hidden /> Reset
             </Button>
           ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={closeFilters}
+            data-testid="matter-filters-done"
+          >
+            Done
+          </Button>
         </div>
       </div>
     </div>
   );
+
+  const activeFilterChipsRow =
+    activeChips.length > 0 ? (
+      <div
+        className="flex flex-wrap items-center gap-2"
+        aria-label="Active filters"
+        data-testid="matter-active-filter-chips"
+      >
+        {activeChips.map((chip) => (
+          <span
+            key={chip.id}
+            data-testid={chip.testId ?? `matter-filter-chip-${chip.id}`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-[var(--color-surface)] py-1 pl-3 pr-1.5 text-xs font-medium text-[var(--color-ink-2)]"
+          >
+            {chip.label}
+            <Tooltip label={chip.removeLabel}>
+              <button
+                type="button"
+                aria-label={chip.removeLabel}
+                className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
+                onClick={chip.onRemove}
+              >
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            </Tooltip>
+          </span>
+        ))}
+        <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Reset
+        </Button>
+      </div>
+    ) : null;
+
+  const isDisposedTab = activeTab === "disposed";
+  const normalizedBulkLifecycleReason = bulkLifecycleReason
+    .trim()
+    .replace(/\s+/g, " ");
+  const bulkLifecycleDisabledReason =
+    normalizedBulkLifecycleReason.length < 10 ||
+    normalizedBulkLifecycleReason.split(" ").length < 2
+      ? "Enter a brief reason (at least 10 characters and two words) before confirming."
+      : null;
+
+  const bulkActionBar =
+    canBulkAct && selectedMatters.length > 0 ? (
+      <div
+        role="region"
+        aria-label="Bulk matter actions"
+        data-testid="matters-bulk-bar"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-brand-300)] bg-[var(--color-surface)] px-3 py-2"
+      >
+        <div className="flex items-center gap-2 text-sm font-medium text-[var(--color-ink)]">
+          <span className="tabular-nums">
+            {selectedMatters.length}{" "}
+            {selectedMatters.length === 1 ? "matter" : "matters"} selected
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setSelectedIds([])}
+          >
+            Clear
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {canEditMatters && !isDisposedTab ? (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={bulkStatusMutation.isPending}
+                  data-testid="matters-bulk-status-trigger"
+                >
+                  {bulkStatusMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : null}
+                  Change status <ChevronDown className="h-4 w-4" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {MATTER_STATUSES.map((option) => (
+                  <DropdownMenuItem
+                    key={option.value}
+                    data-testid={`matters-bulk-status-${option.value}`}
+                    onSelect={() =>
+                      bulkStatusMutation.mutate({
+                        targets: selectedMatters,
+                        status: option.value,
+                      })
+                    }
+                  >
+                    {option.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {canArchiveMatters ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={
+                isDisposedTab ? "matter-reopen-trigger" : "matter-dispose-trigger"
+              }
+              onClick={(event) => {
+                lifecycleTriggerRef.current = event.currentTarget;
+                if (selectedMatters.length === 1) {
+                  setLifecycleTarget(selectedMatters[0]);
+                  setLifecycleOpen(true);
+                } else {
+                  setBulkLifecycleReason("");
+                  setBulkLifecycleOpen(true);
+                }
+              }}
+            >
+              {isDisposedTab ? (
+                <ArchiveRestore className="h-4 w-4" aria-hidden />
+              ) : (
+                <Archive className="h-4 w-4" aria-hidden />
+              )}
+              {isDisposedTab ? "Reopen" : "Dispose"}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    ) : null;
 
   const showFilterSurface = !isPending && (!isError || hasActiveFilters);
 
   return (
     <TooltipProvider>
       <div className="flex flex-col gap-4">
-      <Suspense fallback={null}>
-        <SearchParamsFilterSync onSync={syncFromUrl} />
-      </Suspense>
-      <PageHeader
-        title="Matters"
-        description="Every matter in your workspace. Click a row to open the cockpit."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              onClick={() => router.push("/app/litigation-search")}
-              data-testid="matters-open-company-search"
-            >
-              Litigant lookup
-            </Button>
-            <RelatedMattersSearchPanel initialQuery={searchText} />
-            <MatterPortfolioReportDialog triggerLabel="Customise report" triggerSize="md" />
-            {canBulkImportMatters ? (
-              <>
-                <Button
-                  variant="outline"
-                  onClick={() => router.push("/app/matters/imports")}
-                  data-testid="matter-import-trigger"
-                >
-                  <UploadCloud className="h-4 w-4" /> Bulk upload matters
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => router.push("/app/matters/bulk-update")}
-                  data-testid="matter-bulk-update-trigger"
-                >
-                  <UploadCloud className="h-4 w-4" /> Bulk update matters
-                </Button>
-              </>
-            ) : null}
-            {canCreateMatter ? <NewMatterDialog opensFromLink /> : null}
+        <Suspense fallback={null}>
+          <SearchParamsFilterSync onSync={syncFromUrl} />
+        </Suspense>
+        <PageHeader
+          title="Matters"
+          description="Every matter in your workspace. Click a row to open it."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {canCreateMatter ? <NewMatterDialog opensFromLink /> : null}
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <IconButton
+                    type="button"
+                    variant="outline"
+                    size="md"
+                    label="More matter actions"
+                    data-testid="matters-more-actions"
+                  >
+                    <MoreHorizontal className="h-4 w-4" aria-hidden />
+                  </IconButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuItem
+                    data-testid="matters-open-company-search"
+                    onSelect={() => router.push("/app/litigation-search")}
+                  >
+                    <Globe2 className="h-4 w-4" aria-hidden />
+                    Litigant lookup
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-testid="related-matters-search-open"
+                    onSelect={() => setRelatedSearchOpen(true)}
+                  >
+                    <Globe2 className="h-4 w-4" aria-hidden />
+                    Related matters across India
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-testid="portfolio-report-open"
+                    onSelect={() => setReportDialogOpen(true)}
+                  >
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden />
+                    Customise report
+                  </DropdownMenuItem>
+                  {canBulkImportMatters ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        data-testid="matter-import-trigger"
+                        onSelect={() => router.push("/app/matters/imports")}
+                      >
+                        <UploadCloud className="h-4 w-4" aria-hidden />
+                        Bulk upload matters
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        data-testid="matter-bulk-update-trigger"
+                        onSelect={() => router.push("/app/matters/bulk-update")}
+                      >
+                        <UploadCloud className="h-4 w-4" aria-hidden />
+                        Bulk update matters
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          }
+        />
+        <MattersViews current="matters" />
+
+        {/* Secondary header dialogs opened from the ⋯ menu. */}
+        <RelatedMattersSearchPanel
+          initialQuery={searchText}
+          open={relatedSearchOpen}
+          onOpenChange={setRelatedSearchOpen}
+          hideTrigger
+        />
+        <MatterPortfolioReportDialog
+          open={reportDialogOpen}
+          onOpenChange={setReportDialogOpen}
+          hideTrigger
+        />
+
+        {/* Active / Disposed tabs sit directly above the list toolbar. */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="Matter views"
+            data-testid="matters-view-tabs"
+            className="inline-flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto"
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              const nextTab: MatterPortfolioTab =
+                activeTab === "active" ? "disposed" : "active";
+              switchTab(nextTab);
+              document.getElementById(`matters-tab-${nextTab}`)?.focus();
+            }}
+          >
+            {(
+              [
+                ["active", "Active matters"],
+                ["disposed", "Disposed matters"],
+              ] as const
+            ).map(([tabValue, label]) => (
+              <button
+                key={tabValue}
+                id={`matters-tab-${tabValue}`}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tabValue}
+                tabIndex={activeTab === tabValue ? 0 : -1}
+                data-testid={`matters-tab-${tabValue}`}
+                onClick={() => switchTab(tabValue)}
+                className={`min-w-0 flex-1 px-3 py-1.5 text-sm font-medium transition-colors sm:flex-none ${
+                  activeTab === tabValue
+                    ? "bg-[var(--color-ink)] text-white"
+                    : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-        }
-      />
-      <MattersViews current="matters" />
-
-      {/* BUG-08 (2026-12-16): separate Active matters from Disposed matters,
-          paired with the below-1024px Filters trigger on one compact row. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          role="tablist"
-          aria-label="Matter views"
-          data-testid="matters-view-tabs"
-          className="inline-flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto"
-          onKeyDown={(event) => {
-            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-            event.preventDefault();
-            const nextTab: MatterPortfolioTab =
-              activeTab === "active" ? "disposed" : "active";
-            switchTab(nextTab);
-            document.getElementById(`matters-tab-${nextTab}`)?.focus();
-          }}
-        >
-          {(
-            [
-              ["active", "Active matters"],
-              ["disposed", "Disposed matters"],
-            ] as const
-          ).map(([tabValue, label]) => (
-            <button
-              key={tabValue}
-              id={`matters-tab-${tabValue}`}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tabValue}
-              tabIndex={activeTab === tabValue ? 0 : -1}
-              data-testid={`matters-tab-${tabValue}`}
-              onClick={() => switchTab(tabValue)}
-              className={`min-w-0 flex-1 px-3 py-1.5 text-sm font-medium transition-colors sm:flex-none ${
-                activeTab === tabValue
-                  ? "bg-[var(--color-ink)] text-white"
-                  : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {showFilterSurface ? filtersToggle : null}
-      </div>
-
-      {/* A failed search keeps the filters on screen so it can be changed. */}
-      {showFilterSurface ? filterPanel : null}
-
-      {isPending ? (
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-48 w-full" />
-        </div>
-      ) : isError ? (
-        <div className="flex flex-col gap-3">
-          <QueryErrorState
-            title={hasActiveFilters ? "Could not search matters" : "Could not load matters"}
-            error={error}
-            onRetry={refetch}
-          />
-          {hasActiveFilters ? (
-            <Button type="button" variant="outline" className="self-start" onClick={clearFilters}>
-              <RotateCcw className="h-4 w-4" /> Reset filters
-            </Button>
+          {showFilterSurface && isError ? (
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+              <Input
+                id="matter-filter-q"
+                type="search"
+                maxLength={255}
+                aria-label="Search matters"
+                placeholder="Search matters, codes, clients…"
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                className="max-w-sm"
+              />
+              {filtersToggle}
+            </div>
+          ) : showFilterSurface &&
+            matters.length === 0 &&
+            !hasActiveFilters &&
+            !searchText.trim() &&
+            !isPlaceholderData ? (
+            filtersToggle
           ) : null}
         </div>
-      ) : matters.length === 0 &&
-        !hasActiveFilters &&
-        !searchText.trim() &&
-        !isPlaceholderData ? (
-        <EmptyState
-          icon={Briefcase}
-          title={
-            activeTab === "disposed"
-              ? "No disposed matters"
-              : "No matters yet"
-          }
-          description={
-            activeTab === "disposed"
-              ? "Matters you dispose of will appear here so your active portfolio stays focused."
-              : canCreateMatter
-                ? "Create your first matter to start tracking hearings, drafts, and billing."
-                : "No matters are assigned to you yet. Ask an admin to add you to a matter."
-          }
-          action={
-            activeTab === "disposed" ? (
+
+        {/* Removable active filter chips and on-demand filter panel. */}
+        {showFilterSurface ? activeFilterChipsRow : null}
+        {showFilterSurface ? filterPanel : null}
+        {bulkActionBar}
+
+        {isPending ? (
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-48 w-full" />
+          </div>
+        ) : isError ? (
+          <div className="flex flex-col gap-3">
+            <QueryErrorState
+              title={
+                hasActiveFilters
+                  ? "Could not search matters"
+                  : "Could not load matters"
+              }
+              error={error}
+              onRetry={refetch}
+            />
+            {hasActiveFilters ? (
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => switchTab("active")}
+                className="self-start"
+                onClick={clearFilters}
               >
-                View active matters
+                <RotateCcw className="h-4 w-4" aria-hidden /> Reset filters
               </Button>
-            ) : canCreateMatter ? (
-              <NewMatterDialog />
-            ) : null
-          }
-        />
-      ) : (
-        <DataTable
-          data={matters}
-          columns={columns}
-          filterPlaceholder="Search matters, codes, clients…"
-          rowHref={(m) => `/app/matters/${encodeURIComponent(m.id)}`}
-          getRowId={(m) => m.id}
-          pinLastColumn={canEditMatters || canArchiveMatters}
-          emptyState={
-            <div className="flex flex-col items-center gap-3">
-              <span>
-                {activeTab === "disposed"
-                  ? "No disposed matters match this search or these filters."
-                  : "No matters match this search or these filters."}
-              </span>
-              <Button type="button" variant="outline" onClick={clearFilters}>
-                <RotateCcw className="h-4 w-4" /> Reset filters
-              </Button>
+            ) : null}
+          </div>
+        ) : matters.length === 0 &&
+          !hasActiveFilters &&
+          !searchText.trim() &&
+          !isPlaceholderData ? (
+          <EmptyState
+            icon={Briefcase}
+            title={
+              activeTab === "disposed" ? "No disposed matters" : "No matters yet"
+            }
+            description={
+              activeTab === "disposed"
+                ? "Matters you dispose of will appear here so your active portfolio stays focused."
+                : canCreateMatter
+                  ? "Create your first matter to start tracking hearings, drafts, and billing."
+                  : "No matters are assigned to you yet. Ask an admin to add you to a matter."
+            }
+            action={
+              activeTab === "disposed" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => switchTab("active")}
+                >
+                  View active matters
+                </Button>
+              ) : canCreateMatter ? (
+                <NewMatterDialog />
+              ) : null
+            }
+          />
+        ) : (
+          <DataTable
+            data={matters}
+            columns={columns}
+            searchInputId="matter-filter-q"
+            searchAriaLabel="Search matters"
+            filterPlaceholder="Search matters, codes, clients…"
+            toolbarSlot={showFilterSurface ? filtersToggle : null}
+            rowHref={(m) => `/app/matters/${encodeURIComponent(m.id)}`}
+            getRowId={(m) => m.id}
+            pinLastColumn={false}
+            emptyState={
+              <div className="flex flex-col items-center gap-3">
+                <span>
+                  {activeTab === "disposed"
+                    ? "No disposed matters match this search or these filters."
+                    : "No matters match this search or these filters."}
+                </span>
+                <Button type="button" variant="outline" onClick={clearFilters}>
+                  <RotateCcw className="h-4 w-4" aria-hidden /> Reset filters
+                </Button>
+              </div>
+            }
+            server={{
+              search: searchText,
+              onSearchChange: setSearchText,
+              pageIndex: pager.pageIndex,
+              pageSize: PAGE_SIZE,
+              totalCount: pager.firstPage?.total_count ?? null,
+              canPreviousPage: pager.canPreviousPage,
+              canNextPage: pager.canNextPage,
+              busy: isFetchingNextPage || isPlaceholderData,
+              allRowsLoaded:
+                (data?.pages.length ?? 0) === 1 &&
+                !hasNextPage &&
+                !isPlaceholderData,
+              searchMaxLength: SEARCH_MAX_LENGTH,
+              onPreviousPage: pager.goToPreviousPage,
+              onNextPage: () => void pager.goToNextPage(),
+            }}
+          />
+        )}
+
+        {lifecycleTarget ? (
+          <MatterLifecycleDialog
+            key={`${lifecycleTarget.id}:${lifecycleTarget.updated_at ?? ""}`}
+            matter={lifecycleTarget}
+            open={lifecycleOpen}
+            returnFocusTo={lifecycleTriggerRef}
+            onOpenChange={setLifecycleOpen}
+            onChanged={async () => {
+              setSelectedIds([]);
+              await queryClient.invalidateQueries({ queryKey: ["matters"] });
+            }}
+          />
+        ) : null}
+
+        <Dialog open={bulkLifecycleOpen} onOpenChange={setBulkLifecycleOpen}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>
+                {isDisposedTab
+                  ? `Reopen ${selectedMatters.length} matters`
+                  : `Dispose ${selectedMatters.length} matters`}
+              </DialogTitle>
+              <DialogDescription>
+                {isDisposedTab
+                  ? "Selected matters will reopen in Intake status with this reason recorded in each matter's audit trail."
+                  : "Selected matters will move to Disposed matters with this reason recorded in each matter's audit trail."}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bulk-lifecycle-reason">Reason</Label>
+              <Textarea
+                id="bulk-lifecycle-reason"
+                rows={3}
+                value={bulkLifecycleReason}
+                onChange={(event) => setBulkLifecycleReason(event.target.value)}
+                placeholder={
+                  isDisposedTab
+                    ? "e.g. Restored following review order."
+                    : "e.g. Final order received and matter closed."
+                }
+                data-testid="matter-lifecycle-reason"
+              />
             </div>
-          }
-          server={{
-            search: searchText,
-            onSearchChange: setSearchText,
-            pageIndex: pager.pageIndex,
-            pageSize: PAGE_SIZE,
-            totalCount: pager.firstPage?.total_count ?? null,
-            canPreviousPage: pager.canPreviousPage,
-            canNextPage: pager.canNextPage,
-            busy: isFetchingNextPage || isPlaceholderData,
-            allRowsLoaded: (data?.pages.length ?? 0) === 1 && !hasNextPage && !isPlaceholderData,
-            searchMaxLength: SEARCH_MAX_LENGTH,
-            onPreviousPage: pager.goToPreviousPage,
-            onNextPage: () => void pager.goToNextPage(),
-          }}
-        />
-      )}
-      {lifecycleTarget ? (
-        <MatterLifecycleDialog
-          key={`${lifecycleTarget.id}:${lifecycleTarget.updated_at ?? ""}`}
-          matter={lifecycleTarget}
-          open={lifecycleOpen}
-          returnFocusTo={lifecycleTriggerRef}
-          onOpenChange={setLifecycleOpen}
-          onChanged={async () => {
-            await queryClient.invalidateQueries({ queryKey: ["matters"] });
-          }}
-        />
-      ) : null}
+            <DialogFooter className="flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-end">
+              {bulkLifecycleDisabledReason ? (
+                <DisabledReason
+                  id="bulk-lifecycle-why"
+                  className="mr-auto"
+                >
+                  {bulkLifecycleDisabledReason}
+                </DisabledReason>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setBulkLifecycleOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  bulkLifecycleMutation.isPending ||
+                  Boolean(bulkLifecycleDisabledReason)
+                }
+                aria-describedby={
+                  bulkLifecycleDisabledReason ? "bulk-lifecycle-why" : undefined
+                }
+                data-testid="matter-lifecycle-confirm"
+                onClick={() =>
+                  bulkLifecycleMutation.mutate({
+                    targets: selectedMatters,
+                    toStatus: isDisposedTab ? "intake" : "disposed",
+                    reason: bulkLifecycleReason,
+                  })
+                }
+              >
+                {bulkLifecycleMutation.isPending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                    Saving…
+                  </>
+                ) : isDisposedTab ? (
+                  `Reopen ${selectedMatters.length} matters`
+                ) : (
+                  `Dispose ${selectedMatters.length} matters`
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </TooltipProvider>
   );

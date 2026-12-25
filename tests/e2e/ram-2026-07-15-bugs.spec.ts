@@ -166,9 +166,11 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
     await dialog.getByLabel("Title").fill("Ram default Active matter");
     await dialog.getByLabel("Matter code").fill(code);
     await dialog.getByLabel("Practice area").fill("Commercial Litigation");
-    await dialog.getByLabel("Client name").fill("Ram Regression Client");
+    await dialog.getByLabel("Client", { exact: true }).fill("Ram Regression Client");
     await dialog.getByLabel("Opposing party").fill("Meridian Adverse Party");
-    await expect(page.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
+    await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue("Delhi High Court", {
+      timeout: 15_000,
+    });
 
     const createResponse = page.waitForResponse(
       (response) =>

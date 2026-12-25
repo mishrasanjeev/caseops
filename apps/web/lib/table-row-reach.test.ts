@@ -152,7 +152,7 @@ describe("table rows stay reachable (B4-ADJ-13)", () => {
     expect(mislabelled).toEqual([]);
   });
 
-  it("stacks every DataTable below 40rem and pins the matters list's action column above it", () => {
+  it("stacks every DataTable below 40rem and keeps Matters rows free of trailing inline actions (R6)", () => {
     const table = readFileSync(path.join(webRoot, "components/ui/DataTable.tsx"), "utf8");
     expect(table).toMatch(/PINNED_CELL = "@min-\[40rem\]:sticky @min-\[40rem\]:right-0 /);
     // Every DataTable stacks into labelled rows below 40rem, not only pinned ones.
@@ -164,7 +164,7 @@ describe("table rows stay reachable (B4-ADJ-13)", () => {
     expect(table).not.toMatch(/data-label=\{pinLastColumn\s*&&/);
     expect(table).toMatch(/pinLastColumn && index === cells\.length - 1 && PINNED_CELL/);
     const matters = readFileSync(path.join(webRoot, "app/app/matters/page.tsx"), "utf8");
-    expect(matters).toMatch(/pinLastColumn=\{canEditMatters \|\| canArchiveMatters\}/);
+    expect(matters).toMatch(/pinLastColumn=\{false\}/);
   });
 
   it("covers the IP and billing tables the batch-4 audit named", () => {

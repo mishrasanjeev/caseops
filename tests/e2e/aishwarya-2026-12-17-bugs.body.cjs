@@ -1167,16 +1167,16 @@ async function trademarkClearConflictScrollAndMobile({ page, request, browser })
 
       const heading = tabletPage.getByRole("heading", { level: 1, name: /^Matters$/i }).first();
       const searchInput = tabletPage.locator("#matter-filter-q");
-      const applyAction = tabletPage.getByRole("button", { name: /Apply/i }).first();
+      const filtersAction = tabletPage.getByTestId("matter-filters-toggle");
       await expect(heading).toBeVisible({ timeout: 25_000 });
       await expect(searchInput).toBeVisible({ timeout: 25_000 });
-      await expect(applyAction).toBeVisible({ timeout: 25_000 });
+      await expect(filtersAction).toBeVisible({ timeout: 25_000 });
 
       /** @type {Array<[string, import("@playwright/test").Locator]>} */
       const primaryControls = [
-        ["Matter portfolio heading", heading],
+        ["Matters heading", heading],
         ["Matter search input", searchInput],
-        ["Matter Apply action", applyAction],
+        ["Matter Filters action", filtersAction],
       ];
       for (const [label, locator] of primaryControls) {
         const box = await locator.boundingBox();

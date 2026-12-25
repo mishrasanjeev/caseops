@@ -100,11 +100,18 @@ async function createMatterThroughUi(page: Page, rt: Runtime, code: string, cour
   await dialog.getByLabel("Title").fill(`${code} hearing preparation`);
   await dialog.getByLabel("Matter code").fill(code);
   await dialog.getByLabel("Practice area").fill("Commercial Litigation");
+  const courtBox = dialog.getByTestId("new-matter-court-combobox");
+  await expect(courtBox).toHaveValue(/.+/, { timeout: 15_000 });
   if (court) {
-    // The forum hierarchy pickers: High Court > state > exact court.
-    await dialog.getByTestId("new-matter-forum-category").selectOption("high_court");
-    await dialog.getByTestId("new-matter-forum-state").selectOption(court.state);
-    await dialog.getByTestId("new-matter-forum-high-court").selectOption(court.entryId);
+    // R6: single alias-aware Court combobox replaces the 3-step forum picker.
+    await courtBox.fill(court.name);
+    const option = dialog
+      .getByTestId("new-matter-court-listbox")
+      .getByRole("option", { name: new RegExp(court.name, "i") })
+      .first();
+    await expect(option).toBeVisible({ timeout: 10_000 });
+    await option.click();
+    await expect(courtBox).toHaveValue(court.name);
   }
   const create = dialog.getByRole("button", { name: "Create matter" });
   await expect(create).toBeEnabled();

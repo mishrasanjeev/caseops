@@ -301,12 +301,10 @@ test.describe("Mobile / responsive proofs [mobile]", () => {
     await newMatterDialog.getByLabel("Title").fill("Mobile stepper smoke");
     await newMatterDialog.getByLabel("Matter code").fill("MOB-DS-1");
     await newMatterDialog.getByLabel("Practice area").fill("Criminal");
-    // Forum select — pick high_court so bench-aware drafting fires.
-    const forumTrigger = newMatterDialog.getByLabel("Forum level");
-    if (await forumTrigger.isVisible().catch(() => false)) {
-      await forumTrigger.tap();
-      await page.getByRole("option", { name: /High court/i }).tap();
-    }
+    // R6: Court combobox defaults silently to Delhi High Court so bench-aware drafting fires.
+    await expect(newMatterDialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, {
+      timeout: 15_000,
+    });
     await newMatterDialog.getByRole("button", { name: /Create matter/i }).tap();
     await expect(newMatterDialog).toBeHidden();
     // Tap the new matter's row to navigate to its cockpit (the dialog
