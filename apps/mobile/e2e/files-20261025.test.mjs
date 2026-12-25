@@ -56,7 +56,7 @@ test('actual source components still own every fixed selector used by the supple
     assert.ok(files.includes(`testID="${id}"`) || files.includes('testID={`' + id), 'SOURCE_OWNED_FILES_SELECTOR_MISSING');
   for (const id of ['private-document-viewer', 'viewer-filename', 'viewer-position', 'viewer-text', 'viewer-close'])
     assert.ok(viewer.includes(`testID="${id}"`), 'SOURCE_OWNED_VIEWER_SELECTOR_MISSING');
-  assert.ok(matter.includes('`matter-${value.toLowerCase()}`'));
+  assert.ok(matter.includes('testID: "matter-files"'), 'SOURCE_OWNED_MATTER_FILES_SELECTOR_MISSING');
 });
 
 test('unknown picker/upload path is explicitly blocked without executing an invented native or API operation', async () => {
