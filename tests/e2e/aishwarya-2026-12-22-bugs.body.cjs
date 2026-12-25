@@ -598,7 +598,7 @@ async function relatedMattersActiveAlertsVcLinksAndBulkOrderImport({ page, reque
     // -------------------------------------------------------------------------
     await page.goto(`${cfg.webBase}/app/case-tracking`);
     await expect(
-      page.getByRole("heading", { level: 1, name: /CNR and case-number tracking/i }),
+      page.getByRole("heading", { level: 1, name: /^Case tracking$/i }),
     ).toBeVisible({
       timeout: 20_000,
     });
