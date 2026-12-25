@@ -25,6 +25,7 @@ import shutil
 import stat
 import tarfile
 import tempfile
+import time
 from collections import deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -274,7 +275,9 @@ def parse_judgment_pdf(
     cleaned = _normalize_whitespace(text)
     title = _derive_title(path, cleaned)
     case_reference = _guess_case_reference(path.stem)
-    decision_date = _guess_decision_date(cleaned, default_year=year)
+    decision_date = _guess_decision_date_from_filename(
+        path.stem, default_year=year
+    ) or _guess_decision_date(cleaned, default_year=year)
     canonical_key = _canonical_key_for(path, court, year)
     court_name = court_display or _court_display_name(court)
     summary = _short_summary(cleaned)
@@ -435,6 +438,25 @@ def _derive_title(path: Path, text: str) -> str:
     return path.stem.replace("_", " ")[:220]
 
 
+_FILENAME_ISO_DATE_RE = re.compile(
+    r"(?:^|[_\-])((?:19|20)\d{2})-(\d{2})-(\d{2})(?:$|[_\-])"
+)
+
+
+def _guess_decision_date_from_filename(stem: str, *, default_year: int) -> date | None:
+    """Extract ISO decision date from eCourts filenames like ``UPHC01..._2026-05-06``."""
+    match = _FILENAME_ISO_DATE_RE.search(stem or "")
+    if not match:
+        return None
+    try:
+        yr, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
+        if not (1940 <= yr <= default_year + 1):
+            return None
+        return date(yr, month, day)
+    except ValueError:
+        return None
+
+
 def _guess_decision_date(text: str, *, default_year: int) -> date | None:
     """Return the parsed decision date or ``None`` when we can't be honest
     about it. The legacy fallback returned Jan 1 of the S3-prefix year,
@@ -447,7 +469,7 @@ def _guess_decision_date(text: str, *, default_year: int) -> date | None:
     # Common legal date patterns.
     patterns = [
         r"(\d{1,2})(?:st|nd|rd|th)?(?:\s+of)?\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})",
-        r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})",
+        r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})",
     ]
     months = {
         m.lower(): i
@@ -831,6 +853,8 @@ def ingest_local_directory(
     court_display: str | None = None,
     min_chars: int = 0,
     language_suffixes: tuple[str, ...] | None = None,
+    max_new_documents: int | None = None,
+    deadline_monotonic: float | None = None,
 ) -> IngestionSummary:
     """Walk ``directory`` for PDFs and ingest them one at a time.
 
@@ -886,6 +910,11 @@ def ingest_local_directory(
     session.rollback()
 
     for path in pdfs:
+        if max_new_documents is not None and summary.inserted_documents >= max_new_documents:
+            break
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            summary.stop_reason = "time_budget_reached"
+            break
         try:
             canonical_key = _canonical_key_for(path, court, year)
             source = "ecourts-hc" if forum_level == "high_court" else "ecourts-sc"
@@ -961,7 +990,7 @@ def ingest_local_directory(
     run = session.get(AuthorityIngestionRun, run_id, populate_existing=True)
     run.status = (
         AuthorityIngestionStatus.FAILED
-        if summary.stop_reason
+        if summary.stop_reason and summary.stop_reason != "time_budget_reached"
         else AuthorityIngestionStatus.COMPLETED
     )
     run.completed_at = datetime.now(UTC)
@@ -1263,6 +1292,40 @@ def _check_postgres_disk_headroom(
     return headroom_gb >= min_headroom_gb, headroom_gb
 
 
+def _filter_unindexed_hc_keys(
+    session: Session,
+    candidate_keys: list[str],
+    *,
+    limit: int | None,
+) -> tuple[list[str], int]:
+    """Skip already-indexed HC filenames via indexed source_reference before applying limit."""
+    selected: list[str] = []
+    skipped = 0
+    chunk_size = 200
+    try:
+        for start in range(0, len(candidate_keys), chunk_size):
+            chunk = candidate_keys[start : start + chunk_size]
+            names = [Path(key).name for key in chunk]
+            existing = set(
+                session.scalars(
+                    select(AuthorityDocument.source_reference)
+                    .where(AuthorityDocument.source == "ecourts-hc")
+                    .where(AuthorityDocument.source_reference.in_(names))
+                ).all()
+            )
+            for key, name in zip(chunk, names, strict=True):
+                if name in existing:
+                    skipped += 1
+                    continue
+                selected.append(key)
+                if limit is not None and len(selected) >= limit:
+                    return selected, skipped
+    finally:
+        # Leave no open read transaction before staging/persistence fences.
+        session.rollback()
+    return selected, skipped
+
+
 def ingest_hc_from_s3(
     session: Session,
     *,
@@ -1276,6 +1339,8 @@ def ingest_hc_from_s3(
     min_chars: int = 0,
     language_suffixes: tuple[str, ...] | None = None,
     bench_balanced: bool = False,
+    skip_existing_before_limit: bool = False,
+    deadline_monotonic: float | None = None,
     min_disk_headroom_gb: float = 0.0,
     db_disk_capacity_gb: float = 200.0,
 ) -> IngestionSummary:
@@ -1289,6 +1354,10 @@ def ingest_hc_from_s3(
     When ``bench_balanced=True``, keys within each court/year are grouped by
     ``bench=<name>`` subfolder (or 6-char CNR establishment prefix) and sampled
     round-robin up to ``limit`` so principal seats are never starved.
+
+    When ``skip_existing_before_limit=True``, already-indexed filenames are
+    filtered out via the ``source_reference`` index BEFORE applying ``limit``
+    so repeated nightly runs advance into genuinely new judgments.
 
     When ``min_disk_headroom_gb > 0`` on PostgreSQL, checks database headroom
     before each batch and stops cleanly with ``stop_reason="db_disk_headroom_low"``
@@ -1332,8 +1401,13 @@ def ingest_hc_from_s3(
         scopes = [(f"data/pdf/year={year}/", None, None)]
 
     for scope_prefix, scope_code, scope_display in scopes:
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            overall.stop_reason = "time_budget_reached"
+            return overall
         scan_limit = (
-            max(limit * 20, 50_000) if (bench_balanced and limit is not None) else limit
+            max(limit * 20, 50_000)
+            if ((bench_balanced or skip_existing_before_limit) and limit is not None)
+            else limit
         )
         raw_keys = list(
             _iter_s3_keys(
@@ -1344,11 +1418,20 @@ def ingest_hc_from_s3(
                 limit=scan_limit,
             )
         )
-        keys = (
-            select_bench_balanced_keys(raw_keys, limit=limit)
-            if bench_balanced
-            else raw_keys
-        )
+        if skip_existing_before_limit:
+            candidates = (
+                select_bench_balanced_keys(raw_keys, limit=None)
+                if bench_balanced
+                else raw_keys
+            )
+            keys, pre_skipped = _filter_unindexed_hc_keys(session, candidates, limit=limit)
+            overall.skipped_files += pre_skipped
+        else:
+            keys = (
+                select_bench_balanced_keys(raw_keys, limit=limit)
+                if bench_balanced
+                else raw_keys
+            )
         overall.total_files += len(keys)
         court_label = scope_display or "all-courts"
         if not keys:
@@ -1359,6 +1442,9 @@ def ingest_hc_from_s3(
         for batch_idx, batch_start in enumerate(
             range(0, len(keys), batch_size), start=1
         ):
+            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+                overall.stop_reason = "time_budget_reached"
+                return overall
             headroom_ok, headroom_gb = _check_postgres_disk_headroom(
                 session,
                 min_headroom_gb=min_disk_headroom_gb,
@@ -1414,6 +1500,7 @@ def ingest_hc_from_s3(
                     court_display=scope_display,
                     min_chars=min_chars,
                     language_suffixes=language_suffixes,
+                    deadline_monotonic=deadline_monotonic,
                 )
                 overall.processed_files += batch_summary.processed_files
                 overall.skipped_files += batch_summary.skipped_files
@@ -1423,9 +1510,12 @@ def ingest_hc_from_s3(
                 overall.errors.extend(batch_summary.errors)
                 if batch_summary.stop_reason:
                     overall.stop_reason = batch_summary.stop_reason
-                    logger.warning(
-                        "Corpus ingestion stopped; unprocessed PDFs retained at %s", workdir
-                    )
+                    if batch_summary.stop_reason == "time_budget_reached":
+                        retain_workdir = False
+                    else:
+                        logger.warning(
+                            "Corpus ingestion stopped; unprocessed PDFs retained at %s", workdir
+                        )
                     return overall
                 retain_workdir = False
                 logger.info(
@@ -1455,6 +1545,8 @@ def ingest_sc_from_s3(
     *,
     year: int,
     limit: int | None = 5,
+    max_new_documents: int | None = None,
+    deadline_monotonic: float | None = None,
     temp_root: Path | None = None,
     embedding_provider: EmbeddingProvider | None = None,
     max_workdir_mb: int | None = None,
@@ -1485,6 +1577,11 @@ def ingest_sc_from_s3(
     overall.total_files = len(keys)
 
     for key in keys:
+        if max_new_documents is not None and overall.inserted_documents >= max_new_documents:
+            break
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            overall.stop_reason = "time_budget_reached"
+            return overall
         workdir = _create_staging_workdir(root, "caseops-sc-", max_workdir_mb, overall)
         if workdir is None:
             return overall
@@ -1514,6 +1611,11 @@ def ingest_sc_from_s3(
                 )
                 continue
 
+            remaining_new = (
+                max(0, max_new_documents - overall.inserted_documents)
+                if max_new_documents is not None
+                else None
+            )
             retain_workdir = True
             batch_summary = ingest_local_directory(
                 session,
@@ -1525,6 +1627,8 @@ def ingest_sc_from_s3(
                 delete_after=True,
                 min_chars=min_chars,
                 language_suffixes=language_suffixes,
+                max_new_documents=remaining_new,
+                deadline_monotonic=deadline_monotonic,
             )
             overall.processed_files += batch_summary.processed_files
             overall.skipped_files += batch_summary.skipped_files
@@ -1534,7 +1638,12 @@ def ingest_sc_from_s3(
             overall.errors.extend(batch_summary.errors)
             if batch_summary.stop_reason:
                 overall.stop_reason = batch_summary.stop_reason
-                logger.warning("Corpus ingestion stopped; unprocessed PDFs retained at %s", workdir)
+                if batch_summary.stop_reason == "time_budget_reached":
+                    retain_workdir = False
+                else:
+                    logger.warning(
+                        "Corpus ingestion stopped; unprocessed PDFs retained at %s", workdir
+                    )
                 return overall
             retain_workdir = False
         finally:
