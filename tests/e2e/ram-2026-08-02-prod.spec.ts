@@ -109,10 +109,9 @@ test.describe("Ram 2026-08-02 deployed provider health foundation", () => {
       await page.setViewportSize({ width: 360, height: 800 });
       await page.goto(`${PROD_BASE_URL}/app/case-tracking`);
       await expect(page.getByText(title)).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByText(/Refresh cost INR/i).last()).toBeVisible();
-      await expect(page.getByText(/Attempted/i).last()).toBeVisible();
-      await expect(page.getByText(/Last good/i).last()).toBeVisible();
-      await expect(page.getByText(/Next/i).last()).toBeVisible();
+      const statusLine = page.getByTestId(`case-tracking-bookmark-${bookmark.id}`).getByTestId("case-tracking-status-line");
+      await expect(statusLine).toContainText(/0 updates/);
+      await expect(statusLine).not.toContainText(/Refresh cost|Attempted|Last good/i);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
       );

@@ -687,6 +687,17 @@ export default function CaseTrackingPage() {
                 ? "Scheduled paid updates are excluded for this test workspace. Human-initiated search and refresh remain available within the workspace budget."
                 : "Scheduled updates are unavailable until the provider is enabled and configured."}
           </p>
+          <p className="text-xs text-[var(--color-mute)]">
+            Provider health and refresh costs are in{" "}
+            <Link
+              href="/app/admin/provider-operations"
+              data-testid="case-tracking-provider-ops-link"
+              className="font-medium text-[var(--color-brand-700)] underline-offset-4 hover:underline"
+            >
+              Settings → Provider health &amp; costs
+            </Link>
+            .
+          </p>
         </section>
       ) : null}
 
@@ -783,14 +794,26 @@ function BookmarkRow({
 }) {
   const tracking = bookmark.tracked_case;
   const refreshDisabled = busy || !tracking.manual_refresh_allowed;
-  const formatTimestamp = (value: string | null) =>
-    value ? formatLegalDateTime(value) : "Never";
+  const checkedAt = tracking.last_provider_successful_at ?? tracking.last_provider_checked_at;
+  const isHealthyAndFresh =
+    tracking.provider_health === "healthy" && tracking.freshness_status === "fresh";
+  const statusTone = isHealthyAndFresh ? "success" : "warning";
+  const statusLabel = isHealthyAndFresh
+    ? "Up to date"
+    : tracking.provider_health === "healthy" && !checkedAt
+      ? "Not checked yet"
+      : "Needs update";
+  const checkedSummary = checkedAt
+    ? `${isHealthyAndFresh ? "Checked" : "Last checked"} ${formatLegalDate(checkedAt)}`
+    : tracking.last_provider_attempted_at
+      ? `Last tried ${formatLegalDate(tracking.last_provider_attempted_at)}`
+      : null;
   const title = bookmark.name || bookmark.tracked_case.case_title;
   // A bookmark linked from a Matter is named after its code: show it once.
   const matterCode = bookmark.matter_code && bookmark.matter_code !== title ? bookmark.matter_code : null;
   return (
     <div
-      className="space-y-3 p-3"
+      className="space-y-2.5 p-3"
       data-testid={`case-tracking-bookmark-${bookmark.id}`}
     >
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -856,34 +879,17 @@ function BookmarkRow({
         data-testid="case-tracking-status-line"
       >
         <span className={selected ? "font-semibold text-[var(--color-brand-700)]" : "font-semibold text-[var(--color-ink-2)]"}>
-          {bookmark.update_count} updates
+          {bookmark.update_count} {bookmark.update_count === 1 ? "update" : "updates"}
         </span>
         <span aria-hidden>·</span>
-        <span>In-app only</span>
-        <span aria-hidden>·</span>
-        <span className={`inline-flex items-center gap-1.5 ${STATUS_TEXT[tracking.provider_health === "healthy" ? "success" : "warning"]}`}>
-          <StatusMarker tone={tracking.provider_health === "healthy" ? "success" : "warning"} />
-          {tracking.provider} · {tracking.provider_health}
+        <span className={`inline-flex items-center gap-1.5 ${STATUS_TEXT[statusTone]}`}>
+          <StatusMarker tone={statusTone} />
+          {statusLabel}
         </span>
-        <span aria-hidden>·</span>
-        <span className={`inline-flex items-center gap-1.5 ${STATUS_TEXT[tracking.freshness_status === "fresh" ? "success" : "warning"]}`}>
-          <StatusMarker tone={tracking.freshness_status === "fresh" ? "success" : "warning"} />
-          {tracking.freshness_status.replaceAll("_", " ")}
-        </span>
-        <span aria-hidden>·</span>
-        <span className="tabular-nums">Attempted {formatTimestamp(tracking.last_provider_attempted_at)}</span>
-        <span aria-hidden>·</span>
-        <span className="tabular-nums">Last good {formatTimestamp(tracking.last_provider_successful_at)}</span>
-        <span aria-hidden>·</span>
-        <span className="tabular-nums">Next {formatTimestamp(tracking.next_provider_refresh_at)}</span>
-        <span aria-hidden>·</span>
-        <span className="tabular-nums">
-          Refresh cost {tracking.refresh_currency} {(tracking.refresh_cost_minor / 100).toFixed(2)}
-        </span>
-        {tracking.response_class ? (
+        {checkedSummary ? (
           <>
             <span aria-hidden>·</span>
-            <span>{codeLabel(tracking.response_class)}</span>
+            <span className="tabular-nums">{checkedSummary}</span>
           </>
         ) : null}
       </p>
@@ -892,7 +898,7 @@ function BookmarkRow({
           <StatusMarker tone="warning" className="mt-1.5" />
           <span>
             {tracking.last_error ?? tracking.manual_refresh_disabled_reason} Evidence remains available;
-            use manual docketing while provider health is degraded.
+            use manual docketing while court sync is unavailable.
           </span>
         </p>
       ) : null}

@@ -496,14 +496,11 @@ describe("CaseTrackingPage", () => {
       "href",
       "http://localhost:8000/api/case-tracking/bookmarks/bm-1/updates/upd-1/source",
     );
-    expect(screen.getByText(/ecourtsindia · healthy/i)).toBeInTheDocument();
-    expect(screen.getByText(/Refresh cost INR 0.10/i)).toBeInTheDocument();
-    expect(screen.getByText(/Last good/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        (content) => content.startsWith("Next ") && !content.startsWith("Next hearing"),
-      ),
-    ).toBeInTheDocument();
+    const statusLine = screen.getByTestId("case-tracking-status-line");
+    expect(statusLine).toHaveTextContent(/1 update/);
+    expect(statusLine).toHaveTextContent(/Up to date/);
+    expect(statusLine).toHaveTextContent(/Checked /);
+    expect(statusLine).not.toHaveTextContent(/ecourtsindia|Refresh cost|Last good|Attempted/i);
 
     await user.click(screen.getByRole("button", { name: /Refresh/i }));
     await waitFor(() => expect(refreshCaseTrackingBookmarkMock).toHaveBeenCalledTimes(1));
@@ -556,6 +553,7 @@ describe("CaseTrackingPage", () => {
 
     const refresh = await screen.findByRole("button", { name: /Refresh/i });
     expect(refresh).toBeDisabled();
+    expect(screen.getByTestId("case-tracking-status-line")).toHaveTextContent(/Needs update/);
     expect(screen.getByText(/Provider authentication failed/i)).toBeInTheDocument();
     expect(screen.getByText(/manual docketing/i)).toBeInTheDocument();
   });
@@ -596,7 +594,7 @@ describe("CaseTrackingPage", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^Refresh$/ })).toBeDisabled(),
     );
-    expect(screen.getByText("Provider error")).toBeInTheDocument();
+    expect(screen.getByTestId("case-tracking-status-line")).toHaveTextContent(/Needs update/);
     expect(screen.queryByText("provider_error")).not.toBeInTheDocument();
   });
 

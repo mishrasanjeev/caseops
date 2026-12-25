@@ -561,35 +561,25 @@ describe("centralized notice management", () => {
     expect(order).toEqual(["create", "upload"]);
   });
 
-  // Owner decision, 5 December 2026: below 1024 px the search box stays and
-  // the other filters open from a button. jsdom applies no stylesheet, so this
-  // pins the classes that do the hiding; the browser spec proves what is seen.
-  it("keeps Search on screen and puts the other filters behind a Filters button below 1024 px", async () => {
+  // R7: Search stays beside a Filters button at every width, with removable chips
+  // and no redundant Direction select (direction is controlled by Received / Sent tabs).
+  it("keeps Search beside a Filters button at all widths and shows removable active filter chips", async () => {
     mockNoticeRegister([notice({ id: "alpha", subject: "Alpha demand" })]);
     render(withClient(<NoticesPage />));
     expect(await screen.findByText("Alpha demand")).toBeInTheDocument();
 
     const toggle = screen.getByTestId("notice-filters-toggle");
-    const cell = (label: string) => screen.getByLabelText(label).closest("[class*='flex-col']") as HTMLElement;
-    const behind = [
-      "Filter by direction",
-      "Filter by status",
-      "Filter by reply state",
-      "Filter by owner",
-      "Due from",
-      "Due to",
-    ].map(cell);
-    const picker = screen.getByLabelText("Filter by matter").closest("[data-testid='matter-picker']") as HTMLElement;
-    expect(toggle.parentElement).toHaveClass("lg:hidden");
+    const panel = screen.getByTestId("notice-filter-grid");
     expect(toggle).toHaveAccessibleName("Filters");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    for (const element of [...behind, picker]) expect(element).toHaveClass("max-lg:hidden");
-    // Search is never behind the button.
-    expect(screen.getByLabelText("Search").closest(".max-lg\\:hidden")).toBeNull();
+    expect(panel).toHaveAttribute("hidden");
+    expect(screen.queryByLabelText("Filter by direction")).not.toBeInTheDocument();
+    // Search is always visible outside the collapsible panel.
+    expect(panel).not.toContainElement(screen.getByLabelText("Search"));
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    for (const element of [...behind, picker]) expect(element).not.toHaveClass("max-lg:hidden");
+    expect(panel).not.toHaveAttribute("hidden");
 
     // The count is the filters in force other than the search words.
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Alpha" } });
@@ -597,10 +587,16 @@ describe("centralized notice management", () => {
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Closed" } });
     fireEvent.change(screen.getByLabelText("Due from"), { target: { value: "2026-08-01" } });
     expect(toggle).toHaveAccessibleName("Filters (2)");
-    fireEvent.click(toggle);
+    expect(screen.getByTestId("notice-active-filter-chips")).toHaveTextContent("Status: Closed");
+
+    fireEvent.click(screen.getByTestId("notice-filters-done"));
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(panel).toHaveAttribute("hidden");
     expect(toggle).toHaveAccessibleName("Filters (2)");
-    for (const element of [...behind, picker]) expect(element).toHaveClass("max-lg:hidden");
+
+    // Dismissing a single chip updates the count immediately.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss status: Closed" }));
+    expect(toggle).toHaveAccessibleName("Filters (1)");
 
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(toggle).toHaveAccessibleName("Filters");
@@ -650,6 +646,7 @@ describe("centralized notice management", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     await screen.findByText("Beta summons");
 
+    fireEvent.click(screen.getByTestId("notice-filters-toggle"));
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Closed" } });
     await screen.findByText("Beta summons");
     expect(screen.queryByText("Alpha demand")).not.toBeInTheDocument();
@@ -1076,6 +1073,7 @@ describe("centralized notice management", () => {
     expect(owner).toHaveTextContent("Hari Gupta");
     expect(owner).not.toHaveTextContent("Vikram Sen");
     expect(listNoticeOwnersMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("notice-filters-toggle"));
     expect(screen.getByTestId("notice-owner-filter-scope")).toHaveTextContent(
       "limited to you and owners in the loaded results",
     );
@@ -1122,6 +1120,7 @@ describe("centralized notice management", () => {
       target: { value: "deep server" },
     });
     await screen.findByText("Unfiltered first-page row");
+    fireEvent.click(screen.getByTestId("notice-filters-toggle"));
     fireEvent.change(screen.getByLabelText("Filter by status"), {
       target: { value: "Awaiting tribunal review" },
     });
@@ -1163,14 +1162,11 @@ describe("centralized notice management", () => {
     );
     expect(await screen.findByText("Deep server match")).toBeInTheDocument();
     expect(screen.queryByText("Unfiltered first-page row")).not.toBeInTheDocument();
-    expect(screen.getByTestId("notice-summary-matching-results")).toHaveTextContent(
-      "41",
-    );
-    expect(screen.getByTestId("notice-summary-rows-loaded")).toHaveTextContent("1");
-    expect(screen.getByText("1 of 41 loaded")).toBeInTheDocument();
+    expect(screen.getByTestId("data-table-range")).toHaveTextContent("1-1 of 41");
+    expect(screen.getByTestId("data-table-page")).toHaveTextContent("Page 1 of 1");
   });
 
-  it("loads later cursor pages without silently truncating the register", async () => {
+  it("pages through cursor pages with Next and Previous without silently truncating the register", async () => {
     listNoticesMock.mockImplementation(
       async ({
         cursor,
@@ -1216,6 +1212,8 @@ describe("centralized notice management", () => {
 
     expect(await screen.findByText("First page notice")).toBeInTheDocument();
     expect(screen.queryByText("Later page notice")).not.toBeInTheDocument();
+    expect(screen.getByTestId("data-table-page")).toHaveTextContent("Page 1 of 2");
+    expect(screen.queryByRole("button", { name: "Load more notices" })).not.toBeInTheDocument();
     expect(listNoticesMock).toHaveBeenCalledWith(
       expect.objectContaining({
         limit: 100,
@@ -1225,9 +1223,12 @@ describe("centralized notice management", () => {
       }),
       expect.objectContaining({ signal: expect.anything() }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Load more notices" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
     expect(await screen.findByText("Later page notice")).toBeInTheDocument();
+    expect(screen.queryByText("First page notice")).not.toBeInTheDocument();
+    expect(screen.getByTestId("data-table-page")).toHaveTextContent("Page 2 of 2");
+    expect(screen.getByTestId("data-table-range")).toHaveTextContent("101-101 of 101");
     expect(listNoticesMock).toHaveBeenCalledWith(
       expect.objectContaining({
         limit: 100,
@@ -1237,8 +1238,11 @@ describe("centralized notice management", () => {
       }),
       expect.objectContaining({ signal: expect.anything() }),
     );
-    // Page 1 total stays intact even though page 2 skipped COUNT(*).
-    expect(screen.getByTestId("notice-summary-matching-results")).toHaveTextContent("101");
+
+    // Previous page returns to the cached first page cleanly.
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(await screen.findByText("First page notice")).toBeInTheDocument();
+    expect(screen.getByTestId("data-table-page")).toHaveTextContent("Page 1 of 2");
 
     // Changing a server filter creates a new query key: the old first and
     // second cursor pages must disappear, and the replacement starts at a
@@ -1249,6 +1253,7 @@ describe("centralized notice management", () => {
     expect(await screen.findByText("Server-only match")).toBeInTheDocument();
     expect(screen.queryByText("First page notice")).not.toBeInTheDocument();
     expect(screen.queryByText("Later page notice")).not.toBeInTheDocument();
+    expect(screen.getByTestId("data-table-page")).toHaveTextContent("Page 1 of 1");
     expect(listNoticesMock).toHaveBeenCalledWith(
       {
         limit: 100,

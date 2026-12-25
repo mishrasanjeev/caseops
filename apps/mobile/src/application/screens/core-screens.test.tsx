@@ -841,6 +841,12 @@ test("CalendarScreen day cells expose full date, item count, and selection state
   );
   await calTree.flush(8);
 
+  // R7: Calendar opens on Agenda by default; switching to Week reveals the 7-day strip.
+  const weekBtn = calTree.findPressableByLabel(/^\s*Week\s*$/i);
+  assert.ok(weekBtn, "Expected Week view button");
+  await calTree.press(weekBtn);
+  await calTree.flush(8);
+
   const weekCells = calTree.findAll(
     (n: any) =>
       n.type === "Pressable" &&
