@@ -265,7 +265,6 @@ export default function EmployeesAdminPage() {
         Back to admin
       </Link>
       <PageHeader
-        eyebrow="Admin"
         title="Employee directory"
         description="Manage internal employees, fixed CaseOps roles, directory metadata, and secure setup/reset links."
         actions={

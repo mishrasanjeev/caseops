@@ -18,7 +18,6 @@ export default function ResearchAnswerPage() {
   return (
     <ReadingColumn className="flex flex-col gap-8" data-testid="research-answer-column">
       <PageHeader
-        eyebrow="Research"
         title="Research answer"
         description={record?.query ?? "Short answer, detailed research, then the authorities and sources relied on."}
         actions={

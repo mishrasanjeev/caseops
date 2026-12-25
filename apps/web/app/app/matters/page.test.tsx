@@ -97,7 +97,7 @@ describe("MattersPage", () => {
     });
   });
 
-  it("renders the Matter portfolio header and a row per matter", async () => {
+  it("renders the Matters header and a row per matter", async () => {
     listMattersMock.mockResolvedValue({
       matters: [
         {
@@ -122,7 +122,7 @@ describe("MattersPage", () => {
       next_cursor: null,
     });
     render(withClient(<MattersPage />));
-    expect(screen.getByText(/Matter portfolio/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Matters" })).toBeInTheDocument();
     await waitFor(() => expect(listMattersMock).toHaveBeenCalled());
     expect(await screen.findByText(/Acme v Smith/i)).toBeInTheDocument();
     expect(screen.getByText("Urgent")).toBeInTheDocument();

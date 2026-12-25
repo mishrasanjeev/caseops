@@ -279,7 +279,6 @@ export default function IntelligentReviewsPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="Research"
         title="Intelligent review"
         description="Compare supporting and contrary authorities from a frozen report, then require lawyer approval before Draft handoff."
         actions={

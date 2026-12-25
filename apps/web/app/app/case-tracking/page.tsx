@@ -217,8 +217,7 @@ export default function CaseTrackingPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Case tracking"
-        title="CNR and case-number tracking"
+        title="Case tracking"
         description="Bookmark provider-normalized court cases and receive durable in-app notifications when orders, judgments, hearings, or status change."
       />
 

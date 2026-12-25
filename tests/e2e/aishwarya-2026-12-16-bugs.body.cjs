@@ -528,7 +528,7 @@ async function mattersTabsMailboxAndCaseTracking({ page, request }) {
     await signInThroughUi(page, cfg);
 
     await page.goto(`${cfg.webBase}/app/matters`);
-    await expect(page.getByRole("heading", { name: "Matter portfolio" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: "Matters", exact: true })).toBeVisible({
       timeout: 25_000,
     });
     const activeTab = page.getByTestId("matters-tab-active");
@@ -573,7 +573,7 @@ async function mattersTabsMailboxAndCaseTracking({ page, request }) {
       }
     }
     await page.goto(`${cfg.webBase}/app/mailbox`);
-    await expect(page.getByRole("heading", { name: "Review queue" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: "Mailbox", exact: true })).toBeVisible({
       timeout: 25_000,
     });
     if (cfg.localBootstrapped) {

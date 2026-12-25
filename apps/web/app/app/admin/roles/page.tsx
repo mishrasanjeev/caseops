@@ -258,7 +258,6 @@ export default function RolesAdminPage() {
         Back to admin
       </Link>
       <PageHeader
-        eyebrow="Admin"
         title="Custom role templates"
         description="Create tenant-scoped templates over approved server capabilities. Owner-only powers remain fixed to owners."
         actions={

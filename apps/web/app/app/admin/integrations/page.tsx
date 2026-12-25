@@ -1021,7 +1021,6 @@ export default function TenantIntegrationsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Admin - Integrations"
         title="Integrations"
         description="Readiness, configuration names, and delivery gates for workspace connectors."
         actions={

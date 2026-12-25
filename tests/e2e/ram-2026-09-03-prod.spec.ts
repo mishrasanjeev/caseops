@@ -376,7 +376,7 @@ test.describe.serial("Ram 2026-09-03 Bulk Matter Exact Court mapping", () => {
     await page.goto(`${BASE_URL}/app/case-tracking`);
     // BUG-076: support-matrix card was intentionally removed from Case Tracking UI.
     await expect(
-      page.getByRole("heading", { name: "CNR and case-number tracking" }),
+      page.getByRole("heading", { name: "Case tracking", exact: true }),
     ).toBeVisible();
     await expect(page.getByTestId("case-tracking-search")).toBeVisible();
     await expect(page.getByTestId("case-tracking-bookmarks")).toBeVisible();

@@ -64,7 +64,7 @@ describe("PortfolioPage", () => {
 
   it("B4-ADJ-03 shows server counts over every visible matter, not one list page", async () => {
     render(withClient(<PortfolioPage />));
-    expect(screen.getByText(/Portfolio health/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Portfolio" })).toBeInTheDocument();
     expect(await screen.findByText(/Total matters/i)).toBeInTheDocument();
     expect(screen.getByText("1,229")).toBeVisible();
     expect(screen.getAllByText("1 · 0%")).toHaveLength(2); // tribunal and Tax

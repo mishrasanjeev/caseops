@@ -31,7 +31,7 @@ for (const mobile of [false, true]) {
     const title = `Synthetic contract B5 ${runId()}`;
     await page.goto(`${rt.web.origin}/app/contracts`);
     const repositoryHeader = page.getByRole("main").locator("header").filter({
-      has: page.getByRole("heading", { name: "Contract repository", exact: true }),
+      has: page.getByRole("heading", { name: "Contracts", exact: true }),
     });
     await expect(repositoryHeader.getByTestId("new-contract-trigger")).toBeVisible();
     await repositoryHeader.getByTestId("new-contract-trigger").click();

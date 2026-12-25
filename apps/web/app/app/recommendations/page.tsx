@@ -20,7 +20,6 @@ export default function RecommendationsHubPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Recommendations"
         title="Recommendations"
         description="Authority and forum recommendations live inside a matter so the reasoning can be anchored to matter facts. Pick a matter to generate or review decisions."
       />

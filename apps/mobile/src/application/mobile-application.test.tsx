@@ -68,7 +68,7 @@ test("MobileApplication mounts full authenticated shell, switches across all 5 t
   }
   for (const dest of [
     /AI Assistant/i,
-    /Legal Research/i,
+    /^Research$/i,
     /Vaults/i,
     /Knowledge/i,
     /Point-in-Time|Statutes/i,
@@ -195,7 +195,7 @@ test("MobileApplication mounts full authenticated shell, switches across all 5 t
   await firstMount.press("today-quick-research");
   await firstMount.flush(6);
   assert.ok(firstMount.queryByTestId("back"));
-  assert.match(firstMount.textContent(), /Legal Research/i);
+  assert.match(firstMount.textContent(), /Research/);
   firstMount.unmount();
 
   // Remounting with exact same principal + sessionKey restores sub-route stack
@@ -227,7 +227,7 @@ test("MobileApplication mounts full authenticated shell, switches across all 5 t
   );
   await secondMount.flush(6);
   assert.ok(secondMount.queryByTestId("back"));
-  assert.match(secondMount.textContent(), /Legal Research/i);
+  assert.match(secondMount.textContent(), /Research/);
   secondMount.unmount();
 
   // Remounting with a different sessionKey purges the previous snapshot and starts on Today

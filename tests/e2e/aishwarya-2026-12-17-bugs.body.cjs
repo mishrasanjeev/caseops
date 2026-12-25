@@ -1165,7 +1165,7 @@ async function trademarkClearConflictScrollAndMobile({ page, request, browser })
       await tabletPage.goto(`${cfg.webBase}/app/matters`);
       await tabletPage.waitForLoadState("networkidle");
 
-      const heading = tabletPage.getByRole("heading", { name: /Matter portfolio/i }).first();
+      const heading = tabletPage.getByRole("heading", { level: 1, name: /^Matters$/i }).first();
       const searchInput = tabletPage.locator("#matter-filter-q");
       const applyAction = tabletPage.getByRole("button", { name: /Apply/i }).first();
       await expect(heading).toBeVisible({ timeout: 25_000 });

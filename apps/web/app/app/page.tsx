@@ -164,7 +164,6 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Home"
         title={`Good to have you back, ${userFirstName}.`}
         description={emptyWorkspace ? "Your workspace is ready. It has no matters yet." : portfolioLine}
         actions={

@@ -143,7 +143,7 @@ const isRequest = (method: string, pattern: RegExp) => (r: Response) =>
 
 async function createClientThroughUi(page: Page, rt: Runtime, name: string): Promise<string> {
   await page.goto(`${rt.web.origin}/app/clients`);
-  await page.locator("header").filter({ has: page.getByRole("heading", { name: "Clients & engagements" }) })
+  await page.locator("header").filter({ has: page.getByRole("heading", { name: "Clients", exact: true }) })
     .getByTestId("new-client-open").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByTestId("new-client-name").fill(name);

@@ -970,7 +970,7 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   </li>
                 </ul>
                 <h3 className="mt-8 font-display text-lg text-[var(--color-ink)]">
-                  Trademark journal watch
+                  Journal watch
                 </h3>
                 <p>
                   Open <a className="underline" href="/app/ip/watch">Journal watch</a>{" "}
@@ -1496,7 +1496,7 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   <li>
                     <strong>Notification preferences.</strong>{" "}
                     <a className="underline" href="/app/notification-preferences">
-                      Preferences
+                      Notifications
                     </a>{" "}
                     controls in-app, email, SMS, and WhatsApp choices. An external channel
                     remains disabled unless its provider and delivery controls are ready.

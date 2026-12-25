@@ -80,8 +80,7 @@ export default function CourtsIndexPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Courts"
-        title="Court directory"
+        title="Courts"
         description="Browse courts in CaseOps. Open a court for its judges, recent authorities, and your matters there."
         actions={
           <a

@@ -534,8 +534,7 @@ export default function AgenticWorkflowsAndAudioPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Legal Workflows & Hearing Transcripts"
-        title="Legal workflows, custom builder & hearing transcripts"
+        title="Workflows"
         description="Execute 25 pre-built multi-step legal workflows with partner approval checkpoints, compose custom firm workflow templates, and audit speaker-diarized hearing and deposition transcripts across 7 Indian languages."
       />
 

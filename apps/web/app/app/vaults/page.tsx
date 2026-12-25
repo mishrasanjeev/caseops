@@ -661,8 +661,7 @@ export default function VaultsDiligencePage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Diligence & Bulk Extraction"
-        title="CaseOps Vaults & review matrices"
+        title="Vaults"
         description="Ingest multi-file data rooms and .zip archives with ethical-wall inheritance, run 100% full-document extraction across 15 diligence templates, inspect verbatim page citations, and export styled Excel matrices."
         actions={
           <div className="flex flex-wrap items-center gap-2">

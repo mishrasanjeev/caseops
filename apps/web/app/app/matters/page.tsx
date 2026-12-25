@@ -888,8 +888,7 @@ export default function MattersPage() {
         <SearchParamsFilterSync onSync={syncFromUrl} />
       </Suspense>
       <PageHeader
-        eyebrow="Matters"
-        title="Matter portfolio"
+        title="Matters"
         description="Every matter in your workspace. Click a row to open the cockpit."
         actions={
           <div className="flex flex-wrap gap-2">
@@ -923,7 +922,7 @@ export default function MattersPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="tablist"
-          aria-label="Matter portfolio views"
+          aria-label="Matter views"
           data-testid="matters-view-tabs"
           className="inline-flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto"
           onKeyDown={(event) => {

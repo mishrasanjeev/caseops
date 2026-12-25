@@ -114,7 +114,6 @@ export default function ImportActivityPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Workspace operations"
         title="Import activity"
         description="Review import status, row outcomes, manifests, and error reports across accessible workflows."
         actions={

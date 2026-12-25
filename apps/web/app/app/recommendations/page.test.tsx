@@ -47,10 +47,9 @@ describe("RecommendationsHubPage", () => {
       ],
     });
     render(withClient(<RecommendationsHubPage />));
-    // PageHeader renders the same word as both eyebrow and title here,
-    // so anchor on the heading role specifically.
+    // R4: the page title equals its navigation label; there is no eyebrow.
     expect(
-      screen.getByRole("heading", { name: /Recommendations/i }),
+      screen.getByRole("heading", { level: 1, name: /^Recommendations$/ }),
     ).toBeInTheDocument();
     await waitFor(() => expect(listMattersMock).toHaveBeenCalled());
     expect(await screen.findByText(/Acme v Smith/i)).toBeInTheDocument();

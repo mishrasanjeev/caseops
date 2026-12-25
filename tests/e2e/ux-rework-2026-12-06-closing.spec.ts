@@ -246,7 +246,7 @@ test("[local-only] the search box finds a notice and opens the Notices page on i
   await expect(form.getByLabel("Subject", { exact: true })).toHaveValue("");
   await expect(page).toHaveURL(/\/app\/notices$/);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Notice management" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Notices", exact: true })).toBeVisible();
   await expect(page.getByTestId("create-notice-dialog")).toHaveCount(0);
 
   // The walled member: the notice on the walled matter is not in the list,
@@ -298,7 +298,7 @@ test("[local-only] on a tablet the Hearings date filter and the Intake tiles ope
 
   // Hearings: the date filter is one press away, and counted when set.
   await page.goto("/app/hearings");
-  await expect(page.getByRole("heading", { level: 1, name: "Hearings across your portfolio" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Hearings", exact: true })).toBeVisible();
   const hearingToggle = page.getByTestId("hearing-filters-toggle");
   await expect(hearingToggle).toHaveText("Filters");
   await expect(page.getByLabel("Exact hearing date")).toBeHidden();

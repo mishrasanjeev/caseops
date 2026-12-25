@@ -397,7 +397,7 @@ export default function IpPortfolioImportsPage() {
   if (!canRead) {
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader eyebrow="IP operations" title="Trademark portfolio import" />
+        <PageHeader title="Trademark portfolio import" />
         <section className="border-y border-[var(--color-line)] py-10 text-center">
           <XCircle className="mx-auto h-9 w-9 text-[var(--color-mute-2)]" />
           <h2 className="mt-3 text-base font-semibold">IP portfolio access required</h2>
@@ -409,7 +409,6 @@ export default function IpPortfolioImportsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
         title="Trademark portfolio import"
         description="Review the source register before committing eligible rows."
         actions={

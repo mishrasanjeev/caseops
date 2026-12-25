@@ -175,7 +175,7 @@ export function CauseListScreen({
       <RegisterHeader
         testID="screen-cause-list"
         eyebrow="Court Operations"
-        title="Cause List"
+        title="Cause list"
         subtitle={displayDay(date)}
         action={
           <View style={{ flexDirection: "row", gap: 6 }}>
@@ -674,7 +674,7 @@ export function CaseTrackingScreen({
       <RegisterHeader
         testID="screen-case-tracking"
         eyebrow="eCourts & Courts Sync"
-        title="Case Tracking"
+        title="Case tracking"
         subtitle="Track CNR & case numbers for new court orders and next hearing dates."
       />
 

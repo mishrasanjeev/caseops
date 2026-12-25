@@ -262,7 +262,7 @@ test.describe("Hari 2026-05-30 case tracking and research regressions", () => {
 
     await page.goto("/app/research");
     await expect(
-      page.getByRole("heading", { name: /Grounded legal research/i }),
+      page.getByRole("heading", { name: /^Research$/i }),
     ).toBeVisible();
     await expect(page.getByTestId("judgment-alert-center")).toHaveCount(0);
     await expect(page.getByText(/Judgment alerts/i)).toHaveCount(0);

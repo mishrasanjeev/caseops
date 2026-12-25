@@ -552,8 +552,7 @@ export default function IpDocketPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="Intellectual property"
-        title="Trademark docket"
+        title="IP docket"
         description="Each trade mark with its filing details, documents, deadlines, ownership history and costs."
         actions={
           canWrite || canConfigure ? (
@@ -1099,7 +1098,6 @@ function IpReadinessGate({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="Intellectual property"
         title="IP workspace setup"
         description="Operational records stay hidden until your role, the CaseOps rollout and this workspace's IP setup are all ready."
       />

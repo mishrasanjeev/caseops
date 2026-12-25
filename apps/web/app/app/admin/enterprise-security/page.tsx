@@ -448,8 +448,7 @@ export default function EnterpriseSecurityConsolePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Enterprise Security & AI Governance"
-        title="Enterprise IAM, owner-proof walls, CMEK/DLP/DPDP & LegalBench"
+        title="Enterprise IAM & DPDP"
         description="Govern SAML 2.0 / OIDC SSO, SCIM 2.0 instant offboarding, dual-custodian owner-proof ethical walls, Mumbai Cloud KMS CMEK, outbound prompt DLP, India DPDP Act 2023 compliance, and the 6-suite CaseOps LegalBench harness."
       />
 

@@ -752,7 +752,7 @@ export function ContractsHubScreen({
       ) : (
         <View style={{ gap: 10 }}>
           <SectionRule
-            title="Contract repository"
+            title="Contracts"
             count={allContracts.length}
             icon="document-text-outline"
           />
@@ -1332,7 +1332,7 @@ export function IpSuiteScreen({
       <RegisterHeader
         testID="screen-ip-hub"
         eyebrow="Intellectual Property"
-        title="IP & Trademarks"
+        title="IP"
         subtitle="Trademark portfolio, renewals, daily docket coverage, patent families, and journal watch."
       />
 
@@ -2155,7 +2155,7 @@ export function OutsideCounselHubScreen({
       <RegisterHeader
         testID="screen-outside-counsel-hub"
         eyebrow="External Counsel"
-        title="Outside Counsel"
+        title="Outside counsel"
         subtitle="Empanelled advocates, firms, assignments, and spend ledger."
         action={
           <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
@@ -2426,7 +2426,7 @@ export function NotificationPrefsScreen({
       <RegisterHeader
         testID="screen-notification-prefs"
         eyebrow="Personal Alerts"
-        title="Notification Preferences"
+        title="Notifications"
         subtitle="Control how and when CaseOps notifies you of hearings, orders, and deadlines."
       />
 

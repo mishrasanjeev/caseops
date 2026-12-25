@@ -135,7 +135,6 @@ export default function IpRenewalsPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
         title="Trademark renewals"
         description="Instruction, filing, registry acceptance, certificate and next-term control."
         actions={

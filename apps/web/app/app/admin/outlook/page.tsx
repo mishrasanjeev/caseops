@@ -150,7 +150,6 @@ export default function AdminOutlookConfigurationPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Admin - Outlook"
         title="Outlook configuration"
         description="Configure Microsoft Graph OAuth readiness for this law firm. Credential values are accepted once and never displayed back."
       />

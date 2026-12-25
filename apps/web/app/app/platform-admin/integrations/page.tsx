@@ -160,7 +160,6 @@ export default function PlatformIntegrationsPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Platform"
           title="Access denied"
           description="Platform integrations are restricted to the configured founder super-admin."
         />
@@ -173,7 +172,6 @@ export default function PlatformIntegrationsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Founder console"
         title="Platform integrations"
         description="Cross-tenant connector readiness, provider risk labels, and internal cost labels."
         actions={

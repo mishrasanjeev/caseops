@@ -188,7 +188,7 @@ test("[local-only] the landing page leads with the work waiting and the user men
   await page.keyboard.press("Escape");
 
   for (const [item, path, heading] of [
-    ["Notifications", "/app/notification-preferences", "Preferences"],
+    ["Notifications", "/app/notification-preferences", "Notifications"],
     ["Admin", "/app/admin", /./],
   ] as const) {
     await page.getByRole("button", { name: "Open user menu" }).click();

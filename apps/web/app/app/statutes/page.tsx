@@ -155,8 +155,7 @@ export default function StatutesIndexPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Statutes"
-        title="Bare Acts"
+        title="Statutes"
         description={
           `Indian central Acts with structured section catalogs. ` +
           `${data.statutes.length} acts · ${data.total_section_count} ` +

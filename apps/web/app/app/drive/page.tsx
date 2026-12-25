@@ -536,8 +536,7 @@ export default function DrivePage() {
     <div className="flex flex-col gap-6">
       <OAuthCallbackNotice area="drive" />
       <PageHeader
-        eyebrow="Drive"
-        title="Document review queue"
+        title="Drive"
         description="Files from Google Drive, OneDrive and SharePoint waiting to be added to a matter."
         actions={
           <div className="flex flex-wrap gap-2">

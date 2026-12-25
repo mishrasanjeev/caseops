@@ -365,7 +365,7 @@ export function ActiveAlertsScreen({
     >
       <RegisterHeader
         eyebrow="Workspace Monitoring"
-        title="Active Alerts"
+        title="Alerts"
         subtitle="Court orders, hearing updates, cause-list changes, and related cases for your visible matters."
         action={
           <ActionChip
@@ -405,7 +405,7 @@ export function ActiveAlertsScreen({
           { value: "all", label: "All Types" },
           { value: "new_order", label: "Orders" },
           { value: "hearing_update", label: "Hearings" },
-          { value: "cause_list_update", label: "Cause List" },
+          { value: "cause_list_update", label: "Cause list" },
           { value: "related_matter", label: "Related" },
           { value: "new_notice", label: "Notices" },
         ]}

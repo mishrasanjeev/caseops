@@ -55,7 +55,6 @@ export default function AIFeedbackPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="AI governance"
         title="Feedback review"
         description="Review Product Guide and workspace assistant feedback without duplicating prompts, answers, citations, or source content."
         actions={

@@ -255,7 +255,6 @@ export default function AdminNotificationsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Admin · Notifications"
         title="Notification delivery and recovery"
         description="Every intended reminder, its immutable recipient snapshot, provider evidence, fallback, and versioned recovery path."
       />

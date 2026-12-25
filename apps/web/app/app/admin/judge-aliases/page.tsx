@@ -109,7 +109,6 @@ export default function JudgeAliasesAdminPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="Admin · Mapping curator"
         title="Judge aliases"
         description={`${aliases.alias_count} aliases across ${aliases.judge_count} canonical judges, with collision review and reprocessing controls.`}
       />

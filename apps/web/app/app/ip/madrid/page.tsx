@@ -180,7 +180,6 @@ export default function MadridPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="International trademarks"
         title="Madrid portfolio"
         actions={
           <Button variant="outline" size="sm" onClick={refresh} disabled={records.isFetching}>

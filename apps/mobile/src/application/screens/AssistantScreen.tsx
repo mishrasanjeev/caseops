@@ -752,7 +752,7 @@ export function AssistantScreen({
       <RegisterHeader
         testID="screen-assistant"
         eyebrow="Workspace Intelligence"
-        title="Ask Workspace"
+        title="Ask"
         subtitle="Grounded conversations scoped to your workspace, matters, clients, or IP records."
         action={
           canUseAssistant ? (

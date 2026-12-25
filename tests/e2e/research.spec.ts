@@ -61,7 +61,7 @@ test.describe("Research page (§4.2)", () => {
 
     await page.goto("/app/research");
     await expect(
-      page.getByRole("heading", { name: /Grounded legal research/i }),
+      page.getByRole("heading", { name: /^Research$/i }),
     ).toBeVisible({ timeout: 15_000 });
 
     const input = page.getByTestId("research-query-input");

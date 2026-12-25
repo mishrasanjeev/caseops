@@ -2190,7 +2190,7 @@ export function KnowledgeScreen({
         <RegisterHeader
           testID="screen-knowledge"
           eyebrow="Firm Knowledge Base"
-          title="Clause Bank & Precedents"
+          title="Clauses and precedents"
           subtitle="Approved clauses, Indian corporate precedents, live market benchmarks & Word playbook redlines"
         />
 

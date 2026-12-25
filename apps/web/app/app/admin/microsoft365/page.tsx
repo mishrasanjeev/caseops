@@ -111,7 +111,6 @@ export default function Microsoft365AdminPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Admin"
         title="Microsoft 365"
         description="Record your firm's own Microsoft Entra app registration and check that every value and approval is saved. No Microsoft account is connected from this page."
         actions={

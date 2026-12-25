@@ -162,7 +162,6 @@ export default function IpReportsPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
         title="IP reports"
         description="Current internal snapshots from the canonical IP records."
         actions={

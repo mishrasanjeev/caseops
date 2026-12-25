@@ -629,7 +629,7 @@ for (const phone of [false, true]) {
 
       const following = responseFor("/api/authorities/search");
       await link.click();
-      await expect(page.getByRole("heading", { name: "Grounded legal research", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Research", exact: true })).toBeVisible();
       await researchResult(await following, legalQuestion, "keyword");
 
       const query = "Madras High Court";

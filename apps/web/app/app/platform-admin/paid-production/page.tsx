@@ -693,7 +693,6 @@ export default function PaidProductionReadinessPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Platform"
           title="Access denied"
           description="Paid-production readiness is restricted to the configured founder super-admin."
         />
@@ -714,7 +713,6 @@ export default function PaidProductionReadinessPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Founder console"
         title="Paid-production readiness"
         description="Machine-derived release, probe, configuration, Pine Labs, margin, finance, and case-tracking readiness."
         actions={

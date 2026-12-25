@@ -68,7 +68,6 @@ export default function CalendarConflictsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Calendar"
         title="Sync conflicts"
         description="Google Calendar and Outlook event candidates."
         actions={<Button href="/app/calendar" variant="outline">Calendar</Button>}

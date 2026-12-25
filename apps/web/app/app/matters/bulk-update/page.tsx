@@ -114,7 +114,6 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Matters"
         title="Bulk update existing matters"
         description="Preview and apply changes by exact Matter Code. Rows never create new matters."
         actions={<Button variant="outline" href="/app/matters"><Check className="h-4 w-4" /> Back to matters</Button>}

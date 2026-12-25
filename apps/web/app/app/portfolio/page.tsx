@@ -42,8 +42,7 @@ export default function PortfolioPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Portfolio"
-        title="Portfolio health"
+        title="Portfolio"
         description="Firm-wide roll-up of every matter you can see. Break-outs by status, forum, and practice area; plus the active matters that need attention."
         actions={<MatterPortfolioReportDialog triggerLabel="Customise portfolio report" />}
       />

@@ -56,7 +56,7 @@ describe("IntakePage", () => {
 
   it("renders the intake heading and calls listIntakeRequests", async () => {
     render(withClient(<IntakePage />));
-    expect(screen.getByText(/Legal intake queue/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Intake" })).toBeInTheDocument();
     await waitFor(() => expect(listIntakeMock).toHaveBeenCalledTimes(1));
   });
 

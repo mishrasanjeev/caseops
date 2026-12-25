@@ -149,8 +149,7 @@ export default function ContractsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Contracts"
-        title="Contract repository"
+        title="Contracts"
         description="Every contract under your workspace. Open one to extract clauses, run the playbook comparison, and view counterparty redlines."
         actions={canCreateContract ? <NewContractDialog /> : null}
       />

@@ -235,12 +235,11 @@ export default function BulkMatterImportPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Matters"
           title="Bulk upload matters"
           description="This workflow is available to Owners, Admins, and delegated Matter Managers."
           actions={
             <Button variant="outline" onClick={() => router.push("/app/matters")}>
-              <ArrowLeft className="h-4 w-4" /> Matter portfolio
+              <ArrowLeft className="h-4 w-4" /> Matters
             </Button>
           }
         />
@@ -258,12 +257,11 @@ export default function BulkMatterImportPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Matters"
         title="Bulk upload matters"
         description="Download the controlled template, validate every row, then import all valid matters with a permanent audit trail."
         actions={
           <Button variant="outline" onClick={() => router.push("/app/matters")}>
-            <ArrowLeft className="h-4 w-4" /> Matter portfolio
+            <ArrowLeft className="h-4 w-4" /> Matters
           </Button>
         }
       />

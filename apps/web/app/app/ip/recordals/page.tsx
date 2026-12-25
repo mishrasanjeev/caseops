@@ -290,7 +290,6 @@ export default function RecordalsPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="Trademark recordals"
         title="Post-registration"
         actions={
           <Button variant="outline" size="sm" onClick={refresh} disabled={recordals.isFetching}>

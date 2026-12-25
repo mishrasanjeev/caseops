@@ -206,7 +206,7 @@ export default function IpClientPortalPage() {
 
   if (!canManage && !canWrite) return <EmptyState title="Portal management access required" description="Ask an owner or admin for portal grant access." />;
   return <div className="flex min-w-0 flex-col gap-6">
-    <PageHeader eyebrow="IP operations" title="Client portal" description="Control explicit client grants, approved publications, delivery, and acknowledged instructions." actions={<Button variant="outline" size="sm" onClick={refresh}><RefreshCw className="h-4 w-4" />Refresh</Button>} />
+    <PageHeader title="IP client portal" description="Control explicit client grants, approved publications, delivery, and acknowledged instructions." actions={<Button variant="outline" size="sm" onClick={refresh}><RefreshCw className="h-4 w-4" />Refresh</Button>} />
 
     {canInvite ? <Card><CardHeader><CardTitle as="h2">Grant IP access</CardTitle><CardDescription>Only the selected docket, event/date categories, and approved document categories become visible.</CardDescription></CardHeader><CardContent><form className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => {
       event.preventDefault();
