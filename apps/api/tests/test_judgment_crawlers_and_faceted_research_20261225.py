@@ -106,6 +106,11 @@ def _bootstrap_workspace(client: TestClient, tag: str) -> dict:
 
 
 def test_parsers_cover_all_four_official_portal_families() -> None:
+    # Every registered portal must map cleanly to the SQL AuthorityDocumentType enum
+    assert len(OFFICIAL_JUDGMENT_PORTALS) == 25
+    for portal in OFFICIAL_JUDGMENT_PORTALS:
+        assert AuthorityDocumentType(portal.document_type).value == portal.document_type
+
     ibbi_nclat_html = """
     <table><tbody>
       <tr>
