@@ -96,6 +96,7 @@ from caseops_api.services.external_provider_cache import (
     make_cache_key,
     upsert_cached_json,
 )
+from caseops_api.services.tenant_time import DEFAULT_TENANT_TIMEZONE, tenant_today
 from caseops_api.services.voyage_usage import VoyageDailyCapExceeded
 
 logger = logging.getLogger(__name__)
@@ -1681,7 +1682,7 @@ def _fetch_listing_page(
                 return restored, True
 
     if portal.parser_kind == "tdsat_table":
-        today = datetime.now(UTC).date()
+        today = tenant_today(DEFAULT_TENANT_TIMEZONE)
         end_dt = today - timedelta(days=(page - 1) * 90)
         start_dt = end_dt - timedelta(days=89)
         _check_robots_allowed(client, portal, portal.listing_url, robots_cache)

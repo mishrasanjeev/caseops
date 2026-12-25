@@ -1457,7 +1457,7 @@ export default function ResearchPage() {
                       </span>
                     </p>
                     <p
-                      className="text-[11px] text-[var(--color-mute)]"
+                      className="text-xs text-[var(--color-mute)]"
                       data-testid="research-crawler-schedule-note"
                     >
                       Automated nightly updates: official tribunal &amp;
@@ -1504,7 +1504,7 @@ export default function ResearchPage() {
                                   crawlerSyncMutation.mutate([src.source_key])
                                 }
                                 data-testid={`research-crawler-sync-${src.source_key}`}
-                                className="shrink-0 rounded border border-[var(--color-line)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-700)] hover:text-[var(--color-brand-700)] disabled:opacity-50"
+                                className="shrink-0 rounded border border-[var(--color-line)] px-2 py-0.5 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-700)] hover:text-[var(--color-brand-700)] disabled:pointer-events-none disabled:border-transparent disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                               >
                                 {syncingThisSource ? "Syncing…" : "Sync"}
                               </button>
