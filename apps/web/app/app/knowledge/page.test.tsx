@@ -210,7 +210,7 @@ describe("FirmKnowledgeStudioPage", () => {
   it("renders Clause Bank with Preferred tier badge and DD-MM-YYYY date", async () => {
     render(withClient(<FirmKnowledgeStudioPage />));
     expect(
-      await screen.findByText(/Firm Knowledge, Precedents & Word Playbook Redliner/i),
+      await screen.findByRole("heading", { level: 1, name: "Knowledge & Clauses" }),
     ).toBeInTheDocument();
     expect(await screen.findByText("Buyer Preferred 35% Indemnity Cap")).toBeInTheDocument();
     expect(screen.getByText("Updated 17-12-2026")).toBeInTheDocument();

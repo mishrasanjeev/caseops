@@ -161,9 +161,8 @@ test.describe("M2 polish — password toggle, counsel recs, team picker, judge p
     await bootstrapWorkspace(page);
 
     await page.goto("/app/courts");
-    // /app/courts renders PageHeader with title="Court directory" and
-    // eyebrow="Courts". Match the title exactly — the eyebrow is a
-    // span, not a heading.
+    // /app/courts renders PageHeader with title="Courts" (R4: the page
+    // title equals its navigation label). Match the title exactly.
     await expect(
       page.getByRole("heading", { name: /^Courts$/i }),
     ).toBeVisible({ timeout: 10_000 });
