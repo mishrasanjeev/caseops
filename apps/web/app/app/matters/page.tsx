@@ -817,7 +817,7 @@ export default function MattersPage() {
       chips.push({
         id: "min-claim",
         label: `Min claim: ${appliedFilters.min_claim_amount.trim()}`,
-        removeLabel: "Clear min claim",
+        removeLabel: "Dismiss minimum claim",
         onRemove: () => updateClaimInputs("", claimInputs.max),
       });
     }
@@ -825,7 +825,7 @@ export default function MattersPage() {
       chips.push({
         id: "max-claim",
         label: `Max claim: ${appliedFilters.max_claim_amount.trim()}`,
-        removeLabel: "Clear max claim",
+        removeLabel: "Dismiss maximum claim",
         onRemove: () => updateClaimInputs(claimInputs.min, ""),
       });
     }

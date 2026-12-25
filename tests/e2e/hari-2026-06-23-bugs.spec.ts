@@ -81,7 +81,9 @@ test.describe("Hari 2026-06-23 bugs", () => {
     await expect(listbox).toBeVisible();
     for (const courtName of DELHI_DISTRICT_COURT_NAMES) {
       await expect(
-        listbox.getByRole("option", { name: new RegExp(courtName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }),
+        listbox.getByRole("option", {
+          name: new RegExp(`^${courtName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+        }),
       ).toBeVisible();
     }
 

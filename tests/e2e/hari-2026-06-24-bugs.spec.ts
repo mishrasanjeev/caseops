@@ -98,7 +98,7 @@ test.describe("Hari 2026-06-24 bugs", () => {
 
     const catalogPromise = page.waitForResponse(
       (resp) =>
-        new URL(resp.url()).pathname === "/api/matters/forum-catalog" &&
+        new URL(resp.url()).pathname === "/api/courts/forum-catalog" &&
         resp.request().method() === "GET" &&
         resp.status() === 200,
     );
