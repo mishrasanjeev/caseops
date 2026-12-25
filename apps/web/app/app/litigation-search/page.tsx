@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  ExternalLink,
   FileSearch,
   Filter,
   Loader2,
@@ -350,8 +349,7 @@ function CompanyLitigationSearchContent() {
   return (
     <div className="flex flex-col gap-5" data-testid="company-litigation-search-page">
       <PageHeader
-        eyebrow="Litigation Intelligence"
-        title="Company & litigant case search"
+        title="Company case search"
         description="Find all cases filed against or by any company across live eCourts, 833K+ Indian judgments, direct official cause-lists, and your workspace."
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -468,10 +466,10 @@ function CompanyLitigationSearchContent() {
                       aria-selected={selected}
                       onClick={() => applyQuickFilter({ partyRole: tab.value })}
                       data-testid={`litigation-role-tab-${tab.value}`}
-                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] ${
                         selected
                           ? "bg-[var(--color-ink)] text-[var(--color-surface)]"
-                          : "border border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-ink-2)] hover:bg-[var(--color-surface-2)]"
+                          : "border border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
                       }`}
                     >
                       {tab.label}
@@ -543,7 +541,7 @@ function CompanyLitigationSearchContent() {
             {/* Collapsible Structured Filter Grid */}
             {showAdvancedFilters ? (
               <div
-                className="grid gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-2)]/40 p-3 sm:grid-cols-2 lg:grid-cols-4"
+                className="grid gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)]/40 p-3 sm:grid-cols-2 lg:grid-cols-4"
                 data-testid="litigation-advanced-filters"
               >
                 <div className="flex flex-col gap-1">
@@ -717,7 +715,7 @@ function CompanyLitigationSearchContent() {
             {validationError ? (
               <p
                 role="alert"
-                className="text-xs font-medium text-[var(--color-danger)]"
+                className="text-xs font-medium text-[var(--color-danger-600)]"
                 data-testid="litigation-validation-error"
               >
                 {validationError}
@@ -726,7 +724,7 @@ function CompanyLitigationSearchContent() {
             {searchMutation.isError ? (
               <p
                 role="alert"
-                className="text-xs font-medium text-[var(--color-danger)]"
+                className="text-xs font-medium text-[var(--color-danger-600)]"
                 data-testid="litigation-search-error"
               >
                 {apiErrorMessage(
@@ -761,7 +759,7 @@ function CompanyLitigationSearchContent() {
                 <p className="mt-1 text-2xl font-semibold text-[var(--color-ink)]">
                   {result.summary.total_filtered_records.toLocaleString()}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[var(--color-mute)]">
+                <p className="mt-0.5 text-xs text-[var(--color-mute)]">
                   {result.summary.live_ecourts_total_hits > 0
                     ? `${result.summary.live_ecourts_total_hits.toLocaleString()} live court hits`
                     : LIVE_STATUS_LABELS[result.summary.live_ecourts_status]}
@@ -772,17 +770,17 @@ function CompanyLitigationSearchContent() {
             <button
               type="button"
               onClick={() => applyQuickFilter({ partyRole: "filed_against" })}
-              className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 text-left transition-colors hover:bg-[var(--color-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+              className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 text-left transition-colors hover:bg-[var(--color-bg-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
               data-testid="litigation-kpi-filed-against"
             >
-              <p className="flex items-center gap-1 text-xs text-[var(--color-danger)]">
+              <p className="flex items-center gap-1 text-xs text-[var(--color-danger-600)]">
                 <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
                 Filed against
               </p>
               <p className="mt-1 text-2xl font-semibold text-[var(--color-ink)]">
                 {result.summary.filed_against_count.toLocaleString()}
               </p>
-              <p className="mt-0.5 text-[11px] text-[var(--color-mute)]">
+              <p className="mt-0.5 text-xs text-[var(--color-mute)]">
                 Respondent / Defendant
               </p>
             </button>
@@ -790,17 +788,17 @@ function CompanyLitigationSearchContent() {
             <button
               type="button"
               onClick={() => applyQuickFilter({ partyRole: "filed_by" })}
-              className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 text-left transition-colors hover:bg-[var(--color-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+              className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 text-left transition-colors hover:bg-[var(--color-bg-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
               data-testid="litigation-kpi-filed-by"
             >
-              <p className="flex items-center gap-1 text-xs text-[var(--color-info)]">
+              <p className="flex items-center gap-1 text-xs text-[var(--color-brand-700)]">
                 <Scale className="h-3.5 w-3.5" aria-hidden />
                 Filed by
               </p>
               <p className="mt-1 text-2xl font-semibold text-[var(--color-ink)]">
                 {result.summary.filed_by_count.toLocaleString()}
               </p>
-              <p className="mt-0.5 text-[11px] text-[var(--color-mute)]">
+              <p className="mt-0.5 text-xs text-[var(--color-mute)]">
                 Petitioner / Plaintiff
               </p>
             </button>
@@ -808,25 +806,25 @@ function CompanyLitigationSearchContent() {
             <button
               type="button"
               onClick={() => applyQuickFilter({ status: "pending" })}
-              className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 text-left transition-colors hover:bg-[var(--color-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+              className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 text-left transition-colors hover:bg-[var(--color-bg-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
             >
               <p className="text-xs text-[var(--color-mute)]">Pending</p>
               <p className="mt-1 text-2xl font-semibold text-[var(--color-ink)]">
                 {result.summary.pending_count.toLocaleString()}
               </p>
-              <p className="mt-0.5 text-[11px] text-[var(--color-mute)]">Active proceedings</p>
+              <p className="mt-0.5 text-xs text-[var(--color-mute)]">Active proceedings</p>
             </button>
 
             <button
               type="button"
               onClick={() => applyQuickFilter({ status: "disposed" })}
-              className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 text-left transition-colors hover:bg-[var(--color-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+              className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 text-left transition-colors hover:bg-[var(--color-bg-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
             >
               <p className="text-xs text-[var(--color-mute)]">Disposed</p>
               <p className="mt-1 text-2xl font-semibold text-[var(--color-ink)]">
                 {result.summary.disposed_count.toLocaleString()}
               </p>
-              <p className="mt-0.5 text-[11px] text-[var(--color-mute)]">Decided / Judgments</p>
+              <p className="mt-0.5 text-xs text-[var(--color-mute)]">Decided / Judgments</p>
             </button>
 
             <Card>
@@ -835,7 +833,7 @@ function CompanyLitigationSearchContent() {
                 <p className="mt-1 text-2xl font-semibold text-[var(--color-ink)]">
                   {result.summary.workspace_tracked_count.toLocaleString()}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[var(--color-mute)]">
+                <p className="mt-0.5 text-xs text-[var(--color-mute)]">
                   Matters & bookmarks
                 </p>
               </CardContent>
@@ -889,14 +887,14 @@ function CompanyLitigationSearchContent() {
                                 : (facet.key as CompanyLitigationForumFilter),
                           })
                         }
-                        className={`flex items-center justify-between rounded px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                        className={`flex items-center justify-between rounded px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] ${
                           filters.forumLevel === facet.key
                             ? "bg-[var(--color-ink)] text-[var(--color-surface)]"
-                            : "hover:bg-[var(--color-surface-2)]"
+                            : "hover:bg-[var(--color-bg-2)]"
                         }`}
                       >
                         <span className="truncate">{facet.label}</span>
-                        <span className="font-mono text-[11px]">{facet.count}</span>
+                        <span className="tabular-nums text-xs">{facet.count}</span>
                       </button>
                     ))
                   )}
@@ -922,14 +920,14 @@ function CompanyLitigationSearchContent() {
                             state: filters.state === facet.key ? "" : facet.key,
                           })
                         }
-                        className={`flex items-center justify-between rounded px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                        className={`flex items-center justify-between rounded px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] ${
                           filters.state === facet.key
                             ? "bg-[var(--color-ink)] text-[var(--color-surface)]"
-                            : "hover:bg-[var(--color-surface-2)]"
+                            : "hover:bg-[var(--color-bg-2)]"
                         }`}
                       >
                         <span className="truncate">{facet.label}</span>
-                        <span className="font-mono text-[11px]">{facet.count}</span>
+                        <span className="tabular-nums text-xs">{facet.count}</span>
                       </button>
                     ))
                   )}
@@ -955,16 +953,16 @@ function CompanyLitigationSearchContent() {
                             courtName: filters.courtName === facet.key ? "" : facet.key,
                           })
                         }
-                        className={`flex items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                        className={`flex items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] ${
                           filters.courtName === facet.key
                             ? "bg-[var(--color-ink)] text-[var(--color-surface)]"
-                            : "hover:bg-[var(--color-surface-2)]"
+                            : "hover:bg-[var(--color-bg-2)]"
                         }`}
                       >
                         <span className="truncate" title={facet.label}>
                           {facet.label}
                         </span>
-                        <span className="shrink-0 font-mono text-[11px]">{facet.count}</span>
+                        <span className="shrink-0 tabular-nums text-xs">{facet.count}</span>
                       </button>
                     ))
                   )}
@@ -995,10 +993,10 @@ function CompanyLitigationSearchContent() {
                                 : { yearFrom: facet.key, yearTo: facet.key },
                             )
                           }
-                          className={`rounded border px-2 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                          className={`rounded border px-2 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] ${
                             active
                               ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-surface)]"
-                              : "border-[var(--color-line)] hover:bg-[var(--color-surface-2)]"
+                              : "border-[var(--color-line)] hover:bg-[var(--color-bg-2)]"
                           }`}
                         >
                           {facet.label} ({facet.count})
@@ -1099,18 +1097,12 @@ function CompanyLitigationSearchContent() {
                                 </Link>
                               ) : null}
 
-                              {record.source_url &&
-                              record.source_url.startsWith("https://") ? (
-                                <a
-                                  href={record.source_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
+                              {record.primary_source === "official_cause_list" ? (
+                                <Link href="/app/cause-list">
                                   <Button variant="ghost" size="sm">
-                                    <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                                    Official source
+                                    View cause list
                                   </Button>
-                                </a>
+                                </Link>
                               ) : null}
                             </div>
                           </div>
