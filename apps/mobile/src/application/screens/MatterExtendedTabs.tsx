@@ -592,7 +592,7 @@ export function MatterBillingPanel({
           {visibleEntries.map((e) => (
             <SurfaceCard key={e.id} accentColor={e.billable ? colors.brand : colors.muted}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.mono, { fontFamily: fonts.monoBold, color: colors.ink }]}>
+                <Text style={[styles.mono, { fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.ink }]}>
                   {e.duration_minutes} min · {formatShortDate(e.work_date)}
                 </Text>
                 <StatusMarker
@@ -628,14 +628,14 @@ export function MatterBillingPanel({
         />
       ) : (
         invoices.map((inv) => (
-          <SurfaceCard key={inv.id} accentColor={colors.accent}>
+          <SurfaceCard key={inv.id} accentColor={colors.brand}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={[styles.mono, { fontFamily: fonts.monoBold, color: colors.ink }]}>
+              <Text style={[styles.mono, { fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.ink }]}>
                 {inv.invoice_number || "Draft invoice"}
               </Text>
               <StatusMarker status={inv.status} />
             </View>
-            <Text style={[styles.mono, { fontSize: 16, fontFamily: fonts.monoBold, color: colors.ink }]}>
+            <Text style={[styles.mono, { fontSize: 16, fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.ink }]}>
               {formatMoneyMinor(inv.total_amount_minor, inv.currency)}
             </Text>
             <Text style={styles.muted}>
@@ -1016,14 +1016,14 @@ export function MatterTimelinePanel({
             key={ev.id}
             accentColor={
               ev.event_type === "hearing" || ev.event_type === "court_order"
-                ? colors.accent
+                ? colors.brand
                 : ev.event_type === "deadline"
                   ? colors.danger
                   : colors.info
             }
           >
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={[styles.sectionLabel, { color: colors.accent }]}>
+              <Text style={[styles.sectionLabel, { color: colors.brand }]}>
                 {formatEnumLabel(ev.event_type)}
               </Text>
               <Text style={styles.mono}>{formatShortDate(ev.event_date)}</Text>
@@ -1233,7 +1233,7 @@ export function MatterStatutesPanel({
                     padding={11}
                     onPress={() => setSelectedSection(sec)}
                   >
-                    <Text style={[styles.mono, { color: colors.info, fontFamily: fonts.monoBold }]}>
+                    <Text style={[styles.mono, { color: colors.info, fontFamily: fonts.sansBold }]}>
                       Section {sec.section_number}
                     </Text>
                     {sec.section_label ? (
@@ -1525,9 +1525,9 @@ export function MatterStrategyAiPanel({
         recs.resource.data.map((rec) => {
           const actionable = rec.status === "proposed" || rec.status === "deferred";
           return (
-            <SurfaceCard key={rec.id} accentColor={colors.accent}>
+            <SurfaceCard key={rec.id} accentColor={colors.brand}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.sectionLabel, { color: colors.accent }]}>
+                <Text style={[styles.sectionLabel, { color: colors.brand }]}>
                   {formatEnumLabel(rec.type)} · {formatEnumLabel(rec.confidence)} confidence
                 </Text>
                 <StatusMarker status={rec.status} />

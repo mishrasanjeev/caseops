@@ -5,12 +5,6 @@ export const BRAND_FONT_FAMILIES = {
   sansMedium: "Geist-Medium",
   sansSemiBold: "Geist-SemiBold",
   sansBold: "Geist-Bold",
-  serif: "Newsreader-Regular",
-  serifItalic: "Newsreader-Italic",
-  serifSemiBold: "Newsreader-SemiBold",
-  mono: "JetBrainsMono-Regular",
-  monoMedium: "JetBrainsMono-Medium",
-  monoBold: "JetBrainsMono-Bold",
 } as const;
 
 let settled = false;
@@ -32,12 +26,6 @@ async function loadBrandFontsOnce(): Promise<boolean> {
         "Geist-Medium": require("../../assets/fonts/Geist-Medium.ttf"),
         "Geist-SemiBold": require("../../assets/fonts/Geist-SemiBold.ttf"),
         "Geist-Bold": require("../../assets/fonts/Geist-Bold.ttf"),
-        "Newsreader-Regular": require("../../assets/fonts/Newsreader-Regular.ttf"),
-        "Newsreader-Italic": require("../../assets/fonts/Newsreader-Italic.ttf"),
-        "Newsreader-SemiBold": require("../../assets/fonts/Newsreader-SemiBold.ttf"),
-        "JetBrainsMono-Regular": require("../../assets/fonts/JetBrainsMono-Regular.ttf"),
-        "JetBrainsMono-Medium": require("../../assets/fonts/JetBrainsMono-Medium.ttf"),
-        "JetBrainsMono-Bold": require("../../assets/fonts/JetBrainsMono-Bold.ttf"),
       });
     } catch {
       // Gracefully settle with system fallback typefaces when expo-font fails or is unavailable.
@@ -51,7 +39,7 @@ async function loadBrandFontsOnce(): Promise<boolean> {
 }
 
 /**
- * Loads vendored SIL OFL 1.1 brand typefaces (Geist, Newsreader, JetBrains Mono)
+ * Loads vendored SIL OFL 1.1 brand typefaces (Geist only; Option A, 24 December 2026)
  * asynchronously without blocking first paint or Node unit tests. Always settles
  * to `true` even if `expo-font` rejects in headless environments.
  */

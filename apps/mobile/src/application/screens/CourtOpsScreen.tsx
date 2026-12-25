@@ -278,11 +278,11 @@ export function CauseListScreen({
                   <SurfaceCard
                     key={`${row.serial_number}-${idx}`}
                     testID={`cause-list-row-${idx}`}
-                    accentColor={colors.accent}
+                    accentColor={colors.brand}
                     onPress={tappable ? () => void handleOpenRow(row) : undefined}
                   >
                     <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                      <Text style={[styles.mono, { color: colors.accent, fontFamily: fonts.monoBold }]}>
+                      <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
                         #{row.serial_number}
                         {row.court_number ? ` · Court ${row.court_number}` : ""}
                         {row.item_number ? ` · Item ${row.item_number}` : !row.court_number && row.court_item ? ` · ${row.court_item}` : ""}
@@ -781,7 +781,7 @@ export function CaseTrackingScreen({
               onPress={() => void openBookmark(bm)}
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
+                <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
                   {bm.cnr_number || bm.case_number || "Tracked"}
                 </Text>
                 {bm.current_status ? <StatusMarker status={bm.current_status} /> : null}

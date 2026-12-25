@@ -2439,8 +2439,8 @@ export function SharedSpacesScreen({
                             <View
                               key={`${cit.item_id}-${idx}`}
                               style={{
-                                borderLeftWidth: 2,
-                                borderLeftColor: colors.accent,
+                                borderLeftWidth: 1,
+                                borderLeftColor: colors.rule,
                                 paddingLeft: 10,
                                 gap: 2,
                               }}

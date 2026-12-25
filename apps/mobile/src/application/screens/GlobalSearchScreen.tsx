@@ -111,7 +111,7 @@ export function GlobalSearchScreen({
       label: "Legal Research",
       subtitle: "Search judgments, bare acts & AI memos",
       icon: "library-outline",
-      accent: colors.accent,
+      accent: colors.brand,
       action: { type: "research" },
     },
     {
@@ -236,7 +236,7 @@ export function GlobalSearchScreen({
                   padding={12}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
+                    <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
                       {m.matter_code}
                     </Text>
                     <StatusMarker status={m.status} />
@@ -308,7 +308,7 @@ export function GlobalSearchScreen({
                   padding={12}
                 >
                   <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.mono, { fontFamily: fonts.monoBold }]}>{c.contract_code}</Text>
+                    <Text style={[styles.mono, { fontFamily: fonts.sansBold }]}>{c.contract_code}</Text>
                     <StatusMarker status={c.status} />
                   </View>
                   <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
@@ -325,11 +325,11 @@ export function GlobalSearchScreen({
               {results.authorities.map((a) => (
                 <SurfaceCard
                   key={a.id}
-                  accentColor={colors.accent}
+                  accentColor={colors.brand}
                   onPress={() => onOpenAuthority(a.id)}
                   padding={12}
                 >
-                  <Text style={{ color: colors.ink, fontFamily: fonts.serifSemiBold, fontSize: 16 }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 16 }}>
                     {a.title}
                   </Text>
                   <Text style={styles.muted}>

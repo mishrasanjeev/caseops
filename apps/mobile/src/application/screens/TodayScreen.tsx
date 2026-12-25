@@ -294,7 +294,7 @@ export function TodayScreen({
                         <Text
                           style={[
                             styles.mono,
-                            { color: colors.brand, fontFamily: fonts.monoBold },
+                            { color: colors.brand, fontFamily: fonts.sansBold },
                           ]}
                         >
                           {inv.invoice_number || inv.matter.matter_code}

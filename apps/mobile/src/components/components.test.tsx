@@ -72,6 +72,9 @@ import {
   WorkspaceUseRulesLink,
 } from "../application/WorkspaceConductGate.tsx";
 import { PrivateDocumentViewer } from "../viewer/PrivateDocumentViewer.tsx";
+import { CITATION_SIGNAL_META, type CitationSignalColor } from "../domain/ai-research.ts";
+import { citationSignalTone } from "./citation-signal.ts";
+import { colors } from "./theme.ts";
 
 test("BoundRegister formatters, design-system primitives, sheets, and toast provider render and interact cleanly", async () => {
   rnMockControls.reset();
@@ -1623,4 +1626,281 @@ test("courtroom-cache, useResource, CalendarScreen, and CauseListScreen integrat
   await purgeCourtroomCache();
 });
 
+// ---- Citation signals (Option A tokens) ----
+// Mirrors CITATION_SIGNAL_SPECS in apps/web/lib/citation-treatment.ts: adverse
+// is red, questioned/caution/mixed are amber, positive is green, informational
+// is the one indigo action colour and "not checked" is grey.
+const EXPECTED: Record<CitationSignalColor, string> = {
+  red: colors.danger,
+  orange: colors.warning,
+  yellow: colors.warning,
+  green: colors.success,
+  blue_a: colors.brand,
+  blue_i: colors.brand,
+  grey: colors.muted,
+  light_blue: colors.brand,
+  mixed: colors.warning,
+};
 
+test("every citation signal maps to a theme status token, never a private hex", () => {
+  const tokenValues = new Set(Object.values(colors));
+  for (const color of Object.keys(CITATION_SIGNAL_META) as CitationSignalColor[]) {
+    const tone = citationSignalTone(color);
+    assert.equal(tone.fg, EXPECTED[color], color);
+    assert.equal(tone.dot, EXPECTED[color], color);
+    assert.ok(tokenValues.has(tone.fg), `${color} text colour is a theme token`);
+    // The label, not the colour alone, names the signal.
+    assert.ok(CITATION_SIGNAL_META[color].label.length > 0);
+  }
+});
+
+test("missing or unknown signals fall back to grey 'not checked', never a positive tone", () => {
+  assert.deepEqual(citationSignalTone(null), { fg: colors.muted, dot: colors.muted });
+  assert.deepEqual(citationSignalTone(undefined), { fg: colors.muted, dot: colors.muted });
+  assert.deepEqual(citationSignalTone("purple" as CitationSignalColor), {
+    fg: colors.muted,
+    dot: colors.muted,
+  });
+});
+
+// ---- BoundRegister formatter branches ----
+// Numbers, dates and kinds are shown in tabular Geist under Option A; these
+// helpers decide the actual text, so every branch is pinned to its output.
+
+test("formatMoneyMinor: absent values, currency scales, unknown codes", () => {
+  assert.equal(formatMoneyMinor(undefined), "Not recorded");
+  assert.equal(formatMoneyMinor(Number.NaN), "Not recorded");
+  assert.equal(formatMoneyMinor(Number.POSITIVE_INFINITY), "Not recorded");
+  // Whole rupees drop the paise; part rupees keep two places.
+  assert.equal(formatMoneyMinor(100000, "INR"), "₹1,000");
+  assert.equal(formatMoneyMinor(100050, "inr"), "₹1,000.50");
+  // Zero-decimal and three-decimal currencies use their own minor unit.
+  assert.ok(formatMoneyMinor(500, "JPY").endsWith("500"));
+  assert.ok(!formatMoneyMinor(500, "JPY").includes("."));
+  assert.ok(formatMoneyMinor(1234, "KWD").includes("1.234"));
+  // A currency without a known minor unit is shown raw, never guessed.
+  assert.equal(formatMoneyMinor(4200, "XYZ"), "XYZ 4200");
+  // Empty currency falls back to rupees.
+  assert.equal(formatMoneyMinor(25000, ""), "₹250");
+});
+
+test("formatCompactInr: crore and lakh bands, negatives, small amounts", () => {
+  assert.equal(formatCompactInr(undefined), "—");
+  assert.equal(formatCompactInr(Number.NaN), "—");
+  assert.equal(formatCompactInr(1_50_00_000_00), "₹1.50 Cr");
+  assert.equal(formatCompactInr(25_00_00_000_00), "₹25.0 Cr");
+  assert.equal(formatCompactInr(-2_50_000_00), "-₹2.5 L");
+  assert.equal(formatCompactInr(12_00_000_00), "₹12.0 L");
+  assert.equal(formatCompactInr(99_999_00), "₹99,999");
+});
+
+test("formatShortDate and formatShortDateTime: legal dates and unparseable text", () => {
+  assert.equal(formatShortDate(undefined), "Not recorded");
+  assert.equal(formatShortDate(""), "Not recorded");
+  assert.equal(formatShortDate("2026-12-19"), "19 Dec 2026");
+  // A timestamp keeps its calendar day (UTC date part), not a shifted day.
+  assert.equal(formatShortDate("2026-01-05T23:30:00+05:30"), "5 Jan 2026");
+  // Text that is not a date is shown as given rather than invented.
+  assert.equal(formatShortDate("next week"), "next week");
+  assert.equal(formatShortDateTime(null), "Not recorded");
+  assert.equal(formatShortDateTime("next week"), "next week");
+  assert.ok(formatShortDateTime("2026-12-19T09:30:00Z").includes("2026"));
+});
+
+test("formatRelativeTime: every band from just now to a dated fallback", () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  assert.equal(formatRelativeTime(undefined), "Not recorded");
+  assert.equal(formatRelativeTime("not a time"), "not a time");
+  assert.equal(formatRelativeTime(ago(10_000)), "Just now");
+  assert.equal(formatRelativeTime(ago(-10_000)), "Just now");
+  assert.equal(formatRelativeTime(ago(5 * MIN)), "5m ago");
+  assert.equal(formatRelativeTime(ago(3 * HOUR)), "3h ago");
+  assert.equal(formatRelativeTime(ago(DAY)), "Yesterday");
+  assert.equal(formatRelativeTime(ago(3 * DAY)), "3d ago");
+  const old = ago(30 * DAY);
+  assert.equal(formatRelativeTime(old), formatShortDate(old));
+  // Future times are not described as "ago".
+  const future = ago(-3 * DAY);
+  assert.equal(formatRelativeTime(future), formatShortDate(future));
+});
+
+test("eventKindColor: each calendar kind uses its theme token", () => {
+  assert.equal(eventKindColor("hearing"), colors.brand);
+  assert.equal(eventKindColor("HEARING"), colors.brand);
+  assert.equal(eventKindColor("task"), colors.info);
+  assert.equal(eventKindColor("task_date"), colors.info);
+  assert.equal(eventKindColor("filing_deadline"), colors.danger);
+  assert.equal(eventKindColor("internal_target"), colors.warning);
+  assert.equal(eventKindColor("renewal"), colors.success);
+  assert.equal(eventKindColor("client_instruction"), colors.info);
+  assert.equal(eventKindColor("reminder"), colors.brand);
+  assert.equal(eventKindColor("something_else"), colors.inkSecondary);
+  assert.equal(eventKindColor(null), colors.inkSecondary);
+  assert.equal(eventKindColor(undefined), colors.inkSecondary);
+});
+
+// ---- Option A quiet surfaces ----
+// Option A quiet surfaces: an alert is a marker plus coloured text on the
+// normal card, never a tinted box or a coloured side stripe; status is a small
+// marker and a word, never a filled pill.
+
+type Node = { type: string; props: Record<string, any>; children: Array<Node | string> };
+
+function walk(node: Node | string, visit: (n: Node) => void): void {
+  if (!node || typeof node === "string") return;
+  visit(node);
+  for (const child of node.children ?? []) walk(child, visit);
+}
+
+function flatStyle(style: unknown): Record<string, unknown> {
+  if (Array.isArray(style)) return Object.assign({}, ...style.map(flatStyle));
+  return (style as Record<string, unknown>) ?? {};
+}
+
+const TONES = ["info", "warning", "danger", "success", "accent"] as const;
+const TONE_TEXT: Record<(typeof TONES)[number], string> = {
+  info: colors.info,
+  warning: colors.warning,
+  danger: colors.danger,
+  success: colors.success,
+  accent: colors.brand,
+};
+
+test("InlineBanner: every tone is a quiet card with coloured title, alert role only for problems", () => {
+  for (const tone of TONES) {
+    let pressed = 0;
+    const tree = renderTree(
+      React.createElement(InlineBanner, {
+        tone,
+        title: `Title ${tone}`,
+        message: `Message ${tone}`,
+        actionLabel: "Retry",
+        onAction: () => {
+          pressed += 1;
+        },
+        testID: `banner-${tone}`,
+      }),
+    );
+    const root = tree.findByTestId(`banner-${tone}`) as Node;
+    const style = flatStyle(root.props.style);
+    assert.equal(style.backgroundColor, colors.surface, `${tone} background is the card`);
+    assert.equal(style.borderColor, colors.line, `${tone} border is the hairline`);
+    assert.equal(style.borderLeftWidth, undefined, `${tone} has no side stripe`);
+    assert.equal(
+      root.props.accessibilityRole,
+      tone === "danger" || tone === "warning" ? "alert" : undefined,
+    );
+    let titleColour: unknown;
+    walk(root, (n) => {
+      if (n.type === "Text" && n.children?.includes(`Title ${tone}`)) {
+        titleColour = flatStyle(n.props.style).color;
+      }
+    });
+    assert.equal(titleColour, TONE_TEXT[tone], `${tone} title colour`);
+    assert.ok(tree.textContent(root).includes(`Message ${tone}`));
+    assert.ok(tree.textContent(root).includes("Retry"));
+    assert.equal(pressed, 0);
+    tree.unmount();
+  }
+});
+
+test("InlineBanner: default tone, no title and no action render only the message", () => {
+  const tree = renderTree(
+    React.createElement(InlineBanner, { message: "Plain note", testID: "banner-plain" }),
+  );
+  const root = tree.findByTestId("banner-plain") as Node;
+  assert.equal(tree.textContent(root), "Plain note");
+  assert.equal(root.props.accessibilityRole, undefined);
+  // An action label without a handler is not shown as a dead control.
+  const noHandler = renderTree(
+    React.createElement(InlineBanner, {
+      message: "Needs a handler",
+      actionLabel: "Open",
+      testID: "banner-no-handler",
+    }),
+  );
+  assert.ok(!noHandler.textContent(noHandler.findByTestId("banner-no-handler")).includes("Open"));
+  tree.unmount();
+  noHandler.unmount();
+});
+
+test("StatusMarker: every tone and a missing status stay unfilled markers with a word", () => {
+  const statuses = ["active", "overdue", "pending", "in_review", "archived", null, "  "];
+  for (const [i, status] of statuses.entries()) {
+    const tree = renderTree(
+      React.createElement(StatusMarker, { status, testID: `marker-${i}` }),
+    );
+    const root = tree.findByTestId(`marker-${i}`) as Node;
+    assert.equal(flatStyle(root.props.style).backgroundColor, undefined, `${status} has no pill`);
+    let fontSize: unknown;
+    walk(root, (n) => {
+      if (n.type === "Text") fontSize = flatStyle(n.props.style).fontSize;
+    });
+    assert.ok(typeof fontSize === "number" && fontSize >= 12, `${status} text is at least 12pt`);
+    tree.unmount();
+  }
+});
+
+test("SectionRule: a zero count is still shown, a missing count is not, a custom action wins", () => {
+  const zero = renderTree(React.createElement(SectionRule, { title: "Tasks", count: 0, testID: "rule-zero" }));
+  assert.equal(zero.textContent(zero.findByTestId("rule-zero")), "Tasks 0");
+  const none = renderTree(React.createElement(SectionRule, { title: "Tasks", count: null, testID: "rule-none" }));
+  assert.equal(none.textContent(none.findByTestId("rule-none")), "Tasks");
+  const custom = renderTree(
+    React.createElement(SectionRule, {
+      title: "Tasks",
+      action: React.createElement("Text", null, "Custom"),
+      actionLabel: "Ignored",
+      onAction: () => undefined,
+      testID: "rule-custom",
+    }),
+  );
+  const text = custom.textContent(custom.findByTestId("rule-custom"));
+  assert.ok(text.includes("Custom"));
+  assert.ok(!text.includes("Ignored"));
+  zero.unmount();
+  none.unmount();
+  custom.unmount();
+});
+
+// ---- Sparse headers, hero cards and rows (Option A plain variants) ----
+test("RegisterHeader, HeroSpotlightCard and RecordRow render their sparse variants without empty chrome", async () => {
+  rnMockControls.reset();
+  let opened = 0;
+  const tree = renderTree(
+    <>
+      <RegisterHeader title="Matters" testID="hdr-plain" />
+      <HeroSpotlightCard title="No hearing today" testID="hero-plain" />
+      <HeroSpotlightCard
+        badgeLabel="Tomorrow"
+        title="Sharma v. State"
+        ctaLabel="Open"
+        onPress={() => {
+          opened += 1;
+        }}
+        testID="hero-cta"
+      />
+      <RecordRow title="Danger row" accentColor={colors.danger} leadingIcon="warning-outline" testID="row-danger" />
+      <RecordRow title="Success row" accentColor={colors.success} leadingIcon="checkmark-outline" testID="row-success" />
+      <RecordRow title="Warning row" accentColor={colors.warning} leadingIcon="time-outline" testID="row-warning" />
+      <RecordRow title="Plain row" subtitle={null} meta={null} testID="row-plain" />
+      <RecordRow title="Open row" subtitle="Sub" meta="Meta" onPress={() => { opened += 1; }} testID="row-open" />
+    </>,
+  );
+  assert.equal(tree.textContent(tree.findByTestId("hdr-plain")), "Matters");
+  // With no badge, subtitle, meta or action, the hero card shows only its title.
+  assert.equal(tree.textContent(tree.findByTestId("hero-plain")), "No hearing today");
+  const cta = tree.textContent(tree.findByTestId("hero-cta"));
+  assert.ok(cta.includes("Tomorrow") && cta.includes("Open"));
+  for (const id of ["row-danger", "row-success", "row-warning"]) {
+    assert.ok(tree.textContent(tree.findByTestId(id)).includes(id === "row-danger" ? "Danger" : id === "row-success" ? "Success" : "Warning"));
+  }
+  assert.equal(tree.textContent(tree.findByTestId("row-plain")), "Plain row");
+  assert.ok(tree.textContent(tree.findByTestId("row-open")).includes("Meta"));
+  await tree.press("row-open");
+  assert.equal(opened, 1);
+  tree.unmount();
+});

@@ -451,6 +451,17 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
     "./src/files/camera": { CameraCaptureError },
     "./src/files/private-imports": { runPrivateFileCleanup },
     "./src/components/brand-fonts": { useBrandFonts: () => true },
+    "./src/components/theme": {
+      colors: {
+        background: "background",
+        danger: "danger",
+        ink: "ink",
+        line: "line",
+        muted: "muted",
+        sidebar: "sidebar",
+        surface: "surface",
+      },
+    },
     "./src/storage/courtroom-cache": {
       purgeCourtroomCache: async () => {
         events.push("courtroom-cache-purge");

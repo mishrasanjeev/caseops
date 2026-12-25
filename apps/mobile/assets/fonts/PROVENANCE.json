@@ -2,9 +2,7 @@
   "schemaVersion": 1,
   "license": "SIL Open Font License 1.1",
   "sources": {
-    "Geist": "https://github.com/vercel/geist-font/releases/tag/v1.10.0",
-    "Newsreader": "https://github.com/productiontype/Newsreader (fonts/static/ttf/Newsreader16pt-*.ttf)",
-    "JetBrainsMono": "https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304"
+    "Geist": "https://github.com/vercel/geist-font/releases/tag/v1.10.0"
   },
   "files": {
     "Geist-Bold.ttf": {
@@ -38,60 +36,6 @@
       "bytes": 127872,
       "sha256": "a79334bea16e53922ead1025dc56417df7a01870f07727189f85c57a7ecd8fd1",
       "glyphCount": 728,
-      "fsType": 0,
-      "hasRupeeSign": true,
-      "hasSectionSign": true,
-      "hasEmDash": true
-    },
-    "JetBrainsMono-Bold.ttf": {
-      "bytes": 277828,
-      "sha256": "5590990c82e097397517f275f430af4546e1c45cff408bde4255dad142479dcb",
-      "glyphCount": 1363,
-      "fsType": 0,
-      "hasRupeeSign": false,
-      "hasSectionSign": true,
-      "hasEmDash": true
-    },
-    "JetBrainsMono-Medium.ttf": {
-      "bytes": 273860,
-      "sha256": "31c92d01a8a08528b718a43addf0ad3df0af2ca4b7b3290a452f70f358e14d3d",
-      "glyphCount": 1363,
-      "fsType": 0,
-      "hasRupeeSign": false,
-      "hasSectionSign": true,
-      "hasEmDash": true
-    },
-    "JetBrainsMono-Regular.ttf": {
-      "bytes": 273900,
-      "sha256": "a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f",
-      "glyphCount": 1363,
-      "fsType": 0,
-      "hasRupeeSign": false,
-      "hasSectionSign": true,
-      "hasEmDash": true
-    },
-    "Newsreader-Italic.ttf": {
-      "bytes": 131332,
-      "sha256": "292646cbb948153511e308fa80def59959746d70114bd0936ba0a7f67a33181d",
-      "glyphCount": 564,
-      "fsType": 0,
-      "hasRupeeSign": true,
-      "hasSectionSign": true,
-      "hasEmDash": true
-    },
-    "Newsreader-Regular.ttf": {
-      "bytes": 121824,
-      "sha256": "0636887c9f72f77ce188f0b31029be58e65adae5a47e6d2887ad5020c2c75036",
-      "glyphCount": 564,
-      "fsType": 0,
-      "hasRupeeSign": true,
-      "hasSectionSign": true,
-      "hasEmDash": true
-    },
-    "Newsreader-SemiBold.ttf": {
-      "bytes": 134444,
-      "sha256": "9e29bad1d5022c1a3d1822469a62dc9fa66cc41ba553f352530f867f84ba1c8f",
-      "glyphCount": 564,
       "fsType": 0,
       "hasRupeeSign": true,
       "hasSectionSign": true,

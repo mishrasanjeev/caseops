@@ -409,7 +409,7 @@ export function CalendarScreen({
                 flex: 1,
                 textAlign: "center",
                 fontFamily: fonts.sansSemiBold,
-                fontSize: 11,
+                fontSize: 12,
                 color: colors.muted,
               }}
             >
@@ -449,11 +449,11 @@ export function CalendarScreen({
                 >
                   <Text
                     style={{
-                      fontFamily: fonts.monoBold,
+                      fontFamily: fonts.sansBold,
                       fontSize: 14,
                       fontVariant: ["tabular-nums"],
                       color: selected
-                        ? "#FFFFFF"
+                        ? colors.surface
                         : isToday
                           ? colors.brand
                           : colors.ink,
@@ -469,7 +469,7 @@ export function CalendarScreen({
                           width: 5,
                           height: 5,
                           borderRadius: 3,
-                          backgroundColor: selected ? "#FFFFFF" : c,
+                          backgroundColor: selected ? colors.surface : c,
                         }}
                       />
                     ))}
@@ -511,11 +511,11 @@ export function CalendarScreen({
                     >
                       <Text
                         style={{
-                          fontFamily: selected || isToday ? fonts.monoBold : fonts.mono,
+                          fontFamily: selected || isToday ? fonts.sansBold : fonts.sans,
                           fontSize: 13,
                           fontVariant: ["tabular-nums"],
                           color: selected
-                            ? "#FFFFFF"
+                            ? colors.surface
                             : isToday
                               ? colors.brand
                               : colors.ink,
@@ -531,7 +531,7 @@ export function CalendarScreen({
                               width: 4.5,
                               height: 4.5,
                               borderRadius: 2.5,
-                              backgroundColor: selected ? "#FFFFFF" : c,
+                              backgroundColor: selected ? colors.surface : c,
                             }}
                           />
                         ))}
