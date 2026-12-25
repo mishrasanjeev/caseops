@@ -129,7 +129,7 @@ async function seedLocalPortfolio(request: APIRequestContext, rt: Runtime) {
 }
 
 async function visibleCodes(table: Locator): Promise<string[]> {
-  return table.locator("tbody tr td:first-child").allInnerTexts();
+  return table.locator('tbody tr td[data-label="Code"]').allInnerTexts();
 }
 
 async function openWorkspace(page: Page, rt: Runtime, path: string) {

@@ -1260,7 +1260,12 @@ export default function MattersPage() {
               </button>
             ))}
           </div>
-          {showFilterSurface && isError ? (
+          {showFilterSurface &&
+          (isError ||
+            (matters.length === 0 &&
+              !hasActiveFilters &&
+              !searchText.trim() &&
+              !isPlaceholderData)) ? (
             <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
               <Input
                 id="matter-filter-q"
@@ -1274,12 +1279,6 @@ export default function MattersPage() {
               />
               {filtersToggle}
             </div>
-          ) : showFilterSurface &&
-            matters.length === 0 &&
-            !hasActiveFilters &&
-            !searchText.trim() &&
-            !isPlaceholderData ? (
-            filtersToggle
           ) : null}
         </div>
 

@@ -134,7 +134,7 @@ test.describe("Hari 2026-06-24 bugs", () => {
     await courtBox.fill("");
     await courtBox.click();
     await page.getByTestId("new-matter-court-uncatalogued-option").click();
-    await page.getByTestId("new-matter-forum-legacy-level").selectOption("district_court");
+    await page.getByTestId("new-matter-forum-legacy-level").selectOption("lower_court");
 
     await page.getByLabel("Title").fill("Assam district matter");
     const matterCode = `ASM-${slug.slice(-6).toUpperCase()}`;
