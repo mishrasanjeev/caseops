@@ -22,13 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/Card";
+import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -74,6 +68,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
+import { detectResearchQueryMode } from "@/lib/research-query-mode";
 import { authorityViewerHref, internalAppHref } from "@/lib/safe-href";
 
 type ForumFilter = "any" | AuthorityForumLevel;
@@ -160,6 +155,11 @@ export default function ResearchPage() {
     useState<JudgmentCrawlerSyncResponse | null>(null);
   const [searchMode, setSearchMode] =
     useState<AuthoritySearchMode>(initialUrl.mode);
+  // R8: auto-detect citations, "X v. Y" party disputes, and statutory references
+  // unless the lawyer or URL explicitly pins a search mode.
+  const [modePinned, setModePinned] = useState<boolean>(
+    initialUrl.hasExplicitSearchMode,
+  );
   const [researchSource, setResearchSource] =
     useState<ResearchSource>("caseops_corpus");
   // PG-110 + BUG-087: language filter supporting English, All languages,
@@ -247,6 +247,7 @@ export default function ResearchPage() {
     setQuery(nextUrl.query);
     setQueryValidationError(null);
     setSearchMode(nextUrl.mode);
+    setModePinned(nextUrl.hasExplicitSearchMode);
     setForumLevel(nextUrl.forumLevel);
     setCourtName(nextUrl.courtName);
     setDocumentType(nextUrl.documentType);
@@ -440,17 +441,23 @@ export default function ResearchPage() {
       ),
   });
 
+  const detectedQueryMode = detectResearchQueryMode(query);
+  const effectiveSearchMode: AuthoritySearchMode =
+    researchSource === "caseops_corpus" && !modePinned
+      ? detectedQueryMode.mode
+      : searchMode;
+
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = query.trim();
     const trimmedCourt = courtName.trim();
     const allowsCourtOnly =
       researchSource === "caseops_corpus" &&
-      searchMode === "court" &&
+      effectiveSearchMode === "court" &&
       trimmedCourt.length >= 2;
     if (
       researchSource === "caseops_corpus" &&
-      searchMode === "contextual" &&
+      effectiveSearchMode === "contextual" &&
       trimmed.length === 0
     ) {
       setQueryValidationError(
@@ -460,7 +467,7 @@ export default function ResearchPage() {
     }
     if (!allowsCourtOnly && trimmed.length < 2) {
       const message =
-        searchMode === "contextual"
+        effectiveSearchMode === "contextual"
           ? "Context is required. Please enter a description of the legal issue."
           : "Type at least two characters to search.";
       setQueryValidationError(message);
@@ -495,7 +502,7 @@ export default function ResearchPage() {
       outcomeLabel: outcomeLabel.trim(),
       language,
       includeShort,
-      searchMode,
+      searchMode: effectiveSearchMode,
     };
     setSearchCriteria(nextCriteria);
     if (researchSource === "caseops_corpus") {
@@ -571,17 +578,31 @@ export default function ResearchPage() {
     (researchSource === "caseops_corpus" || licensedReady) &&
     (query.trim().length >= 2 ||
       (researchSource === "caseops_corpus" &&
-        (searchMode === "contextual" ||
-          (searchMode === "court" && courtName.trim().length >= 2))));
+        (effectiveSearchMode === "contextual" ||
+          (effectiveSearchMode === "court" && courtName.trim().length >= 2))));
+
+  const activeFilterCount =
+    (researchSource === "indian_kanoon" ? 1 : 0) +
+    (modePinned && searchMode !== "keyword" ? 1 : 0) +
+    (forumLevel !== "any" ? 1 : 0) +
+    (courtName.trim() ? 1 : 0) +
+    (documentType !== "any" ? 1 : 0) +
+    (effectiveSearchMode !== "act_section" && actSection.trim() ? 1 : 0) +
+    (decisionYearFrom.trim() ? 1 : 0) +
+    (decisionYearTo.trim() ? 1 : 0) +
+    (partyRole !== "any" ? 1 : 0) +
+    (outcomeLabel.trim() ? 1 : 0) +
+    (language !== "en" ? 1 : 0) +
+    (includeShort ? 1 : 0);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <PageHeader
         title="Research"
         description={
           corpusCoverage
             ? `Searching ${corpusCoverage.document_count.toLocaleString()} judgments across SC + HCs. Every result links to source.`
-            : "Hybrid retrieval across statutes, judgments, and your own precedents — every answer cited and traceable."
+            : "Search judgments, statutes, and citations — every answer cited and traceable."
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -630,57 +651,79 @@ export default function ResearchPage() {
       />
       <ResearchViews current="research" />
 
-      <div
-        className="flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto sm:self-start"
-        data-testid="research-tool-toggle"
-      >
-        {(
-          [
-            ["answer", "Research answer"],
-            ["search", "Find authorities"],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => {
-              setTool(value);
-              if (typeof window !== "undefined") {
-                const next = new URLSearchParams(window.location.search);
-                if (value === "answer") {
-                  next.set("tab", "answer");
-                  next.set("mode", "answer");
-                  if (activeAnswerId) {
-                    next.set("answer", activeAnswerId);
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto"
+          data-testid="research-tool-toggle"
+        >
+          {(
+            [
+              ["answer", "Answer"],
+              ["search", "Authorities"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => {
+                setTool(value);
+                if (typeof window !== "undefined") {
+                  const next = new URLSearchParams(window.location.search);
+                  if (value === "answer") {
+                    next.set("tab", "answer");
+                    next.set("mode", "answer");
+                    if (activeAnswerId) {
+                      next.set("answer", activeAnswerId);
+                    }
+                  } else {
+                    next.delete("tab");
+                    next.delete("answer");
+                    if (next.get("mode") === "answer") {
+                      next.delete("mode");
+                    }
                   }
-                } else {
-                  next.delete("tab");
-                  next.delete("answer");
-                  if (next.get("mode") === "answer") {
-                    next.delete("mode");
-                  }
+                  if (contextMatterId) next.set("matter", contextMatterId);
+                  if (fromParam) next.set("from", fromParam);
+                  lastCommittedSignature.current =
+                    parseResearchUrlState(next).signature;
+                  const qs = next.toString();
+                  window.history.replaceState(
+                    null,
+                    "",
+                    qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
+                  );
                 }
-                if (contextMatterId) next.set("matter", contextMatterId);
-                if (fromParam) next.set("from", fromParam);
-                lastCommittedSignature.current =
-                  parseResearchUrlState(next).signature;
-                const qs = next.toString();
-                window.history.replaceState(
-                  null,
-                  "",
-                  qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
-                );
+              }}
+              data-testid={`research-tool-${value}`}
+              aria-pressed={tool === value}
+              className={`min-w-0 flex-1 px-3 py-1.5 text-sm font-medium sm:flex-none ${
+                tool === value ? "bg-[var(--color-ink)] text-white" : "text-[var(--color-ink-2)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tool === "search" ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="lg:hidden"
+            onClick={() => {
+              const target = document.getElementById("research-filters");
+              if (target) {
+                target.scrollIntoView({ behavior: "smooth", block: "start" });
+                target.focus({ preventScroll: true });
               }
             }}
-            data-testid={`research-tool-${value}`}
-            aria-pressed={tool === value}
-            className={`min-w-0 flex-1 px-3 py-1.5 text-sm font-medium sm:flex-none ${
-              tool === value ? "bg-[var(--color-ink)] text-white" : "text-[var(--color-ink-2)]"
-            }`}
+            data-testid="research-filters-jump"
           >
-            {label}
-          </button>
-        ))}
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+            {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : "Filters"}
+          </Button>
+        ) : null}
       </div>
 
       {tool === "answer" ? (
@@ -694,115 +737,14 @@ export default function ResearchPage() {
         />
       ) : (
         <>
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2" className="text-base">
-            Find authorities
-          </CardTitle>
-          <CardDescription>
-            {researchSource === "indian_kanoon"
-              ? "Search the workspace-approved licensed source."
-              : "Use natural language. Filters narrow by court, forum, and document type."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Label className="text-xs text-[var(--color-mute-2)]">
-                Source
-              </Label>
-              <div
-                className="flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto"
-                data-testid="research-source-toggle"
-              >
-                {(
-                  [
-                    ["caseops_corpus", "CaseOps corpus"],
-                    ["indian_kanoon", "Indian Kanoon"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => {
-                      setResearchSource(value);
-                      setQueryValidationError(null);
-                      setSearchCriteria(null);
-                      setPage(0);
-                    }}
-                    data-testid={`research-source-${value.replace("_", "-")}`}
-                    className={`min-w-0 flex-1 px-3 py-1 text-xs font-medium sm:flex-none ${
-                      researchSource === value
-                        ? "bg-[var(--color-ink)] text-white"
-                        : "text-[var(--color-ink-2)]"
-                    }`}
-                    aria-pressed={researchSource === value}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {researchSource === "indian_kanoon" ? (
-              <div
-                className={`rounded-md border px-3 py-2 text-xs ${
-                  licensedReady
-                    ? "border-[var(--color-success-600)]/30 bg-[var(--color-success-50)] text-[var(--color-success-700)]"
-                    : "border-[var(--color-warn-600)]/30 bg-[var(--color-warn-50)] text-[var(--color-warn-700)]"
-                }`}
-                data-testid="research-indian-kanoon-readiness"
-              >
-                {licensedReadinessQuery.isPending
-                  ? "Checking licensed-source readiness…"
-                  : licensedReady
-                    ? "Powered by Indian Kanoon. Licensed access is active for this workspace."
-                    : indianKanoonReadinessMessage(licensedReadinessQuery.data)}
-              </div>
-            ) : null}
-            {researchSource === "caseops_corpus" ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Label className="text-xs text-[var(--color-mute-2)]">
-                  Mode
-                </Label>
-                <div
-                  className="flex w-full min-w-0 flex-wrap rounded-md border border-[var(--color-line)] bg-white sm:w-auto"
-                  data-testid="research-mode-toggle"
-                >
-                  {(
-                    [
-                      ["keyword", "Keyword"],
-                      ["contextual", "Context"],
-                      ["exact_citation", "Citation"],
-                      ["party", "Party"],
-                      ["court", "Court"],
-                      ["judge", "Judge"],
-                      ["act_section", "Act / section"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => {
-                        setSearchMode(value);
-                        setQueryValidationError(null);
-                      }}
-                      data-testid={`research-mode-${value.replace("_", "-")}`}
-                      className={`min-w-0 flex-1 px-3 py-1 text-xs font-medium sm:flex-none ${
-                        searchMode === value
-                          ? "bg-[var(--color-ink)] text-white"
-                          : "text-[var(--color-ink-2)]"
-                      }`}
-                      aria-pressed={searchMode === value}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+          <form
+            id="research-search-form"
+            onSubmit={handleSubmit}
+            className="flex flex-col gap-2.5 rounded-lg border border-[var(--color-line)] bg-white p-4"
+          >
             <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
               <Search
-                className="h-4 w-4 text-[var(--color-mute)]"
+                className="hidden h-4 w-4 shrink-0 text-[var(--color-mute)] sm:block"
                 aria-hidden
               />
               <Input
@@ -812,17 +754,17 @@ export default function ResearchPage() {
                   if (queryValidationError) setQueryValidationError(null);
                 }}
                 placeholder={
-                  searchMode === "contextual"
+                  effectiveSearchMode === "contextual"
                     ? "Describe the facts, dispute, and legal issue (e.g. defective product refund refusal or termination without notice)"
-                    : searchMode === "exact_citation"
+                    : effectiveSearchMode === "exact_citation"
                       ? "AIR 1973 SC 1461, (1973) 4 SCC 225, or 2024 INSC 123"
-                      : searchMode === "party"
-                        ? "Party name (e.g. Bachan Singh, Vishaka)"
-                        : searchMode === "court"
-                          ? "Optional topic or leave blank to browse by Court name below"
-                          : searchMode === "act_section"
+                      : effectiveSearchMode === "party"
+                        ? "Party name (e.g. Bachan Singh v. State of Punjab, Vishaka)"
+                        : effectiveSearchMode === "court"
+                          ? "Optional topic or leave blank to browse by Court name in Filters"
+                          : effectiveSearchMode === "act_section"
                             ? "Indian Penal Code Section 302, Constitution of India Article 21, Section 138 NI Act"
-                            : "Triple test for bail under BNSS s.483; parity; custody duration"
+                            : "Search case law, citations (AIR 1973 SC 1461), parties (X v. Y), or sections (Section 138 NI Act)"
                 }
                 aria-label="Research query"
                 aria-invalid={Boolean(queryValidationError)}
@@ -851,6 +793,49 @@ export default function ResearchPage() {
                 )}
               </Button>
             </div>
+            {researchSource === "caseops_corpus" &&
+            !modePinned &&
+            detectedQueryMode.detected ? (
+              <div
+                className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute-2)]"
+                data-testid="research-auto-mode-hint"
+              >
+                <span>
+                  Recognised as{" "}
+                  <strong className="font-medium text-[var(--color-ink)]">
+                    {detectedQueryMode.label}
+                  </strong>
+                  .
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchMode("keyword");
+                    setModePinned(true);
+                  }}
+                  data-testid="research-auto-mode-use-keyword"
+                  className="font-medium text-[var(--color-brand-700)] underline underline-offset-2 hover:text-[var(--color-brand-600)]"
+                >
+                  Search as keyword instead
+                </button>
+              </div>
+            ) : null}
+            {researchSource === "indian_kanoon" ? (
+              <div
+                className={`rounded-md border px-3 py-2 text-xs ${
+                  licensedReady
+                    ? "border-[var(--color-success-600)]/30 bg-[var(--color-success-50)] text-[var(--color-success-700)]"
+                    : "border-[var(--color-warn-600)]/30 bg-[var(--color-warn-50)] text-[var(--color-warn-700)]"
+                }`}
+                data-testid="research-indian-kanoon-readiness"
+              >
+                {licensedReadinessQuery.isPending
+                  ? "Checking licensed-source readiness…"
+                  : licensedReady
+                    ? "Powered by Indian Kanoon. Licensed access is active for this workspace."
+                    : indianKanoonReadinessMessage(licensedReadinessQuery.data)}
+              </div>
+            ) : null}
             {queryValidationError ? (
               <p
                 id="research-query-error"
@@ -861,304 +846,470 @@ export default function ResearchPage() {
                 {queryValidationError}
               </p>
             ) : null}
-            {researchSource === "caseops_corpus" ? (
-              <div
-                className={`grid gap-3 ${
-                  searchMode !== "act_section" ? "md:grid-cols-4" : "md:grid-cols-3"
-                }`}
-              >
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="forum-filter" className="text-xs">
-                    <SlidersHorizontal
-                      className="mr-1 inline h-3 w-3"
-                      aria-hidden
-                    />{" "}
-                    Forum
-                  </Label>
-                  <Select
-                    value={forumLevel}
-                    onValueChange={(value) =>
-                      setForumLevel(value as ForumFilter)
-                    }
-                  >
-                    <SelectTrigger
-                      id="forum-filter"
-                      data-testid="research-filter-forum"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="any">Any forum</SelectItem>
-                      <SelectItem value="supreme_court">
-                        Supreme Court
-                      </SelectItem>
-                      <SelectItem value="high_court">High Court</SelectItem>
-                      <SelectItem value="tribunal">Tribunal</SelectItem>
-                      <SelectItem value="lower_court">Lower court</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="court-filter" className="text-xs">
-                    Court name contains
-                  </Label>
-                  <Input
-                    id="court-filter"
-                    value={courtName}
-                    onChange={(event) => {
-                      setCourtName(event.target.value);
-                      if (queryValidationError) setQueryValidationError(null);
+          </form>
+
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[264px_minmax(0,1fr)]">
+            <aside
+              id="research-filters"
+              tabIndex={-1}
+              aria-label="Research filters"
+              data-testid="research-filters-panel"
+              className="order-2 flex min-w-0 flex-col gap-4 rounded-lg border border-[var(--color-line)] bg-white p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] lg:order-1"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-ink)]">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
+                  Filters
+                </span>
+                {activeFilterCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResearchSource("caseops_corpus");
+                      setSearchMode("keyword");
+                      setModePinned(false);
+                      setForumLevel("any");
+                      setCourtName("");
+                      setDocumentType("any");
+                      setActSection("");
+                      setDecisionYearFrom("");
+                      setDecisionYearTo("");
+                      setPartyRole("any");
+                      setOutcomeLabel("");
+                      setLanguage("en");
+                      setIncludeShort(false);
+                      setQueryValidationError(null);
                     }}
-                    placeholder="Delhi, Bombay, Supreme…"
-                    data-testid="research-filter-court"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="doctype-filter" className="text-xs">
-                    Document type
-                  </Label>
-                  <Select
-                    value={documentType}
-                    onValueChange={(value) =>
-                      setDocumentType(value as DocTypeFilter)
-                    }
+                    data-testid="research-filters-reset"
+                    className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
                   >
-                    <SelectTrigger
-                      id="doctype-filter"
-                      data-testid="research-filter-doctype"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="any">Any type</SelectItem>
-                      <SelectItem value="judgment">Judgment</SelectItem>
-                      <SelectItem value="order">Order</SelectItem>
-                      <SelectItem value="statute">Statute</SelectItem>
-                      <SelectItem value="regulation">Regulation</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                {searchMode !== "act_section" ? (
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="act-section-filter" className="text-xs">
-                      Act / section
-                    </Label>
-                    <Input
-                      id="act-section-filter"
-                      value={actSection}
-                      onChange={(event) => setActSection(event.target.value)}
-                      placeholder="Optional, e.g. Section 138 NI Act"
-                      data-testid="research-filter-act-section"
-                    />
-                  </div>
+                    Reset
+                  </button>
                 ) : null}
               </div>
-            ) : null}
-            {researchSource === "caseops_corpus" ? (
-              <div className="grid gap-3 md:grid-cols-4">
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="year-from-filter" className="text-xs">
-                    Decision year from
-                  </Label>
-                  <Input
-                    id="year-from-filter"
-                    inputMode="numeric"
-                    maxLength={4}
-                    value={decisionYearFrom}
-                    onChange={(event) => {
-                      setDecisionYearFrom(event.target.value);
-                      if (queryValidationError) setQueryValidationError(null);
-                    }}
-                    placeholder="e.g. 2018"
-                    data-testid="research-filter-year-from"
-                    className="tabular-nums"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="year-to-filter" className="text-xs">
-                    Decision year to
-                  </Label>
-                  <Input
-                    id="year-to-filter"
-                    inputMode="numeric"
-                    maxLength={4}
-                    value={decisionYearTo}
-                    onChange={(event) => {
-                      setDecisionYearTo(event.target.value);
-                      if (queryValidationError) setQueryValidationError(null);
-                    }}
-                    placeholder="e.g. 2026"
-                    data-testid="research-filter-year-to"
-                    className="tabular-nums"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="party-role-filter" className="text-xs">
-                    Party role
-                  </Label>
-                  <Select
-                    value={partyRole}
-                    onValueChange={(value) =>
-                      setPartyRole(value as AuthoritySearchPartyRole)
-                    }
-                  >
-                    <SelectTrigger
-                      id="party-role-filter"
-                      data-testid="research-filter-party-role"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="any">Any role</SelectItem>
-                      <SelectItem value="petitioner">
-                        Petitioner / Appellant
-                      </SelectItem>
-                      <SelectItem value="respondent">
-                        Respondent / Defendant
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="outcome-filter" className="text-xs">
-                    Outcome
-                  </Label>
-                  <Select
-                    value={outcomeLabel || "any"}
-                    onValueChange={(value) =>
-                      setOutcomeLabel(value === "any" ? "" : value)
-                    }
-                  >
-                    <SelectTrigger
-                      id="outcome-filter"
-                      data-testid="research-filter-outcome"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="any">Any outcome</SelectItem>
-                      {OUTCOME_FILTER_OPTIONS.map((opt) => (
-                        <SelectItem key={opt} value={opt}>
-                          {opt}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            ) : null}
-            {/* PG-110 + BUG-087: language dropdown supporting English, All
-                languages, and every individual Indian language in the corpus. */}
-            {researchSource === "caseops_corpus" ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <Label
-                    htmlFor="research-language-select"
-                    className="text-xs text-[var(--color-mute-2)]"
-                  >
-                    Language
-                  </Label>
-                  <Select value={language} onValueChange={setLanguage}>
-                    <SelectTrigger
-                      id="research-language-select"
-                      data-testid="research-language-select"
-                      aria-label="Language"
-                      className="h-8 w-44 text-xs"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CORPUS_LANGUAGE_OPTIONS.map((opt) => (
-                        <SelectItem
-                          key={opt.code}
-                          value={opt.code}
-                          data-testid={`research-language-option-${opt.code}`}
-                        >
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {/* Owner decision D3 (8 Dec 2026): judgments and orders
-                    under 3,000 characters are kept and are left out of a
-                    search unless the lawyer asks. Staged like the other
-                    filters: it applies on the next search. */}
-                <Label
-                  id="research-short-label"
-                  className="text-xs text-[var(--color-mute-2)]"
-                >
-                  Judgments and orders under 3,000 characters
+
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Label className="text-xs text-[var(--color-mute-2)]">
+                  Source
                 </Label>
                 <div
-                  role="group"
-                  aria-labelledby="research-short-label"
-                  className="inline-flex rounded-md border border-[var(--color-line)] bg-white"
-                  data-testid="research-short-toggle"
+                  className="grid grid-cols-2 rounded-md border border-[var(--color-line)] bg-white"
+                  data-testid="research-source-toggle"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setIncludeShort(false)}
-                    data-testid="research-short-hidden"
-                    className={`px-3 py-1 text-xs font-medium ${
-                      !includeShort
-                        ? "bg-[var(--color-ink)] text-white"
-                        : "text-[var(--color-ink-2)]"
-                    }`}
-                    aria-pressed={!includeShort}
-                  >
-                    Left out
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIncludeShort(true)}
-                    data-testid="research-short-shown"
-                    className={`px-3 py-1 text-xs font-medium ${
-                      includeShort
-                        ? "bg-[var(--color-ink)] text-white"
-                        : "text-[var(--color-ink-2)]"
-                    }`}
-                    aria-pressed={includeShort}
-                  >
-                    Included
-                  </button>
+                  {(
+                    [
+                      ["caseops_corpus", "CaseOps corpus"],
+                      ["indian_kanoon", "Indian Kanoon"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => {
+                        setResearchSource(value);
+                        setQueryValidationError(null);
+                        setSearchCriteria(null);
+                        setPage(0);
+                      }}
+                      data-testid={`research-source-${value.replace("_", "-")}`}
+                      className={`min-w-0 px-2 py-1.5 text-xs font-medium ${
+                        researchSource === value
+                          ? "bg-[var(--color-ink)] text-white"
+                          : "text-[var(--color-ink-2)]"
+                      }`}
+                      aria-pressed={researchSource === value}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
-            ) : null}
-          </form>
-        </CardContent>
-      </Card>
 
-      {researchSource === "caseops_corpus" && corpusCoverage ? (
-        <div
-          className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-xs text-[var(--color-ink-2)]"
-          data-testid="research-corpus-coverage"
-        >
-          <span className="font-semibold text-[var(--color-ink)]">
-            Corpus scope
-          </span>{" "}
-          {corpusCoverage.scope_summary}.{" "}
-          {corpusCoverage.document_count.toLocaleString()} documents; index{" "}
-          {codeLabel(corpusCoverage.index_state)}.
-          {corpusCoverage.last_ingested_at
-            ? ` Latest ingest ${formatLegalDate(corpusCoverage.last_ingested_at)}.`
-            : " No completed ingest timestamp is available."}
-        </div>
-      ) : null}
+              {researchSource === "caseops_corpus" ? (
+                <>
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs text-[var(--color-mute-2)]">
+                        Search type
+                      </Label>
+                      {modePinned ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModePinned(false);
+                            setSearchMode("keyword");
+                            setQueryValidationError(null);
+                          }}
+                          data-testid="research-mode-auto"
+                          className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+                        >
+                          Auto
+                        </button>
+                      ) : (
+                        <span className="text-xs text-[var(--color-mute)]">
+                          Auto
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="grid grid-cols-2 gap-1"
+                      data-testid="research-mode-toggle"
+                    >
+                      {(
+                        [
+                          ["keyword", "Keyword"],
+                          ["contextual", "Context"],
+                          ["exact_citation", "Citation"],
+                          ["party", "Party"],
+                          ["court", "Court"],
+                          ["judge", "Judge"],
+                          ["act_section", "Act / section"],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => {
+                            setSearchMode(value);
+                            setModePinned(true);
+                            setQueryValidationError(null);
+                          }}
+                          data-testid={`research-mode-${value.replace("_", "-")}`}
+                          className={`min-w-0 rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                            effectiveSearchMode === value
+                              ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-white"
+                              : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+                          }`}
+                          aria-pressed={effectiveSearchMode === value}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-      {!canSearch ? (
-        <EmptyState
-          icon={LibraryBig}
-          title="You don't have access to authority search"
-          description="Ask a workspace admin for access to authority search."
-        />
-      ) : !hasSearched ? (
-        <EmptyState
-          icon={Scale}
-          title="Start with a natural-language query"
-          description="Example: ‘triple test for bail under BNSS s.483’, ‘res judicata in HC writs’, or ‘limitation period for arbitration award enforcement’."
-        />
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="forum-filter" className="text-xs">
+                      Forum
+                    </Label>
+                    <Select
+                      value={forumLevel}
+                      onValueChange={(value) =>
+                        setForumLevel(value as ForumFilter)
+                      }
+                    >
+                      <SelectTrigger
+                        id="forum-filter"
+                        data-testid="research-filter-forum"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="any">Any forum</SelectItem>
+                        <SelectItem value="supreme_court">
+                          Supreme Court
+                        </SelectItem>
+                        <SelectItem value="high_court">High Court</SelectItem>
+                        <SelectItem value="tribunal">Tribunal</SelectItem>
+                        <SelectItem value="lower_court">Lower court</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="court-filter" className="text-xs">
+                      Court name contains
+                    </Label>
+                    <Input
+                      id="court-filter"
+                      form="research-search-form"
+                      value={courtName}
+                      onChange={(event) => {
+                        setCourtName(event.target.value);
+                        if (queryValidationError) setQueryValidationError(null);
+                      }}
+                      placeholder="Delhi, Bombay, Supreme…"
+                      data-testid="research-filter-court"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="doctype-filter" className="text-xs">
+                      Document type
+                    </Label>
+                    <Select
+                      value={documentType}
+                      onValueChange={(value) =>
+                        setDocumentType(value as DocTypeFilter)
+                      }
+                    >
+                      <SelectTrigger
+                        id="doctype-filter"
+                        data-testid="research-filter-doctype"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="any">Any type</SelectItem>
+                        <SelectItem value="judgment">Judgment</SelectItem>
+                        <SelectItem value="order">Order</SelectItem>
+                        <SelectItem value="statute">Statute</SelectItem>
+                        <SelectItem value="regulation">Regulation</SelectItem>
+                        <SelectItem value="other">Other</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {effectiveSearchMode !== "act_section" ? (
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="act-section-filter" className="text-xs">
+                        Act / section
+                      </Label>
+                      <Input
+                        id="act-section-filter"
+                        form="research-search-form"
+                        value={actSection}
+                        onChange={(event) => setActSection(event.target.value)}
+                        placeholder="Optional, e.g. Section 138 NI Act"
+                        data-testid="research-filter-act-section"
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="year-from-filter" className="text-xs">
+                        Decision year from
+                      </Label>
+                      <Input
+                        id="year-from-filter"
+                        form="research-search-form"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={decisionYearFrom}
+                        onChange={(event) => {
+                          setDecisionYearFrom(event.target.value);
+                          if (queryValidationError) setQueryValidationError(null);
+                        }}
+                        placeholder="2018"
+                        data-testid="research-filter-year-from"
+                        className="tabular-nums"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="year-to-filter" className="text-xs">
+                        Decision year to
+                      </Label>
+                      <Input
+                        id="year-to-filter"
+                        form="research-search-form"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={decisionYearTo}
+                        onChange={(event) => {
+                          setDecisionYearTo(event.target.value);
+                          if (queryValidationError) setQueryValidationError(null);
+                        }}
+                        placeholder="2026"
+                        data-testid="research-filter-year-to"
+                        className="tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="party-role-filter" className="text-xs">
+                      Party role
+                    </Label>
+                    <Select
+                      value={partyRole}
+                      onValueChange={(value) =>
+                        setPartyRole(value as AuthoritySearchPartyRole)
+                      }
+                    >
+                      <SelectTrigger
+                        id="party-role-filter"
+                        data-testid="research-filter-party-role"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="any">Any role</SelectItem>
+                        <SelectItem value="petitioner">
+                          Petitioner / Appellant
+                        </SelectItem>
+                        <SelectItem value="respondent">
+                          Respondent / Defendant
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="outcome-filter" className="text-xs">
+                      Outcome
+                    </Label>
+                    <Select
+                      value={outcomeLabel || "any"}
+                      onValueChange={(value) =>
+                        setOutcomeLabel(value === "any" ? "" : value)
+                      }
+                    >
+                      <SelectTrigger
+                        id="outcome-filter"
+                        data-testid="research-filter-outcome"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="any">Any outcome</SelectItem>
+                        {OUTCOME_FILTER_OPTIONS.map((opt) => (
+                          <SelectItem key={opt} value={opt}>
+                            {opt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* PG-110 + BUG-087: language dropdown supporting English, All
+                      languages, and every individual Indian language in the corpus. */}
+                  <div className="flex flex-col gap-1">
+                    <Label
+                      htmlFor="research-language-select"
+                      className="text-xs text-[var(--color-mute-2)]"
+                    >
+                      Language
+                    </Label>
+                    <Select value={language} onValueChange={setLanguage}>
+                      <SelectTrigger
+                        id="research-language-select"
+                        data-testid="research-language-select"
+                        aria-label="Language"
+                        className="h-9 w-full text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CORPUS_LANGUAGE_OPTIONS.map((opt) => (
+                          <SelectItem
+                            key={opt.code}
+                            value={opt.code}
+                            data-testid={`research-language-option-${opt.code}`}
+                          >
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Owner decision D3 (8 Dec 2026): judgments and orders
+                      under 3,000 characters are kept and are left out of a
+                      search unless the lawyer asks. Staged like the other
+                      filters: it applies on the next search. */}
+                  <div className="flex flex-col gap-1.5">
+                    <Label
+                      id="research-short-label"
+                      className="text-xs text-[var(--color-mute-2)]"
+                    >
+                      Judgments and orders under 3,000 characters
+                    </Label>
+                    <div
+                      role="group"
+                      aria-labelledby="research-short-label"
+                      className="grid grid-cols-2 rounded-md border border-[var(--color-line)] bg-white"
+                      data-testid="research-short-toggle"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setIncludeShort(false)}
+                        data-testid="research-short-hidden"
+                        className={`px-2.5 py-1.5 text-xs font-medium ${
+                          !includeShort
+                            ? "bg-[var(--color-ink)] text-white"
+                            : "text-[var(--color-ink-2)]"
+                        }`}
+                        aria-pressed={!includeShort}
+                      >
+                        Left out
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIncludeShort(true)}
+                        data-testid="research-short-shown"
+                        className={`px-2.5 py-1.5 text-xs font-medium ${
+                          includeShort
+                            ? "bg-[var(--color-ink)] text-white"
+                            : "text-[var(--color-ink-2)]"
+                        }`}
+                        aria-pressed={includeShort}
+                      >
+                        Included
+                      </button>
+                    </div>
+                  </div>
+
+                  <Button
+                    type="submit"
+                    form="research-search-form"
+                    variant="secondary"
+                    size="sm"
+                    disabled={!canSubmitSearch}
+                    data-testid="research-apply-filters"
+                    className="w-full"
+                  >
+                    Apply filters
+                  </Button>
+
+                  {hasSearched &&
+                  visibleResults.length > 0 &&
+                  hasAnyFacets &&
+                  searchFacets &&
+                  searchCriteria ? (
+                    <ResearchFacetsRail
+                      facets={searchFacets}
+                      criteria={searchCriteria}
+                      onApplyPatch={applyFacetPatch}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+            </aside>
+
+            <section
+              aria-label="Search results"
+              className="order-1 flex min-w-0 flex-col gap-4 lg:order-2"
+            >
+              {researchSource === "caseops_corpus" && corpusCoverage ? (
+                <div
+                  className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-xs text-[var(--color-ink-2)]"
+                  data-testid="research-corpus-coverage"
+                >
+                  <span className="font-semibold text-[var(--color-ink)]">
+                    Corpus scope
+                  </span>{" "}
+                  {corpusCoverage.scope_summary}.{" "}
+                  {corpusCoverage.document_count.toLocaleString()} documents; index{" "}
+                  {codeLabel(corpusCoverage.index_state)}.
+                  {corpusCoverage.last_ingested_at
+                    ? ` Latest ingest ${formatLegalDate(corpusCoverage.last_ingested_at)}.`
+                    : " No completed ingest timestamp is available."}
+                </div>
+              ) : null}
+
+              {!canSearch ? (
+                <EmptyState
+                  icon={LibraryBig}
+                  title="You don't have access to authority search"
+                  description="Ask a workspace admin for access to authority search."
+                />
+              ) : !hasSearched ? (
+                <EmptyState
+                  icon={Scale}
+                  title="Search judgments, statutes, and citations"
+                  description="Type a question, citation (AIR 1973 SC 1461), party name (Bachan Singh v. State of Punjab), or provision (Section 138 NI Act)."
+                />
       ) : (
           researchSource === "caseops_corpus"
             ? searchQuery.isPending || searchQuery.isFetching
@@ -1286,204 +1437,191 @@ export default function ResearchPage() {
               Save report
             </Button>
           </div>
-          <div
-            className={
-              hasAnyFacets
-                ? "grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]"
-                : "flex flex-col gap-3"
-            }
-          >
-            {hasAnyFacets && searchFacets && searchCriteria ? (
-              <ResearchFacetsRail
-                facets={searchFacets}
-                criteria={searchCriteria}
-                onApplyPatch={applyFacetPatch}
-              />
-            ) : null}
-            <div className="flex min-w-0 flex-col gap-3">
-              <ul className="flex flex-col gap-3" data-testid="research-results">
-                {visibleResults.map((result) => (
-                  <AuthorityCard
-                    key={result.authority_document_id}
-                    result={result}
-                    fromHref={currentResearchHref}
-                    saved={savedAuthorityIds.has(result.authority_document_id)}
-                    canAnnotate={canAnnotate}
-                    onSave={() => saveMutation.mutate(result)}
-                    saving={
-                      saveMutation.isPending &&
-                      saveMutation.variables?.authority_document_id ===
-                        result.authority_document_id
-                    }
-                  />
-                ))}
-              </ul>
-              {/* PG-110 (2026-05-01): paginate over the language-filtered
-                  result set. total_after_filter comes from the server. */}
-              {totalAfterFilter > PAGE_SIZE ? (
-                <div
-                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-sm"
-                  data-testid="research-pagination"
-                >
-                  <span className="text-[var(--color-mute)]">
-                    Showing {page * PAGE_SIZE + 1}–
-                    {Math.min((page + 1) * PAGE_SIZE, totalAfterFilter)} of{" "}
-                    {totalAfterFilter}
-                    {searchCriteria?.language === "en"
-                      ? " English-language matches"
-                      : searchCriteria?.language === "any"
-                        ? " matches across all languages"
-                        : ` ${corpusLanguageLabel(searchCriteria?.language ?? "")} matches`}
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={!hasPrevPage}
-                      onClick={() => {
-                        const nextPage = Math.max(0, page - 1);
-                        setPage(nextPage);
-                        if (researchSource === "caseops_corpus") {
-                          syncCommittedCorpusUrl(searchCriteria, nextPage);
-                        }
-                      }}
-                      data-testid="research-page-prev"
-                    >
-                      Prev
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={!hasNextPage}
-                      onClick={() => {
-                        const nextPage = page + 1;
-                        setPage(nextPage);
-                        if (researchSource === "caseops_corpus") {
-                          syncCommittedCorpusUrl(searchCriteria, nextPage);
-                        }
-                      }}
-                      data-testid="research-page-next"
-                    >
-                      Next
-                    </Button>
-                  </div>
+          <div className="flex min-w-0 flex-col gap-3">
+            <ul className="flex flex-col gap-3" data-testid="research-results">
+              {visibleResults.map((result) => (
+                <AuthorityCard
+                  key={result.authority_document_id}
+                  result={result}
+                  fromHref={currentResearchHref}
+                  saved={savedAuthorityIds.has(result.authority_document_id)}
+                  canAnnotate={canAnnotate}
+                  onSave={() => saveMutation.mutate(result)}
+                  saving={
+                    saveMutation.isPending &&
+                    saveMutation.variables?.authority_document_id ===
+                      result.authority_document_id
+                  }
+                />
+              ))}
+            </ul>
+            {/* PG-110 (2026-05-01): paginate over the language-filtered
+                result set. total_after_filter comes from the server. */}
+            {totalAfterFilter > PAGE_SIZE ? (
+              <div
+                className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-sm"
+                data-testid="research-pagination"
+              >
+                <span className="text-[var(--color-mute)]">
+                  Showing {page * PAGE_SIZE + 1}–
+                  {Math.min((page + 1) * PAGE_SIZE, totalAfterFilter)} of{" "}
+                  {totalAfterFilter}
+                  {searchCriteria?.language === "en"
+                    ? " English-language matches"
+                    : searchCriteria?.language === "any"
+                      ? " matches across all languages"
+                      : ` ${corpusLanguageLabel(searchCriteria?.language ?? "")} matches`}
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={!hasPrevPage}
+                    onClick={() => {
+                      const nextPage = Math.max(0, page - 1);
+                      setPage(nextPage);
+                      if (researchSource === "caseops_corpus") {
+                        syncCommittedCorpusUrl(searchCriteria, nextPage);
+                      }
+                    }}
+                    data-testid="research-page-prev"
+                  >
+                    Prev
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={!hasNextPage}
+                    onClick={() => {
+                      const nextPage = page + 1;
+                      setPage(nextPage);
+                      if (researchSource === "caseops_corpus") {
+                        syncCommittedCorpusUrl(searchCriteria, nextPage);
+                      }
+                    }}
+                    data-testid="research-page-next"
+                  >
+                    Next
+                  </Button>
                 </div>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
         </>
       )}
+            </section>
+          </div>
 
-      {canSearch && researchSource === "caseops_corpus" ? (
-        <Card data-testid="research-official-crawlers-section">
-          <CardHeader className="py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setCrawlersOpen((open) => !open)}
-                aria-expanded={crawlersOpen}
-                data-testid="research-official-crawlers-toggle"
-                className="flex items-center gap-2 text-left text-sm font-semibold text-[var(--color-ink)] hover:text-[var(--color-brand-700)]"
-              >
-                {crawlersOpen ? (
-                  <ChevronDown className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
-                ) : (
-                  <ChevronRight className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
-                )}
-                <Globe className="h-4 w-4 text-[var(--color-brand-700)]" aria-hidden />
-                Official tribunal &amp; court judgment portals
-              </button>
-              {canIngest ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={crawlerSyncMutation.isPending}
-                  onClick={() => {
-                    setCrawlersOpen(true);
-                    crawlerSyncMutation.mutate(null);
-                  }}
-                  data-testid="research-crawler-sync-button"
-                >
-                  {crawlerSyncMutation.isPending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-                  )}
-                  {crawlerSyncMutation.isPending
-                    ? "Syncing portals…"
-                    : "Sync official portals"}
-                </Button>
-              ) : null}
-            </div>
-          </CardHeader>
-          {crawlersOpen ? (
-            <CardContent className="flex flex-col gap-3 pt-0">
-              {crawlerSourcesQuery.isPending ? (
-                <p className="text-xs text-[var(--color-mute)]">
-                  Loading official judgment crawler feeds…
-                </p>
-              ) : crawlerSourcesQuery.isError ? (
-                <p className="text-xs text-[var(--color-danger-600)]">
-                  {apiErrorMessage(
-                    crawlerSourcesQuery.error,
-                    "Could not load official judgment crawler status.",
-                  )}
-                </p>
-              ) : crawlerSourcesQuery.data ? (
-                <>
-                  <p className="text-xs text-[var(--color-ink-2)]">
-                    {crawlerSourcesQuery.data.policy_note}{" "}
-                    <span className="font-medium tabular-nums text-[var(--color-ink)]">
-                      {crawlerSourcesQuery.data.total_crawler_documents.toLocaleString()}{" "}
-                      crawled orders indexed.
-                    </span>
-                  </p>
-                  {lastCrawlerSync ? (
-                    <div
-                      className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)] tabular-nums"
-                      data-testid="research-crawler-sync-summary"
+          {canSearch && researchSource === "caseops_corpus" ? (
+            <Card data-testid="research-official-crawlers-section">
+              <CardHeader className="py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCrawlersOpen((open) => !open)}
+                    aria-expanded={crawlersOpen}
+                    data-testid="research-official-crawlers-toggle"
+                    className="flex items-center gap-2 text-left text-sm font-semibold text-[var(--color-ink)] hover:text-[var(--color-brand-700)]"
+                  >
+                    {crawlersOpen ? (
+                      <ChevronDown className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
+                    )}
+                    <Globe className="h-4 w-4 text-[var(--color-brand-700)]" aria-hidden />
+                    Official tribunal &amp; court judgment portals
+                  </button>
+                  {canIngest ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={crawlerSyncMutation.isPending}
+                      onClick={() => {
+                        setCrawlersOpen(true);
+                        crawlerSyncMutation.mutate(null);
+                      }}
+                      data-testid="research-crawler-sync-button"
                     >
-                      Last sync checked {lastCrawlerSync.total_discovered} listing
-                      item(s): {lastCrawlerSync.total_ingested} newly indexed,{" "}
-                      {lastCrawlerSync.total_skipped_existing} already up to date,{" "}
-                      {lastCrawlerSync.total_chunks_created} chunks embedded.
-                    </div>
+                      {crawlerSyncMutation.isPending ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                      )}
+                      {crawlerSyncMutation.isPending
+                        ? "Syncing portals…"
+                        : "Sync official portals"}
+                    </Button>
                   ) : null}
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {crawlerSourcesQuery.data.sources.map((src) => (
-                      <div
-                        key={src.source_key}
-                        className="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3 text-xs"
-                      >
-                        <div className="font-semibold text-[var(--color-ink)]">
-                          {src.display_name}
+                </div>
+              </CardHeader>
+              {crawlersOpen ? (
+                <CardContent className="flex flex-col gap-3 pt-0">
+                  {crawlerSourcesQuery.isPending ? (
+                    <p className="text-xs text-[var(--color-mute)]">
+                      Loading official judgment crawler feeds…
+                    </p>
+                  ) : crawlerSourcesQuery.isError ? (
+                    <p className="text-xs text-[var(--color-danger-600)]">
+                      {apiErrorMessage(
+                        crawlerSourcesQuery.error,
+                        "Could not load official judgment crawler status.",
+                      )}
+                    </p>
+                  ) : crawlerSourcesQuery.data ? (
+                    <>
+                      <p className="text-xs text-[var(--color-ink-2)]">
+                        {crawlerSourcesQuery.data.policy_note}{" "}
+                        <span className="font-medium tabular-nums text-[var(--color-ink)]">
+                          {crawlerSourcesQuery.data.total_crawler_documents.toLocaleString()}{" "}
+                          crawled orders indexed.
+                        </span>
+                      </p>
+                      {lastCrawlerSync ? (
+                        <div
+                          className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)] tabular-nums"
+                          data-testid="research-crawler-sync-summary"
+                        >
+                          Last sync checked {lastCrawlerSync.total_discovered} listing
+                          item(s): {lastCrawlerSync.total_ingested} newly indexed,{" "}
+                          {lastCrawlerSync.total_skipped_existing} already up to date,{" "}
+                          {lastCrawlerSync.total_chunks_created} chunks embedded.
                         </div>
-                        <div className="mt-0.5 text-[var(--color-mute)]">
-                          {src.source_domain} ·{" "}
-                          {codeLabel(src.forum_level, FORUM_LEVEL_LABELS)}
-                        </div>
-                        <div className="mt-1.5 flex items-center justify-between text-[var(--color-ink-2)] tabular-nums">
-                          <span>
-                            {src.ingested_count.toLocaleString()} indexed
-                          </span>
-                          <span>
-                            {src.latest_decision_date
-                              ? `Latest ${formatLegalDate(src.latest_decision_date)}`
-                              : "Ready to sync"}
-                          </span>
-                        </div>
+                      ) : null}
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {crawlerSourcesQuery.data.sources.map((src) => (
+                          <div
+                            key={src.source_key}
+                            className="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3 text-xs"
+                          >
+                            <div className="font-semibold text-[var(--color-ink)]">
+                              {src.display_name}
+                            </div>
+                            <div className="mt-0.5 text-[var(--color-mute)]">
+                              {src.source_domain} ·{" "}
+                              {codeLabel(src.forum_level, FORUM_LEVEL_LABELS)}
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between text-[var(--color-ink-2)] tabular-nums">
+                              <span>
+                                {src.ingested_count.toLocaleString()} indexed
+                              </span>
+                              <span>
+                                {src.latest_decision_date
+                                  ? `Latest ${formatLegalDate(src.latest_decision_date)}`
+                                  : "Ready to sync"}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </>
+                    </>
+                  ) : null}
+                </CardContent>
               ) : null}
-            </CardContent>
+            </Card>
           ) : null}
-        </Card>
-      ) : null}
         </>
       )}
     </div>

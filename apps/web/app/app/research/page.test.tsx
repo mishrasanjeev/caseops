@@ -1438,4 +1438,78 @@ describe("ResearchPage", () => {
       expect.objectContaining({ maxPerSource: 3, embedDocuments: true }),
     );
   });
+
+  it("auto-recognises citations, party disputes, and statutory references from the single search box and allows switching back to keyword", async () => {
+    render(withClient(<ResearchPage />));
+    expect(screen.getByTestId("research-filters-panel")).toBeInTheDocument();
+
+    // Citation auto-detection
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "AIR 1973 SC 1461" },
+    });
+    expect(screen.getByTestId("research-auto-mode-hint")).toHaveTextContent(
+      /Recognised as Citation/i,
+    );
+    expect(screen.getByTestId("research-mode-exact-citation")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    await waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: "AIR 1973 SC 1461",
+          mode: "exact_citation",
+        }),
+      ),
+    );
+
+    // Party dispute auto-detection
+    searchMock.mockClear();
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "Bachan Singh v. State of Punjab" },
+    });
+    expect(screen.getByTestId("research-auto-mode-hint")).toHaveTextContent(
+      /Recognised as Party names/i,
+    );
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    await waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: "Bachan Singh v. State of Punjab",
+          mode: "party",
+        }),
+      ),
+    );
+
+    // Act / section auto-detection + one-click override to keyword
+    searchMock.mockClear();
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "Section 138 NI Act" },
+    });
+    expect(screen.getByTestId("research-auto-mode-hint")).toHaveTextContent(
+      /Recognised as Act \/ section/i,
+    );
+    fireEvent.click(screen.getByTestId("research-auto-mode-use-keyword"));
+    expect(screen.queryByTestId("research-auto-mode-hint")).toBeNull();
+    expect(screen.getByTestId("research-mode-keyword")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    await waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: "Section 138 NI Act",
+          mode: "keyword",
+        }),
+      ),
+    );
+
+    // Auto reset re-enables recognition
+    fireEvent.click(screen.getByTestId("research-mode-auto"));
+    expect(screen.getByTestId("research-auto-mode-hint")).toHaveTextContent(
+      /Recognised as Act \/ section/i,
+    );
+  });
 });
