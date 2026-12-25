@@ -26,6 +26,8 @@ from caseops_api.schemas.case_tracking import (
     CaseTrackingSearchRequest,
     CaseTrackingSearchResponse,
     CaseTrackingUpdateListResponse,
+    CompanyLitigationSearchRequest,
+    CompanyLitigationSearchResponse,
     MatterCaseLinkRequest,
     MatterCaseResolutionResponse,
     MatterEcourtsLookupRequest,
@@ -53,6 +55,10 @@ from caseops_api.services.case_tracking import (
     run_release_smoke,
     search_cases,
     update_bookmark,
+)
+from caseops_api.services.company_litigation_search import (
+    export_company_litigation_csv,
+    search_company_litigation,
 )
 from caseops_api.services.ecourts_assisted_capture import (
     MAX_UPLOAD_BYTES,
@@ -422,3 +428,36 @@ def post_case_tracking_assisted_capture_apply(
         payload=payload,
     )
 
+
+@router.post(
+    "/company-search",
+    response_model=CompanyLitigationSearchResponse,
+    summary="Search cases filed against or by any company across courts, corpus, and workspace.",
+)
+def post_case_tracking_company_search(
+    payload: CompanyLitigationSearchRequest,
+    context: CaseTrackingUser,
+    session: DbSession,
+) -> CompanyLitigationSearchResponse:
+    return search_company_litigation(session, context=context, payload=payload)
+
+
+@router.post(
+    "/company-search/export-csv",
+    summary="Export filtered company litigation results as formula-safe CSV.",
+)
+def post_case_tracking_company_search_export_csv(
+    payload: CompanyLitigationSearchRequest,
+    context: CaseTrackingUser,
+    session: DbSession,
+) -> Response:
+    csv_bytes, filename = export_company_litigation_csv(session, context=context, payload=payload)
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )

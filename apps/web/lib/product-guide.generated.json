@@ -1111,6 +1111,25 @@
       ]
     },
     {
+      "id": "company-litigation-search",
+      "label": "Company case search",
+      "href": "/app/litigation-search",
+      "icon": "Scale",
+      "group": "more",
+      "summary": "Search all cases filed against or by any company across live eCourts, judgments, cause-lists, and workspace.",
+      "keywords": [
+        "company cases",
+        "litigation search",
+        "filed against",
+        "respondent",
+        "due diligence",
+        "ecourts"
+      ],
+      "required_capabilities": [
+        "authorities:search"
+      ]
+    },
+    {
       "id": "notifications",
       "label": "Notifications",
       "href": "/app/notification-preferences",

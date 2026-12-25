@@ -179,6 +179,19 @@ class CaseSearchQuery:
     state: str | None = None
     court_name: str | None = None
     require_complete_results: bool = False
+    page: int = 1
+    page_size: int = 20
+    case_status: str | None = None
+    court_types: str | None = None
+    case_type: str | None = None
+    advocate_name: str | None = None
+    judge_name: str | None = None
+    filing_date_from: str | None = None
+    filing_date_to: str | None = None
+    decision_date_from: str | None = None
+    decision_date_to: str | None = None
+    acts: str | None = None
+    sections: str | None = None
 
 
 @dataclass(frozen=True)
@@ -211,6 +224,15 @@ class ProviderCaseSnapshot:
     source_url: str | None = None
     metadata: dict[str, object] = field(default_factory=dict)
     matching_identity: HearingIdentity | None = None
+
+
+@dataclass(frozen=True)
+class ProviderPagedSearchResult:
+    snapshots: list[ProviderCaseSnapshot]
+    total_hits: int
+    has_next_page: bool
+    page: int = 1
+    page_size: int = 20
 
 
 @dataclass(frozen=True)
@@ -587,9 +609,7 @@ def _case_number_from_payload(case: dict[str, object]) -> str | None:
     if explicit:
         return explicit
     case_number = _compact(case.get("caseNumber"), limit=120)
-    registration = _compact(
-        case.get("registrationNumber") or case.get("filingNumber"), limit=120
-    )
+    registration = _compact(case.get("registrationNumber") or case.get("filingNumber"), limit=120)
     # Some historical detail payloads expose a packed numeric identifier in
     # caseNumber and the user-facing registration number separately.
     if case_number and (not case_number.isdigit() or not registration):
@@ -716,6 +736,26 @@ def _snapshot_from_payload(
         or case.get("dateOfFiling")
         or entity_info.get("filingDate")
     )
+    decision_date_parsed = _parse_date(
+        case.get("decision_date")
+        or case.get("decisionDate")
+        or case.get("dateOfDecision")
+        or entity_info.get("decisionDate")
+    )
+    petitioners = _string_list(case.get("petitioners") or case.get("petitioner"))
+    respondents = _string_list(case.get("respondents") or case.get("respondent"))
+    advocates = _string_list(case.get("advocates"))
+    if not advocates:
+        advocates = _string_list(case.get("petitionerAdvocates")) + _string_list(
+            case.get("respondentAdvocates")
+        )
+    case_type_label = _compact(case.get("case_type") or case.get("caseType"), limit=120)
+    state_label = _compact(
+        case.get("state") or case.get("stateName") or case.get("stateCode"),
+        limit=120,
+    )
+    acts_list = _string_list(case.get("acts") or case.get("act") or case.get("underActs"))
+    court_type_label = _compact(case.get("court_type") or case.get("courtType"), limit=80)
     snapshot_metadata: dict[str, object] = {
         "provenance": "provider_normalized",
         "has_orders": bool(orders),
@@ -735,6 +775,22 @@ def _snapshot_from_payload(
         snapshot_metadata["judge_name"] = resolved_judge
     if filing_date_parsed:
         snapshot_metadata["filing_date"] = filing_date_parsed.isoformat()
+    if decision_date_parsed:
+        snapshot_metadata["decision_date"] = decision_date_parsed.isoformat()
+    if petitioners:
+        snapshot_metadata["petitioners"] = petitioners
+    if respondents:
+        snapshot_metadata["respondents"] = respondents
+    if advocates:
+        snapshot_metadata["advocates"] = advocates
+    if case_type_label:
+        snapshot_metadata["case_type"] = case_type_label
+    if state_label:
+        snapshot_metadata["state"] = state_label
+    if acts_list:
+        snapshot_metadata["acts"] = acts_list
+    if court_type_label:
+        snapshot_metadata["court_type"] = court_type_label
     return ProviderCaseSnapshot(
         provider=provider,
         cnr_number=cnr,
@@ -842,9 +898,18 @@ class EcourtsIndiaApiProvider:
         except TimeoutError as exc:
             raise httpx.ReadTimeout("Case tracking provider total deadline exceeded.") from exc
 
-    def search_cases(self, *, query: CaseSearchQuery) -> list[ProviderCaseSnapshot]:
+    def search_cases_paged(self, *, query: CaseSearchQuery) -> ProviderPagedSearchResult:
+        page = max(1, int(query.page or 1))
+        page_size = max(1, min(50, int(query.page_size or 20)))
         if query.cnr_number:
-            return [self.get_case_by_cnr(cnr=query.cnr_number)]
+            snapshot = self.get_case_by_cnr(cnr=query.cnr_number)
+            return ProviderPagedSearchResult(
+                snapshots=[snapshot],
+                total_hits=1,
+                has_next_page=False,
+                page=1,
+                page_size=1,
+            )
         if query.require_complete_results and not search_number(
             HearingIdentity(case_number=query.case_number)
         ):
@@ -857,24 +922,38 @@ class EcourtsIndiaApiProvider:
                 "Record the provider court code or the case CNR before automatic matching.",
                 response_class="match_validation_failed",
             )
-        search_params = {
-            key: value
-            for key, value in {
-                "query": query.query,
-                # v4 exact case-number lookup is a structured filter. Sending
-                # a case number as general full text can return HTTP 200 with
-                # zero results, which is not a valid round-trip from Case Detail.
-                "caseNumbers": search_number(HearingIdentity(case_number=query.case_number))
-                if query.require_complete_results
-                else query.case_number,
-                "litigants": query.query,
-                "courtCodes": query.court_code,
-                "state": query.state,
-                "courtName": None if query.require_complete_results else query.court_name,
-                "pageSize": 20,
-            }.items()
-            if value is not None
+        raw_params: dict[str, object] = {
+            "query": query.query,
+            # v4 exact case-number lookup is a structured filter. Sending
+            # a case number as general full text can return HTTP 200 with
+            # zero results, which is not a valid round-trip from Case Detail.
+            "caseNumbers": search_number(HearingIdentity(case_number=query.case_number))
+            if query.require_complete_results
+            else query.case_number,
+            "litigants": query.query,
+            "courtCodes": query.court_code,
+            "state": query.state,
+            "courtName": None if query.require_complete_results else query.court_name,
+            "pageSize": page_size,
         }
+        if page > 1:
+            raw_params["page"] = page
+        if not query.require_complete_results:
+            optional_filters: dict[str, object] = {
+                "caseStatus": query.case_status,
+                "courtTypes": query.court_types,
+                "caseTypes": query.case_type,
+                "advocates": query.advocate_name,
+                "judges": query.judge_name,
+                "filingDateFrom": query.filing_date_from,
+                "filingDateTo": query.filing_date_to,
+                "decisionDateFrom": query.decision_date_from,
+                "decisionDateTo": query.decision_date_to,
+                "acts": query.acts,
+                "sections": query.sections,
+            }
+            raw_params.update(optional_filters)
+        search_params = {key: value for key, value in raw_params.items() if value is not None}
         try:
             response = asyncio.run(self._bounded_request("GET", "/search", params=search_params))
         except httpx.HTTPError as exc:
@@ -930,7 +1009,28 @@ class EcourtsIndiaApiProvider:
                     order_download_base_url=self._url(""),
                 )
             )
-        return snapshots
+        raw_total = data.get("totalHits") if isinstance(data, dict) else None
+        raw_has_next = data.get("hasNextPage") if isinstance(data, dict) else None
+        total_hits = (
+            int(raw_total)
+            if isinstance(raw_total, int)
+            and not isinstance(raw_total, bool)
+            and raw_total >= len(snapshots)
+            else len(snapshots)
+        )
+        has_next_page = (
+            raw_has_next if isinstance(raw_has_next, bool) else (page * page_size) < total_hits
+        )
+        return ProviderPagedSearchResult(
+            snapshots=snapshots,
+            total_hits=total_hits,
+            has_next_page=has_next_page,
+            page=page,
+            page_size=page_size,
+        )
+
+    def search_cases(self, *, query: CaseSearchQuery) -> list[ProviderCaseSnapshot]:
+        return self.search_cases_paged(query=query).snapshots
 
     def get_case_by_cnr(self, *, cnr: str) -> ProviderCaseSnapshot:
         try:
@@ -1008,8 +1108,7 @@ class EcourtsIndiaApiProvider:
                     if state == "PENDING":
                         errors[cnr] = _PROVIDER_PENDING_MESSAGE
                     elif (
-                        state == "COMPLETED"
-                        and _parse_date(row.get("requestedAt")) in today_dates
+                        state == "COMPLETED" and _parse_date(row.get("requestedAt")) in today_dates
                     ):
                         ready.append(cnr)
                     elif state in {"NOT_REQUESTED", "COMPLETED", "FAILED"}:
@@ -1280,4 +1379,3 @@ def deserialize_provider_snapshot(raw: dict[str, Any]) -> ProviderCaseSnapshot:
         metadata=dict(raw["metadata"]) if isinstance(raw.get("metadata"), dict) else {},
         matching_identity=identity,
     )
-

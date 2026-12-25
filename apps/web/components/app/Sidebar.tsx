@@ -161,6 +161,7 @@ const MORE_CLUSTERS: readonly {
       "/app/statutes",
       "/app/statutes/point-in-time",
       "/app/case-tracking",
+      "/app/litigation-search",
     ],
   },
   {
