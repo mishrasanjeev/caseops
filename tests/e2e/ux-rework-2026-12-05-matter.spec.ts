@@ -18,7 +18,7 @@ import { expectNothingOffScreenSideways } from "./support/overflow";
 
 type Tenant = { slug: string; email: string; password: string; headers: Record<string, string> };
 
-const DAILY = ["Overview", "Hearings", "Documents", "Drafts", "Tasks & deadlines", "Billing"];
+const DAILY = ["Overview", "Hearings", "Documents", "Tasks", "Billing", "Insights", "Activity"];
 /** Every page a matter had a tab for before this change, by its address. */
 const TAB_PATHS = [
   "", "/hearings", "/documents", "/drafts", "/tasks", "/billing", "/notices", "/communications", "/outside-counsel",
@@ -113,22 +113,30 @@ test("[local-only] a matter shows six tabs and More on one row at 1024 px, and t
   await page.goto(`/app/matters/${matterId}`);
 
   const nav = tabs(page);
-  await expect(nav.getByRole("link")).toHaveText(DAILY);
-  const more = nav.getByTestId("matter-tabs-more");
-  await expect(more).toHaveAttribute("aria-expanded", "false");
-  await expect(more).toHaveText("More");
-  await expect(nav.getByRole("link", { name: "Overview", exact: true })).toHaveAttribute("aria-current", "page");
-
-  // One row, nothing cut off and nothing to scroll sideways: seven controls.
   const strip = nav.getByTestId("matter-tabs-primary");
+  await expect(strip.getByRole("link")).toHaveText(DAILY);
+  await expect(nav.getByTestId("matter-tabs-more")).toHaveCount(0);
+  await expect(strip.getByRole("link", { name: "Overview", exact: true })).toHaveAttribute("aria-current", "page");
+
+  // One row, nothing cut off and nothing to scroll sideways: seven flat tabs.
   const rowTops = await strip.locator("a, button").evaluateAll((nodes) =>
     nodes.map((node) => Math.round(node.getBoundingClientRect().top)),
   );
   expect(rowTops).toHaveLength(7);
-  expect(new Set(rowTops).size, "Six tabs and More sit on one row").toBe(1);
+  expect(new Set(rowTops).size, "Seven flat tabs sit on one row").toBe(1);
   expect(await strip.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await expectNothingOffScreenSideways(nav, "The matter tabs stay inside a 1024 px window");
-  await expect(nav.getByRole("link", { name: "Billing", exact: true })).toBeInViewport();
+  await expect(strip.getByRole("link", { name: "Activity", exact: true })).toBeInViewport();
+
+  // Research and Statutes sit on Overview as primary actions.
+  await expect(page.getByTestId("matter-overview-research")).toHaveAttribute(
+    "href",
+    `/app/research?tab=answer&matter=${encodeURIComponent(matterId)}`,
+  );
+  await expect(page.getByTestId("matter-overview-statutes")).toHaveAttribute(
+    "href",
+    `/app/matters/${matterId}/statutes`,
+  );
 
   // Beside the sidebar the page column is too narrow for the team and the
   // matter's menu to sit next to the title, so they go under it and the title
@@ -139,37 +147,28 @@ test("[local-only] a matter shows six tabs and More on one row at 1024 px, and t
     navBox.width - 2,
   );
 
-  // More holds the other twelve pages, grouped by what they are for.
-  await more.click();
-  await expect(more).toHaveAttribute("aria-expanded", "true");
-  const panel = nav.getByTestId("matter-tabs-more-panel");
-  await expect(panel.getByRole("group", { name: "Correspondence" }).getByRole("link")).toHaveText([
-    "Notices", "Communications", "Outside counsel",
-  ]);
-  await expect(panel.getByRole("group", { name: "Analysis" }).getByRole("link")).toHaveText([
+  // Insights merges the five AI views under one sub-strip.
+  await strip.getByRole("link", { name: "Insights", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/matters/${matterId}/recommendations$`));
+  const sub = nav.getByTestId("matter-tabs-sub");
+  await expect(sub.getByRole("link")).toHaveText([
     "AI recommendations", "Strategy plan", "Predictive intelligence", "Intelligence review", "Knowledge graph",
   ]);
-  await expect(panel.getByRole("group", { name: "Record" }).getByRole("link")).toHaveText([
-    "Timeline", "Statutes", "Research", "Matter audit",
-  ]);
-  await expectNothingOffScreenSideways(panel, "The open More panel stays inside the window");
-  await more.click();
-  await expect(panel).toBeHidden();
+  await expectNothingOffScreenSideways(sub, "The Insights sub-strip stays inside the window");
 
-  // Opening one of its pages closes More again, so the page is not pushed
-  // down, and that page shows as a seventh tab marked as the current page.
+  // Activity merges Timeline, Notices, Communications, Outside counsel, and Matter audit.
   await (await revealMatterTab(page, "Matter audit")).click();
   await expect(page).toHaveURL(new RegExp(`/app/matters/${matterId}/audit$`));
   await expect(page.getByRole("heading", { name: "Matter audit" })).toBeVisible();
-  await expect(more).toHaveAttribute("aria-expanded", "false");
-  await expect(panel).toBeHidden();
-  await expect(nav.getByRole("link")).toHaveText([...DAILY, "Matter audit"]);
-  await expect(nav.getByTestId("matter-tabs-current")).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByTestId("matter-tabs-sub").getByRole("link")).toHaveText([
+    "Timeline", "Notices", "Communications", "Outside counsel", "Matter audit",
+  ]);
   await expect(nav.locator('a[aria-current="page"]').filter({ visible: true })).toHaveText(["Matter audit"]);
-  // Going back to a daily tab drops the seventh tab.
-  await nav.getByRole("link", { name: "Hearings", exact: true }).click();
+
+  // Going back to a standalone tab hides the sub-strip.
+  await strip.getByRole("link", { name: "Hearings", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/app/matters/${matterId}/hearings$`));
-  await expect(nav.getByRole("link")).toHaveText(DAILY);
+  await expect(nav.getByTestId("matter-tabs-sub")).toHaveCount(0);
   await expect(nav.locator('a[aria-current="page"]').filter({ visible: true })).toHaveText(["Hearings"]);
 });
 
@@ -181,26 +180,20 @@ test("[local-only] every earlier matter tab address still opens its page and mar
   await signIn(page, tenant);
 
   await page.goto(`/app/matters/${matterId}`);
-  // The nav still carries a link for every page, open or not, each once.
-  // Reading the links does not wait, so wait for the tabs to be there first.
-  await expect(tabs(page).getByRole("link")).toHaveText(DAILY);
-  const hrefs = await tabs(page).locator("a[href]").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(hrefs).toHaveLength(18);
-  expect(new Set(hrefs).size).toBe(18);
-  for (const suffix of TAB_PATHS) {
-    expect(hrefs, suffix || "overview").toContain(`/app/matters/${matterId}${suffix}`);
-  }
-  expect(hrefs).toContain(`/app/research?tab=answer&matter=${matterId}`);
+  await expect(tabs(page).getByTestId("matter-tabs-primary").getByRole("link")).toHaveText(DAILY);
+  await expect(page.getByTestId("matter-overview-research")).toHaveAttribute(
+    "href",
+    `/app/research?tab=answer&matter=${matterId}`,
+  );
 
   for (const suffix of TAB_PATHS) {
     const response = await page.goto(`/app/matters/${matterId}${suffix}`);
     expect(response?.status(), `${suffix || "overview"} responds`).toBeLessThan(400);
     await expect(page.getByRole("heading", { level: 1, name: "Matter page proof" })).toBeVisible();
-    // Exactly one tab on screen is marked as this page, and More is closed.
+    // Exactly one tab on screen is marked as this page.
     const current = tabs(page).locator('a[aria-current="page"]').filter({ visible: true });
     await expect(current, `${suffix || "overview"} marks exactly one visible tab`).toHaveCount(1);
     await expect(current).toHaveAttribute("href", `/app/matters/${matterId}${suffix}`);
-    await expect(tabs(page).getByTestId("matter-tabs-more")).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByText("Matter not found")).toHaveCount(0);
   }
 });
@@ -304,11 +297,11 @@ test("[mobile][local-only] on a phone the matter facts are one compact card and 
   expect(factsBox.height, "Compact facts card").toBeLessThanOrEqual(170);
   await expectNothingOffScreenSideways(facts, "The facts card stays inside the phone screen");
 
-  // The tabs wrap instead of scrolling: all seven controls are on screen,
+  // The seven flat tabs wrap instead of scrolling: all seven are on screen,
   // each tall enough to tap.
   const nav = tabs(page);
   const strip = nav.getByTestId("matter-tabs-primary");
-  await expect(nav.getByRole("link")).toHaveText(DAILY);
+  await expect(strip.getByRole("link")).toHaveText(DAILY);
   const heights = await strip.locator("a, button").evaluateAll((nodes) =>
     nodes.map((node) => node.getBoundingClientRect().height),
   );
@@ -317,19 +310,16 @@ test("[mobile][local-only] on a phone the matter facts are one compact card and 
   expect(await strip.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await expectNothingOffScreenSideways(nav, "No matter tab is off the phone screen");
 
-  // More opens in place; its pages fit the screen and are tall enough to tap.
+  // Activity opens its sub-strip cleanly; Notices fits the screen and is tall enough to tap.
   const notices = await revealMatterTab(page, "Notices");
   expect((await notices.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expectNothingOffScreenSideways(nav, "The open More panel stays inside the phone screen");
+  await expectNothingOffScreenSideways(nav, "The Activity sub-strip stays inside the phone screen");
   await notices.tap();
   await expect(page).toHaveURL(new RegExp(`/app/matters/${matterId}/notices$`));
   await expect(page.getByRole("heading", { name: "Notices", exact: true })).toBeVisible();
 
-  // On that page More is closed again, so the page itself starts within the
-  // first screen, and the strip still says where the person is.
-  await expect(nav.getByTestId("matter-tabs-more")).toHaveAttribute("aria-expanded", "false");
-  await expect(nav.getByTestId("matter-tabs-current")).toHaveText("Notices");
-  await expectNothingOffScreenSideways(nav, "The tabs stay inside the phone screen on a More page");
+  await expect(nav.locator('a[aria-current="page"]').filter({ visible: true })).toHaveText(["Notices"]);
+  await expectNothingOffScreenSideways(nav, "The tabs stay inside the phone screen on a sub-page");
   const navBox = (await nav.boundingBox())!;
-  expect(navBox.height, "Closed tabs take a few rows, not a screen").toBeLessThanOrEqual(260);
+  expect(navBox.height, "Compact tabs take a few rows, not a screen").toBeLessThanOrEqual(260);
 });

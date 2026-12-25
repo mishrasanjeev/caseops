@@ -2,12 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BookOpen,
   ChevronDown,
   ClipboardList,
   Loader2,
   MessageSquareText,
   Pencil,
   Save,
+  Search,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -835,6 +837,31 @@ export default function MatterOverviewPage() {
           hasEmbeddedAction={hasEmbeddedNextAction}
           onLoadSettled={() => advanceSupportSequence(data.matter.id, 1)}
         />
+      </div>
+
+      {/* R9: Research and Statutes sit on Overview as quick actions rather than extra tabs. */}
+      <div
+        className="flex flex-wrap items-center gap-2 lg:col-span-3"
+        data-testid="matter-overview-actions"
+      >
+        <Button
+          href={`/app/research?tab=answer&matter=${encodeURIComponent(data.matter.id)}`}
+          variant="outline"
+          size="sm"
+          data-testid="matter-overview-research"
+        >
+          <Search className="h-3.5 w-3.5" aria-hidden />
+          Research
+        </Button>
+        <Button
+          href={`/app/matters/${encodeURIComponent(data.matter.id)}/statutes`}
+          variant="outline"
+          size="sm"
+          data-testid="matter-overview-statutes"
+        >
+          <BookOpen className="h-3.5 w-3.5" aria-hidden />
+          Statutes
+        </Button>
       </div>
 
       {/* The working cards come first (UX rework Phase 3): what is listed

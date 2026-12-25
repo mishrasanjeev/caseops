@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
-import { NativeButton, NativeSegments } from "../../components/NativeControls";
+import { NativeButton } from "../../components/NativeControls";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import {
   ActionChip,
-  ChamberIcon,
+  FilterChipRow,
   FocusedInput,
+  HorizontalTabStrip,
   InlineBanner,
   RegisterHeader,
   SectionRule,
@@ -14,7 +15,6 @@ import {
   SurfaceCard,
   eventKindColor,
   formatEnumLabel,
-  type IconName,
 } from "../../components/BoundRegister";
 import { colors, fonts, radii, styles } from "../../components/theme";
 import { canAddNote, displayDay } from "../../domain/contracts";
@@ -27,7 +27,10 @@ import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
 import type { ResourceCacheAdapter } from "../useResource";
 
-import type { MatterSection } from "../types";
+import type {
+  CanonicalMatterSection,
+  MatterSection,
+} from "../types";
 import { HearingVcLinkPanel } from "./CourtIntelScreens";
 import { FilesScreen } from "./FilesScreen";
 import type { FilesScreenProps } from "./FilesScreen";
@@ -40,64 +43,27 @@ import {
   MatterTimelinePanel,
 } from "./MatterExtendedTabs";
 
-type ExtendedSection =
-  | "none"
-  | "billing"
-  | "comms"
-  | "notices"
-  | "timeline"
-  | "statutes"
-  | "strategy";
+function normalizeMatterSection(section: MatterSection): CanonicalMatterSection {
+  if (section === "Summary") return "Overview";
+  if (section === "Files") return "Documents";
+  if (section === "Work") return "Tasks";
+  return section;
+}
 
-const EXTENDED_MODULES: {
-  key: Exclude<ExtendedSection, "none">;
+type ActivitySubView = "feed" | "timeline" | "notices" | "comms";
+
+const MATTER_TABS: {
+  value: CanonicalMatterSection;
   label: string;
-  subtitle: string;
-  icon: IconName;
-  accent: string;
+  testID: string;
 }[] = [
-  {
-    key: "billing",
-    label: "Billing & Time",
-    subtitle: "Time entries, logged hours & matter invoices",
-    icon: "time-outline",
-    accent: colors.brand,
-  },
-  {
-    key: "notices",
-    label: "Notices",
-    subtitle: "Received & sent notices linked to this matter",
-    icon: "mail-unread-outline",
-    accent: colors.warning,
-  },
-  {
-    key: "comms",
-    label: "Communications",
-    subtitle: "Client calls, conferences, emails & counsel notes",
-    icon: "chatbox-ellipses-outline",
-    accent: colors.info,
-  },
-  {
-    key: "timeline",
-    label: "Timeline",
-    subtitle: "Chronological court orders, hearings & filings",
-    icon: "git-commit-outline",
-    accent: colors.brand,
-  },
-  {
-    key: "statutes",
-    label: "Statutes",
-    subtitle: "Linked bare act provisions & relevance notes",
-    icon: "book-outline",
-    accent: colors.info,
-  },
-  {
-    key: "strategy",
-    label: "Strategy & AI",
-    subtitle: "Litigation plan & grounded AI recommendations",
-    icon: "compass-outline",
-    accent: colors.brand,
-  },
+  { value: "Overview", label: "Overview", testID: "matter-overview" },
+  { value: "Hearings", label: "Hearings", testID: "matter-hearings" },
+  { value: "Documents", label: "Documents", testID: "matter-files" },
+  { value: "Tasks", label: "Tasks", testID: "matter-work" },
+  { value: "Billing", label: "Billing", testID: "matter-billing" },
+  { value: "Insights", label: "Insights", testID: "matter-insights" },
+  { value: "Activity", label: "Activity", testID: "matter-activity" },
 ];
 
 export function MatterScreen({
@@ -147,22 +113,21 @@ export function MatterScreen({
   backHandler?: { current: (() => boolean) | null };
   cacheAdapter?: ResourceCacheAdapter<Workspace>;
 }) {
-  const [section, setSection] = useState<string>(initialSection),
-    [extended, setExtended] = useState<ExtendedSection>("none"),
-    [moreOpen, setMoreOpen] = useState(false),
-    [limit, setLimit] = useState(50);
-  const backState = useRef({ moreOpen, extended });
-  backState.current = { moreOpen, extended };
+  const [section, setSection] = useState<CanonicalMatterSection>(
+    normalizeMatterSection(initialSection),
+  );
+  const [statutesOpen, setStatutesOpen] = useState(false);
+  const [activitySub, setActivitySub] = useState<ActivitySubView>("feed");
+  const [limit, setLimit] = useState(50);
+
+  const backState = useRef({ statutesOpen, section });
+  backState.current = { statutesOpen, section };
   useEffect(() => {
     if (!backHandler) return undefined;
     const handleBack = () => {
       const current = backState.current;
-      if (current.moreOpen) {
-        setMoreOpen(false);
-        return true;
-      }
-      if (current.extended !== "none") {
-        setExtended("none");
+      if (current.statutesOpen) {
+        setStatutesOpen(false);
         return true;
       }
       return false;
@@ -172,6 +137,7 @@ export function MatterScreen({
       if (backHandler.current === handleBack) backHandler.current = null;
     };
   }, [backHandler]);
+
   const data = useResource(
     `workspace:${matterId}`,
     (signal) => repository.workspace(matterId, signal),
@@ -179,20 +145,19 @@ export function MatterScreen({
     cacheAdapter,
   );
 
-  const activeExtendedMeta =
-    extended === "none"
-      ? null
-      : (EXTENDED_MODULES.find((m) => m.key === extended) ?? null);
-
-  const selectExtended = (next: ExtendedSection) => {
+  const selectSection = (next: CanonicalMatterSection) => {
     const apply = () => {
-      setExtended(next);
-      setMoreOpen(false);
-      if (next !== "none") files.onClearSelectedFile();
+      setStatutesOpen(false);
+      setSection(next);
+      setLimit(50);
+      onSectionChange(next);
+      if (next !== "Documents") files.onClearSelectedFile();
     };
-    if (section === "Files" && files.guard.current)
+    if (section === "Documents" && files.guard.current) {
       files.guard.current(apply);
-    else apply();
+    } else {
+      apply();
+    }
   };
 
   return (
@@ -203,9 +168,11 @@ export function MatterScreen({
         <RefreshControl
           refreshing={data.resource.state === "loading"}
           onRefresh={() => {
-            if (section === "Files" && files.guard.current)
+            if (section === "Documents" && files.guard.current) {
               files.guard.current(data.reload);
-            else data.reload();
+            } else {
+              data.reload();
+            }
           }}
           tintColor={colors.brand}
         />
@@ -252,127 +219,28 @@ export function MatterScreen({
               <StatusMarker status={workspace.matter.status} />
             </View>
 
-            {extended === "none" ? (
-              <View style={{ gap: 10 }}>
-                <NativeSegments
-                  label="Matter view"
-                  value={section}
-                  options={["Summary", "Activity", "Files", "Work"].map(
-                    (value) => ({
-                      value,
-                      label: value,
-                      testID: `matter-${value.toLowerCase()}`,
-                    }),
-                  )}
-                  onChange={(value) => {
-                    const change = () => {
-                      setExtended("none");
-                      setSection(value);
-                      setLimit(50);
-                      onSectionChange(value as MatterSection);
-                      if (value !== "Files") files.onClearSelectedFile();
-                    };
-                    if (section === "Files" && files.guard.current)
-                      files.guard.current(change);
-                    else change();
-                  }}
-                />
-                {parity ? (
-                  <ActionChip
-                    testID="matter-more-modules"
-                    label="More modules (Billing, Notices, Timeline, Statutes, AI)"
-                    icon="grid-outline"
-                    variant="outline"
-                    fullWidth
-                    onPress={() => setMoreOpen(true)}
-                  />
-                ) : null}
-              </View>
-            ) : (
-              <SurfaceCard padding={12}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <ActionChip
-                    testID="matter-extended-back"
-                    label="Back to matter overview"
-                    icon="arrow-back-outline"
-                    variant="outline"
-                    onPress={() => selectExtended("none")}
-                  />
-                  <ActionChip
-                    label="Modules"
-                    icon="chevron-down"
-                    variant="secondary"
-                    onPress={() => setMoreOpen(true)}
-                  />
-                </View>
-                {activeExtendedMeta ? (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <ChamberIcon
-                      name={activeExtendedMeta.icon}
-                      size={16}
-                      color={activeExtendedMeta.accent}
-                    />
-                    <Text
-                      style={{
-                        color: colors.ink,
-                        fontFamily: fonts.sansSemiBold,
-                        fontSize: 15,
-                        flex: 1,
-                      }}
-                      numberOfLines={1}
-                    >
-                      {activeExtendedMeta.label}
-                    </Text>
-                  </View>
-                ) : null}
-              </SurfaceCard>
-            )}
+            <HorizontalTabStrip
+              value={section}
+              onChange={selectSection}
+              tabs={MATTER_TABS}
+            />
 
-            {extended !== "none" && parity ? (
-              extended === "billing" ? (
-                <MatterBillingPanel
-                  matterId={matterId}
-                  parity={parity}
-                  dec22={dec22}
-                  canWrite={canWrite}
+            {statutesOpen && parity ? (
+              <View style={{ gap: 12 }}>
+                <ActionChip
+                  testID="matter-statutes-back"
+                  label="Back to overview"
+                  icon="arrow-back-outline"
+                  variant="outline"
+                  onPress={() => setStatutesOpen(false)}
                 />
-              ) : extended === "comms" ? (
-                <MatterCommsPanel
-                  matterId={matterId}
-                  parity={parity}
-                  canWrite={canWrite}
-                />
-              ) : extended === "notices" ? (
-                <MatterNoticesInline
-                  matterId={matterId}
-                  parity={parity}
-                  capabilities={capabilities}
-                  onOpenMatter={(m) => openMatter?.(m)}
-                />
-              ) : extended === "timeline" ? (
-                <MatterTimelinePanel matterId={matterId} parity={parity} />
-              ) : extended === "statutes" ? (
                 <MatterStatutesPanel
                   matterId={matterId}
                   parity={parity}
                   canWrite={canWrite}
                 />
-              ) : (
-                <MatterStrategyAiPanel
-                  matterId={matterId}
-                  parity={parity}
-                  canWrite={canWrite}
-                />
-              )
-            ) : section === "Summary" ? (
+              </View>
+            ) : section === "Overview" ? (
               <>
                 <SurfaceCard accentColor={colors.brand}>
                   <Fact label="Client" value={workspace.matter.client_name} />
@@ -513,130 +381,43 @@ export function MatterScreen({
                 ) : null}
 
                 <View style={styles.row}>
-                  <View style={{ flex: 1 }}>
-                    <NativeButton
-                      testID="matter-counsel"
-                      label="Counsel & spend"
-                      onPress={openCounsel}
-                      secondary
+                  {parity ? (
+                    <ActionChip
+                      testID="matter-overview-statutes"
+                      label="Statutes"
+                      icon="book-outline"
+                      variant="outline"
+                      onPress={() => setStatutesOpen(true)}
                     />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <NativeButton
-                      testID="matter-recommendations"
-                      label="Saved recommendations"
-                      onPress={openRecommendations}
-                      secondary
-                    />
-                  </View>
+                  ) : null}
+                  <ActionChip
+                    testID="matter-counsel"
+                    label="Counsel & spend"
+                    icon="people-outline"
+                    variant="outline"
+                    onPress={openCounsel}
+                  />
+                  <ActionChip
+                    testID="matter-recommendations"
+                    label="Saved recommendations"
+                    icon="sparkles-outline"
+                    variant="outline"
+                    onPress={openRecommendations}
+                  />
                 </View>
               </>
-            ) : section === "Activity" ? (
-              <>
-                <SectionRule
-                  title="Notes"
-                  count={workspace.notes.length}
-                  icon="document-text-outline"
-                />
-                {workspace.notes.length ? (
-                  workspace.notes.slice(0, limit).map((note) => (
-                    <SurfaceCard
-                      key={note.id}
-                      testID={`note-${note.id}`}
-                      accentColor={colors.brand}
-                    >
-                      <Text
-                        testID={`note-body-${note.id}`}
-                        selectable
-                        style={styles.body}
-                      >
-                        {note.body}
-                      </Text>
-                      <Text style={styles.label}>
-                        {note.author_name || "Author not supplied"} ·{" "}
-                        {note.created_at}
-                      </Text>
-                      <View style={styles.row}>
-                        {reportNote ? (
-                          <View style={{ flex: 1 }}>
-                            <NativeButton
-                              testID={`note-report-${note.id}`}
-                              label="Report note"
-                              secondary
-                              onPress={() => reportNote(note.id)}
-                            />
-                          </View>
-                        ) : null}
-                        {reportAuthor &&
-                        note.author_membership_id &&
-                        note.author_membership_id !== currentMembershipId ? (
-                          <View style={{ flex: 1 }}>
-                            <NativeButton
-                              testID={`note-report-author-${note.id}`}
-                              label="Report note author"
-                              secondary
-                              onPress={() => {
-                                const author = note.author_membership_id;
-                                if (author) reportAuthor(note.id, author);
-                              }}
-                            />
-                          </View>
-                        ) : null}
-                      </View>
-                    </SurfaceCard>
-                  ))
-                ) : (
-                  <Empty
-                    icon="document-text-outline"
-                    title="No notes recorded"
-                    message="Notes saved against this matter appear here."
-                  />
-                )}
-                {workspace.notes.length > limit ? (
-                  <NativeButton
-                    label="Show more notes"
-                    onPress={() => setLimit((value) => value + 50)}
-                    secondary
-                  />
-                ) : null}
-                <SectionRule
-                  title="Activity"
-                  count={workspace.activity.length}
-                  icon="time-outline"
-                />
-                {workspace.activity.length ? (
-                  workspace.activity
-                    .slice(0, limit)
-                    .map((item) => (
-                      <RecordRow
-                        key={item.id}
-                        title={item.title}
-                        subtitle={item.detail}
-                        meta={`${item.actor_name || "Actor not supplied"} · ${item.created_at}`}
-                      />
-                    ))
-                ) : (
-                  <Text style={styles.muted}>No activity returned.</Text>
-                )}
-                {workspace.activity.length > limit ? (
-                  <NativeButton
-                    label="Show more activity"
-                    onPress={() => setLimit((value) => value + 50)}
-                    secondary
-                  />
-                ) : null}
-              </>
-            ) : section === "Files" ? (
-              <FilesScreen {...files} />
-            ) : (
-              <>
-                <MatterQuickWork
-                  repository={repository}
-                  matterId={matterId}
-                  canWrite={canWrite}
-                  openQuickWork={openQuickWork}
-                  openHearingPack={openHearingPack}
-                />
+            ) : section === "Hearings" ? (
+              <MatterQuickWork
+                repository={repository}
+                matterId={matterId}
+                canWrite={canWrite}
+                openQuickWork={openQuickWork}
+                openHearingPack={openHearingPack}
+                focus="hearings"
+              />
+            ) : section === "Documents" ? (
+              <View style={{ gap: 16 }}>
+                <FilesScreen {...files} />
                 <MatterDrafts
                   repository={repository}
                   parity={parity}
@@ -644,9 +425,177 @@ export function MatterScreen({
                   matterId={matterId}
                   openDraft={openDraft}
                 />
+              </View>
+            ) : section === "Tasks" ? (
+              <MatterQuickWork
+                repository={repository}
+                matterId={matterId}
+                canWrite={canWrite}
+                openQuickWork={openQuickWork}
+                openHearingPack={openHearingPack}
+                focus="tasks"
+              />
+            ) : section === "Billing" ? (
+              parity ? (
+                <MatterBillingPanel
+                  matterId={matterId}
+                  parity={parity}
+                  dec22={dec22}
+                  canWrite={canWrite}
+                />
+              ) : (
+                <Empty
+                  icon="time-outline"
+                  title="Billing unavailable"
+                  message="Billing details require full workspace parity."
+                />
+              )
+            ) : section === "Insights" ? (
+              <View style={{ gap: 12 }}>
+                {parity ? (
+                  <MatterStrategyAiPanel
+                    matterId={matterId}
+                    parity={parity}
+                    canWrite={canWrite}
+                  />
+                ) : null}
+                <NativeButton
+                  testID="matter-insights-recommendations"
+                  label="Saved recommendations"
+                  onPress={openRecommendations}
+                  secondary
+                />
+              </View>
+            ) : (
+              <>
+                {parity ? (
+                  <FilterChipRow<ActivitySubView>
+                    value={activitySub}
+                    onChange={setActivitySub}
+                    options={[
+                      { value: "feed", label: "Notes & activity", testID: "matter-activity-feed" },
+                      { value: "timeline", label: "Timeline", testID: "matter-activity-timeline" },
+                      { value: "notices", label: "Notices", testID: "matter-activity-notices" },
+                      { value: "comms", label: "Communications", testID: "matter-activity-comms" },
+                    ]}
+                  />
+                ) : null}
+                {parity && activitySub === "timeline" ? (
+                  <MatterTimelinePanel matterId={matterId} parity={parity} />
+                ) : parity && activitySub === "notices" ? (
+                  <MatterNoticesInline
+                    matterId={matterId}
+                    parity={parity}
+                    capabilities={capabilities}
+                    onOpenMatter={(m) => openMatter?.(m)}
+                  />
+                ) : parity && activitySub === "comms" ? (
+                  <MatterCommsPanel
+                    matterId={matterId}
+                    parity={parity}
+                    canWrite={canWrite}
+                  />
+                ) : (
+                  <>
+                    <SectionRule
+                      title="Notes"
+                      count={workspace.notes.length}
+                      icon="document-text-outline"
+                    />
+                    {workspace.notes.length ? (
+                      workspace.notes.slice(0, limit).map((note) => (
+                        <SurfaceCard
+                          key={note.id}
+                          testID={`note-${note.id}`}
+                          accentColor={colors.brand}
+                        >
+                          <Text
+                            testID={`note-body-${note.id}`}
+                            selectable
+                            style={styles.body}
+                          >
+                            {note.body}
+                          </Text>
+                          <Text style={styles.label}>
+                            {note.author_name || "Author not supplied"} ·{" "}
+                            {note.created_at}
+                          </Text>
+                          <View style={styles.row}>
+                            {reportNote ? (
+                              <View style={{ flex: 1 }}>
+                                <NativeButton
+                                  testID={`note-report-${note.id}`}
+                                  label="Report note"
+                                  secondary
+                                  onPress={() => reportNote(note.id)}
+                                />
+                              </View>
+                            ) : null}
+                            {reportAuthor &&
+                            note.author_membership_id &&
+                            note.author_membership_id !== currentMembershipId ? (
+                              <View style={{ flex: 1 }}>
+                                <NativeButton
+                                  testID={`note-report-author-${note.id}`}
+                                  label="Report note author"
+                                  secondary
+                                  onPress={() => {
+                                    const author = note.author_membership_id;
+                                    if (author) reportAuthor(note.id, author);
+                                  }}
+                                />
+                              </View>
+                            ) : null}
+                          </View>
+                        </SurfaceCard>
+                      ))
+                    ) : (
+                      <Empty
+                        icon="document-text-outline"
+                        title="No notes recorded"
+                        message="Notes saved against this matter appear here."
+                      />
+                    )}
+                    {workspace.notes.length > limit ? (
+                      <NativeButton
+                        label="Show more notes"
+                        onPress={() => setLimit((value) => value + 50)}
+                        secondary
+                      />
+                    ) : null}
+                    <SectionRule
+                      title="Activity"
+                      count={workspace.activity.length}
+                      icon="time-outline"
+                    />
+                    {workspace.activity.length ? (
+                      workspace.activity
+                        .slice(0, limit)
+                        .map((item) => (
+                          <RecordRow
+                            key={item.id}
+                            title={item.title}
+                            subtitle={item.detail}
+                            meta={`${item.actor_name || "Actor not supplied"} · ${item.created_at}`}
+                          />
+                        ))
+                    ) : (
+                      <Text style={styles.muted}>No activity returned.</Text>
+                    )}
+                    {workspace.activity.length > limit ? (
+                      <NativeButton
+                        label="Show more activity"
+                        onPress={() => setLimit((value) => value + 50)}
+                        secondary
+                      />
+                    ) : null}
+                  </>
+                )}
               </>
             )}
-            {extended === "none" && ["Summary", "Activity"].includes(section) ? (
+            {!statutesOpen &&
+            (section === "Overview" ||
+              (section === "Activity" && activitySub === "feed")) ? (
               canWrite && canAddNote(workspace.matter) ? (
                 <NativeButton
                   label="Add note"
@@ -665,101 +614,14 @@ export function MatterScreen({
               label="Reload matter"
               testID="matter-reload"
               onPress={() => {
-                if (section === "Files" && files.guard.current)
+                if (section === "Documents" && files.guard.current) {
                   files.guard.current(data.reload);
-                else data.reload();
+                } else {
+                  data.reload();
+                }
               }}
               secondary
             />
-
-            {parity ? (
-              <SheetModal
-                visible={moreOpen}
-                title="Matter modules"
-                subtitle="Jump to any module in this matter cockpit."
-                onClose={() => setMoreOpen(false)}
-              >
-                {EXTENDED_MODULES.map((mod) => (
-                  <SurfaceCard
-                    key={mod.key}
-                    testID={`matter-module-${mod.key}`}
-                    accentColor={extended === mod.key ? colors.brand : mod.accent}
-                    padding={13}
-                    onPress={() => selectExtended(mod.key)}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                      <View
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: radii.md,
-                          backgroundColor: colors.surfaceMuted,
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <ChamberIcon name={mod.icon} size={18} color={mod.accent} />
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <Text
-                          style={{
-                            color: colors.ink,
-                            fontFamily: fonts.sansSemiBold,
-                            fontSize: 15,
-                          }}
-                        >
-                          {mod.label}
-                        </Text>
-                        <Text style={styles.label}>{mod.subtitle}</Text>
-                      </View>
-                      {extended === mod.key ? (
-                        <StatusMarker status="active" label="Open" />
-                      ) : (
-                        <ChamberIcon name="chevron-forward" size={17} color={colors.muted} />
-                      )}
-                    </View>
-                  </SurfaceCard>
-                ))}
-                <SurfaceCard
-                  accentColor={colors.inkSecondary}
-                  padding={13}
-                  onPress={() => {
-                    setMoreOpen(false);
-                    openCounsel();
-                  }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                    <View
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: radii.md,
-                        backgroundColor: colors.surfaceMuted,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <ChamberIcon name="person-add-outline" size={18} color={colors.brand} />
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                      <Text
-                        style={{
-                          color: colors.ink,
-                          fontFamily: fonts.sansSemiBold,
-                          fontSize: 15,
-                        }}
-                      >
-                        Outside Counsel & Spend
-                      </Text>
-                      <Text style={styles.label}>
-                        Assigned external advocates & fee records
-                      </Text>
-                    </View>
-                    <ChamberIcon name="chevron-forward" size={17} color={colors.muted} />
-                  </View>
-                </SurfaceCard>
-              </SheetModal>
-            ) : null}
           </>
         )}
       </ResourceView>
@@ -773,121 +635,134 @@ function MatterQuickWork({
   canWrite,
   openQuickWork,
   openHearingPack,
+  focus = "all",
 }: {
   repository: Repository;
   matterId: string;
   canWrite: boolean;
   openQuickWork: (matter: Matter, target: QuickTarget) => void;
   openHearingPack: (hearingId: string) => void;
+  focus?: "all" | "tasks" | "hearings";
 }) {
   const [limit, setLimit] = useState(50);
   const current = useResource(`quick-work:${matterId}`, (signal) =>
     repository.quickWork.load(matterId, signal),
   );
+  const showTasks = focus !== "hearings";
+  const showHearings = focus !== "tasks";
   return (
     <ResourceView resource={current.resource} reload={current.reload}>
       {(snapshot) => {
         const mayWrite = canWrite && canAddNote(snapshot.matter);
         return (
           <View style={{ gap: 12 }}>
-            <SectionRule
-              title="Matter tasks"
-              count={snapshot.tasks.length}
-              icon="checkbox-outline"
-            />
-            {snapshot.tasks.length ? (
-              snapshot.tasks.slice(0, limit).map((record) => (
-                <RecordRow
-                  key={record.id}
-                  testID={`task-${record.id}`}
-                  title={record.fields.title || "Untitled task"}
-                  subtitle={record.owner_name || "Unassigned"}
-                  accentColor={eventKindColor("task")}
-                  badge={<StatusMarker status={record.fields.status} />}
-                  meta={`${record.fields.due_on ? displayDay(record.fields.due_on) : "No due date"}${mayWrite && quickEditable(record) ? "" : " · Read-only"}`}
-                  onPress={
-                    mayWrite && quickEditable(record)
-                      ? () =>
-                          openQuickWork(snapshot.matter, {
-                            kind: "task",
-                            id: record.id,
-                          })
-                      : undefined
-                  }
+            {showTasks ? (
+              <>
+                <SectionRule
+                  title="Matter tasks"
+                  count={snapshot.tasks.length}
+                  icon="checkbox-outline"
                 />
-              ))
-            ) : (
-              <Empty
-                icon="checkbox-outline"
-                title="No tasks returned"
-                message="No tasks were returned for this Matter."
-              />
-            )}
-            {mayWrite ? (
-              <NativeButton
-                testID="quick-task-add"
-                label="Add task"
-                onPress={() => openQuickWork(snapshot.matter, { kind: "task" })}
-              />
-            ) : null}
-            <SectionRule
-              title="Hearings"
-              count={snapshot.hearings.length}
-              icon="hammer-outline"
-            />
-            {snapshot.hearings.length ? (
-              snapshot.hearings.slice(0, limit).map((record) => (
-                <View key={record.id} style={{ gap: 8 }}>
-                  <RecordRow
-                    key={record.id}
-                    testID={`hearing-${record.id}`}
-                    title={
-                      record.fields.purpose || "Hearing purpose not recorded"
-                    }
-                    subtitle={record.fields.forum_name || "Forum not recorded"}
-                    accentColor={eventKindColor("hearing")}
-                    badge={<StatusMarker status={record.fields.status} />}
-                    meta={`${displayDay(record.fields.hearing_on)}${mayWrite && quickEditable(record) ? "" : " · Read-only"}`}
-                    onPress={
-                      mayWrite && quickEditable(record)
-                        ? () =>
-                            openQuickWork(snapshot.matter, {
-                              kind: "hearing",
-                              id: record.id,
-                            })
-                        : undefined
-                    }
+                {snapshot.tasks.length ? (
+                  snapshot.tasks.slice(0, limit).map((record) => (
+                    <RecordRow
+                      key={record.id}
+                      testID={`task-${record.id}`}
+                      title={record.fields.title || "Untitled task"}
+                      subtitle={record.owner_name || "Unassigned"}
+                      accentColor={eventKindColor("task")}
+                      badge={<StatusMarker status={record.fields.status} />}
+                      meta={`${record.fields.due_on ? displayDay(record.fields.due_on) : "No due date"}${mayWrite && quickEditable(record) ? "" : " · Read-only"}`}
+                      onPress={
+                        mayWrite && quickEditable(record)
+                          ? () =>
+                              openQuickWork(snapshot.matter, {
+                                kind: "task",
+                                id: record.id,
+                              })
+                          : undefined
+                      }
+                    />
+                  ))
+                ) : (
+                  <Empty
+                    icon="checkbox-outline"
+                    title="No tasks returned"
+                    message="No tasks were returned for this Matter."
                   />
+                )}
+                {mayWrite ? (
                   <NativeButton
-                    testID={`hearing-pack-open-${record.id}`}
-                    label={`Existing pack: ${displayDay(record.fields.hearing_on)}`}
-                    secondary
-                    onPress={() => openHearingPack(record.id)}
+                    testID="quick-task-add"
+                    label="Add task"
+                    onPress={() => openQuickWork(snapshot.matter, { kind: "task" })}
                   />
-                </View>
-              ))
-            ) : (
-              <Empty
-                icon="hammer-outline"
-                title="No hearings returned"
-                message="No hearings were returned for this Matter."
-              />
-            )}
-            {mayWrite ? (
-              <NativeButton
-                testID="quick-hearing-add"
-                label="Add hearing"
-                onPress={() =>
-                  openQuickWork(snapshot.matter, { kind: "hearing" })
-                }
-              />
-            ) : (
+                ) : null}
+              </>
+            ) : null}
+            {showHearings ? (
+              <>
+                <SectionRule
+                  title="Hearings"
+                  count={snapshot.hearings.length}
+                  icon="hammer-outline"
+                />
+                {snapshot.hearings.length ? (
+                  snapshot.hearings.slice(0, limit).map((record) => (
+                    <View key={record.id} style={{ gap: 8 }}>
+                      <RecordRow
+                        key={record.id}
+                        testID={`hearing-${record.id}`}
+                        title={
+                          record.fields.purpose || "Hearing purpose not recorded"
+                        }
+                        subtitle={record.fields.forum_name || "Forum not recorded"}
+                        accentColor={eventKindColor("hearing")}
+                        badge={<StatusMarker status={record.fields.status} />}
+                        meta={`${displayDay(record.fields.hearing_on)}${mayWrite && quickEditable(record) ? "" : " · Read-only"}`}
+                        onPress={
+                          mayWrite && quickEditable(record)
+                            ? () =>
+                                openQuickWork(snapshot.matter, {
+                                  kind: "hearing",
+                                  id: record.id,
+                                })
+                            : undefined
+                        }
+                      />
+                      <NativeButton
+                        testID={`hearing-pack-open-${record.id}`}
+                        label={`Existing pack: ${displayDay(record.fields.hearing_on)}`}
+                        secondary
+                        onPress={() => openHearingPack(record.id)}
+                      />
+                    </View>
+                  ))
+                ) : (
+                  <Empty
+                    icon="hammer-outline"
+                    title="No hearings returned"
+                    message="No hearings were returned for this Matter."
+                  />
+                )}
+                {mayWrite ? (
+                  <NativeButton
+                    testID="quick-hearing-add"
+                    label="Add hearing"
+                    onPress={() =>
+                      openQuickWork(snapshot.matter, { kind: "hearing" })
+                    }
+                  />
+                ) : null}
+              </>
+            ) : null}
+            {!mayWrite ? (
               <Text style={styles.muted}>
                 Work is read-only for this account or Matter lifecycle.
               </Text>
-            )}
-            {snapshot.tasks.length > limit ||
-            snapshot.hearings.length > limit ? (
+            ) : null}
+            {(showTasks && snapshot.tasks.length > limit) ||
+            (showHearings && snapshot.hearings.length > limit) ? (
               <NativeButton
                 label="Show more work records"
                 testID="quick-work-more"

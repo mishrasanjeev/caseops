@@ -160,9 +160,9 @@ test.describe("App spine", () => {
     await page.waitForURL(/\/billing$/);
     await expect(page.getByText("Total billed")).toBeVisible();
 
-    // The six daily tabs are in view; the rest sit under More.
-    await expect(cockpitTabs.getByRole("link")).toHaveText([
-      "Overview", "Hearings", "Documents", "Drafts", "Tasks & deadlines", "Billing",
+    // R9: seven flat primary tabs on every matter.
+    await expect(cockpitTabs.getByTestId("matter-tabs-primary").getByRole("link")).toHaveText([
+      "Overview", "Hearings", "Documents", "Tasks", "Billing", "Insights", "Activity",
     ]);
     await (await revealMatterTab(page, "AI recommendations")).click();
     await page.waitForURL(/\/matters\/[0-9a-f-]+\/recommendations$/);

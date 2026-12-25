@@ -1,150 +1,188 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useId, useState } from "react";
 
 import { cn } from "@/lib/cn";
 
 type Tab = { href: string; label: string };
 
-// A matter used to show seventeen tabs in one strip that scrolled sideways.
-// The six a lawyer opens every day now stay in view and the rest sit one
-// click away under More, grouped by what they are for (UX rework rule R1: at
-// most seven tabs on a record). Every page keeps its address, and every link
-// stays in this nav's markup whether or not More is open, so nothing that
-// reads the matter's pages from here loses one.
-//
-// More stays closed until it is opened, also on its own pages: an open panel
-// on every one of those pages pushed the page a screen down on a phone. The
-// page being read then shows as a seventh tab, so the strip always carries a
-// link marked as the current page.
+type MatterTabGroup = {
+  key: "overview" | "hearings" | "documents" | "tasks" | "billing" | "insights" | "activity";
+  label: string;
+  href: string;
+  subTabs?: { ariaLabel: string; tabs: Tab[] };
+  /** Extra routes that belong to this primary tab (e.g. Statutes launched from Overview). */
+  extraSubTabs?: { ariaLabel: string; tabs: Tab[] };
+};
+
+// R9 (25 Dec 2026): Every matter has seven flat primary tabs — Overview,
+// Hearings, Documents, Tasks, Billing, Insights, and Activity — with no More
+// dropdown. Grouped sections (Documents/Drafts, Insights, Activity) show a
+// quiet secondary strip directly beneath the primary tabs so every earlier
+// matter URL keeps working natively without redirects. Research and Statutes
+// live as Overview actions.
 export function MatterCockpitNav({ matterId }: { matterId: string }) {
   const pathname = usePathname();
   const base = `/app/matters/${matterId}`;
-  const tabs: Tab[] = [
-    { href: base, label: "Overview" },
-    { href: `${base}/hearings`, label: "Hearings" },
-    { href: `${base}/documents`, label: "Documents" },
-    { href: `${base}/drafts`, label: "Drafts" },
-    { href: `${base}/tasks`, label: "Tasks & deadlines" },
-    { href: `${base}/billing`, label: "Billing" },
-  ];
-  const moreGroups: { label: string; tabs: Tab[] }[] = [
+
+  const groups: MatterTabGroup[] = [
     {
-      label: "Correspondence",
-      tabs: [
-        { href: `${base}/notices`, label: "Notices" },
-        // Phase B / J12 / M11 — communications log.
-        { href: `${base}/communications`, label: "Communications" },
-        { href: `${base}/outside-counsel`, label: "Outside counsel" },
-      ],
+      key: "overview",
+      label: "Overview",
+      href: base,
+      extraSubTabs: {
+        ariaLabel: "Overview sections",
+        tabs: [{ href: `${base}/statutes`, label: "Statutes" }],
+      },
     },
     {
-      label: "Analysis",
-      tabs: [
-        { href: `${base}/recommendations`, label: "AI recommendations" },
-        // MOD-LSE-5 (2026-05-03) — Litigation strategy + escalation planner.
-        { href: `${base}/strategy`, label: "Strategy plan" },
-        { href: `${base}/predictive-intelligence`, label: "Predictive intelligence" },
-        { href: `${base}/litigation-intelligence`, label: "Intelligence review" },
-        { href: `${base}/knowledge-graph`, label: "Knowledge graph" },
-      ],
+      key: "hearings",
+      label: "Hearings",
+      href: `${base}/hearings`,
     },
     {
-      label: "Record",
-      tabs: [
-        { href: `${base}/timeline`, label: "Timeline" },
-        // MOD-TS-017 Slice S4 (2026-04-25) — matter statute references.
-        { href: `${base}/statutes`, label: "Statutes" },
-        // J05/M04: research launched from a matter uses only its recorded facts.
-        { href: `/app/research?tab=answer&matter=${encodeURIComponent(matterId)}`, label: "Research" },
-        { href: `${base}/audit`, label: "Matter audit" },
-      ],
+      key: "documents",
+      label: "Documents",
+      href: `${base}/documents`,
+      subTabs: {
+        ariaLabel: "Documents sections",
+        tabs: [
+          { href: `${base}/documents`, label: "Files" },
+          { href: `${base}/drafts`, label: "Drafts" },
+        ],
+      },
+    },
+    {
+      key: "tasks",
+      label: "Tasks",
+      href: `${base}/tasks`,
+    },
+    {
+      key: "billing",
+      label: "Billing",
+      href: `${base}/billing`,
+    },
+    {
+      key: "insights",
+      label: "Insights",
+      href: `${base}/recommendations`,
+      subTabs: {
+        ariaLabel: "Insights sections",
+        tabs: [
+          { href: `${base}/recommendations`, label: "AI recommendations" },
+          // MOD-LSE-5 (2026-05-03) — Litigation strategy + escalation planner.
+          { href: `${base}/strategy`, label: "Strategy plan" },
+          { href: `${base}/predictive-intelligence`, label: "Predictive intelligence" },
+          { href: `${base}/litigation-intelligence`, label: "Intelligence review" },
+          { href: `${base}/knowledge-graph`, label: "Knowledge graph" },
+        ],
+      },
+    },
+    {
+      key: "activity",
+      label: "Activity",
+      href: `${base}/timeline`,
+      subTabs: {
+        ariaLabel: "Activity sections",
+        tabs: [
+          { href: `${base}/timeline`, label: "Timeline" },
+          { href: `${base}/notices`, label: "Notices" },
+          // Phase B / J12 / M11 — communications log.
+          { href: `${base}/communications`, label: "Communications" },
+          { href: `${base}/outside-counsel`, label: "Outside counsel" },
+          { href: `${base}/audit`, label: "Matter audit" },
+        ],
+      },
     },
   ];
 
-  const currentMoreTab = moreGroups
-    .flatMap((group) => group.tabs)
-    .find((tab) => isTabActive(pathname, tab.href, base));
-  // What the person chose holds for the page they chose it on; moving to
-  // another page closes More again.
-  const [chosen, setChosen] = useState<{ path: string | null; open: boolean }>();
-  const moreOpen = chosen?.path === pathname ? chosen.open : false;
-  const panelId = `matter-more${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const activeGroup =
+    groups.find((group) => isGroupActive(pathname, group, base)) ?? groups[0];
 
-  const link = (tab: Tab, className: string, testId?: string) => {
-    const active = isTabActive(pathname, tab.href, base);
-    return (
-      <Link
-        key={tab.href}
-        href={tab.href}
-        aria-current={active ? "page" : undefined}
-        data-testid={testId}
-        className={cn(
-          // An underline marks the current page; the tabs sit on the rule
-          // under the strip, as section tabs do in a printed register.
-          "-mb-px inline-flex min-h-11 items-center border-b-2 px-0.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-9",
-          className,
-          active
-            ? "border-[var(--color-ink)] text-[var(--color-ink)]"
-            : "border-transparent text-[var(--color-mute)] hover:text-[var(--color-ink)]",
-        )}
-      >
-        {tab.label}
-      </Link>
-    );
-  };
+  const activeSubStrip =
+    activeGroup.subTabs ??
+    (activeGroup.extraSubTabs &&
+    isTabActive(pathname, `${base}/statutes`, base)
+      ? activeGroup.extraSubTabs
+      : null);
 
   return (
     <nav aria-label="Matter cockpit tabs" className="flex flex-col">
       <div
         data-testid="matter-tabs-primary"
-        // Wraps instead of scrolling sideways, so no tab is ever off screen:
-        // one row from a laptop up, two or three on a tablet or phone.
         className="flex flex-wrap items-end gap-x-5 border-b border-[var(--color-line)]"
       >
-        {tabs.map((tab) => link(tab, "whitespace-nowrap"))}
-        {currentMoreTab ? link(currentMoreTab, "whitespace-nowrap", "matter-tabs-current") : null}
-        <button
-          type="button"
-          aria-label="More matter pages"
-          aria-expanded={moreOpen}
-          aria-controls={panelId}
-          onClick={() => setChosen({ path: pathname, open: !moreOpen })}
-          data-testid="matter-tabs-more"
-          className="-mb-px inline-flex min-h-11 items-center gap-1 whitespace-nowrap border-b-2 border-transparent px-0.5 text-sm font-semibold text-[var(--color-mute)] transition-colors hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-9"
-        >
-          More
-          <ChevronDown
-            aria-hidden
-            className={cn("h-3.5 w-3.5 transition-transform", moreOpen ? "rotate-180" : "")}
-          />
-        </button>
-      </div>
-      <div
-        id={panelId}
-        hidden={!moreOpen}
-        data-testid="matter-tabs-more-panel"
-        // Two columns until a laptop: beside the sidebar a tablet leaves too
-        // little width for three columns of these names.
-        className="grid gap-x-6 gap-y-3 border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 pb-3 pt-2 sm:grid-cols-2 lg:grid-cols-3"
-      >
-        {moreGroups.map((group) => (
-          <div key={group.label} role="group" aria-label={group.label} className="flex min-w-0 flex-col gap-1">
-            <div
-              aria-hidden
-              className="px-0.5 text-xs font-semibold text-[var(--color-mute)]"
+        {groups.map((group) => {
+          const isCurrentGroup = group.key === activeGroup.key;
+          const markAsLeafPage = isCurrentGroup && !activeSubStrip;
+          return (
+            <Link
+              key={group.key}
+              href={group.href}
+              aria-current={markAsLeafPage ? "page" : undefined}
+              data-active={isCurrentGroup ? "true" : undefined}
+              data-testid={`matter-tab-${group.key}`}
+              className={cn(
+                "-mb-px inline-flex min-h-11 items-center whitespace-nowrap border-b-2 px-0.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-9",
+                isCurrentGroup
+                  ? "border-[var(--color-ink)] text-[var(--color-ink)]"
+                  : "border-transparent text-[var(--color-mute)] hover:text-[var(--color-ink)]",
+              )}
             >
               {group.label}
-            </div>
-            {group.tabs.map((tab) => link(tab, "self-start"))}
-          </div>
-        ))}
+            </Link>
+          );
+        })}
       </div>
+
+      {activeSubStrip ? (
+        <div
+          role="group"
+          aria-label={activeSubStrip.ariaLabel}
+          data-testid="matter-tabs-sub"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-[var(--color-line-2)] bg-[var(--color-bg-2)] px-3 py-1.5"
+        >
+          {activeSubStrip.tabs.map((tab) => {
+            const active = isTabActive(pathname, tab.href, base);
+            return (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-2 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-8",
+                  active
+                    ? "bg-white text-[var(--color-ink)] shadow-xs ring-1 ring-[var(--color-line)]"
+                    : "text-[var(--color-mute)] hover:text-[var(--color-ink)]",
+                )}
+              >
+                {tab.label}
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
     </nav>
   );
+}
+
+function isGroupActive(
+  pathname: string | null,
+  group: MatterTabGroup,
+  base: string,
+): boolean {
+  if (!pathname) return false;
+  if (isTabActive(pathname, group.href, base)) return true;
+  if (group.subTabs?.tabs.some((tab) => isTabActive(pathname, tab.href, base))) {
+    return true;
+  }
+  if (
+    group.extraSubTabs?.tabs.some((tab) => isTabActive(pathname, tab.href, base))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function isTabActive(pathname: string | null, href: string, base: string): boolean {
