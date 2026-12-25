@@ -175,9 +175,11 @@ test.describe("Ram 2026-08-02 provider health and replay foundation", () => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto("/app/case-tracking");
     await expect(page.getByText("Synthetic stale tracking proof")).toBeVisible();
-    await expect(page.getByText(/ecourtsindia · unhealthy/i)).toBeVisible();
-    await expect(page.getByText(/Refresh cost INR 0.25/i)).toBeVisible();
-    await expect(page.getByText(/Last good/i)).toBeVisible();
+    const statusLine = page.getByTestId("case-tracking-status-line");
+    await expect(statusLine).toContainText("2 updates");
+    await expect(statusLine).toContainText("Needs update");
+    await expect(statusLine).toContainText("Last checked");
+    await expect(statusLine).not.toContainText(/ecourtsindia|Refresh cost|Last good/i);
     await expect(page.getByText(/manual docketing/i)).toBeVisible();
     await expect(page.getByRole("button", { name: /Refresh/i })).toBeDisabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(

@@ -357,16 +357,19 @@ test.describe.serial("Ram 2026-07-22 deployed optional conflict review", () => {
 
     await page.goto(`${PROD_BASE_URL}/app/matters`);
     await page.locator("#matter-filter-q").fill(onHoldMatter.matter_code);
-    await page.getByRole("button", { name: /Apply/i }).click();
-    const statusSelect = page.getByLabel(`Status for ${onHoldMatter.matter_code}`);
-    await expect(statusSelect).toHaveValue("on_hold");
+    const matterRow = page
+      .locator("tbody tr")
+      .filter({ hasText: onHoldMatter.matter_code });
+    await expect(matterRow).toContainText(/On hold/i, { timeout: 15_000 });
 
     const onHoldActivationPromise = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/api/matters/${onHoldMatter!.id}` &&
         response.request().method() === "PATCH",
     );
-    await statusSelect.selectOption("active");
+    await matterRow.getByLabel(`Select ${onHoldMatter.matter_code}`).check();
+    await page.getByTestId("matters-bulk-status-trigger").click();
+    await page.getByTestId("matters-bulk-status-active").click();
     const onHoldActivation = await onHoldActivationPromise;
     await expectStatus(onHoldActivation, 200, "activate production On-hold matter");
     onHoldMatter = (await onHoldActivation.json()) as MatterRecord;

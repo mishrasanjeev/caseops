@@ -71,10 +71,13 @@ test.describe("BAAD-001 appeal drafting + Appeal Strength (MOD-TS-001-A)", () =>
     await page.getByTestId("new-matter-trigger").first().click();
     const dialog = page.getByRole("dialog");
     const matterCode = `BAAD-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
     await dialog.getByLabel("Title").fill("BAAD e2e — appeal");
     await dialog.getByLabel("Matter code").fill(matterCode);
     await dialog.getByLabel("Practice area").fill("Criminal");
-    await dialog.getByLabel("Client name").fill("Test Appellant");
+    await dialog.getByLabel("Client", { exact: true }).fill("Test Appellant");
+    const moreToggle = dialog.getByTestId("new-matter-more-details");
+    if ((await moreToggle.getAttribute("aria-expanded")) !== "true") await moreToggle.click();
     await dialog.getByLabel("Opposing party").fill("State");
     await dialog.getByRole("button", { name: /^Create matter$/ }).click();
     await expect(dialog).toBeHidden();

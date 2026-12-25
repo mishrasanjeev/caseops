@@ -250,8 +250,7 @@ test.describe.serial("All modules and critical court operations", () => {
 
     await page.goto("/app/matters");
     await page.locator("#matter-filter-q").fill(matterCode);
-    await page.getByRole("button", { name: /Apply/i }).click();
-    await expect(page.getByText(matterCode)).toBeVisible();
+    await expect(page.getByText(matterCode)).toBeVisible({ timeout: 15_000 });
     const renderedHearingDate = await formatLegalDateInBrowser(
       page,
       hearingDate,

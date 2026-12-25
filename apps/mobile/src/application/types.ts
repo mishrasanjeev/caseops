@@ -40,6 +40,26 @@ export type MobileApplicationProps = {
   onSignOut: () => Promise<void>;
 };
 
-export type MatterSection = "Summary" | "Activity" | "Files" | "Work";
+export type CanonicalMatterSection =
+  | "Overview"
+  | "Hearings"
+  | "Documents"
+  | "Tasks"
+  | "Billing"
+  | "Insights"
+  | "Activity";
+
+export type MatterSection =
+  | CanonicalMatterSection
+  | "Summary"
+  | "Files"
+  | "Work";
+
+export function normalizeMatterSection(section: MatterSection): CanonicalMatterSection {
+  if (section === "Summary") return "Overview";
+  if (section === "Files") return "Documents";
+  if (section === "Work") return "Tasks";
+  return section;
+}
 
 export type LeaveGuard = (leave: () => void) => void;

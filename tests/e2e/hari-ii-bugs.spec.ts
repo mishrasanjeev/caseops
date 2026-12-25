@@ -298,7 +298,7 @@ test.describe("Hari II bug regressions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       page.getByText(
-        "Hybrid retrieval across statutes, judgments, and your own precedents — every answer cited and traceable.",
+        "Search judgments, statutes, and citations — every answer cited and traceable.",
       ),
     ).toBeVisible();
     // Search input is present and enabled without a competing initial

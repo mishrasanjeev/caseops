@@ -174,7 +174,6 @@ export function CauseListScreen({
     >
       <RegisterHeader
         testID="screen-cause-list"
-        eyebrow="Court Operations"
         title="Cause list"
         subtitle={displayDay(date)}
         action={
@@ -673,9 +672,8 @@ export function CaseTrackingScreen({
     >
       <RegisterHeader
         testID="screen-case-tracking"
-        eyebrow="eCourts & Courts Sync"
         title="Case tracking"
-        subtitle="Track CNR & case numbers for new court orders and next hearing dates."
+        subtitle="Track court cases for new orders and hearing dates."
       />
 
       {status.resource.state === "ready" && !status.resource.data.enabled ? (

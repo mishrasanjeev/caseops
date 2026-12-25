@@ -431,10 +431,8 @@ test.describe("Ram September 05 reported workflows", () => {
       expect(matter.case_number).toBeNull();
       expect(matter.cnr_number).toBeNull();
       await page.goto(`${BASE}/app/matters`);
-      await showListFilters(page, "matter");
       await page.locator("#matter-filter-q").fill(temporary);
-      await page.getByRole("button", { name: /Apply/i }).click();
-      await expect(page.getByText(code, { exact: true })).toBeVisible();
+      await expect(page.getByText(code, { exact: true })).toBeVisible({ timeout: 15_000 });
       await page.goto(`${BASE}/app/matters/${matter.id}`);
       await expect(page.getByText(temporary, { exact: true })).toBeVisible();
       await page.getByTestId("matter-edit-open").click();

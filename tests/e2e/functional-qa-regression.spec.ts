@@ -80,12 +80,13 @@ async function createMatterFromUi(
 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
   await dialog.getByLabel("Title").fill(title);
   await dialog.getByLabel("Matter code").fill(code);
   await dialog.getByLabel("Practice area").fill("Litigation");
-  await dialog.getByLabel("Client name").fill("Functional QA Client");
-  await dialog.getByLabel("Opposing party").fill("Functional QA Respondent");
+  await dialog.getByLabel("Client", { exact: true }).fill("Functional QA Client");
   await openNewMatterDetails(dialog);
+  await dialog.getByLabel("Opposing party").fill("Functional QA Respondent");
   await dialog.getByLabel("Case number", { exact: true }).fill("WP(C) 77/2026");
   await dialog.getByLabel("CNR number").fill("dlhc-0100-7777-2026");
 

@@ -219,20 +219,31 @@ describe("Wave 3B Track 2 — lazy-loading, React Query migrations & display con
     mocks.deleteAssistantSession.mockResolvedValue(undefined);
   });
 
-  it("1. ForumSelector is code-split via next/dynamic (no static runtime imports) in NewMatterDialog and MatterForumCard", () => {
-    for (const rel of [
-      "components/app/NewMatterDialog.tsx",
-      "components/matters/MatterForumCard.tsx",
-    ]) {
-      const source = readFileSync(path.join(webRoot, rel), "utf8");
-      expect(source, rel).toContain('import dynamic from "next/dynamic"');
-      expect(source, rel).toMatch(
-        /dynamic\(\s*\(\)\s*=>\s*import\("@\/components\/matters\/ForumSelector"\)\.then\(\(m\)\s*=>\s*m\.ForumSelector\)/,
-      );
-      expect(source, rel).toContain("ssr: false");
-      // Type-only import is erased; any non-type static import would defeat chunk splitting.
-      expect(source, rel).not.toMatch(/^import\s+\{[^}]*\}\s+from\s+"@\/components\/matters\/ForumSelector"/m);
-    }
+  it("1. ForumSelector is code-split via next/dynamic in MatterForumCard and never statically imported in NewMatterDialog", () => {
+    const matterForumSource = readFileSync(
+      path.join(webRoot, "components/matters/MatterForumCard.tsx"),
+      "utf8",
+    );
+    expect(matterForumSource, "components/matters/MatterForumCard.tsx").toContain(
+      'import dynamic from "next/dynamic"',
+    );
+    expect(matterForumSource, "components/matters/MatterForumCard.tsx").toMatch(
+      /dynamic\(\s*\(\)\s*=>\s*import\("@\/components\/matters\/ForumSelector"\)\.then\(\(m\)\s*=>\s*m\.ForumSelector\)/,
+    );
+    expect(matterForumSource, "components/matters/MatterForumCard.tsx").toContain("ssr: false");
+    expect(matterForumSource, "components/matters/MatterForumCard.tsx").not.toMatch(
+      /^import\s+\{[^}]*\}\s+from\s+"@\/components\/matters\/ForumSelector"/m,
+    );
+
+    // R6: NewMatterDialog uses the lightweight single Court combobox instead of ForumSelector
+    // and keeps only erased `import type` references to ForumSelector.
+    const newMatterSource = readFileSync(
+      path.join(webRoot, "components/app/NewMatterDialog.tsx"),
+      "utf8",
+    );
+    expect(newMatterSource, "components/app/NewMatterDialog.tsx").not.toMatch(
+      /^import\s+\{[^}]*\}\s+from\s+"@\/components\/matters\/ForumSelector"/m,
+    );
 
     render(
       wrap(

@@ -778,8 +778,7 @@ export function NoticesScreen({
       {!matterId ? (
         <RegisterHeader
           testID="screen-notices"
-          eyebrow="Legal Notices"
-          title="Notices Register"
+          title="Notices"
           subtitle="Track received and sent notices, authorities, and reply deadlines."
           action={
             canManageNotices ? (
@@ -812,16 +811,35 @@ export function NoticesScreen({
         </View>
       )}
 
-      {summary.resource.state === "ready" ? (
-        <CounterStrip
-          items={[
-            { key: "rec", label: "Received", value: summary.resource.data.received_count },
-            { key: "sent", label: "Sent", value: summary.resource.data.sent_count, tone: "info" },
-            { key: "pend", label: "Pending", value: summary.resource.data.pending_reply_count, tone: "warning" },
-            { key: "over", label: "Overdue", value: summary.resource.data.overdue_reply_count, tone: "danger" },
-          ]}
-        />
-      ) : null}
+      <FilterChipRow
+        value={filter}
+        onChange={setFilter}
+        options={[
+          {
+            value: "received",
+            label:
+              summary.resource.state === "ready"
+                ? `Received (${summary.resource.data.received_count})`
+                : "Received",
+          },
+          {
+            value: "sent",
+            label:
+              summary.resource.state === "ready"
+                ? `Sent (${summary.resource.data.sent_count})`
+                : "Sent",
+          },
+          { value: "all", label: "All" },
+          {
+            value: "reply_pending",
+            label:
+              summary.resource.state === "ready" &&
+              summary.resource.data.pending_reply_count > 0
+                ? `Reply pending (${summary.resource.data.pending_reply_count})`
+                : "Reply pending",
+          },
+        ]}
+      />
 
       <SearchBar
         value={searchText}
@@ -832,17 +850,6 @@ export function NoticesScreen({
           setAppliedQuery("");
         }}
         placeholder="Search notices by subject, authority, or party..."
-      />
-
-      <FilterChipRow
-        value={filter}
-        onChange={setFilter}
-        options={[
-          { value: "all", label: "All" },
-          { value: "received", label: "Received" },
-          { value: "sent", label: "Sent" },
-          { value: "reply_pending", label: "Reply pending" },
-        ]}
       />
 
       {list.resource.state === "loading" ? (

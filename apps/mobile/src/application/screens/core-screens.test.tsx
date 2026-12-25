@@ -106,7 +106,7 @@ test("TodayScreen, WorkRow, WorkScreen, and MattersScreen render and handle inte
   }
   workTree.unmount();
 
-  // MattersScreen
+  // MattersScreen (R6: two-line rows, single search box, filter sheet)
   const mattersTree = renderTree(
     wrap(
       <MattersScreen
@@ -120,6 +120,23 @@ test("TodayScreen, WorkRow, WorkScreen, and MattersScreen render and handle inte
   );
   await mattersTree.flush(8);
   assert.match(mattersTree.textContent(), /Sharma v\. Acme|MAT-2026-001/);
+  assert.doesNotMatch(mattersTree.textContent(), /Next hearing not recorded/);
+  await mattersTree.press(mattersTree.findByTestId("matters-filter-open"));
+  await mattersTree.flush(4);
+  const activeOption = mattersTree.findAllByType("Pressable").find(
+    (n) => n.props.accessibilityLabel === "Active" || n.props.testID === "chip-active",
+  );
+  if (activeOption) {
+    await mattersTree.press(activeOption);
+    await mattersTree.flush(4);
+  }
+  const closeBackdrop = mattersTree.findAllByType("Pressable").find(
+    (n) => n.props.accessibilityLabel === "Close filters",
+  );
+  if (closeBackdrop) {
+    await mattersTree.press(closeBackdrop);
+    await mattersTree.flush(2);
+  }
   const searchInput = mattersTree.findAllByType("TextInput")[0];
   if (searchInput) await mattersTree.changeText(searchInput, "Sharma");
   mattersTree.unmount();
@@ -621,36 +638,45 @@ test("Wave 5 Track B: WorkScreen native draft copy, MatterScreen backHandler + m
   await matterTree.flush(8);
   assert.equal(matterBack.current?.(), false);
 
-  await matterTree.press("matter-more-modules");
-  await matterTree.flush(4);
-  assert.match(matterTree.textContent(), /Matter modules/);
-  assert.equal(matterBack.current?.(), true);
-  await matterTree.flush(4);
-  assert.doesNotMatch(matterTree.textContent(), /Jump to any module in this matter cockpit/);
-
-  await matterTree.press("matter-more-modules");
-  await matterTree.flush(4);
-  const billingBtn = matterTree.findPressableByLabel(/Billing & Time/i);
-  assert.ok(billingBtn);
-  await matterTree.press(billingBtn);
+  // Overview Statutes action opens inline Statutes view and backHandler closes it.
+  await matterTree.press("matter-overview-statutes");
   await matterTree.flush(6);
-  assert.ok(matterTree.queryByTestId("matter-extended-back"));
-  assert.match(matterTree.textContent(), /Back to matter overview/);
-
-  // Back exits extended module back to overview
+  assert.ok(matterTree.queryByTestId("matter-statutes-back"));
   assert.equal(matterBack.current?.(), true);
   await matterTree.flush(4);
-  assert.equal(matterTree.queryByTestId("matter-extended-back"), null);
+  assert.equal(matterTree.queryByTestId("matter-statutes-back"), null);
   assert.equal(matterBack.current?.(), false);
 
-  // Explicit matter-extended-back chip also exits extended module
-  await matterTree.press("matter-more-modules");
-  await matterTree.flush(4);
-  await matterTree.press("matter-module-timeline");
+  // Explicit matter-statutes-back chip also exits Statutes back to Overview.
+  await matterTree.press("matter-overview-statutes");
   await matterTree.flush(6);
-  await matterTree.press("matter-extended-back");
+  await matterTree.press("matter-statutes-back");
   await matterTree.flush(4);
-  assert.equal(matterTree.queryByTestId("matter-extended-back"), null);
+  assert.equal(matterTree.queryByTestId("matter-statutes-back"), null);
+
+  // All 7 flat sections + Activity sub-views switch cleanly.
+  for (const tabId of [
+    "matter-hearings",
+    "matter-files",
+    "matter-work",
+    "matter-billing",
+    "matter-insights",
+    "matter-activity",
+  ]) {
+    await matterTree.press(tabId);
+    await matterTree.flush(6);
+  }
+  for (const subId of [
+    "matter-activity-timeline",
+    "matter-activity-notices",
+    "matter-activity-comms",
+    "matter-activity-feed",
+  ]) {
+    await matterTree.press(subId);
+    await matterTree.flush(4);
+  }
+  await matterTree.press("matter-overview");
+  await matterTree.flush(4);
   matterTree.unmount();
 
   // 3. ReadthroughScreen step-by-step backHandler (options -> recommendation -> list -> false)
@@ -822,6 +848,12 @@ test("CalendarScreen day cells expose full date, item count, and selection state
       />,
     ),
   );
+  await calTree.flush(8);
+
+  // R7: Calendar opens on Agenda by default; switching to Week reveals the 7-day strip.
+  const weekBtn = calTree.findPressableByLabel(/^\s*Week\s*$/i);
+  assert.ok(weekBtn, "Expected Week view button");
+  await calTree.press(weekBtn);
   await calTree.flush(8);
 
   const weekCells = calTree.findAll(

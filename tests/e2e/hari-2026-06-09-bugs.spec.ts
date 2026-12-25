@@ -167,14 +167,15 @@ test.describe("Hari 2026-06-09 bugs", () => {
     await signIn(page, slug, ownerEmail);
 
     await page.goto("/app/matters");
-    const statusSelect = page.getByLabel("Status for H609-56");
-    await expect(statusSelect).toBeVisible({ timeout: 15_000 });
-    // Terminal disposal now uses the audited lifecycle dialog, while moving an
-    // Intake matter directly to Active can require the tenant's clearance
-    // policy.  This original regression continues to prove that an ordinary
-    // non-terminal status edit remains available from the portfolio.
-    await statusSelect.selectOption("on_hold");
-    await expect(statusSelect).toHaveValue("on_hold");
+    const row = page.locator("tbody tr").filter({ hasText: "H609-56" });
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    // R6: inline status dropdowns moved off table rows into the bulk action bar
+    // and the matter menu. Ordinary non-terminal status edits remain available
+    // from the Matters list via row selection + bulk Change status.
+    await row.getByLabel("Select H609-56").check();
+    await page.getByTestId("matters-bulk-status-trigger").click();
+    await page.getByTestId("matters-bulk-status-on_hold").click();
+    await expect(row).toContainText(/On hold/i, { timeout: 15_000 });
   });
 
   test("BUG-057: case-tracking source link is a CaseOps proxy URL", async ({

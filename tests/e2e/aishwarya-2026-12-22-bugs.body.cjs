@@ -504,6 +504,7 @@ async function relatedMattersActiveAlertsVcLinksAndBulkOrderImport({ page, reque
     // ENH-001: Related Matters cascading Indian court search & deduplicated import
     // -------------------------------------------------------------------------
     await page.goto(`${cfg.webBase}/app/matters`);
+    await page.getByTestId("matters-more-actions").click();
     await page.getByTestId("related-matters-search-open").click();
     const rmDialog = page.getByTestId("related-matters-search-dialog");
     await expect(rmDialog).toBeVisible({ timeout: 10_000 });
@@ -673,6 +674,7 @@ async function outsideCounselPortfolioReportAndMobile({ page, request, browser }
 
   try {
     await page.goto(`${cfg.webBase}/app/matters`);
+    await page.getByTestId("matters-more-actions").click();
     await page.getByTestId("portfolio-report-open").click();
     const prDialog = page.getByTestId("portfolio-report-dialog");
     await expect(prDialog).toBeVisible({ timeout: 10_000 });

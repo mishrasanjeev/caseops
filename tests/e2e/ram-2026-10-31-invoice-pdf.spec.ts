@@ -205,10 +205,13 @@ async function createQaMatterThroughUi(page: Page, rt: TesterRuntime): Promise<{
   await page.locator("main").getByTestId("new-matter-trigger").first().click();
   const dialog = page.getByRole("dialog", { name: "New matter" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
   await dialog.getByLabel("Title").fill(title);
   await dialog.getByLabel("Matter code").fill(code);
   await dialog.getByLabel("Practice area").fill("Banking");
-  await dialog.getByLabel("Client name").fill("Synthetic QA client");
+  await dialog.getByLabel("Client", { exact: true }).fill("Synthetic QA client");
+  const moreToggle = dialog.getByTestId("new-matter-more-details");
+  if ((await moreToggle.getAttribute("aria-expanded")) !== "true") await moreToggle.click();
   await dialog.getByLabel("Opposing party").fill("Synthetic QA respondent");
   const created = page.waitForResponse(r => new URL(r.url()).pathname === "/api/matters/" && r.request().method() === "POST");
   await dialog.getByRole("button", { name: "Create matter" }).click();
