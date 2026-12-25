@@ -9,10 +9,9 @@ import { fileURLToPath } from "node:url";
 // the source of truth; every colour in the app's theme must equal its web
 // token, be a deliberate app-only value, or be on its way out.
 //
-// DRIFT lists app colours that still differ from the web. Option A on mobile
-// (slice R3) brings it to empty: an entry that already matches fails as stale,
-// so the list can only shrink. RETIRED lists colours Option A removes (the
-// brass accent); R3 deletes them from the theme and from this list.
+// DRIFT lists app colours that still differ from the web, and RETIRED lists
+// colours Option A removed (the brass accent). Slice R3 brought both to empty;
+// keep them empty. An entry that already matches fails as stale.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MOBILE_ROOT = path.resolve(__dirname, "..", "..");
@@ -58,37 +57,10 @@ const APP_ONLY: Record<string, string> = {
 };
 
 /** Colours Option A removes from the app (R3). */
-const RETIRED = new Set(["accent", "accentSurface"]);
+const RETIRED = new Set<string>([]);
 
 /** Still different from the web; must reach empty in R3. */
-const DRIFT = new Set([
-  "background",
-  "paper",
-  "surfaceMuted",
-  "ink",
-  "inkSecondary",
-  "muted",
-  "line",
-  "lineSubtle",
-  "rule",
-  "sidebar",
-  "sidebarActive",
-  "sidebarLine",
-  "sidebarText",
-  "sidebarMuted",
-  "brand",
-  "brandDark",
-  "tonal",
-  "info",
-  "success",
-  "successSurface",
-  "warning",
-  "warningSurface",
-  "danger",
-  "dangerSurface",
-  "violet",
-  "violetSurface",
-]);
+const DRIFT = new Set<string>([]);
 
 /** Largest OKLab distance that still counts as the same colour (rounding a token to hex moves it by under 0.002). */
 const SAME_COLOUR = 0.004;

@@ -570,7 +570,8 @@ export function VaultsScreen({
                   >
                     <Text
                       style={{
-                        fontFamily: fonts.monoMedium,
+                        fontFamily: fonts.sansMedium,
+                        fontVariant: ["tabular-nums"],
                         fontSize: 12,
                         color: colors.brand,
                       }}
@@ -774,8 +775,8 @@ export function VaultsScreen({
               {cell.verbatim_quote ? (
                 <View
                   style={{
-                    borderLeftWidth: 2,
-                    borderLeftColor: colors.accent,
+                    borderLeftWidth: 1,
+                    borderLeftColor: colors.rule,
                     paddingLeft: 10,
                     paddingVertical: 4,
                     backgroundColor: colors.surfaceMuted,
@@ -785,7 +786,7 @@ export function VaultsScreen({
                   <Text
                     style={[
                       styles.muted,
-                      { fontStyle: "italic", fontSize: 13 },
+                      { fontSize: 13 },
                     ]}
                   >
                     “{cell.verbatim_quote}”
@@ -801,7 +802,7 @@ export function VaultsScreen({
                   flexWrap: "wrap",
                 }}
               >
-                <Text style={[styles.mono, { fontSize: 11.5 }]}>
+                <Text style={[styles.mono, { fontSize: 12 }]}>
                   Confidence {pctLabel(cell.confidence)}
                   {cell.risk_level
                     ? ` · Risk: ${formatEnumLabel(cell.risk_level)}`
@@ -1232,7 +1233,7 @@ export function VaultsScreen({
                         <InlineBanner tone="danger" message={askError} />
                       ) : null}
                       {askAnswer ? (
-                        <SurfaceCard accentColor={colors.accent}>
+                        <SurfaceCard accentColor={colors.brand}>
                           <Text style={styles.label}>
                             Scanned {askAnswer.searched_document_count} doc
                             {askAnswer.searched_document_count === 1 ? "" : "s"}{" "}
@@ -1489,8 +1490,9 @@ export function VaultsScreen({
               >
                 <Text
                   style={{
-                    fontFamily: fonts.monoMedium,
-                    fontSize: 11.5,
+                    fontFamily: fonts.sansMedium,
+                    fontVariant: ["tabular-nums"],
+                    fontSize: 12,
                     color: colors.brand,
                   }}
                 >
@@ -1528,7 +1530,7 @@ export function VaultsScreen({
                   <Text
                     style={[
                       styles.mono,
-                      { fontSize: 11.5, color: colors.accent },
+                      { fontSize: 12, color: colors.brand },
                     ]}
                   >
                     Matter {v.linked_matter_code}
@@ -2020,7 +2022,7 @@ export function KnowledgeScreen({
                 </SurfaceCard>
 
                 {canWrite ? (
-                  <SurfaceCard accentColor={colors.accent}>
+                  <SurfaceCard accentColor={colors.brand}>
                     <SectionRule
                       title="Instantiate Into Draft"
                       icon="document-text-outline"
@@ -2099,8 +2101,9 @@ export function KnowledgeScreen({
                           </Text>
                           <Text
                             style={{
-                              fontFamily: fonts.monoMedium,
-                              fontSize: 11,
+                              fontFamily: fonts.sansMedium,
+                              fontVariant: ["tabular-nums"],
+                              fontSize: 12,
                               color: item.mandatory
                                 ? colors.warning
                                 : colors.muted,
@@ -2136,7 +2139,7 @@ export function KnowledgeScreen({
                         <Text style={styles.body}>{sec.body}</Text>
                         {sec.practice_note ? (
                           <Text
-                            style={[styles.muted, { fontStyle: "italic" }]}
+                            style={styles.muted}
                           >
                             Note: {sec.practice_note}
                           </Text>
@@ -2422,8 +2425,9 @@ export function KnowledgeScreen({
                         >
                           <Text
                             style={{
-                              fontFamily: fonts.monoMedium,
-                              fontSize: 11.5,
+                              fontFamily: fonts.sansMedium,
+                              fontVariant: ["tabular-nums"],
+                              fontSize: 12,
                               color: colors.brand,
                             }}
                           >
@@ -2514,7 +2518,8 @@ export function KnowledgeScreen({
                         </Text>
                         <Text
                           style={{
-                            fontFamily: fonts.monoMedium,
+                            fontFamily: fonts.sansMedium,
+                            fontVariant: ["tabular-nums"],
                             fontSize: 12,
                             color: colors.brand,
                           }}
@@ -2793,7 +2798,7 @@ export function KnowledgeScreen({
             ) : null}
 
             {canWrite ? (
-              <SurfaceCard accentColor={colors.accent}>
+              <SurfaceCard accentColor={colors.brand}>
                 <SectionRule
                   title="Import .docx to Matter Draft"
                   icon="document-attach-outline"

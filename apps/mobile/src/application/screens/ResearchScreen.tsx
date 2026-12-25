@@ -25,6 +25,7 @@ import {
   formatShortDate,
 } from "../../components/BoundRegister";
 import { Empty } from "../../components/Content";
+import { citationSignalTone } from "../../components/citation-signal";
 import { colors, fonts, radii, styles } from "../../components/theme";
 import {
   CITATION_SIGNAL_META,
@@ -57,34 +58,29 @@ function CitationSignalBadge({
   label?: string | null;
 }) {
   const spec = CITATION_SIGNAL_META[color] ?? CITATION_SIGNAL_META.grey;
+  const tone = citationSignalTone(color);
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
-        paddingHorizontal: 9,
-        paddingVertical: 3.5,
-        borderRadius: radii.pill,
-        backgroundColor: spec.bg,
-        borderWidth: 1,
-        borderColor: spec.border,
+        paddingVertical: 2,
         alignSelf: "flex-start",
       }}
     >
       <View
         style={{
-          width: 7,
-          height: 7,
-          borderRadius: 4,
-          backgroundColor: spec.dot,
+          width: 8,
+          height: 8,
+          backgroundColor: tone.dot,
         }}
       />
       <Text
         style={{
-          color: spec.fg,
+          color: tone.fg,
           fontFamily: fonts.sansSemiBold,
-          fontSize: 11.5,
+          fontSize: 12,
           lineHeight: 15,
         }}
       >
@@ -523,7 +519,7 @@ export function ResearchScreen({
 
             {/* Full 9-color Shepard's Citator Panel */}
             {authorityTreat && signalSpec ? (
-              <SurfaceCard accentColor={signalSpec.dot}>
+              <SurfaceCard>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <Text style={styles.sectionLabel}>Citation treatment</Text>
                   <CitationSignalBadge
@@ -571,7 +567,6 @@ export function ResearchScreen({
                                 : undefined
                             }
                             padding={11}
-                            accentColor={CITATION_SIGNAL_META[sample.signal_color].dot}
                             onPress={
                               sample.citing_authority_document_id
                                 ? () => openAuthority(sample.citing_authority_document_id)
@@ -680,7 +675,7 @@ export function ResearchScreen({
             ) : null}
 
             {authorityDoc.summary ? (
-              <SurfaceCard accentColor={colors.accent}>
+              <SurfaceCard accentColor={colors.brand}>
                 <Text style={styles.sectionLabel}>Headnote / Summary</Text>
                 <Text selectable style={styles.readingBody}>
                   {authorityDoc.summary}
@@ -902,7 +897,7 @@ export function ResearchScreen({
                   }}
                 >
                   <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.mono, { color: colors.info, fontFamily: fonts.monoBold }]}>
+                    <Text style={[styles.mono, { color: colors.info, fontFamily: fonts.sansBold }]}>
                       {formatStatuteSectionHeading(sec.section_number)}
                     </Text>
                     <View style={styles.row}>
@@ -962,7 +957,7 @@ export function ResearchScreen({
             {courtProfile.recent_authorities.map((a) => (
               <SurfaceCard
                 key={a.id}
-                accentColor={colors.accent}
+                accentColor={colors.brand}
                 onPress={() => void openAuthority(a.id)}
                 padding={12}
               >
@@ -1119,7 +1114,7 @@ export function ResearchScreen({
                         gap: 4,
                       }}
                     >
-                      <Text style={[styles.mono, { fontFamily: fonts.monoBold, color: colors.brand }]}>
+                      <Text style={[styles.mono, { fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.brand }]}>
                         {[row.period, row.starts ? `From: ${row.starts}` : null]
                           .filter(Boolean)
                           .join(" · ")}
@@ -1198,7 +1193,7 @@ export function ResearchScreen({
                     ? colors.danger
                     : a.disposition === "contrary"
                       ? colors.warning
-                      : colors.accent
+                      : colors.brand
                 }
                 padding={13}
                 onPress={
@@ -1426,11 +1421,10 @@ export function ResearchScreen({
           return (
             <SurfaceCard
               testID={`authority-result-${res.authority_document_id}`}
-              accentColor={spec.dot}
               onPress={() => openAuthority(res.authority_document_id)}
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                <Text style={[styles.sectionLabel, { color: colors.accent, flex: 1 }]}>
+                <Text style={[styles.sectionLabel, { color: colors.brand, flex: 1 }]}>
                   {res.court_name}
                 </Text>
                 <CitationSignalBadge
@@ -1438,7 +1432,7 @@ export function ResearchScreen({
                   label={res.signal_label}
                 />
               </View>
-              <Text style={{ color: colors.ink, fontFamily: fonts.serifSemiBold, fontSize: 16.5, lineHeight: 22 }}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 16.5, lineHeight: 22 }}>
                 {res.title}
               </Text>
               <Text style={styles.mono}>

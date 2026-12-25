@@ -82,7 +82,7 @@ const EXTENDED_MODULES: {
     label: "Timeline",
     subtitle: "Chronological court orders, hearings & filings",
     icon: "git-commit-outline",
-    accent: colors.accent,
+    accent: colors.brand,
   },
   {
     key: "statutes",
@@ -245,7 +245,7 @@ export function MatterScreen({
             >
               <Text
                 testID="matter-code"
-                style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}
+                style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}
               >
                 {workspace.matter.matter_code}
               </Text>
@@ -433,7 +433,7 @@ export function MatterScreen({
                   </View>
                 </SurfaceCard>
 
-                <SurfaceCard accentColor={colors.accent}>
+                <SurfaceCard accentColor={colors.brand}>
                   <Fact
                     label="Next hearing"
                     value={

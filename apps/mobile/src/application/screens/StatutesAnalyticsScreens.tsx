@@ -217,7 +217,7 @@ export function PointInTimeStatutesScreen({
                   return (
                     <SurfaceCard
                       key={node.id}
-                      accentColor={isFocus ? colors.accent : undefined}
+                      accentColor={isFocus ? colors.brand : undefined}
                       onPress={
                         isFocus
                           ? undefined
@@ -235,7 +235,8 @@ export function PointInTimeStatutesScreen({
                         <Text
                           style={{
                             flex: 1,
-                            fontFamily: fonts.monoMedium,
+                            fontFamily: fonts.sansMedium,
+                            fontVariant: ["tabular-nums"],
                             fontSize: 12,
                             color: isFocus ? colors.brand : colors.muted,
                           }}
@@ -423,7 +424,7 @@ export function PointInTimeStatutesScreen({
                   </SurfaceCard>
 
                   {pit.redline && pit.redline.tokens.length > 0 ? (
-                    <SurfaceCard accentColor={colors.accent}>
+                    <SurfaceCard accentColor={colors.brand}>
                       <SectionRule
                         title={`Amendment Redline (${pit.compare_to_date ?? ""} → ${pit.as_of_date})`}
                         icon="git-compare-outline"
@@ -487,7 +488,7 @@ export function PointInTimeStatutesScreen({
                             >
                               {ver.version_label}
                             </Text>
-                            <Text style={[styles.mono, { fontSize: 11.5 }]}>
+                            <Text style={[styles.mono, { fontSize: 12 }]}>
                               {formatShortDate(ver.effective_from)}
                             </Text>
                           </View>
@@ -553,8 +554,9 @@ export function PointInTimeStatutesScreen({
                         >
                           <Text
                             style={{
-                              fontFamily: fonts.monoMedium,
-                              fontSize: 11.5,
+                              fontFamily: fonts.sansMedium,
+                              fontVariant: ["tabular-nums"],
+                              fontSize: 12,
                               color: colors.brand,
                             }}
                           >
@@ -753,7 +755,8 @@ export function LitigationAnalyticsScreen({
                           </Text>
                           <Text
                             style={{
-                              fontFamily: fonts.monoMedium,
+                              fontFamily: fonts.sansMedium,
+                              fontVariant: ["tabular-nums"],
                               fontSize: 13,
                               color: colors.brand,
                             }}
@@ -774,8 +777,8 @@ export function LitigationAnalyticsScreen({
                         {j.doctrinal_quotes.length > 0 ? (
                           <View
                             style={{
-                              borderLeftWidth: 2,
-                              borderLeftColor: colors.accent,
+                              borderLeftWidth: 1,
+                              borderLeftColor: colors.rule,
                               paddingLeft: 10,
                               paddingVertical: 4,
                               backgroundColor: colors.surfaceMuted,
@@ -787,14 +790,14 @@ export function LitigationAnalyticsScreen({
                               style={{
                                 fontFamily: fonts.sansSemiBold,
                                 fontSize: 12,
-                                color: colors.accent,
+                                color: colors.brand,
                               }}
                             >
                               {j.doctrinal_quotes[0].doctrine_tag}
                             </Text>
                             <Text
                               numberOfLines={3}
-                              style={[styles.muted, { fontStyle: "italic" }]}
+                              style={styles.muted}
                             >
                               “{j.doctrinal_quotes[0].quote_text}”
                             </Text>
@@ -852,7 +855,8 @@ export function LitigationAnalyticsScreen({
                           </Text>
                           <Text
                             style={{
-                              fontFamily: fonts.monoMedium,
+                              fontFamily: fonts.sansMedium,
+                              fontVariant: ["tabular-nums"],
                               fontSize: 13,
                               color: colors.success,
                             }}
@@ -963,7 +967,7 @@ export function LitigationAnalyticsScreen({
 
         {tab === "tribunals" ? (
           <View style={{ gap: 12 }}>
-            <SurfaceCard accentColor={colors.accent}>
+            <SurfaceCard accentColor={colors.brand}>
               <SectionRule
                 title="Parse Tribunal Order"
                 icon="scan-outline"
@@ -1047,7 +1051,8 @@ export function LitigationAnalyticsScreen({
                       >
                         <Text
                           style={{
-                            fontFamily: fonts.monoMedium,
+                            fontFamily: fonts.sansMedium,
+                            fontVariant: ["tabular-nums"],
                             fontSize: 12,
                             color: colors.brand,
                           }}

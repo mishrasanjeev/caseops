@@ -604,7 +604,7 @@ export function BriefAnalyzerScreen({
               report.counter_authorities.map((ca) => (
                 <SurfaceCard
                   key={ca.authority_document_id}
-                  accentColor={colors.accent}
+                  accentColor={colors.brand}
                   onPress={
                     onOpenAuthority
                       ? () => onOpenAuthority(ca.authority_document_id)
@@ -1539,7 +1539,7 @@ export function AdminGovernanceScreen({
             renderItem={({ item: w }) => (
               <SurfaceCard
                 testID={`admin-wall-${w.id}`}
-                accentColor={w.enforced ? colors.accent : colors.warning}
+                accentColor={w.enforced ? colors.brand : colors.warning}
               >
                 <View
                   style={{

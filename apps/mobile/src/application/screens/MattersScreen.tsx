@@ -328,7 +328,7 @@ export function MattersScreen({
                   : matter.status === "disposed" || matter.status === "closed"
                     ? colors.muted
                     : matter.next_hearing_on
-                      ? colors.accent
+                      ? colors.brand
                       : colors.brand
               }
               badge={<StatusMarker status={matter.status} />}

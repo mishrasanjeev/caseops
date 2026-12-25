@@ -37,11 +37,9 @@ export function OfflineSnapshotBanner({
       testID="offline-snapshot-banner"
       accessibilityRole="alert"
       style={{
-        backgroundColor: colors.warningSurface,
+        backgroundColor: colors.surface,
         borderWidth: 1,
         borderColor: colors.line,
-        borderLeftWidth: 3.5,
-        borderLeftColor: colors.warning,
         borderRadius: radii.lg,
         padding: 14,
         gap: 8,
@@ -78,11 +76,9 @@ export function ResourceView<T>({
     return (
       <View
         style={{
-          backgroundColor: colors.dangerSurface,
+            backgroundColor: colors.surface,
           borderWidth: 1,
           borderColor: colors.line,
-          borderLeftWidth: 3.5,
-          borderLeftColor: colors.danger,
           borderRadius: radii.lg,
           padding: 15,
           gap: 10,
@@ -135,7 +131,7 @@ export function RecordRow({
       ? colors.dangerSurface
       : accentColor === colors.success
         ? colors.successSurface
-        : accentColor === colors.warning || accentColor === colors.accent
+        : accentColor === colors.warning || accentColor === colors.brand
           ? colors.warningSurface
           : colors.tonal;
 
@@ -198,7 +194,7 @@ export function RecordRow({
           <Text
             style={{
               color: colors.muted,
-              fontFamily: fonts.mono,
+              fontFamily: fonts.sans,
               fontSize: 12,
               lineHeight: 17,
               fontVariant: ["tabular-nums"],

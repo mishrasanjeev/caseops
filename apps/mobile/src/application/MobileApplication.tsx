@@ -1202,8 +1202,8 @@ function ApplicationContent({
               >
                 <Text
                   style={{
-                    color: "#FFFFFF",
-                    fontFamily: fonts.serifSemiBold,
+                    color: colors.surface,
+                    fontFamily: fonts.sansSemiBold,
                     fontSize: 17,
                     lineHeight: 20,
                   }}
@@ -1226,7 +1226,7 @@ function ApplicationContent({
                       }
                     : {
                         color: colors.ink,
-                        fontFamily: fonts.serifSemiBold,
+                        fontFamily: fonts.sansSemiBold,
                         fontSize: 20,
                         lineHeight: 24,
                         letterSpacing: -0.2,
@@ -1240,7 +1240,7 @@ function ApplicationContent({
                 style={{
                   color: colors.muted,
                   fontFamily: fonts.sans,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   lineHeight: 15,
                 }}
               >
@@ -1314,9 +1314,10 @@ function ApplicationContent({
                     >
                       <Text
                         style={{
-                          color: "#FFFFFF",
-                          fontFamily: fonts.monoBold,
-                          fontSize: 9,
+                          color: colors.surface,
+                          fontFamily: fonts.sansBold,
+                          fontVariant: ["tabular-nums"],
+                          fontSize: 12,
                           lineHeight: 11,
                         }}
                       >
@@ -1380,7 +1381,7 @@ function ApplicationContent({
                     style={{
                       color: colors.brand,
                       fontFamily: fonts.sansBold,
-                      fontSize: 11.5,
+                      fontSize: 12,
                       lineHeight: 14,
                     }}
                   >
@@ -2140,7 +2141,7 @@ function ApplicationContent({
                     style={{
                       color: selected ? colors.brand : colors.muted,
                       fontFamily: selected ? fonts.sansSemiBold : fonts.sansMedium,
-                      fontSize: 11,
+                      fontSize: 12,
                       lineHeight: 14,
                       textAlign: "center",
                       letterSpacing: 0,

@@ -2247,7 +2247,7 @@ export function OfficialCauseListSheet({
                           {formatEnumLabel(entry.match_status)}
                         </Text>
                         {entry.manual_override_fields.length > 0 ? (
-                          <Text style={[styles.muted, { color: colors.accent }]}>
+                          <Text style={[styles.muted, { color: colors.brand }]}>
                             Overridden: {entry.manual_override_fields.join(", ")}
                           </Text>
                         ) : null}
@@ -2276,7 +2276,7 @@ export function OfficialCauseListSheet({
       )}
 
       {overrideEntry ? (
-        <SurfaceCard accentColor={colors.accent} testID="official-cl-override-box">
+        <SurfaceCard accentColor={colors.brand} testID="official-cl-override-box">
           <Text style={styles.heading}>Override Entry (Originals Preserved)</Text>
           <FocusedInput label="Court No." value={ovCourtNo} onChangeText={setOvCourtNo} />
           <FocusedInput label="Item No." value={ovItemNo} onChangeText={setOvItemNo} />

@@ -1,56 +1,52 @@
 import { Platform, StyleSheet } from "react-native";
 
-// CaseOps "Modern Chambers" mobile design system —
-// Airy cool-alabaster canvas (#F5F6FA), elevated white cards (#FFFFFF) with
-// subtle hairline borders (#E5E8F0) & whisper elevation, deep obsidian ink
-// (#111827), CaseOps Royal Indigo primary accent (#2E3B8E), warm amber (#B45309)
-// reserved for court hearings/citations, and SIL OFL Geist + Newsreader +
-// JetBrains Mono typography. All text and interactive controls meet WCAG 2.1 AA.
+// CaseOps mobile design system, Option A (owner decision, 24 December 2026).
+// One visual system with the web: every colour below equals its token in
+// apps/web/app/globals.css (asserted by theme-parity.test.ts). Warm paper
+// canvas, white cards, navy chrome, one indigo action colour, and red, amber
+// and green only for status. Geist is the only face; numbers, codes and
+// dates use tabular figures. All text and controls meet WCAG 2.1 AA.
 export const colors = {
   // Canvas & elevated surfaces
-  background: "#F5F6FA",
-  paper: "#F5F6FA",
-  surface: "#FFFFFF",
-  surfaceMuted: "#EEF0F6",
+  background: "#f9f8f4",
+  paper: "#f9f8f4",
+  surface: "#ffffff",
+  surfaceMuted: "#f1efea",
 
   // Ink & hairlines
-  ink: "#111827",
-  inkSecondary: "#374151",
-  muted: "#5B6478",
-  line: "#E5E8F0",
-  lineSubtle: "#EDF0F6",
-  rule: "#CBD2E1",
+  ink: "#111620",
+  inkSecondary: "#262c36",
+  muted: "#5c5751",
+  line: "#dbd8d2",
+  lineSubtle: "#eae8e5",
+  rule: "#c3bfb7",
   borderInteractive: "#7B8399",
 
-  // Deep Royal Indigo spotlight surface (Hero Next-Hearing card, dark accents)
-  sidebar: "#1B2344",
-  sidebarActive: "#273261",
-  sidebarLine: "#323E70",
-  sidebarText: "#F3F5FC",
-  sidebarMuted: "#B8C2E0",
+  // Navy chrome (hero next-hearing card, dark surfaces)
+  sidebar: "#0f192c",
+  sidebarActive: "#1e2d4a",
+  sidebarLine: "#293345",
+  sidebarText: "#ebe7e0",
+  sidebarMuted: "#beb8ae",
 
-  // Primary brand Royal Indigo (9.1:1 contrast with white text)
-  brand: "#2E3B8E",
-  brandDark: "#222D70",
-  tonal: "#EEF0FA",
+  // The one action colour (indigo)
+  brand: "#1d3d95",
+  brandDark: "#132d73",
+  tonal: "#eff5ff",
 
-  // Secondary warm amber/walnut (hearings, court dates & caution signals)
-  accent: "#B45309",
-  accentSurface: "#FEF6E7",
-
-  // Semantic statuses (WCAG 2.1 AA on white & alabaster)
-  info: "#1D5B9E",
+  // Status only: danger, warning, success; info is neutral grey
+  info: "#434851",
   infoSurface: "#ECF4FC",
-  success: "#047857",
-  successSurface: "#ECFDF5",
-  warning: "#B45309",
-  warningSurface: "#FEF6E7",
-  danger: "#B91C1C",
-  dangerSurface: "#FEF2F2",
-  // Mapped cleanly to Royal Indigo (no unapproved violet in product UI)
-  violet: "#2E3B8E",
-  violetSurface: "#EEF0FA",
-  overlay: "rgba(17, 24, 39, 0.48)",
+  success: "#2f7d4f",
+  successSurface: "#effaf2",
+  warning: "#9f5c0c",
+  warningSurface: "#fff5eb",
+  danger: "#b42318",
+  dangerSurface: "#fff1ed",
+  // Legacy alias kept for existing callers; same indigo as brand
+  violet: "#1d3d95",
+  violetSurface: "#eff5ff",
+  overlay: "rgba(17, 22, 32, 0.48)",
 };
 
 export const radii = {
@@ -64,7 +60,7 @@ export const radii = {
 
 export const cardShadow = Platform.select({
   ios: {
-    shadowColor: "#111827",
+    shadowColor: colors.ink,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
     shadowRadius: 4,
@@ -77,7 +73,7 @@ export const cardShadow = Platform.select({
 
 export const floatingShadow = Platform.select({
   ios: {
-    shadowColor: "#1B2344",
+    shadowColor: colors.sidebar,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 10,
@@ -93,13 +89,10 @@ export const fonts = {
   sansMedium: "Geist-Medium",
   sansSemiBold: "Geist-SemiBold",
   sansBold: "Geist-Bold",
-  serif: "Newsreader-Regular",
-  serifItalic: "Newsreader-Italic",
-  serifSemiBold: "Newsreader-SemiBold",
-  mono: "JetBrainsMono-Regular",
-  monoMedium: "JetBrainsMono-Medium",
-  monoBold: "JetBrainsMono-Bold",
 };
+
+/** Numbers, codes and dates line up without a monospace face. */
+export const tabular = { fontVariant: ["tabular-nums" as const] };
 
 export const target = Platform.OS === "ios" ? 44 : 48;
 
@@ -114,15 +107,15 @@ export const styles = StyleSheet.create({
   },
   readingBody: {
     color: colors.ink,
-    fontFamily: fonts.serif,
-    fontSize: 17,
-    lineHeight: 28,
+    fontFamily: fonts.sans,
+    fontSize: 16,
+    lineHeight: 26,
     letterSpacing: 0,
   },
   muted: {
     color: colors.muted,
     fontFamily: fonts.sans,
-    fontSize: 13.5,
+    fontSize: 13,
     lineHeight: 20,
     letterSpacing: 0,
   },
@@ -142,10 +135,10 @@ export const styles = StyleSheet.create({
   },
   editorialTitle: {
     color: colors.ink,
-    fontFamily: fonts.serifSemiBold,
+    fontFamily: fonts.sansBold,
     fontSize: 26,
-    lineHeight: 33,
-    letterSpacing: -0.3,
+    lineHeight: 32,
+    letterSpacing: -0.4,
   },
   heading: {
     color: colors.ink,
@@ -157,14 +150,14 @@ export const styles = StyleSheet.create({
   sectionLabel: {
     color: colors.muted,
     fontFamily: fonts.sansSemiBold,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.2,
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0,
   },
   label: {
     color: colors.muted,
     fontFamily: fonts.sans,
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 18,
     letterSpacing: 0,
   },
@@ -177,8 +170,8 @@ export const styles = StyleSheet.create({
   },
   mono: {
     color: colors.inkSecondary,
-    fontFamily: fonts.mono,
-    fontSize: 12.5,
+    fontFamily: fonts.sans,
+    fontSize: 13,
     lineHeight: 18,
     fontVariant: ["tabular-nums"],
   },
@@ -255,31 +248,25 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   alertBox: {
-    backgroundColor: colors.warningSurface,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
-    borderLeftWidth: 3.5,
-    borderLeftColor: colors.warning,
     borderRadius: radii.md,
     padding: 13,
     gap: 6,
   },
   alertDangerBox: {
-    backgroundColor: colors.dangerSurface,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
-    borderLeftWidth: 3.5,
-    borderLeftColor: colors.danger,
     borderRadius: radii.md,
     padding: 13,
     gap: 6,
   },
   alertSuccessBox: {
-    backgroundColor: colors.successSurface,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
-    borderLeftWidth: 3.5,
-    borderLeftColor: colors.success,
     borderRadius: radii.md,
     padding: 13,
     gap: 6,
@@ -295,9 +282,9 @@ export const styles = StyleSheet.create({
   },
   monogramText: {
     color: colors.sidebarText,
-    fontFamily: fonts.serifSemiBold,
-    fontSize: 28,
-    lineHeight: 34,
+    fontFamily: fonts.sansBold,
+    fontSize: 26,
+    lineHeight: 32,
   },
   radioOuter: {
     width: 20,

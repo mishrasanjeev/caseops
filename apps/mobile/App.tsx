@@ -16,6 +16,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { MobileApplication } from "./src/application/MobileApplication";
 import { SignInPanel } from "./src/components/SignInPanel";
+import { colors } from "./src/components/theme";
 import { LocalLockPanel } from "./src/components/LocalLockPanel";
 import { ClientCompatibilityPanel } from "./src/components/ClientCompatibilityPanel";
 import { createClientCompatibility } from "./src/network/client-compatibility";
@@ -961,9 +962,9 @@ export default function App() {
             <SafeAreaView
               edges={["top", "left", "right"]}
               style={{
-                backgroundColor: "#FEF2F2",
+                backgroundColor: colors.surface,
                 borderBottomWidth: 1,
-                borderBottomColor: "#FECACA",
+                borderBottomColor: colors.line,
               }}
             >
               <Text
@@ -972,10 +973,10 @@ export default function App() {
                 style={{
                   paddingHorizontal: 16,
                   paddingVertical: 12,
-                  color: "#B91C1C",
+                  color: colors.danger,
                   fontFamily: fontsReady ? "Geist-Medium" : undefined,
-                  fontSize: 13.5,
-                  lineHeight: 19,
+                  fontSize: 14,
+                  lineHeight: 20,
                 }}
               >
                 {error}
@@ -1071,32 +1072,32 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F5F6FA",
+    backgroundColor: colors.background,
     gap: 8,
   },
   coverMark: {
     width: 52,
     height: 52,
     borderRadius: 14,
-    backgroundColor: "#1B2344",
+    backgroundColor: colors.sidebar,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 4,
   },
   coverMonogram: {
     fontSize: 28,
-    fontFamily: "Newsreader-SemiBold",
-    color: "#FFFFFF",
+    fontFamily: "Geist-Bold",
+    color: colors.surface,
   },
   brand: {
     fontSize: 28,
-    fontFamily: "Newsreader-SemiBold",
-    color: "#111827",
+    fontFamily: "Geist-Bold",
+    color: colors.ink,
     letterSpacing: -0.3,
   },
   coverSubtitle: {
     fontSize: 13,
     fontFamily: "Geist-Medium",
-    color: "#5B6478",
+    color: colors.muted,
   },
 });

@@ -96,10 +96,6 @@ export type CitationSignalMeta = {
   label: string;
   meaning: string;
   guidance: string;
-  fg: string;
-  bg: string;
-  border: string;
-  dot: string;
 };
 
 export const CITATION_SIGNAL_META: Record<CitationSignalColor, CitationSignalMeta> = {
@@ -108,90 +104,54 @@ export const CITATION_SIGNAL_META: Record<CitationSignalColor, CitationSignalMet
     label: "Adverse treatment",
     meaning: "Overruled, reversed, superseded, revoked, or displaced by a later court.",
     guidance: "Strong warning. Read the later decision before relying on this authority.",
-    fg: "#991B1B",
-    bg: "#FEF2F2",
-    border: "#FCA5A5",
-    dot: "#DC2626",
   },
   orange: {
     color: "orange",
     label: "Questioned",
     meaning: "A later court questions the continuing validity or correctness of this authority.",
     guidance: "Caution required. Verify whether the authority remains binding before citing.",
-    fg: "#9A3412",
-    bg: "#FFF7ED",
-    border: "#FDBA74",
-    dot: "#EA580C",
   },
   yellow: {
     color: "yellow",
     label: "Caution",
     meaning: "Limited, criticised, distinguished, modified, or restricted in application.",
     guidance: "Read the distinction carefully. Distinguished alone does not mean overruled.",
-    fg: "#92400E",
-    bg: "#FEF6E7",
-    border: "#FCD34D",
-    dot: "#D97706",
   },
   green: {
     color: "green",
     label: "Positive treatment",
     meaning: "Followed, affirmed, approved, or positively applied by a later decision.",
     guidance: "Verify court hierarchy and jurisdiction separately.",
-    fg: "#065F46",
-    bg: "#ECFDF5",
-    border: "#6EE7B7",
-    dot: "#059669",
   },
   blue_a: {
     color: "blue_a",
     label: "Explained",
     meaning: "Analysed or explained by a later court without positive or adverse classification.",
     guidance: "Informational only. Explanation alone is not approval.",
-    fg: "#1E40AF",
-    bg: "#EFF6FF",
-    border: "#93C5FD",
-    dot: "#2563EB",
   },
   blue_i: {
     color: "blue_i",
     label: "Cited only",
     meaning: "Cited or referred to without substantive positive, negative, or analytical treatment.",
     guidance: "Citation frequency alone is not positive treatment.",
-    fg: "#312E81",
-    bg: "#EEF2FF",
-    border: "#A5B4FC",
-    dot: "#4F46E5",
   },
   grey: {
     color: "grey",
     label: "Not checked",
     meaning: "No citation-treatment status is currently available in this CaseOps corpus view.",
     guidance: "Do not interpret as good law or as an absence of adverse treatment.",
-    fg: "#374151",
-    bg: "#F3F4F6",
-    border: "#D1D5DB",
-    dot: "#6B7280",
   },
   light_blue: {
     color: "light_blue",
     label: "No phrase exists",
     meaning: "No editorial treatment phrase is assigned to this citation.",
     guidance: "Neutral phrase-level indicator; neither positive nor adverse.",
-    fg: "#075985",
-    bg: "#F0F9FF",
-    border: "#BAE6FD",
-    dot: "#38BDF8",
   },
   mixed: {
     color: "mixed",
     label: "Mixed treatment",
     meaning: "Different propositions or citing courts treated this authority differently; one colour never cancels another.",
     guidance: "Inspect every citing decision and proposition separately before relying on a holding.",
-    fg: "#78350F",
-    bg: "#FEF6E7",
-    border: "#F59E0B",
-    dot: "#B45309",
   },
 };
 
