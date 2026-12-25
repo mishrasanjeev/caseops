@@ -93,28 +93,37 @@ These rules are the default coding behavior for all implementation work in this 
 
 ### Frontend
 
-- **Before any frontend work**, read `.impeccable.md` (the CaseOps design
-  context) and `.codex/skills/impeccable/SKILL.md` (the vendored
-  `impeccable` skill, Apache-2.0, © Paul Bakaus 2025). The skill's
-  heuristics are the house style for typography, colour (OKLCH only),
-  spacing, and interaction. This rule is mandatory, not advisory.
-- Prefer straightforward screens and workflows over UI cleverness.
-- Optimize for professional workflows used by lawyers and legal ops teams:
-  dense data, sparse choices. The product sits next to Bloomberg Terminal and
-  Linear in tone — never next to a consumer SaaS landing page.
-- The four UX rework rules in `.impeccable.md` and
-  `docs/UX_REWORK_PLAN_2026-12-04.md` are mandatory for every frontend change:
-  - **R1 Dense data, sparse choices.** At most 9 sidebar links, 7 tabs on a
-    record page, 5 required fields in a create form, 1 primary button per
-    screen. No route is deleted to meet a limit.
-  - **R2 Plain language.** No raw enum values, environment variable names,
-    identifiers or pipeline terms on screen. A status is a state; an action is
-    a verb.
-  - **R3 Say what works; state limits once.** One place per surface for
-    unavailable or planned items. Review-required notices beside AI-generated
-    legal output stay where they are.
-  - **R4 The PRD changes with the product.** A change to a documented journey
-    updates `docs/PRD_CODEX_2026-04-23.md` in the same pull request.
+- **Before any frontend work**, read `.codex/skills/caseops-design/SKILL.md`,
+  the binding CaseOps design skill ("simple by default", adopted by the
+  product owner on 2026-12-24). This rule is mandatory, not advisory. It
+  supersedes the earlier `.impeccable.md` design context and the requirement
+  to follow the vendored `impeccable` skill, which stays only as optional
+  craft reference; where they conflict, `caseops-design` wins.
+- The test for every screen: could a junior clerk on their first day do this
+  job on this screen without asking anyone?
+- The eight rules of `caseops-design` apply to every frontend change:
+  1. One job per screen: exactly one filled button, at most 3 header buttons,
+     everything else in one "More actions" menu.
+  2. Results before options: rows on the first screen, one search box per
+     list, filters behind one button that applies at once.
+  3. Hard limits: 7 daily sidebar links (plus one per enabled module and
+     Settings, no nested menus), 7 record tabs with no "More" tab, 2
+     navigation layers, 5 visible create-form fields. No route is deleted to
+     meet a limit; moved pages keep their old address through a redirect.
+  4. One name per thing: link, page title and buttons use the same words.
+  5. Plain words: sentence case, no enum values, IDs, provider health,
+     internal costs or pipeline terms on screen. Review-required notices
+     beside AI-generated legal output stay where they are.
+  6. No mutating controls on list rows; destructive actions confirm once.
+  7. Phone layouts adapt (two-line rows, one actions menu), never amputate.
+  8. One quiet visual system shared by web and mobile (Option A,
+     2026-12-24): Geist only with tabular numbers, five text sizes and
+     nothing below 12px, no tracked capitals, one action colour (indigo) and
+     three status colours (red, amber, green), every colour from a token.
+     The public site keeps its editorial look; the accessibility floor is
+     unchanged.
+- A change to a documented journey updates `docs/PRD_CODEX_2026-04-23.md` in
+  the same pull request.
 - Keep important actions obvious:
   - research
   - drafting
@@ -123,8 +132,8 @@ These rules are the default coding behavior for all implementation work in this 
   - approvals
 - Do not introduce ornamental complexity. No glassmorphism, no neon
   gradients, no emoji in UI, no "AI" purple-to-pink gradients.
-- When in doubt, run the `audit` or `critique` references inside the
-  impeccable skill against the target surface before shipping.
+- When in doubt, run `caseops-design review <route>` against the real page at
+  desktop and phone widths before shipping.
 
 ### Corpus ingestion and vector embedding quality
 
