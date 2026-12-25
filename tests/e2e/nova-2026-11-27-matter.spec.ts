@@ -155,7 +155,7 @@ test("row 5 court badge opens the official court website in a new tab", async ({
     // Production keeps every earlier run's Matters, so find this run's row by
     // its own code (server-side search) rather than trusting the first page.
     await page.goto(`${rt.web.origin}/app/matters`);
-    await page.getByRole("searchbox", { name: "Search all rows" }).fill(matter.matter_code);
+    await page.getByRole("searchbox", { name: "Search matters" }).fill(matter.matter_code);
     await expect(page.getByTestId(`matter-court-${matter.id}`)).toHaveAttribute("href", DELHI_HC_SITE);
     await page.goto(`${rt.web.origin}/app/matters/${matter.id}`);
     const badge = page.getByTestId("matter-court-badge");
