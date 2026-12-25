@@ -159,6 +159,14 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
         deploy_step["env"]["CASEOPS_RUN_S3_METADATA_GRAPH_SYNC"]
         == "${{ inputs.run_s3_metadata_graph_sync }}"
     )
+    assert (
+        deploy_step["env"]["CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL"]
+        == "${{ inputs.run_judgment_crawler_backfill }}"
+    )
+    assert (
+        deploy_step["env"]["CASEOPS_RUN_CORPUS_S3_SYNC_NOW"]
+        == "${{ inputs.run_corpus_s3_sync_now }}"
+    )
     triggers = wf.get("on", wf.get(True))
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert inputs["probe_vertex_gemini_drafting"]["default"] is False
@@ -167,6 +175,10 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
     assert inputs["run_missing_hc_ingest"]["type"] == "boolean"
     assert inputs["run_s3_metadata_graph_sync"]["default"] is False
     assert inputs["run_s3_metadata_graph_sync"]["type"] == "boolean"
+    assert inputs["run_judgment_crawler_backfill"]["default"] is False
+    assert inputs["run_judgment_crawler_backfill"]["type"] == "boolean"
+    assert inputs["run_corpus_s3_sync_now"]["default"] is False
+    assert inputs["run_corpus_s3_sync_now"]["type"] == "boolean"
 
 
 def test_wif_bootstrap_script_syntax_strict_condition_and_no_static_keys() -> None:

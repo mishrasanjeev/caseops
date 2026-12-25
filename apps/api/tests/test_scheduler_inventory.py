@@ -91,7 +91,7 @@ def test_checked_in_inventory_is_complete_and_valid() -> None:
     inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
 
     assert scheduler_inventory.validate_inventory(inventory) == []
-    assert len(inventory["jobs"]) == 14
+    assert len(inventory["jobs"]) == 16
     document_job = next(
         job for job in inventory["jobs"] if job["run_job_name"] == "caseops-document-processing"
     )
@@ -123,6 +123,8 @@ def test_checked_in_inventory_is_complete_and_valid() -> None:
         "caseops-ai-jobs",
         "caseops-portfolio-export-recovery",
         "caseops-instant-causelist-sync",
+        "caseops-judgment-crawler-sync",
+        "caseops-corpus-s3-regular-sync",
     }
     authority_job = next(
         job
@@ -214,6 +216,28 @@ def test_checked_in_inventory_is_complete_and_valid() -> None:
         causelist_job["bootstrap"]["environment"]["CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS"]
         == "caseops-qa;caseops-ip-qa;test-legal"
     )
+    crawler_job = next(
+        job for job in inventory["jobs"] if job["run_job_name"] == "caseops-judgment-crawler-sync"
+    )
+    assert crawler_job["scheduler_name"] == "caseops-judgment-crawler-sync-daily"
+    assert crawler_job["schedule"] == "0 2 * * *"
+    assert crawler_job["time_zone"] == "Asia/Kolkata"
+    assert crawler_job["desired_state"] == "ENABLED"
+    assert crawler_job["bootstrap"]["command"] == ["caseops-sync-judgment-crawlers"]
+    assert crawler_job["bootstrap"]["environment"]["CASEOPS_EMBEDDING_MODEL"] == "voyage-4-large"
+    assert crawler_job["bootstrap"]["environment"]["CASEOPS_VOYAGE_DAILY_CAP_USD"] == "10"
+    assert crawler_job["bootstrap"]["max_retries"] == 0
+    s3_sync_job = next(
+        job for job in inventory["jobs"] if job["run_job_name"] == "caseops-corpus-s3-regular-sync"
+    )
+    assert s3_sync_job["scheduler_name"] == "caseops-corpus-s3-regular-sync-daily"
+    assert s3_sync_job["schedule"] == "30 3 * * *"
+    assert s3_sync_job["time_zone"] == "Asia/Kolkata"
+    assert s3_sync_job["desired_state"] == "ENABLED"
+    assert s3_sync_job["bootstrap"]["command"] == ["caseops-sync-corpus-s3"]
+    assert s3_sync_job["bootstrap"]["environment"]["CASEOPS_EMBEDDING_MODEL"] == "voyage-4-large"
+    assert s3_sync_job["bootstrap"]["environment"]["CASEOPS_VOYAGE_DAILY_CAP_USD"] == "15"
+    assert s3_sync_job["bootstrap"]["max_retries"] == 0
 
 
 def test_release_hold_pauses_only_the_named_effective_scheduler() -> None:
@@ -258,7 +282,7 @@ def test_activity_report_reuses_its_scheduler_at_0730_with_four_private_recipien
         "CASEOPS_ACTIVITY_REPORT_RECIPIENT_EMAIL="
         + report["bootstrap"]["environment"]["CASEOPS_ACTIVITY_REPORT_RECIPIENT_EMAIL"]
     ) in environment.split(",")
-    assert len(inventory["jobs"]) == 14
+    assert len(inventory["jobs"]) == 16
 
 
 def test_release_hold_rejects_an_unknown_scheduler() -> None:
@@ -927,7 +951,7 @@ def test_reconcile_grants_each_job_invoker_before_its_scheduler(monkeypatch) -> 
 
     token_calls = _reconcile_through_rest(monkeypatch, inventory, calls)
 
-    assert len(inventory["jobs"]) == 14
+    assert len(inventory["jobs"]) == 16
     assert token_calls == [["auth", "print-access-token"]]
     for job in inventory["jobs"]:
         run_job = job["run_job_name"]

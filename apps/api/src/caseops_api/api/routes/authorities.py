@@ -819,7 +819,12 @@ def post_judgment_crawler_sync(
     from caseops_api.services.judgment_website_crawlers import sync_official_judgment_portals
 
     try:
-        response = sync_official_judgment_portals(session, payload=payload)
+        response = sync_official_judgment_portals(
+            session,
+            payload=payload,
+            max_wall_seconds=40.0,
+            requested_by_membership_id=context.membership.id,
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -838,6 +843,7 @@ def post_judgment_crawler_sync(
             "total_discovered": response.total_discovered,
             "total_ingested": response.total_ingested,
             "total_skipped_existing": response.total_skipped_existing,
+            "total_deferred_ocr": response.total_deferred_ocr,
             "total_failed": response.total_failed,
             "total_chunks_created": response.total_chunks_created,
         },

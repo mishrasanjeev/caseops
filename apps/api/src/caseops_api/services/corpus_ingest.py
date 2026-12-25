@@ -213,12 +213,14 @@ def parse_judgment_pdf(
     source_reference: str | None = None,
     court_display: str | None = None,
     archive: bool | None = None,
+    allow_ocr: bool = True,
 ) -> ParsedJudgment | None:
     """Extract text + basic metadata from a judgment PDF.
 
     Falls back to OCR (see ``services/ocr.py``) when pdfminer's output is
-    too sparse — typical for scanned HC filings. Returns ``None`` when both
-    paths yield no meaningful text.
+    too sparse — typical for scanned HC filings — unless ``allow_ocr=False``
+    is passed for latency-bounded interactive requests. Returns ``None`` when
+    no meaningful text is extracted.
     """
     text = ""
     try:
@@ -237,7 +239,7 @@ def parse_judgment_pdf(
     ocr_note: str | None = None
     ocr_provider_used: str | None = "pdf_text_layer" if text.strip() else None
     ocr_conf_min: Decimal | None = None
-    if should_fallback_to_ocr(text):
+    if allow_ocr and should_fallback_to_ocr(text):
         ocr_result = ocr_pdf_tiered(path)
         if ocr_result and ocr_result.text.strip():
             # When pdfminer produced non-empty CID-corrupted text, prefer OCR
@@ -262,7 +264,11 @@ def parse_judgment_pdf(
                     ocr_note += " truncated"
 
     if not text.strip():
-        logger.warning("No text extracted from %s (even after OCR)", path.name)
+        logger.warning(
+            "No text extracted from %s (%s)",
+            path.name,
+            "even after OCR" if allow_ocr else "OCR disabled for fast path",
+        )
         return None
 
     cleaned = _normalize_whitespace(text)

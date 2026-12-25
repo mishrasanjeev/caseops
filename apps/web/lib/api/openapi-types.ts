@@ -47148,6 +47148,11 @@ export interface components {
         /** JudgmentCrawlerSyncRequest */
         JudgmentCrawlerSyncRequest: {
             /**
+             * Allow Ocr
+             * @default false
+             */
+            allow_ocr: boolean;
+            /**
              * Embed Documents
              * @default true
              */
@@ -47157,6 +47162,11 @@ export interface components {
              * @default false
              */
             force_refresh: boolean;
+            /**
+             * Max Pages
+             * @default 1
+             */
+            max_pages: number;
             /**
              * Max Per Source
              * @default 3
@@ -47187,6 +47197,11 @@ export interface components {
              */
             total_chunks_created: number;
             /**
+             * Total Deferred Ocr
+             * @default 0
+             */
+            total_deferred_ocr: number;
+            /**
              * Total Discovered
              * @default 0
              */
@@ -47214,6 +47229,11 @@ export interface components {
              * @default 0
              */
             chunks_created: number;
+            /**
+             * Deferred Ocr Count
+             * @default 0
+             */
+            deferred_ocr_count: number;
             /** Detail */
             detail?: string | null;
             /**
@@ -47234,6 +47254,11 @@ export interface components {
              */
             ingested_count: number;
             /**
+             * Pages Fetched
+             * @default 0
+             */
+            pages_fetched: number;
+            /**
              * Served Listing From Cache
              * @default false
              */
@@ -47249,7 +47274,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "synced" | "no_new_documents" | "refused_captcha_or_robots" | "budget_capped" | "error";
+            status: "synced" | "no_new_documents" | "refused_captcha_or_robots" | "budget_capped" | "time_budget_reached" | "error";
         };
         /**
          * KycDocumentRecord

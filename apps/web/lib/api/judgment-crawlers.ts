@@ -34,10 +34,13 @@ export type JudgmentCrawlerSyncSourceResult = {
     | "no_new_documents"
     | "refused_captcha_or_robots"
     | "budget_capped"
+    | "time_budget_reached"
     | "error";
+  pages_fetched: number;
   discovered_count: number;
   ingested_count: number;
   skipped_existing_count: number;
+  deferred_ocr_count: number;
   failed_count: number;
   chunks_created: number;
   served_listing_from_cache: boolean;
@@ -51,6 +54,7 @@ export type JudgmentCrawlerSyncResponse = {
   total_discovered: number;
   total_ingested: number;
   total_skipped_existing: number;
+  total_deferred_ocr: number;
   total_failed: number;
   total_chunks_created: number;
   results: JudgmentCrawlerSyncSourceResult[];
@@ -66,8 +70,10 @@ export async function syncJudgmentCrawlers(
   input: {
     sources?: string[] | null;
     maxPerSource?: number;
+    maxPages?: number;
     forceRefresh?: boolean;
     embedDocuments?: boolean;
+    allowOcr?: boolean;
   },
   options?: EndpointRequestOptions,
 ): Promise<JudgmentCrawlerSyncResponse> {
@@ -77,8 +83,10 @@ export async function syncJudgmentCrawlers(
     body: {
       sources: input.sources ?? null,
       max_per_source: input.maxPerSource ?? 3,
+      max_pages: input.maxPages ?? 1,
       force_refresh: input.forceRefresh ?? false,
       embed_documents: input.embedDocuments ?? true,
+      allow_ocr: input.allowOcr ?? false,
     },
   });
 }

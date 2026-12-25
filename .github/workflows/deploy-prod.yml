@@ -44,6 +44,16 @@ on:
         required: false
         default: false
         type: boolean
+      run_judgment_crawler_backfill:
+        description: "Asynchronously execute caseops-judgment-crawler-sync Cloud Run Job across all 25 official tribunal/regulator/court portals with OCR and pgvector embeddings (default false)"
+        required: false
+        default: false
+        type: boolean
+      run_corpus_s3_sync_now:
+        description: "Asynchronously execute caseops-corpus-s3-regular-sync Cloud Run Job for 2025-2026 Supreme Court and prioritized High Court AWS Open Data S3 ingestion (default false)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-prod
@@ -162,6 +172,8 @@ jobs:
           CASEOPS_PROBE_VERTEX_DRAFTING: ${{ inputs.probe_vertex_gemini_drafting }}
           CASEOPS_RUN_MISSING_HC_INGEST: ${{ inputs.run_missing_hc_ingest }}
           CASEOPS_RUN_S3_METADATA_GRAPH_SYNC: ${{ inputs.run_s3_metadata_graph_sync }}
+          CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL: ${{ inputs.run_judgment_crawler_backfill }}
+          CASEOPS_RUN_CORPUS_S3_SYNC_NOW: ${{ inputs.run_corpus_s3_sync_now }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
