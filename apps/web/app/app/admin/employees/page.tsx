@@ -265,7 +265,6 @@ export default function EmployeesAdminPage() {
         Back to admin
       </Link>
       <PageHeader
-        eyebrow="Admin"
         title="Employee directory"
         description="Manage internal employees, fixed CaseOps roles, directory metadata, and secure setup/reset links."
         actions={
@@ -485,7 +484,7 @@ function EmployeeRow({
         <div className="font-medium text-[var(--color-ink)]">{employee.full_name}</div>
         <div className="text-xs text-[var(--color-mute)]">{employee.email}</div>
         {employee.employee_code ? (
-          <div className="mt-1 font-mono text-xs text-[var(--color-mute)]">
+          <div className="mt-1 tabular-nums text-xs text-[var(--color-mute)]">
             {employee.employee_code}
           </div>
         ) : null}
@@ -837,7 +836,7 @@ function OffboardingObjectList({
 }) {
   return (
     <div className="rounded-md border border-[var(--color-line)]">
-      <div className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs font-semibold uppercase text-[var(--color-mute)]">
+      <div className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs font-semibold text-[var(--color-mute)]">
         {title}
       </div>
       {rows.length === 0 ? (
@@ -1190,10 +1189,10 @@ function ImportMetric({
         : "text-[var(--color-ink)]";
   return (
     <div>
-      <div className="text-xs font-medium uppercase text-[var(--color-mute)]">
+      <div className="text-xs font-medium text-[var(--color-mute)]">
         {label}
       </div>
-      <div className={`font-mono text-base font-semibold ${toneClass}`}>{value}</div>
+      <div className={`tabular-nums text-base font-semibold ${toneClass}`}>{value}</div>
     </div>
   );
 }
@@ -1219,7 +1218,7 @@ function ImportRow({ row }: { row: EmployeeImportRowPreview }) {
       data-testid={`employee-import-row-${row.row_number}`}
       className={hasErrors ? "bg-[var(--color-danger-500)]/[0.04]" : undefined}
     >
-      <td className="px-3 py-2 align-top font-mono text-xs">{row.row_number}</td>
+      <td className="px-3 py-2 align-top tabular-nums text-xs">{row.row_number}</td>
       <td className="px-3 py-2 align-top">
         {textCell(row.normalized.full_name ?? rawCellValue(row.raw, "Name", "Full Name", "full_name"))}
       </td>
@@ -2064,7 +2063,7 @@ function EmployeeHistoryPanel({
                   {event.actor_label || "System"} | {event.result}
                 </div>
               </div>
-              <div className="font-mono text-xs text-[var(--color-mute)] sm:text-right">
+              <div className="tabular-nums text-xs text-[var(--color-mute)] sm:text-right">
                 {formatDate(event.created_at)}
               </div>
             </div>

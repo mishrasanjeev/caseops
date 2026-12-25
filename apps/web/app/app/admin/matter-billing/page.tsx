@@ -955,7 +955,7 @@ export default function AdminMatterBillingPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="rounded-md border border-[var(--color-line)] px-3 py-2 font-mono text-sm">
+            <div className="rounded-md border border-[var(--color-line)] px-3 py-2 tabular-nums text-sm">
               {previewQuery.data?.invoice_number ?? "INV-0001"}
             </div>
             <div className="text-sm text-[var(--color-mute)]">
@@ -1163,7 +1163,7 @@ export default function AdminMatterBillingPage() {
                               <span className="font-medium text-[var(--color-ink)]">
                                 {rateQualifierLabel(rate)}
                               </span>
-                              <span className="font-mono text-sm text-[var(--color-ink-2)]">
+                              <span className="tabular-nums text-sm text-[var(--color-ink-2)]">
                                 {formatMoneyMinor(rate.amount_minor_per_hour, rate.currency, 2)}/hr
                               </span>
                             </div>

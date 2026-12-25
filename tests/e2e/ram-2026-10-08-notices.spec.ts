@@ -94,7 +94,7 @@ for (const width of [1280, 393]) {
 
       await fixture.signIn(page, "owner");
       await page.goto("/app/notices");
-      await expect(page.getByRole("heading", { name: "Notice management" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Notices", exact: true })).toBeVisible();
       await usable(page.getByRole("button", { name: "New notice" }).first(), page);
       await page.getByRole("button", { name: "New notice" }).first().click();
       const dialog = page.getByTestId("create-notice-dialog");

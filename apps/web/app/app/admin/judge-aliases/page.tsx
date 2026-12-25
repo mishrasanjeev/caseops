@@ -109,7 +109,6 @@ export default function JudgeAliasesAdminPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="Admin · Mapping curator"
         title="Judge aliases"
         description={`${aliases.alias_count} aliases across ${aliases.judge_count} canonical judges, with collision review and reprocessing controls.`}
       />
@@ -241,7 +240,7 @@ function ReviewQueue({
               <span className="text-sm font-semibold text-[var(--color-ink)]">
                 {review.raw_judge_name}
               </span>
-              <span className="rounded border border-[var(--color-line)] px-1.5 py-0.5 text-[10px] uppercase text-[var(--color-mute)]">
+              <span className="rounded border border-[var(--color-line)] px-1.5 py-0.5 text-xs text-[var(--color-mute)]">
                 {review.reason.replace(/_/g, " ")}
               </span>
             </div>
@@ -741,7 +740,7 @@ function AliasCatalog({ grouped }: { grouped: Map<string, JudgeAliasRecord[]> })
                   <span className="break-words text-[var(--color-ink-2)]">
                     {alias.alias_text}
                   </span>
-                  <span className="ml-1.5 text-[10px] text-[var(--color-mute-2)]">
+                  <span className="ml-1.5 text-xs text-[var(--color-mute-2)]">
                     ({codeLabel(alias.source)})
                   </span>
                 </li>

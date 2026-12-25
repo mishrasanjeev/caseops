@@ -209,7 +209,7 @@ export default function AuthorityViewerPage() {
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+      <dt className="text-xs font-semibold text-[var(--color-mute-2)]">
         {label}
       </dt>
       <dd className="mt-0.5 break-words text-sm text-[var(--color-ink)]">{children}</dd>
@@ -236,17 +236,17 @@ function CaseDetails({ doc }: { doc: AuthorityDocumentView }) {
           </Detail>
           {caseNumber ? (
             <Detail label="Case number">
-              <span className="font-mono text-xs">{caseNumber}</span>
+              <span className="tabular-nums text-xs">{caseNumber}</span>
             </Detail>
           ) : null}
           {doc.case_reference && doc.case_reference !== caseNumber ? (
             <Detail label="Case reference">
-              <span className="font-mono text-xs">{doc.case_reference}</span>
+              <span className="tabular-nums text-xs">{doc.case_reference}</span>
             </Detail>
           ) : null}
           {doc.neutral_citation ? (
             <Detail label="Neutral citation">
-              <span className="font-mono text-xs">{doc.neutral_citation}</span>
+              <span className="tabular-nums text-xs">{doc.neutral_citation}</span>
             </Detail>
           ) : null}
           {doc.sections_cited.length ? (
@@ -276,7 +276,7 @@ function ProvenanceCard({ doc }: { doc: AuthorityDocumentView }) {
           <Detail label="Source">{doc.source_label}</Detail>
           {doc.source_file_name ? (
             <Detail label="Court file">
-              <span className="font-mono text-xs [overflow-wrap:anywhere]">
+              <span className="tabular-nums text-xs [overflow-wrap:anywhere]">
                 {doc.source_file_name}
               </span>
             </Detail>
@@ -420,7 +420,7 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
         <div
           role="note"
           data-testid="authority-viewer-ocr-warning"
-          className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900"
+          className="rounded-md border border-[var(--color-line)] px-4 py-3 text-xs leading-relaxed text-[var(--color-warning-700)]"
         >
           {doc.text_quality_warning ??
             "The extracted text layer from the source court PDF contains OCR or font-encoding artifacts (such as CID glyph codes). CaseOps preserves the extracted text verbatim without rewriting legal text; verify key passages against the official court copy."}
@@ -448,7 +448,7 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
                 pageEl?.focus?.({ preventScroll: true });
               }
             }}
-            className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs font-medium text-[var(--color-ink)] disabled:opacity-60"
+            className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs font-medium text-[var(--color-ink)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
           >
             {doc.pages.map((page, idx) => {
               const num = page.page_number ?? idx + 1;
@@ -491,7 +491,7 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
           <div className="flex items-center gap-1">
             <span
               data-testid="authority-find-count"
-              className="px-1.5 font-mono text-xs tabular-nums text-[var(--color-mute)]"
+              className="px-1.5 tabular-nums text-xs text-[var(--color-mute)]"
               aria-live="polite"
             >
               {totalMatches === 0
@@ -549,11 +549,11 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
             data-testid="authority-viewer-page"
           >
             {page.page_number ? (
-              <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+              <div className="mb-3 text-xs font-semibold text-[var(--color-mute-2)]">
                 Page {page.page_number} of {pageTotal}
               </div>
             ) : null}
-            <div className="max-w-[72ch] whitespace-pre-wrap break-words font-serif text-[1.03rem] leading-[1.82] text-[var(--color-ink)] [overflow-wrap:anywhere]">
+            <div className="max-w-[72ch] whitespace-pre-wrap break-words text-base leading-[1.7] text-[var(--color-ink)] [overflow-wrap:anywhere]">
               {needle && segments
                 ? segments.map((seg, segIdx) =>
                     seg.matchIndex !== null ? (
@@ -566,8 +566,8 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
                         }
                         className={
                           seg.matchIndex === safeActiveMatch
-                            ? "rounded-sm bg-amber-300 px-0.5 font-medium text-[var(--color-ink)]"
-                            : "rounded-sm bg-amber-100 px-0.5 text-[var(--color-ink)]"
+                            ? "rounded-sm bg-[var(--color-warning-300)] px-0.5 font-medium text-[var(--color-ink)]"
+                            : "rounded-sm px-0.5 text-[var(--color-ink)]"
                         }
                       >
                         {seg.text}

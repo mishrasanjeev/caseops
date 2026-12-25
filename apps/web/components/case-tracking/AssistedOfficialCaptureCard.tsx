@@ -290,15 +290,15 @@ export function AssistedOfficialCaptureCard({
                       ? "Needs review"
                       : "Unreadable"}
                 </Badge>
-                <span className="font-mono text-[11px] text-[var(--color-mute)]">
+                <span className="tabular-nums text-xs text-[var(--color-mute)]">
                   SHA-256: {parsed.capture_sha256.slice(0, 16)}…
                 </span>
               </div>
-              <span className="text-[11px] text-[var(--color-mute)]">{parsed.attribution}</span>
+              <span className="text-xs text-[var(--color-mute)]">{parsed.attribution}</span>
             </div>
 
             {parsed.review_items.length > 0 ? (
-              <ul className="list-disc space-y-0.5 pl-4 text-amber-800">
+              <ul className="list-disc space-y-0.5 pl-4 text-[var(--color-warning-700)]">
                 {parsed.review_items.map((item, idx) => (
                   <li key={`${item.field}-${idx}`}>
                     {item.field}: {item.reason}
@@ -311,7 +311,7 @@ export function AssistedOfficialCaptureCard({
               <dl className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
                 {Object.entries(parsed.extracted_fields).map(([key, val]) => (
                   <div key={key} className="rounded border border-[var(--color-line-2)] bg-white p-2">
-                    <dt className="text-[10px] font-medium uppercase tracking-wide text-[var(--color-mute)]">
+                    <dt className="text-xs font-medium text-[var(--color-mute)]">
                       {codeLabel(key)}
                     </dt>
                     <dd className="mt-0.5 break-words font-medium text-[var(--color-ink)]">
@@ -431,7 +431,7 @@ export function AssistedOfficialCaptureCard({
             {appliedSummary ? (
               <p
                 role="status"
-                className="font-medium text-emerald-700"
+                className="font-medium text-[var(--color-success-700)]"
                 data-testid="assisted-capture-applied-status"
               >
                 {appliedSummary}

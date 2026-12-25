@@ -184,7 +184,7 @@ export default function PlatformForumAliasesPage() {
   if (!canManage) {
     return (
       <div className="flex min-w-0 flex-col gap-6">
-        <PageHeader eyebrow="Founder console" title="Forum aliases" />
+        <PageHeader title="Forum aliases" />
         <EmptyState
           icon={ShieldAlert}
           title="Catalog curator access required"
@@ -222,7 +222,6 @@ export default function PlatformForumAliasesPage() {
   return (
     <div className="flex min-w-0 flex-col gap-8">
       <PageHeader
-        eyebrow="Founder console · Legal catalog"
         title="Forum aliases"
         description="Maintain reviewed court-complex, local, legacy, and provider labels against one canonical all-India forum catalog."
         actions={

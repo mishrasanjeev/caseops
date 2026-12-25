@@ -757,7 +757,7 @@ async function askWorkspaceHearingsStatutesCourtsAndDocumentDelete({ page, reque
 
     // --- UDAY-08: Statutes page has ZERO retired India Code NIC host hrefs and uses indiacode.gov.in ---
     await page.goto(`${cfg.webBase}/app/statutes`);
-    await expect(page.getByRole("heading", { name: "Bare Acts", exact: true })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: "Statutes", exact: true })).toBeVisible({
       timeout: 20_000,
     });
     const retiredIndiaCodeHost = ["indiacode", "nic", "in"].join(".");

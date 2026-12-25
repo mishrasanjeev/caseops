@@ -405,7 +405,7 @@ export default function MattersPage() {
           const code = ctx.getValue<string>();
           return (
             <span
-              className="block max-w-[120px] truncate whitespace-nowrap font-mono text-xs text-[var(--color-ink-2)]"
+              className="block max-w-[120px] truncate whitespace-nowrap tabular-nums text-xs text-[var(--color-ink-2)]"
               title={code}
             >
               {code}
@@ -495,14 +495,14 @@ export default function MattersPage() {
           );
           if (!compact) {
             return (
-              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-ink-2)]">
+              <span className="whitespace-nowrap tabular-nums text-xs text-[var(--color-ink-2)]">
                 —
               </span>
             );
           }
           const claimNode = (
             <span
-              className="inline-block whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-ink-2)]"
+              className="inline-block whitespace-nowrap tabular-nums text-xs text-[var(--color-ink-2)]"
               title={compact.isCompact ? compact.full : undefined}
               data-full-claim={compact.full}
               data-testid={`matter-claim-${ctx.row.original.id}`}
@@ -888,8 +888,7 @@ export default function MattersPage() {
         <SearchParamsFilterSync onSync={syncFromUrl} />
       </Suspense>
       <PageHeader
-        eyebrow="Matters"
-        title="Matter portfolio"
+        title="Matters"
         description="Every matter in your workspace. Click a row to open the cockpit."
         actions={
           <div className="flex flex-wrap gap-2">
@@ -930,7 +929,7 @@ export default function MattersPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="tablist"
-          aria-label="Matter portfolio views"
+          aria-label="Matter views"
           data-testid="matters-view-tabs"
           className="inline-flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto"
           onKeyDown={(event) => {

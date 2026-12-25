@@ -344,7 +344,7 @@ export function ClientKycPanel({
 
         {client.kyc_documents.length > 0 ? (
           <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+            <div className="text-xs font-semibold text-[var(--color-mute)]">
               Checklist recorded with an earlier submission (names only, no files)
             </div>
             <ul className="mt-1 list-disc pl-5 text-xs text-[var(--color-ink-2)]">
@@ -488,7 +488,7 @@ export function ClientKycPanel({
 export function RequirementList({ list }: { list: ClientKycDocumentList }) {
   return (
     <div>
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+      <div className="text-xs font-semibold text-[var(--color-mute)]">
         Required documents
       </div>
       <ul className="mt-1 flex flex-col gap-1 text-xs" data-testid="kyc-requirements">

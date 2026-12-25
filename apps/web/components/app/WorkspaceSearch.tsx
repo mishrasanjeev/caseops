@@ -830,7 +830,7 @@ export function WorkspaceSearch() {
         />
         <kbd
           aria-hidden
-          className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-mute)] md:block"
+          className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-mute)] md:block"
         >
           {shortcut}
         </kbd>
@@ -846,7 +846,7 @@ export function WorkspaceSearch() {
               <div role="group" aria-label="Recent" className="pb-1">
                 <div
                   aria-hidden
-                  className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
+                  className="px-2.5 pb-1 pt-2 text-xs font-semibold text-[var(--color-mute)]"
                 >
                   Recent
                 </div>
@@ -881,7 +881,7 @@ export function WorkspaceSearch() {
               <div role="group" aria-label="Quick actions" className="pb-1">
                 <div
                   aria-hidden
-                  className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
+                  className="px-2.5 pb-1 pt-2 text-xs font-semibold text-[var(--color-mute)]"
                 >
                   Quick actions
                 </div>
@@ -941,7 +941,7 @@ export function WorkspaceSearch() {
                 >
                   <div
                     aria-hidden
-                    className="flex items-baseline justify-between gap-3 px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
+                    className="flex items-baseline justify-between gap-3 px-2.5 pb-1 pt-2 text-xs font-semibold text-[var(--color-mute)]"
                   >
                     <span>{group}</span>
                     {note ? (
@@ -974,7 +974,7 @@ export function WorkspaceSearch() {
                         ) : null}
                       </span>
                       {topAutoResultId === result.id ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[var(--color-mute)]">
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--color-mute)]">
                           <CornerDownLeft className="h-3 w-3" aria-hidden />
                           Enter
                         </span>
@@ -1000,7 +1000,7 @@ export function WorkspaceSearch() {
                 Search judgments and statutes for “{typed}”
               </span>
               {!topWorkspaceResult ? (
-                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[var(--color-mute)]">
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--color-mute)]">
                   <CornerDownLeft className="h-3 w-3" aria-hidden />
                   Enter
                 </span>

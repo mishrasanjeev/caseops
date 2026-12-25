@@ -243,7 +243,7 @@ export function ContractsHubScreen({
                 <View style={styles.row}>
                   <StatusMarker status={c.status} />
                   {c.total_value_minor !== null ? (
-                    <Text style={[styles.mono, { fontFamily: fonts.monoBold, color: colors.ink }]}>
+                    <Text style={[styles.mono, { fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.ink }]}>
                       {formatMoneyMinor(c.total_value_minor, c.currency)}
                     </Text>
                   ) : null}
@@ -418,7 +418,7 @@ export function ContractsHubScreen({
                       {ws.term_suggestions.map((ts) => {
                         const actionable = ts.status === "suggested" || ts.status === "pending";
                         return (
-                          <SurfaceCard key={ts.id} accentColor={colors.accent}>
+                          <SurfaceCard key={ts.id} accentColor={colors.brand}>
                             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                               <StatusMarker status={ts.status} />
                               {ts.source_attachment_name ? (
@@ -752,7 +752,7 @@ export function ContractsHubScreen({
       ) : (
         <View style={{ gap: 10 }}>
           <SectionRule
-            title="Contract repository"
+            title="Contracts"
             count={allContracts.length}
             icon="document-text-outline"
           />
@@ -763,7 +763,7 @@ export function ContractsHubScreen({
               onPress={() => setSelectedId(c.id)}
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
+                <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
                   {c.contract_code}
                 </Text>
                 <StatusMarker status={c.status} />
@@ -1332,7 +1332,7 @@ export function IpSuiteScreen({
       <RegisterHeader
         testID="screen-ip-hub"
         eyebrow="Intellectual Property"
-        title="IP & Trademarks"
+        title="IP"
         subtitle="Trademark portfolio, renewals, daily docket coverage, patent families, and journal watch."
       />
 
@@ -2155,7 +2155,7 @@ export function OutsideCounselHubScreen({
       <RegisterHeader
         testID="screen-outside-counsel-hub"
         eyebrow="External Counsel"
-        title="Outside Counsel"
+        title="Outside counsel"
         subtitle="Empanelled advocates, firms, assignments, and spend ledger."
         action={
           <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
@@ -2244,9 +2244,9 @@ export function OutsideCounselHubScreen({
         />
       ) : (
         ws.resource.data.spend_records.map((sp) => (
-          <SurfaceCard key={sp.id} accentColor={colors.accent}>
+          <SurfaceCard key={sp.id} accentColor={colors.brand}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={[styles.mono, { fontFamily: fonts.monoBold, fontSize: 15, color: colors.ink }]}>
+              <Text style={[styles.mono, { fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], fontSize: 15, color: colors.ink }]}>
                 {formatMoneyMinor(sp.amount_minor, sp.currency)}
               </Text>
               <StatusMarker status={sp.status} />
@@ -2426,7 +2426,7 @@ export function NotificationPrefsScreen({
       <RegisterHeader
         testID="screen-notification-prefs"
         eyebrow="Personal Alerts"
-        title="Notification Preferences"
+        title="Notifications"
         subtitle="Control how and when CaseOps notifies you of hearings, orders, and deadlines."
       />
 
@@ -2503,7 +2503,7 @@ export function NotificationPrefsScreen({
                         }}
                         value={data.channels[ch]}
                         disabled={saving || !configured}
-                        thumbColor="#FFFFFF"
+                        thumbColor={colors.surface}
                         trackColor={{ false: colors.rule, true: colors.brand }}
                         onValueChange={(next) =>
                           void savePatch(
@@ -2545,7 +2545,7 @@ export function NotificationPrefsScreen({
                         }}
                         value={enabled}
                         disabled={saving}
-                        thumbColor="#FFFFFF"
+                        thumbColor={colors.surface}
                         trackColor={{ false: colors.rule, true: colors.brand }}
                         onValueChange={(next) =>
                           void savePatch(
@@ -2590,7 +2590,7 @@ export function NotificationPrefsScreen({
                         }}
                       >
                         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                          <Text style={[styles.mono, { fontFamily: fonts.monoBold, color: colors.ink, fontSize: 14 }]}>
+                          <Text style={[styles.mono, { fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.ink, fontSize: 14 }]}>
                             {phoneStatus.phone_masked}
                           </Text>
                           <StatusMarker status="verified" label="Verified" />

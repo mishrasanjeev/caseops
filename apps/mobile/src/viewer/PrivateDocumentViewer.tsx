@@ -560,7 +560,7 @@ const local = StyleSheet.create({
   },
   readout: {
     color: colors.inkSecondary,
-    fontFamily: fonts.mono,
+    fontFamily: fonts.sans,
     fontSize: 12.5,
     lineHeight: 18,
     fontVariant: ["tabular-nums"],
@@ -573,7 +573,7 @@ const local = StyleSheet.create({
   zoom: { flexDirection: "row", alignItems: "center", marginLeft: "auto" },
   zoomReadout: {
     color: colors.inkSecondary,
-    fontFamily: fonts.monoMedium,
+    fontFamily: fonts.sansMedium,
     fontSize: 12.5,
     lineHeight: 18,
     fontVariant: ["tabular-nums"],

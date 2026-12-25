@@ -692,7 +692,7 @@ export function MatterNoticeUploadForm({
           "Currency",
           <Input
             id="notice-currency"
-            className="mt-1.5 uppercase"
+            className="mt-1.5"
             maxLength={3}
             value={draft.currency}
             onChange={(event) => update("currency", event.target.value.toUpperCase(), "currency")}

@@ -891,8 +891,8 @@ export function IpOppositionWorkspace({
         {workspace.data ? (
           <>
             <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
-              <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3"><div className="text-xs text-[var(--color-mute)]">Application number</div><div className="break-all font-mono text-sm font-semibold">{workspace.data.application_identifiers.map((row) => row.raw_value).join(", ") || "Pending"}</div></div>
-              <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3"><div className="text-xs text-[var(--color-mute)]">Opposition number</div><div className="break-all font-mono text-sm font-semibold">{workspace.data.opposition_identifiers.map((row) => row.raw_value).join(", ") || "Pending allocation"}</div></div>
+              <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3"><div className="text-xs text-[var(--color-mute)]">Application number</div><div className="break-all tabular-nums text-sm font-semibold">{workspace.data.application_identifiers.map((row) => row.raw_value).join(", ") || "Pending"}</div></div>
+              <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3"><div className="text-xs text-[var(--color-mute)]">Opposition number</div><div className="break-all tabular-nums text-sm font-semibold">{workspace.data.opposition_identifiers.map((row) => row.raw_value).join(", ") || "Pending allocation"}</div></div>
               <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3"><div className="text-xs text-[var(--color-mute)]">Stage</div><div className="text-sm font-semibold">{readable(workspace.data.proceeding.stage)}</div></div>
               <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3"><div className="text-xs text-[var(--color-mute)]">Matter</div><div className="break-all text-sm font-semibold">{workspace.data.linked_matter_id ?? "Not linked"}</div></div>
             </div>
@@ -902,7 +902,7 @@ export function IpOppositionWorkspace({
               </a>
             ) : null}
 
-            {workspace.data.readiness_gaps.length ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm"><strong>Stage progression blocked</strong><div className="mt-1 flex flex-wrap gap-2">{workspace.data.readiness_gaps.map((gap) => <span key={gap}>{readable(gap)}</span>)}</div></div> : null}
+            {workspace.data.readiness_gaps.length ? <div className="rounded-md border border-[var(--color-line)] p-3 text-sm"><strong>Stage progression blocked</strong><div className="mt-1 flex flex-wrap gap-2">{workspace.data.readiness_gaps.map((gap) => <span key={gap}>{readable(gap)}</span>)}</div></div> : null}
 
             <form
               noValidate

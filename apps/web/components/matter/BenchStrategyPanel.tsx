@@ -125,7 +125,7 @@ export function BenchStrategyPanel({
       <CardContent className="flex flex-col gap-5">
         {quality === "insufficient" ? (
           <div
-            className="flex items-start gap-2 rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
             data-testid="bench-strategy-insufficient-note"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -152,7 +152,7 @@ export function BenchStrategyPanel({
                   data-testid={`bench-strategy-statute-${s.statute_section_id}`}
                 >
                   <div className="min-w-0">
-                    <div className="break-words font-mono text-sm font-semibold text-[var(--color-ink)]">
+                    <div className="break-words tabular-nums text-sm font-semibold text-[var(--color-ink)]">
                       {s.statute_id} · {s.section_number}
                     </div>
                     {s.section_label ? (
@@ -224,7 +224,7 @@ export function BenchStrategyPanel({
         ) : null}
 
         <div
-          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-[10px] leading-snug text-[var(--color-mute)]"
+          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs leading-snug text-[var(--color-mute)]"
           data-testid="bench-strategy-disclaimer"
         >
           <Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />

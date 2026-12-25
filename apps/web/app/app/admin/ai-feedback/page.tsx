@@ -55,7 +55,6 @@ export default function AIFeedbackPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="AI governance"
         title="Feedback review"
         description="Review Product Guide and workspace assistant feedback without duplicating prompts, answers, citations, or source content."
         actions={
@@ -64,7 +63,7 @@ export default function AIFeedbackPage() {
               type="button"
               disabled={!canAdmin || busy}
               onClick={() => void feedbackQuery.refetch()}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] bg-white text-[var(--color-ink-2)] disabled:opacity-60"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] bg-white text-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
             >
               <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} aria-hidden />
             </button>
@@ -189,7 +188,7 @@ function FeedbackRow({
             <span className="text-sm font-semibold text-[var(--color-ink)]">{label(item.surface)}</span>
             <span className="rounded-md border border-[var(--color-line)] px-2 py-0.5 text-xs text-[var(--color-mute)]">{label(item.status)}</span>
             {item.priority === "high" ? (
-              <span className="rounded-md bg-[var(--color-danger-50)] px-2 py-0.5 text-xs font-semibold text-[var(--color-danger-700)]">High priority</span>
+              <span className="rounded-md px-2 py-0.5 text-xs font-semibold text-[var(--color-danger-700)]">High priority</span>
             ) : null}
           </div>
           <p className="mt-2 break-words text-sm text-[var(--color-ink-2)]">
@@ -226,7 +225,7 @@ function FeedbackRow({
               type="button"
               disabled={terminal || busy}
               onClick={() => reviewMutation.mutate()}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-sm font-semibold text-white disabled:opacity-60"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-sm font-semibold text-white disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
             >
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
               Save

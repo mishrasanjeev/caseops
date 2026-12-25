@@ -20,7 +20,7 @@ export function NextHearingCell({ matter, date }: { matter: HearingMatter; date:
   const terminal = ["closed", "disposed"].includes(matter.status);
   return (
     <div className="min-w-[6rem] max-w-48 whitespace-normal">
-      <span className="whitespace-nowrap font-mono text-xs">{date}</span>
+      <span className="whitespace-nowrap tabular-nums text-xs">{date}</span>
       {incomplete && !terminal && (
         <Link
           href={`/app/matters/${matter.id}`}

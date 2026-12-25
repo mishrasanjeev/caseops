@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { DisabledReason } from "@/components/ui/DisabledReason";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { StatusMarker } from "@/components/ui/StatusMarker";
 
 // Visual restyle of 10 December 2026 (FT-150..FT-153): the shared pieces every
 // product screen is drawn with.
@@ -38,6 +40,38 @@ describe("Button", () => {
     expect(chosen).not.toHaveClass("bg-[var(--button-primary-bg)]");
     expect(screen.getByRole("button", { name: "Sent" })).not.toHaveClass("bg-[var(--color-ink)]");
   });
+
+  it("greys a disabled button instead of fading it, and names the reason beside it (Option A)", () => {
+    render(
+      <>
+        <Button disabled aria-describedby="save-why">
+          Save
+        </Button>
+        <DisabledReason id="save-why">Add a client first.</DisabledReason>
+      </>,
+    );
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(save.className).toContain("disabled:bg-[var(--color-disabled-bg)]");
+    expect(save.className).toContain("disabled:text-[var(--color-disabled-text)]");
+    expect(save.className).not.toMatch(/disabled:opacity-/);
+    expect(save).toHaveAccessibleDescription("Add a client first.");
+    expect(screen.getByText("Add a client first.")).toBeVisible();
+  });
+});
+
+describe("StatusMarker", () => {
+  it("is a decorative square that never carries the meaning alone", () => {
+    render(
+      <span>
+        <StatusMarker tone="danger" />3d overdue
+      </span>,
+    );
+    const marker = document.querySelector("[data-status-marker='danger']");
+    expect(marker).toHaveAttribute("aria-hidden");
+    expect(marker).toHaveClass("bg-[var(--color-danger-700)]");
+    expect(screen.getByText("3d overdue")).toBeVisible();
+  });
 });
 
 describe("Card", () => {
@@ -65,10 +99,11 @@ describe("Card", () => {
 });
 
 describe("PageHeader", () => {
-  it("sets the page title in the display face over a double rule", () => {
-    render(<PageHeader eyebrow="Matters" title="Matter portfolio" description="Every matter." />);
-    const title = screen.getByRole("heading", { level: 1, name: "Matter portfolio" });
-    expect(title).toHaveClass("font-display");
+  it("sets the page title in Geist semibold over a double rule (Option A)", () => {
+    render(<PageHeader title="Matters" description="Every matter." />);
+    const title = screen.getByRole("heading", { level: 1, name: "Matters" });
+    expect(title).toHaveClass("font-semibold", "md:text-[1.75rem]");
+    expect(title.className).not.toMatch(/font-(display|serif)/);
     expect(title.closest("header")).toHaveClass("rule-double");
   });
 });

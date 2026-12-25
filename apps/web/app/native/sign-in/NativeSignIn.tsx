@@ -389,7 +389,7 @@ export function NativeSignIn({ policy = DISABLED_NATIVE_LINK_POLICY }: { policy?
         <Logo interactive={false} />
         <Smartphone
           aria-hidden
-          className="h-6 w-6 text-[var(--color-accent)]"
+          className="h-6 w-6 text-[var(--color-brand-700)]"
         />
         <h1 className="text-2xl font-semibold">Connect the CaseOps app</h1>
         {!parsed ? (

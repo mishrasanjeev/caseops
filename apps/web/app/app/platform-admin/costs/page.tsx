@@ -212,7 +212,7 @@ function SimulationList({ simulations }: { simulations: MarginSimulationRecord[]
             </div>
           </div>
           {simulation.warnings.length ? (
-            <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+            <div className="mt-2 rounded-md border border-[var(--color-line)] p-2 text-xs text-[var(--color-warning-700)]">
               {simulation.warnings
                 .map((warning) => String(warning.message ?? warning.type ?? "Review warning"))
                 .join(" ")}
@@ -287,7 +287,6 @@ export default function PlatformCostsPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Platform"
           title="Access denied"
           description="Provider cost and margin tools are restricted to the configured founder super-admin."
         />
@@ -318,8 +317,7 @@ export default function PlatformCostsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Founder console"
-        title="Costs and margin simulation"
+        title="Platform costs"
         description="Founder-only provider cost calibration and gross margin scenario checks."
         actions={
           <Button href="/app/platform-admin/integrations" variant="outline">
@@ -618,7 +616,7 @@ export default function PlatformCostsPage() {
                 Configured actuals override fallback defaults in founder-only calculations.
               </CardDescription>
             </div>
-            <ShieldAlert className="h-5 w-5 text-amber-700" aria-hidden />
+            <ShieldAlert className="h-5 w-5 text-[var(--color-warning-700)]" aria-hidden />
           </CardHeader>
           <CardContent>
             <ProfilesTable profiles={profilesQuery.data?.cost_profiles ?? []} />

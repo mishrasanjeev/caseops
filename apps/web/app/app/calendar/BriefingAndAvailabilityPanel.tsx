@@ -59,26 +59,26 @@ export function DailyBriefingDialog({
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded-md border border-[var(--color-line-2)] p-2.5">
-                <div className="text-[11px] text-[var(--color-mute)]">Today</div>
+                <div className="text-xs text-[var(--color-mute)]">Today</div>
                 <div className="mt-0.5 text-lg font-semibold text-[var(--color-ink)]">
                   {data.today_count}
                 </div>
               </div>
               <div className="rounded-md border border-[var(--color-line-2)] p-2.5">
-                <div className="text-[11px] text-[var(--color-mute)]">Overdue</div>
-                <div className="mt-0.5 text-lg font-semibold text-red-700">
+                <div className="text-xs text-[var(--color-mute)]">Overdue</div>
+                <div className="mt-0.5 text-lg font-semibold text-[var(--color-danger-700)]">
                   {data.overdue_count}
                 </div>
               </div>
               <div className="rounded-md border border-[var(--color-line-2)] p-2.5">
-                <div className="text-[11px] text-[var(--color-mute)]">Next 7 days</div>
+                <div className="text-xs text-[var(--color-mute)]">Next 7 days</div>
                 <div className="mt-0.5 text-lg font-semibold text-[var(--color-ink)]">
                   {data.upcoming_7_days_count}
                 </div>
               </div>
               <div className="rounded-md border border-[var(--color-line-2)] p-2.5">
-                <div className="text-[11px] text-[var(--color-mute)]">Review required</div>
-                <div className="mt-0.5 text-lg font-semibold text-amber-800">
+                <div className="text-xs text-[var(--color-mute)]">Review required</div>
+                <div className="mt-0.5 text-lg font-semibold text-[var(--color-warning-800)]">
                   {data.review_required_suggestions_count}
                 </div>
               </div>
@@ -179,7 +179,7 @@ export function AvailabilityDialog({
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs">
           <div className="flex flex-col gap-1">
-            <label htmlFor="calendar-avail-date" className="text-[11px] font-medium text-[var(--color-mute)]">
+            <label htmlFor="calendar-avail-date" className="text-xs font-medium text-[var(--color-mute)]">
               Date
             </label>
             <DateInput
@@ -188,7 +188,7 @@ export function AvailabilityDialog({
               onChange={(e) => setTargetDate(e.target.value)}
             />
           </div>
-          <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
             Slot duration
             <select
               aria-label="Slot duration"
@@ -201,7 +201,7 @@ export function AvailabilityDialog({
               <option value={90}>90 minutes</option>
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
             Working window
             <select
               aria-label="Availability hours mode"
@@ -219,7 +219,7 @@ export function AvailabilityDialog({
           <Skeleton className="h-24 w-full" />
         ) : data ? (
           <div className="space-y-3 text-xs">
-            <p className="rounded-md bg-[var(--color-bg-2)] px-3 py-2 text-[11px] text-[var(--color-mute)]">
+            <p className="rounded-md bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-mute)]">
               {data.external_busy_note}
             </p>
             <div className="grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-3">
@@ -230,14 +230,14 @@ export function AvailabilityDialog({
                   className={cn(
                     "rounded-md border px-2.5 py-1.5",
                     slot.status === "free"
-                      ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
-                      : "border-amber-200 bg-amber-50/70 text-amber-900",
+                      ? "border-[var(--color-success-200)] bg-[var(--color-success-50)]/70 text-[var(--color-success-900)]"
+                      : "border-[var(--color-line)] text-[var(--color-warning-700)]",
                   )}
                 >
-                  <div className="font-mono font-semibold">
+                  <div className="tabular-nums font-semibold">
                     {slot.start_time}–{slot.end_time}
                   </div>
-                  <div className="truncate text-[10px]">
+                  <div className="truncate text-xs">
                     {slot.status === "free"
                       ? "Available"
                       : slot.busy_titles.join(", ") || "Busy"}

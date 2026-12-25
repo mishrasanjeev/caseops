@@ -147,7 +147,7 @@ export default function IpDailyDocketPage() {
   if (!canRead) {
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title="Daily docket" description="Deadline control for the IP portfolio." />
+        <PageHeader title="Deadline control" description="Deadlines across the IP portfolio." />
         <EmptyState
           title="You do not have access to the IP docket"
           description="Ask an owner or admin for the IP read capability."
@@ -161,7 +161,7 @@ export default function IpDailyDocketPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        title="Daily docket"
+        title="Deadline control"
         description="Who holds which deadline, what is unacknowledged, and what must not be lost."
       />
 
@@ -644,7 +644,7 @@ function AcknowledgementCard({ onChanged }: { onChanged: () => void }) {
                     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                       <span className="break-words font-semibold">{row.docket_title}</span>
                       {row.docket_identifier ? (
-                        <span className="font-mono text-xs tabular-nums text-[var(--color-mute)]">
+                        <span className="tabular-nums text-xs text-[var(--color-mute)]">
                           {row.docket_identifier}
                         </span>
                       ) : null}
@@ -1371,7 +1371,7 @@ function ControlReviewCard({
             ) : null}
             <dl className="grid min-w-0 gap-x-4 gap-y-2 sm:grid-cols-2">
               <div>
-                <dt className="text-xs uppercase tracking-wide text-[var(--color-mute)]">
+                <dt className="text-xs text-[var(--color-mute)]">
                   Generated
                 </dt>
                 <dd className="text-sm tabular-nums">
@@ -1379,7 +1379,7 @@ function ControlReviewCard({
                 </dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-[var(--color-mute)]">
+                <dt className="text-xs text-[var(--color-mute)]">
                   Records reviewed
                 </dt>
                 <dd className="text-sm tabular-nums">
@@ -1387,10 +1387,10 @@ function ControlReviewCard({
                 </dd>
               </div>
               <div className="sm:col-span-2">
-                <dt className="text-xs uppercase tracking-wide text-[var(--color-mute)]">
+                <dt className="text-xs text-[var(--color-mute)]">
                   Manifest SHA-256
                 </dt>
-                <dd className="break-all font-mono text-xs text-[var(--color-ink-2)]">
+                <dd className="break-all tabular-nums text-xs text-[var(--color-ink-2)]">
                   {review.manifest_sha256}
                 </dd>
               </div>
@@ -1448,7 +1448,7 @@ function ControlReviewCard({
                   ))}
                 </ul>
                 {selectedException ? (
-                  <div className="mt-3 grid gap-3 border-l-2 border-[var(--color-line)] pl-3">
+                  <div className="mt-3 grid gap-3 border-l border-[var(--color-line)] pl-3">
                     <div>
                       <Label htmlFor="control-review-disposition">
                         Decision

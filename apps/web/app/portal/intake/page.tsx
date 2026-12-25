@@ -264,12 +264,12 @@ export default function ZeroSeatBusinessIntakePortalPage() {
             <CardContent className="space-y-4">
               <div className="grid gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 sm:grid-cols-2">
                 <div>
-                  <div className="text-xs uppercase text-[var(--color-mute)]">
+                  <div className="text-xs text-[var(--color-mute)]">
                     Tracking reference
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2">
                     <span
-                      className="font-mono text-base font-bold text-[var(--color-ink)]"
+                      className="tabular-nums text-base font-bold text-[var(--color-ink)]"
                       data-testid="intake-tracking-reference"
                     >
                       {receipt.tracking_reference}
@@ -287,7 +287,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs uppercase text-[var(--color-mute)]">
+                  <div className="text-xs text-[var(--color-mute)]">
                     Routed practice area
                   </div>
                   <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
@@ -295,7 +295,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs uppercase text-[var(--color-mute)]">
+                  <div className="text-xs text-[var(--color-mute)]">
                     Automated triage priority
                   </div>
                   <div className="mt-1">
@@ -312,7 +312,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs uppercase text-[var(--color-mute)]">
+                  <div className="text-xs text-[var(--color-mute)]">
                     First-response target SLA
                   </div>
                   <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
@@ -365,7 +365,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
               {errorMessage ? (
                 <div
                   role="alert"
-                  className="mb-4 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] px-3.5 py-2.5 text-xs text-[var(--color-warning-700)]"
+                  className="mb-4 rounded-md border border-[var(--color-line)] px-3.5 py-2.5 text-xs text-[var(--color-warning-700)]"
                 >
                   {errorMessage}
                 </div>

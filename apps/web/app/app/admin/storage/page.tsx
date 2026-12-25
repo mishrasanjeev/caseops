@@ -96,7 +96,6 @@ export default function StoragePage() {
         Back to admin
       </Link>
       <PageHeader
-        eyebrow="Admin"
         title="Storage"
         description="How much space this workspace's files use, the firm's limit, and its largest matters and files."
       />

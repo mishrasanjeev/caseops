@@ -72,7 +72,7 @@ async function runPersonaFlow(page: Page, persona: Persona): Promise<void> {
   // and the matters list (useInfiniteQuery).
   await page.getByRole("link", { name: "Matters", exact: true }).click();
   await page.waitForURL("**/app/matters");
-  await expect(page.getByRole("heading", { name: /Matter portfolio/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Matters$/i })).toBeVisible();
 
   await page.getByTestId("new-matter-trigger").first().click();
   const dialog = page.getByRole("dialog");

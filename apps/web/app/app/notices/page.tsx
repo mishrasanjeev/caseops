@@ -182,9 +182,9 @@ const REPLY_STATUS_OPTIONS: Array<{ value: NoticeReplyStatus; label: string }> =
 
 const STATUS_OPTIONS = ["Open", "Under Review", "Response Pending", "Responded", "Closed"];
 const selectClass =
-  "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
+  "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 const compactSelectClass =
-  "flex h-8 w-full min-w-[9.5rem] rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
+  "flex h-8 w-full min-w-[9.5rem] rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 
 function emptyDraft(): NoticeDraft {
   const today = todayLocalDateInput();
@@ -948,7 +948,7 @@ function SummaryCard({ title, value, description, warning = false, testId }: { t
   return (
     <div className="flex min-w-0 flex-col gap-1 bg-[var(--color-bg)] px-4 py-3" data-testid={testId ?? `notice-summary-${title.toLowerCase().replace(/\s/g, "-")}`}>
       <div className="text-sm font-semibold text-[var(--color-ink)]">{title}</div>
-      <div className={warning ? "flex items-center gap-2 font-mono text-2xl font-medium text-[var(--color-warn-text)]" : "font-mono text-2xl font-medium text-[var(--color-ink)]"}>{value}{warning && value > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}</div>
+      <div className={warning ? "flex items-center gap-2 tabular-nums text-2xl font-medium text-[var(--color-warn-text)]" : "tabular-nums text-2xl font-medium text-[var(--color-ink)]"}>{value}{warning && value > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}</div>
       <div className="text-xs text-[var(--color-mute)]">{description}</div>
     </div>
   );
@@ -1242,7 +1242,7 @@ const NOTICE_COLUMNS: ColumnDef<NoticeRecord, unknown>[] = [
                 title={`${matter.matter_code} - ${matter.matter_title}`}
                 className="inline-flex max-w-full items-center gap-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-brand-500)]"
               >
-                <span className="shrink-0 font-mono text-[11px] text-[var(--color-brand-700)]">
+                <span className="shrink-0 tabular-nums text-xs text-[var(--color-brand-700)]">
                   {matter.matter_code}
                 </span>
                 <span className="truncate">- {matter.matter_title}</span>
@@ -1860,7 +1860,7 @@ export default function NoticesPage() {
       <Suspense fallback={null}>
         <AnswerNoticeLinks onNew={openNewFromLink} onFind={findFromLink} />
       </Suspense>
-      <PageHeader eyebrow="Workspace" title="Notice management" description="Receive, send, assign, track, and search notices across the workspace - with or without a linked matter." actions={canCreate ? <Button type="button" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> New notice</Button> : null} />
+      <PageHeader title="Notices" description="Receive, send, assign, track, and search notices across the workspace - with or without a linked matter." actions={canCreate ? <Button type="button" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> New notice</Button> : null} />
       {!canCreate ? <div className="rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 text-sm text-[var(--color-mute)]" data-testid="notices-read-only">You have read-only notice access. Ask a workspace administrator for document upload permission to create notices.</div> : null}
       <>
         <div className="grid gap-px border-y border-[var(--color-rule)] bg-[var(--color-line)] sm:grid-cols-2 xl:grid-cols-4"><SummaryCard title="Received" value={receivedTotal} description="All received notices visible in this workspace." /><SummaryCard title="Sent" value={sentTotal} description="All sent notices visible in this workspace." /><SummaryCard title="Matching your filters" testId="notice-summary-matching-results" value={matchingTotal} description="Notices that match the search and filters below." /><SummaryCard title="Shown in the list" testId="notice-summary-rows-loaded" value={notices.length} description="Loaded so far. Use Load more at the end of the list for the rest." /></div>

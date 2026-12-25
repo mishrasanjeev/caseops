@@ -125,7 +125,7 @@ export function AIFeedbackControls({
             aria-pressed={rating === "helpful"}
             disabled={Boolean(rating) || busy !== null}
             onClick={() => void rate("helpful")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-mute)] hover:text-[var(--color-ink)] disabled:cursor-default disabled:opacity-60"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-mute)] hover:text-[var(--color-ink)] disabled:cursor-default disabled:text-[var(--color-disabled-text)]"
           >
             {busy === "rating" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ThumbsUp className="h-4 w-4" />}
           </button>
@@ -136,7 +136,7 @@ export function AIFeedbackControls({
             aria-pressed={rating === "not_helpful"}
             disabled={Boolean(rating) || busy !== null}
             onClick={() => void rate("not_helpful")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-mute)] hover:text-[var(--color-ink)] disabled:cursor-default disabled:opacity-60"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-mute)] hover:text-[var(--color-ink)] disabled:cursor-default disabled:text-[var(--color-disabled-text)]"
           >
             <ThumbsDown className="h-4 w-4" />
           </button>
@@ -147,7 +147,7 @@ export function AIFeedbackControls({
             aria-expanded={reportOpen}
             disabled={reported || busy !== null}
             onClick={() => setReportOpen((current) => !current)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-mute)] hover:text-[var(--color-danger-600)] disabled:cursor-default disabled:opacity-60"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-mute)] hover:text-[var(--color-danger-600)] disabled:cursor-default disabled:text-[var(--color-disabled-text)]"
           >
             <Flag className="h-4 w-4" />
           </button>
@@ -158,7 +158,7 @@ export function AIFeedbackControls({
       </div>
 
       {reportOpen ? (
-        <div className="mt-2 max-w-xl border-l-2 border-[var(--color-line)] pl-3">
+        <div className="mt-2 max-w-xl border-l border-[var(--color-line)] pl-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <label
@@ -206,7 +206,7 @@ export function AIFeedbackControls({
             type="button"
             disabled={busy !== null}
             onClick={() => void report()}
-            className="mt-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-xs font-semibold text-white disabled:opacity-60"
+            className="mt-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-xs font-semibold text-white disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
           >
             {busy === "report" ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Flag className="h-3.5 w-3.5" />}
             Submit report

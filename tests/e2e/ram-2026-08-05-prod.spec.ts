@@ -187,7 +187,7 @@ test.describe("Ram 2026-08-05 deployed statute trust", () => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(`${PROD_BASE_URL}/app/statutes`);
     await expect(
-      page.getByRole("heading", { name: "Bare Acts" }),
+      page.getByRole("heading", { name: "Statutes", exact: true }),
     ).toBeVisible();
     const tile = page.getByTestId(`statute-tile-${statute.id}`);
     await expect(tile).toContainText(
@@ -403,7 +403,7 @@ test.describe("Ram 2026-08-05 exact-release case tracking evidence", () => {
     expect(smokeNeedle, "the release-smoke case has a CNR or case number").not.toBe("");
     await page.goto(`${PROD_BASE_URL}/app/case-tracking?bookmarkSearch=${encodeURIComponent(smokeNeedle)}`);
     await expect(
-      page.getByRole("heading", { name: "CNR and case-number tracking" }),
+      page.getByRole("heading", { name: "Case tracking", exact: true }),
     ).toBeVisible();
     await expect(page.getByTestId("case-tracking-support-matrix")).toHaveCount(0);
 

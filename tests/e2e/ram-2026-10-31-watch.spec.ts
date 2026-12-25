@@ -166,7 +166,7 @@ async function journey(
   const journalDate = new Date().toISOString().slice(0, 10);
 
   await page.goto(`${rt.web.origin}/app/ip/watch`);
-  await expect(page.getByRole("heading", { name: "Trademark journal watch" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Journal watch", exact: true })).toBeVisible();
   const scope = page.getByRole("combobox", { name: "Docket scope", exact: true });
   await expect(scope).toHaveValue("");
   await expect(scope.locator("option:checked")).toHaveText("All accessible dockets");

@@ -448,15 +448,14 @@ export default function EnterpriseSecurityConsolePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Enterprise Security & AI Governance"
-        title="Enterprise IAM, owner-proof walls, CMEK/DLP/DPDP & LegalBench"
+        title="Enterprise IAM & DPDP"
         description="Govern SAML 2.0 / OIDC SSO, SCIM 2.0 instant offboarding, dual-custodian owner-proof ethical walls, Mumbai Cloud KMS CMEK, outbound prompt DLP, India DPDP Act 2023 compliance, and the 6-suite CaseOps LegalBench harness."
       />
 
       {alertMessage ? (
         <div
           role="alert"
-          className="rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] px-4 py-3 text-sm text-[var(--color-warning-700)]"
+          className="rounded-md border border-[var(--color-line)] px-4 py-3 text-sm text-[var(--color-warning-700)]"
         >
           {alertMessage}
         </div>
@@ -515,7 +514,7 @@ export default function EnterpriseSecurityConsolePage() {
                 </CardTitle>
                 <CardDescription>
                   SP Entity ID:{" "}
-                  <code className="font-mono text-xs">
+                  <code className="tabular-nums text-xs">
                     {policyQuery.data?.sp_entity_id ?? "Loading..."}
                   </code>
                 </CardDescription>
@@ -656,7 +655,7 @@ export default function EnterpriseSecurityConsolePage() {
 
                 {metadataXmlPreview ? (
                   <pre
-                    className="mt-3 max-h-40 overflow-auto rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-2.5 font-mono text-xs"
+                    className="mt-3 max-h-40 overflow-auto rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-2.5 tabular-nums text-xs"
                     data-testid="saml-metadata-preview"
                   >
                     {metadataXmlPreview}
@@ -723,7 +722,7 @@ export default function EnterpriseSecurityConsolePage() {
                     <div className="font-semibold">
                       One-time SCIM 2.0 bearer token:
                     </div>
-                    <code className="mt-1 block break-all font-mono font-bold">
+                    <code className="mt-1 block break-all tabular-nums font-bold">
                       {issuedScimToken.token}
                     </code>
                   </div>
@@ -849,7 +848,7 @@ export default function EnterpriseSecurityConsolePage() {
                       <select
                         id="owner-proof-wall-id-input"
                         data-testid="owner-proof-wall-id-input"
-                        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:opacity-60"
+                        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                         value={wallIdInput}
                         disabled={
                           (ethicalWallsDirectoryQuery.isPending ||
@@ -1063,7 +1062,7 @@ export default function EnterpriseSecurityConsolePage() {
                         ? "Compliant (asia-south1)"
                         : cmekAttestation.data_residency_region}
                     </div>
-                    <div className="font-mono">
+                    <div className="tabular-nums">
                       Wrapped DEK SHA-256:{" "}
                       {cmekAttestation.wrapped_dek_sha256.slice(0, 24)}...
                     </div>
@@ -1129,7 +1128,7 @@ export default function EnterpriseSecurityConsolePage() {
                         Risk: {enumLabel(dlpScanResult.risk_level)}
                       </Badge>
                     </div>
-                    <pre className="whitespace-pre-wrap rounded bg-white p-2 font-mono text-xs">
+                    <pre className="whitespace-pre-wrap rounded bg-white p-2 tabular-nums text-xs">
                       {dlpScanResult.redacted_prompt}
                     </pre>
                   </div>
@@ -1168,7 +1167,7 @@ export default function EnterpriseSecurityConsolePage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <pre
-                className="max-h-52 overflow-auto rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 font-mono text-xs"
+                className="max-h-52 overflow-auto rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 tabular-nums text-xs"
                 data-testid="siem-preview-output"
               >
                 {siemFormat === "cef"
@@ -1299,7 +1298,7 @@ export default function EnterpriseSecurityConsolePage() {
                     </div>
 
                     {job.blocking_hold_ids.length > 0 ? (
-                      <div className="flex items-center gap-1.5 rounded bg-[var(--color-warning-50)] px-2.5 py-1.5 text-[var(--color-warning-700)]">
+                      <div className="flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[var(--color-warning-700)]">
                         <ShieldAlert className="h-4 w-4" aria-hidden />
                         Blocked fail-closed by active legal hold(s):{" "}
                         {job.blocking_hold_ids.join(", ")}
@@ -1307,7 +1306,7 @@ export default function EnterpriseSecurityConsolePage() {
                     ) : null}
 
                     {job.receipt_sha256 ? (
-                      <div className="font-mono text-[var(--color-ink-2)]">
+                      <div className="tabular-nums text-[var(--color-ink-2)]">
                         Receipt SHA-256: {job.receipt_sha256} · Executed{" "}
                         {formatLegalDateTime(job.executed_at)}
                       </div>
@@ -1376,7 +1375,7 @@ export default function EnterpriseSecurityConsolePage() {
                 >
                   <div className="grid gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 sm:grid-cols-5">
                     <div>
-                      <div className="text-xs uppercase text-[var(--color-mute)]">
+                      <div className="text-xs text-[var(--color-mute)]">
                         Release gate
                       </div>
                       <div className="mt-1">
@@ -1399,7 +1398,7 @@ export default function EnterpriseSecurityConsolePage() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs uppercase text-[var(--color-mute)]">
+                      <div className="text-xs text-[var(--color-mute)]">
                         Aggregate F1
                       </div>
                       <div className="mt-0.5 text-xl font-bold text-[var(--color-ink)]">
@@ -1407,7 +1406,7 @@ export default function EnterpriseSecurityConsolePage() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs uppercase text-[var(--color-mute)]">
+                      <div className="text-xs text-[var(--color-mute)]">
                         Precision / recall
                       </div>
                       <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
@@ -1417,7 +1416,7 @@ export default function EnterpriseSecurityConsolePage() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs uppercase text-[var(--color-mute)]">
+                      <div className="text-xs text-[var(--color-mute)]">
                         Rubric score
                       </div>
                       <div className="mt-0.5 text-xl font-bold text-[var(--color-ink)]">
@@ -1425,7 +1424,7 @@ export default function EnterpriseSecurityConsolePage() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs uppercase text-[var(--color-mute)]">
+                      <div className="text-xs text-[var(--color-mute)]">
                         Tasks &amp; latency
                       </div>
                       <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">

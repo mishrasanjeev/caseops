@@ -80,8 +80,7 @@ export default function CourtsIndexPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Courts"
-        title="Court directory"
+        title="Courts"
         description="Browse courts in CaseOps. Open a court for its judges, recent authorities, and your matters there."
         actions={
           <a
@@ -183,7 +182,7 @@ export default function CourtsIndexPage() {
                             {court.seat_city ?? court.jurisdiction ?? court.short_name}
                           </div>
                         </div>
-                        <span className="text-xs font-mono text-[var(--color-mute)]">
+                        <span className="text-xs tabular-nums text-[var(--color-mute)]">
                           {court.short_name}
                         </span>
                       </Link>

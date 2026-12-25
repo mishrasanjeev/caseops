@@ -190,7 +190,7 @@ export function MatterTeamPicker({
     <div className="flex flex-wrap items-center gap-2">
       <div className="flex h-9 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-white pl-2.5 pr-1 text-xs text-[var(--color-mute)]">
         <Users className="h-3.5 w-3.5" aria-hidden />
-        <span className="font-semibold uppercase tracking-[0.12em] text-[var(--color-mute)]">
+        <span className="font-semibold text-[var(--color-mute)]">
           Team
         </span>
         <Select
@@ -352,7 +352,7 @@ function MatterSharedTeamsDialog({
                   value={selectedTeamId}
                   onChange={(event) => setSelectedTeamId(event.target.value)}
                   disabled={availableTeams.length === 0 || grantMutation.isPending}
-                  className="w-full min-w-0 max-w-full truncate rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                  className="w-full min-w-0 max-w-full truncate rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                   data-testid="shared-team-select"
                 >
                   <option value="">
@@ -376,7 +376,7 @@ function MatterSharedTeamsDialog({
                     setSelectedLevel(event.target.value as TeamAccessLevel)
                   }
                   disabled={availableTeams.length === 0 || grantMutation.isPending}
-                  className="w-full min-w-0 rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                  className="w-full min-w-0 rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                   data-testid="shared-team-level"
                 >
                   {ACCESS_LEVEL_OPTIONS.map((option) => (

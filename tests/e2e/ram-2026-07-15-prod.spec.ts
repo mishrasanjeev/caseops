@@ -496,7 +496,7 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
     await noticesLink.click();
     await expect(page).toHaveURL(/\/app\/notices$/);
     await expect(
-      page.getByRole("heading", { name: "Notice management" }),
+      page.getByRole("heading", { name: "Notices", exact: true }),
     ).toBeVisible();
 
     const receivedSubject = `RAM715 received ${RUN_ID}`;

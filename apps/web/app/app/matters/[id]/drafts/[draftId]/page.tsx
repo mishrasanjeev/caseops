@@ -890,7 +890,7 @@ function DraftBody({
         </div>
       ) : needsProfileRegeneration && canRegenerate ? (
         <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--color-line)] px-4 py-3 text-sm text-[var(--color-warning-700)]"
           role="status"
           data-testid="court-profile-regen-banner"
         >
@@ -1168,7 +1168,7 @@ function DraftBody({
                   {currentVersion.citations.map((c) => (
                     <li
                       key={c}
-                      className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-2.5 py-1.5 font-mono text-xs"
+                      className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-2.5 py-1.5 tabular-nums text-xs"
                     >
                       {c}
                     </li>

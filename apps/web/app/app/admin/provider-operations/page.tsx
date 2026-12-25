@@ -216,7 +216,6 @@ export default function ProviderOperationsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Admin - Provider operations"
         title="Provider operations"
         description="Retry, dead-letter, and readiness status for tenant-scoped provider automation."
       />

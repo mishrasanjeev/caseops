@@ -37,7 +37,7 @@ export function OAuthCallbackNotice({ area }: { area: "calendar" | "drive" }) {
   // Only the fresh connection query, never a URL parameter, can establish success.
   if (!message) return null;
   return (
-    <p role="alert" data-testid="oauth-callback-notice" className="min-w-0 break-words text-sm text-amber-800">
+    <p role="alert" data-testid="oauth-callback-notice" className="min-w-0 break-words text-sm text-[var(--color-warning-800)]">
       {message}
     </p>
   );

@@ -34,7 +34,7 @@ export default function AppSegmentError({
       </p>
       {error.digest ? (
         <p className="text-xs tabular text-[var(--color-mute-2)]">
-          Reference: <span className="font-mono">{error.digest}</span>
+          Reference: <span className="tabular-nums">{error.digest}</span>
         </p>
       ) : null}
       <div className="mt-3 flex items-center gap-2">

@@ -406,7 +406,6 @@ export default function IpPortfolioPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="Intellectual property"
         title="Trademark portfolio"
         actions={
           <>
@@ -1427,5 +1426,5 @@ function DeclaredStatus({ row }: { row: IpPortfolioRow }) {
 
 function ListValue({ values, mono = false }: { values: string[]; mono?: boolean }) {
   if (values.length === 0) return <span className="text-[var(--color-mute)]">Not recorded</span>;
-  return <span className={mono ? "break-words font-mono text-xs" : "break-words"}>{values.join(", ")}</span>;
+  return <span className={mono ? "break-words tabular-nums text-xs" : "break-words"}>{values.join(", ")}</span>;
 }

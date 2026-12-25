@@ -682,7 +682,7 @@ export function IpTrademarkCreatePanel({
               <select
                 id="ip-tm-matter-doc-picker"
                 data-testid="ip-tm-matter-doc-picker"
-                className={`${SELECT_CLASS} disabled:opacity-60`}
+                className={`${SELECT_CLASS} disabled:text-[var(--color-disabled-text)]`}
                 value={
                   evidence.startsWith("attachment:") &&
                   matterAttachments.some((att) => `attachment:${att.id}` === evidence)
@@ -827,7 +827,7 @@ export function IpTrademarkCreatePanel({
           <div
             role="alert"
             data-testid="ip-tm-duplicate-warning"
-            className="flex min-w-0 flex-col gap-3 rounded-lg border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950 md:col-span-2"
+            className="flex min-w-0 flex-col gap-3 rounded-lg border border-[var(--color-line)] p-4 text-sm text-[var(--color-warning-700)] md:col-span-2"
           >
             <div className="min-w-0">
               <p className="font-semibold">Possible duplicate trademark docket detected</p>

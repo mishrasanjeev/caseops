@@ -155,8 +155,7 @@ export default function StatutesIndexPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Statutes"
-        title="Bare Acts"
+        title="Statutes"
         description={
           `Indian central Acts with structured section catalogs. ` +
           `${data.statutes.length} acts · ${data.total_section_count} ` +
@@ -308,7 +307,7 @@ export default function StatutesIndexPage() {
                                 </span>
                               ) : null}
                             </span>
-                            <span className="text-xs font-mono text-[var(--color-mute)]">
+                            <span className="text-xs tabular-nums text-[var(--color-mute)]">
                               {s.section_count} verified / {s.catalog_section_count ?? s.section_count} catalogued
                             </span>
                           </CardTitle>
@@ -1096,11 +1095,11 @@ function CrosswalkComparisonCard({ entry }: { entry: StatuteCrosswalkEntry }) {
       <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm font-semibold text-[var(--color-ink)]">
+            <span className="tabular-nums text-sm font-semibold text-[var(--color-ink)]">
               {entry.old_provision.statute_short_name} {entry.old_provision.canonical_section}
             </span>
             <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
-            <span className="font-mono text-sm font-semibold text-[var(--color-brand-700)]">
+            <span className="tabular-nums text-sm font-semibold text-[var(--color-brand-700)]">
               {entry.new_provision.statute_short_name} {entry.new_provision.canonical_section}
             </span>
           </div>
@@ -1151,7 +1150,7 @@ function CrosswalkProvisionColumn({
     <div className="flex flex-col justify-between gap-2 rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] p-3">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-xs font-semibold text-[var(--color-ink)]">
+          <span className="tabular-nums text-xs font-semibold text-[var(--color-ink)]">
             {provision.statute_short_name} · {provision.canonical_section}
           </span>
           <div className="flex flex-wrap gap-1">
@@ -1172,7 +1171,7 @@ function CrosswalkProvisionColumn({
           </p>
         ) : null}
         {provision.hydrated_from_parent && provision.matched_db_section_number ? (
-          <p className="text-[11px] text-[var(--color-mute)]">
+          <p className="text-xs text-[var(--color-mute)]">
             Hydrated from parent catalog row ({provision.matched_db_section_number}).
           </p>
         ) : null}

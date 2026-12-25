@@ -271,10 +271,10 @@ describe("StatuteSectionDetailPage", () => {
       expect(textEl).toHaveClass(
         "max-w-[72ch]",
         "whitespace-pre-line",
-        "font-serif",
-        "text-[1.03rem]",
-        "leading-[1.82]",
+        "text-base",
+        "leading-[1.7]",
       );
+      expect(textEl.className).not.toMatch(/font-serif/);
 
       const prevLink = await screen.findByTestId("statute-section-prev");
       const nextLink = screen.getByTestId("statute-section-next");

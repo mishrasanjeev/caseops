@@ -310,7 +310,7 @@ export function CustomCourtCardsSection() {
 
                 <dl className="grid grid-cols-3 gap-2 rounded-lg bg-[var(--color-bg-2)]/60 p-2.5 text-center">
                   <div>
-                    <dt className="text-[10px] font-medium uppercase tracking-wide text-[var(--color-mute)]">
+                    <dt className="text-xs font-medium text-[var(--color-mute)]">
                       Pending
                     </dt>
                     <dd
@@ -321,7 +321,7 @@ export function CustomCourtCardsSection() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[10px] font-medium uppercase tracking-wide text-[var(--color-mute)]">
+                    <dt className="text-xs font-medium text-[var(--color-mute)]">
                       Disposed
                     </dt>
                     <dd
@@ -332,7 +332,7 @@ export function CustomCourtCardsSection() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[10px] font-medium uppercase tracking-wide text-[var(--color-mute)]">
+                    <dt className="text-xs font-medium text-[var(--color-mute)]">
                       Intake
                     </dt>
                     <dd

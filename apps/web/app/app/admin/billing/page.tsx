@@ -374,9 +374,8 @@ export default function TenantBillingPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Workspace billing"
-        title="Plan, usage, invoices, and credits"
-        description="Payment status changes only after backend verification or a verified Pine Labs webhook."
+        title="Billing"
+        description="Plan, usage, invoices and credits. Payment status changes only after backend verification or a verified Pine Labs webhook."
         actions={
           <div className="flex gap-2">
             <Button href="/app/admin/billing/usage" variant="outline">
@@ -495,7 +494,7 @@ export default function TenantBillingPage() {
               <CardDescription>{checkoutMessage(lastCheckout)}</CardDescription>
             </div>
             {["paid", "completed"].includes(lastCheckout.status) ? (
-              <CheckCircle2 className="h-5 w-5 text-green-700" aria-hidden />
+              <CheckCircle2 className="h-5 w-5 text-[var(--color-success-700)]" aria-hidden />
             ) : (
               <RefreshCw className="h-5 w-5 text-[var(--color-brand-700)]" aria-hidden />
             )}

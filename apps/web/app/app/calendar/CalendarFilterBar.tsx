@@ -160,7 +160,7 @@ export function CalendarFilterBar({
           className="grid grid-cols-1 gap-2 border-t border-[var(--color-line-2)] pt-2 sm:grid-cols-2 lg:grid-cols-6"
           data-testid="calendar-filters-panel"
         >
-          <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
             Event type
             <select
               aria-label="Filter by event type"
@@ -180,7 +180,7 @@ export function CalendarFilterBar({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
             Matter or client
             <input
               type="text"
@@ -193,7 +193,7 @@ export function CalendarFilterBar({
             />
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
             Court or forum
             <input
               type="text"
@@ -212,7 +212,7 @@ export function CalendarFilterBar({
             </datalist>
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
             Assigned person
             <select
               aria-label="Filter by assigned person"
@@ -231,7 +231,7 @@ export function CalendarFilterBar({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
             Status
             <select
               aria-label="Filter by status"
@@ -252,7 +252,7 @@ export function CalendarFilterBar({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
             Priority
             <select
               aria-label="Filter by priority"

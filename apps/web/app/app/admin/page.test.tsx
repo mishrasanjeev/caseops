@@ -258,7 +258,7 @@ describe("AdminPage", () => {
   // audit export, storage and enterprise readiness have pages of their own.
   it("opens on people, roles and teams, then groups every other admin page by what it is for", async () => {
     renderWithQuery(<AdminPage />);
-    expect(screen.getByRole("heading", { level: 1, name: "Admin & governance" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Admin" })).toBeInTheDocument();
 
     const groups = screen.getAllByRole("region").filter((region) => region.dataset.testid?.startsWith("admin-"));
     expect(groups.map((group) => group.dataset.testid)).toEqual([

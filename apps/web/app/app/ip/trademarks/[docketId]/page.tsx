@@ -129,7 +129,6 @@ export default function TrademarkDocketDetailPage() {
       </Link>
 
       <PageHeader
-        eyebrow="Trademark record"
         title={docket.title}
         description={`${docket.primary_identifier ?? "Unfiled"} · ${recordStatusLabel(docket.status)} · v${docket.current_version}`}
         actions={
@@ -170,15 +169,15 @@ export default function TrademarkDocketDetailPage() {
           <CardContent className="space-y-4">
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
               <div>
-                <dt className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                <dt className="text-xs font-medium text-[var(--color-mute)]">
                   Primary identifier
                 </dt>
-                <dd className="mt-0.5 font-mono text-[var(--color-ink)]">
+                <dd className="mt-0.5 tabular-nums text-[var(--color-ink)]">
                   {docket.primary_identifier ?? "Not filed"}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                <dt className="text-xs font-medium text-[var(--color-mute)]">
                   Word mark
                 </dt>
                 <dd className="mt-0.5 text-[var(--color-ink)]">
@@ -186,7 +185,7 @@ export default function TrademarkDocketDetailPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                <dt className="text-xs font-medium text-[var(--color-mute)]">
                   Last updated
                 </dt>
                 <dd className="mt-0.5 text-[var(--color-ink-2)]">
@@ -194,7 +193,7 @@ export default function TrademarkDocketDetailPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                <dt className="text-xs font-medium text-[var(--color-mute)]">
                   Linked matter
                 </dt>
                 <dd className="mt-0.5">
@@ -215,7 +214,7 @@ export default function TrademarkDocketDetailPage() {
 
             {classes.length > 0 ? (
               <div className="border-t border-[var(--color-line)] pt-3">
-                <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                <h3 className="text-xs font-semibold text-[var(--color-mute)]">
                   Nice classes ({classes.length})
                 </h3>
                 <ul className="mt-2 space-y-1.5 text-sm">
@@ -241,7 +240,7 @@ export default function TrademarkDocketDetailPage() {
 
             {parties.length > 0 ? (
               <div className="border-t border-[var(--color-line)] pt-3">
-                <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                <h3 className="text-xs font-semibold text-[var(--color-mute)]">
                   Parties ({parties.length})
                 </h3>
                 <ul className="mt-2 space-y-1 text-sm">

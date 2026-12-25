@@ -152,7 +152,7 @@ export function PhoneChannelPreferences(): React.JSX.Element {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--color-line)] bg-white px-4 py-3">
             <div className="flex items-center gap-2 text-sm">
               <Smartphone className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
-              <span className="font-mono tabular-nums text-[var(--color-ink)]">
+              <span className="tabular-nums tabular-nums text-[var(--color-ink)]">
                 {status.phone_masked}
               </span>
               <Badge tone="success">Verified</Badge>
@@ -248,7 +248,7 @@ export function PhoneChannelPreferences(): React.JSX.Element {
                 autoComplete="one-time-code"
                 pattern="[0-9]{6}"
                 maxLength={6}
-                className="font-mono tabular-nums"
+                className="tabular-nums tabular-nums"
                 value={code}
                 onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
                 required

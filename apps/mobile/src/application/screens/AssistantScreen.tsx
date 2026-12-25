@@ -382,7 +382,7 @@ export function AssistantScreen({
                     style={{
                       color: colors.brand,
                       fontFamily: fonts.sansMedium,
-                      fontSize: 11.5,
+                      fontSize: 12,
                     }}
                   >
                     {sc.label || formatEnumLabel(sc.scope_type)}
@@ -445,9 +445,7 @@ export function AssistantScreen({
                       backgroundColor: isUser ? colors.sidebar : colors.surface,
                       borderWidth: 1,
                       borderColor: isUser ? colors.sidebar : colors.line,
-                      borderLeftWidth: isUser ? 1 : 3,
-                      borderLeftColor: isUser ? colors.sidebar : colors.brand,
-                      borderRadius: radii.lg,
+                                            borderRadius: radii.lg,
                       padding: 14,
                       gap: 8,
                     }}
@@ -457,9 +455,8 @@ export function AssistantScreen({
                         style={{
                           color: isUser ? colors.sidebarMuted : colors.brand,
                           fontFamily: fonts.sansSemiBold,
-                          fontSize: 11,
-                          textTransform: "uppercase",
-                          letterSpacing: 0.5,
+                          fontSize: 12,
+                          letterSpacing: 0,
                         }}
                       >
                         {isUser ? "You" : "Workspace Assistant"}
@@ -472,7 +469,7 @@ export function AssistantScreen({
                     <Text
                       selectable
                       style={{
-                        color: isUser ? "#FFFFFF" : colors.ink,
+                        color: isUser ? colors.surface : colors.ink,
                         fontFamily: fonts.sans,
                         fontSize: 15,
                         lineHeight: 22,
@@ -620,13 +617,12 @@ export function AssistantScreen({
                       style={{
                         color: colors.sidebarMuted,
                         fontFamily: fonts.sansSemiBold,
-                        fontSize: 11,
-                        textTransform: "uppercase",
+                        fontSize: 12,
                       }}
                     >
                       You
                     </Text>
-                    <Text style={{ color: "#FFFFFF", fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 }}>
+                    <Text style={{ color: colors.surface, fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 }}>
                       {optimisticPrompt}
                     </Text>
                   </View>
@@ -756,7 +752,7 @@ export function AssistantScreen({
       <RegisterHeader
         testID="screen-assistant"
         eyebrow="Workspace Intelligence"
-        title="Ask Workspace"
+        title="Ask"
         subtitle="Grounded conversations scoped to your workspace, matters, clients, or IP records."
         action={
           canUseAssistant ? (

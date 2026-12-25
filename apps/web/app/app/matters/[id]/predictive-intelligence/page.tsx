@@ -228,7 +228,7 @@ function PredictiveIntelligenceView({
           </p>
           {supportedCount === 0 ? (
             <div
-              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+              className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm text-[var(--color-warning-700)]"
               data-testid="predictive-insufficient-banner"
             >
               No predictive signal crossed the source threshold. Add indexed
@@ -350,7 +350,7 @@ function CalibratedSignalRow({
             : "No aggregate snapshot"}
         </div>
         {signal.missing_data.length > 0 ? (
-          <ul className="mt-2 space-y-1 text-amber-900">
+          <ul className="mt-2 space-y-1 text-[var(--color-warning-900)]">
             {signal.missing_data.map((item) => (
               <li key={item}>{item}</li>
             ))}
@@ -396,7 +396,7 @@ function CalibratedSignalRow({
                     <Link
                       key={item.id}
                       href={href}
-                      className="text-xs font-medium text-[var(--color-accent)] hover:underline"
+                      className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
                     >
                       {label}
                     </Link>
@@ -489,7 +489,7 @@ function BenchContextPanel({
               {unresolvedJudgeNames.map((name) => (
                 <span
                   key={name}
-                  className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900"
+                  className="rounded-full border border-[var(--color-line)] px-2.5 py-1 text-xs font-medium text-[var(--color-warning-700)]"
                 >
                   {name}
                 </span>
@@ -807,7 +807,7 @@ function EvidenceItem({
     <li className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-mute)]">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
             <span>{sourceTypeLabel(item.source_type)}</span>
             {item.source_date ? <span>{formatDate(item.source_date)}</span> : null}
           </div>
@@ -815,7 +815,7 @@ function EvidenceItem({
             {item.title || item.source_reference || item.source_id}
           </h4>
           {item.source_reference ? (
-            <p className="mt-1 font-mono text-xs text-[var(--color-mute)]">
+            <p className="mt-1 tabular-nums text-xs text-[var(--color-mute)]">
               {item.source_reference}
             </p>
           ) : null}
@@ -853,7 +853,7 @@ function FeatureRow({ feature }: { feature: PredictionFeatureContribution }) {
         <span className="text-sm font-semibold text-[var(--color-ink)]">
           {feature.label}
         </span>
-        <span className="rounded-full bg-[var(--color-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-mute)]">
+        <span className="rounded-full bg-[var(--color-bg)] px-2 py-0.5 text-xs font-medium text-[var(--color-mute)]">
           {codeLabel(feature.direction)}
         </span>
       </div>
@@ -867,11 +867,11 @@ function FeatureRow({ feature }: { feature: PredictionFeatureContribution }) {
 function MissingDataList({ items }: { items: string[] }) {
   return (
     <div
-      className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2"
+      className="rounded-md border border-[var(--color-line)] px-3 py-2"
       data-testid="predictive-missing-data"
     >
-      <SectionLabel className="text-amber-900">Missing data</SectionLabel>
-      <ul className="mt-2 space-y-1 text-xs leading-relaxed text-amber-900">
+      <SectionLabel className="text-[var(--color-warning-900)]">Missing data</SectionLabel>
+      <ul className="mt-2 space-y-1 text-xs leading-relaxed text-[var(--color-warning-900)]">
         {items.map((item) => (
           <li key={item} className="flex gap-2">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -937,7 +937,7 @@ function PredictiveLoadingState() {
 function SummaryMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-[var(--color-line)] bg-white px-3 py-2">
-      <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--color-mute)]">
+      <div className="text-xs font-medium text-[var(--color-mute)]">
         {label}
       </div>
       <div className="mt-1 min-h-8 text-sm font-semibold text-[var(--color-ink)]">
@@ -950,7 +950,7 @@ function SummaryMetric({ label, value }: { label: string; value: string }) {
 function CompactMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md bg-[var(--color-bg)] px-2.5 py-2">
-      <div className="text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--color-mute)]">
+      <div className="text-xs font-medium text-[var(--color-mute)]">
         {label}
       </div>
       <div className="mt-1 font-semibold text-[var(--color-ink)]">{value}</div>
@@ -962,10 +962,10 @@ function StatusPill({ status }: { status: string }) {
   const supported = status === "supported";
   const limited = status === "limited_context";
   const className = supported
-    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+    ? "border-[var(--color-success-200)] bg-[var(--color-success-50)] text-[var(--color-success-800)]"
     : limited
-      ? "border-sky-200 bg-sky-50 text-sky-900"
-      : "border-amber-200 bg-amber-50 text-amber-900";
+      ? "border-[var(--color-brand-200)] bg-[var(--color-brand-50)] text-[var(--color-brand-900)]"
+      : "border-[var(--color-line)] text-[var(--color-warning-700)]";
   return (
     <span
       className={cn(
@@ -993,7 +993,7 @@ function SectionLabel({
   return (
     <div
       className={cn(
-        "text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]",
+        "text-xs font-semibold text-[var(--color-mute-2)]",
         className,
       )}
     >

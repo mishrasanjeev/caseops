@@ -541,7 +541,7 @@ test("MobileApplication shell navigates to Active Alerts, Related Matters, and C
   // Navigate Today -> Active Alerts
   await tree.press(tree.findByTestId("today-quick-active-alerts"));
   await tree.flush(6);
-  assert.match(tree.textContent(), /Active Alerts/i);
+  assert.match(tree.textContent(), /Alerts/);
 
   // Back to Today -> Related Matters
   await tree.press(tree.findByTestId("back"));

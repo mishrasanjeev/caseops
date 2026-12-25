@@ -231,7 +231,7 @@ export function BriefAnalyzerScreen({
       <RegisterHeader
         testID="screen-brief-analyzer"
         eyebrow="Deterministic Pleading Audit"
-        title="Opposing Brief Analyzer"
+        title="Check opposing brief"
         subtitle="Audit opponent citations, verbatim quotes, repealed IPC/CrPC/IEA codes & counter-authorities"
       />
 
@@ -604,7 +604,7 @@ export function BriefAnalyzerScreen({
               report.counter_authorities.map((ca) => (
                 <SurfaceCard
                   key={ca.authority_document_id}
-                  accentColor={colors.accent}
+                  accentColor={colors.brand}
                   onPress={
                     onOpenAuthority
                       ? () => onOpenAuthority(ca.authority_document_id)
@@ -1110,7 +1110,7 @@ export function AdminGovernanceScreen({
       <RegisterHeader
         testID="screen-admin-hub"
         eyebrow="Managing Partner & Admin Controls"
-        title="Firm Admin & Governance"
+        title="Firm admin"
         subtitle="People, teams, ethical walls, dual-control holds/reviews & AI/storage health"
       />
 
@@ -1539,7 +1539,7 @@ export function AdminGovernanceScreen({
             renderItem={({ item: w }) => (
               <SurfaceCard
                 testID={`admin-wall-${w.id}`}
-                accentColor={w.enforced ? colors.accent : colors.warning}
+                accentColor={w.enforced ? colors.brand : colors.warning}
               >
                 <View
                   style={{

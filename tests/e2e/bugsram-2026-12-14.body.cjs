@@ -467,7 +467,7 @@ async function ocDocsCourtsAndSentenceCase({ page, request, browser }) {
 
   // 2. BUG-003 Courts Directory & Individual Court Details (KPIs + Court Context Explorer).
   await page.goto(`${cfg.webBase}/app/courts`);
-  await expect(page.getByRole("heading", { name: /Court directory/i })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: /^Courts$/i })).toBeVisible({
     timeout: 20_000,
   });
   const courtsRes = await request.get(`${cfg.apiBase}/api/courts/`, { headers });

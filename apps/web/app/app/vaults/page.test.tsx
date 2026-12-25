@@ -260,7 +260,7 @@ describe("VaultsDiligencePage", () => {
 
     render(withClient(<VaultsDiligencePage />));
 
-    expect(await screen.findByText(/CaseOps Vaults & Review Matrices/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Vaults" })).toBeInTheDocument();
     expect(await screen.findByText("VLT-FALCON-01")).toBeInTheDocument();
     expect(screen.getByText("MAT-FALCON-01")).toBeInTheDocument();
     expect(screen.getByText("17-12-2026")).toBeInTheDocument();

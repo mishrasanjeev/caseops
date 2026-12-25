@@ -364,8 +364,7 @@ export default function FirmKnowledgeStudioPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Institutional Knowledge & Word Redlines"
-        title="Firm knowledge, precedents & Word playbook redliner"
+        title="Knowledge & Clauses"
         description="Curate approved preferred, fallback, and walk-away clauses, instantiate 26 statutory-checked Indian corporate & M&A precedents, benchmark deal percentiles, and generate genuine Microsoft Word Track-Changes (.docx) redlines with lawyer margin rationale comments."
       />
 
@@ -720,7 +719,7 @@ export default function FirmKnowledgeStudioPage() {
                           <p className="text-xs leading-relaxed text-[var(--color-ink-2)]">
                             {cl.clause_text}
                           </p>
-                          <div className="flex items-center justify-between text-[11px] text-[var(--color-mute)]">
+                          <div className="flex items-center justify-between text-xs text-[var(--color-mute)]">
                             <span>{cl.practice_note ?? cl.jurisdiction}</span>
                             <span>Updated {formatLegalDate(cl.updated_at)}</span>
                           </div>
@@ -818,7 +817,7 @@ export default function FirmKnowledgeStudioPage() {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] font-semibold text-[var(--color-brand-700)]">
+                          <span className="tabular-nums text-xs font-semibold text-[var(--color-brand-700)]">
                             {prec.short_code}
                           </span>
                           <Badge tone="neutral">{prec.practice_group}</Badge>
@@ -839,7 +838,7 @@ export default function FirmKnowledgeStudioPage() {
                   <CardHeader>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <span className="font-mono text-xs font-semibold text-[var(--color-brand-700)]">
+                        <span className="tabular-nums text-xs font-semibold text-[var(--color-brand-700)]">
                           {precedentDetail.short_code} · {precedentDetail.practice_group}
                         </span>
                         <CardTitle as="h2" className="text-lg">
@@ -932,7 +931,7 @@ export default function FirmKnowledgeStudioPage() {
                     </div>
 
                     {/* Attorney Practice Notes */}
-                    <div className="rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3 text-xs text-[var(--color-warning-700)]">
+                    <div className="rounded-md border border-[var(--color-line)] p-3 text-xs text-[var(--color-warning-700)]">
                       <div className="mb-1 font-semibold">Attorney practice notes</div>
                       <ul className="list-disc space-y-1 pl-4">
                         {precedentDetail.attorney_practice_notes.map((note, i) => (
@@ -1035,7 +1034,7 @@ export default function FirmKnowledgeStudioPage() {
                 >
                   <span>
                     Using uploaded .docx:{" "}
-                    <strong className="font-mono">{uploadedDocxName}</strong>
+                    <strong className="tabular-nums">{uploadedDocxName}</strong>
                   </span>
                   <Button
                     type="button"
@@ -1182,7 +1181,7 @@ export default function FirmKnowledgeStudioPage() {
                               tok.op === "delete" ? (
                                 <del
                                   key={idx}
-                                  className="rounded-xs bg-[var(--color-danger-50)] px-0.5 text-[var(--color-danger-700)] ring-1 ring-[var(--color-danger-200)] line-through"
+                                  className="rounded-xs px-0.5 text-[var(--color-danger-700)] ring-1 ring-[var(--color-danger-200)] line-through"
                                 >
                                   {tok.text}
                                 </del>
@@ -1201,7 +1200,7 @@ export default function FirmKnowledgeStudioPage() {
                         </div>
 
                         {/* Right-Margin Rationale Comment Bubble */}
-                        <div className="flex flex-col justify-between gap-2 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3 text-xs text-[var(--color-warning-700)] lg:col-span-4">
+                        <div className="flex flex-col justify-between gap-2 rounded-md border border-[var(--color-line)] p-3 text-xs text-[var(--color-warning-700)] lg:col-span-4">
                           <div className="flex items-center gap-1.5 font-semibold">
                             <MessageSquareWarning className="h-3.5 w-3.5" />
                             {finding.comment_id
@@ -1334,13 +1333,13 @@ export default function FirmKnowledgeStudioPage() {
                             />
                           </div>
 
-                          <div className="flex justify-between font-mono text-[11px] text-[var(--color-mute)]">
+                          <div className="flex justify-between tabular-nums text-xs text-[var(--color-mute)]">
                             <span>p25: {m.p25}</span>
                             <span>p50: {m.p50_median}</span>
                             <span>p75: {m.p75}</span>
                             <span>p90: {m.p90}</span>
                           </div>
-                          <div className="flex flex-wrap justify-between gap-1 pt-1 text-[11px]">
+                          <div className="flex flex-wrap justify-between gap-1 pt-1 text-xs">
                             <span className="text-[var(--color-success-700)]">
                               <strong>Market standard:</strong> {m.market_standard_band}
                             </span>
@@ -1348,7 +1347,7 @@ export default function FirmKnowledgeStudioPage() {
                               <strong>Off-market:</strong> {m.off_market_threshold}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[var(--color-mute)]">
+                          <p className="text-xs text-[var(--color-mute)]">
                             {m.rating_guidance}
                           </p>
                         </div>
@@ -1369,7 +1368,7 @@ export default function FirmKnowledgeStudioPage() {
                           <div key={item.label} className="flex flex-col gap-1">
                             <div className="flex items-center justify-between">
                               <span>{item.label}</span>
-                              <span className="font-mono font-semibold">{item.percentage}%</span>
+                              <span className="tabular-nums font-semibold">{item.percentage}%</span>
                             </div>
                             <div className="h-2 w-full rounded-full bg-[var(--color-bg-2)]">
                               <div

@@ -216,7 +216,7 @@ export function IpAccessWorkspace({
         {panel.isPending ? <p className="text-sm">Loading access policy…</p> : null}
         {panel.isError ? (
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-            <p className="min-w-0 flex-1 break-words text-sm text-red-700">
+            <p className="min-w-0 flex-1 break-words text-sm text-[var(--color-danger-700)]">
               {apiErrorMessage(panel.error, "The access policy could not be loaded.")}
             </p>
             <Button className="w-full sm:w-auto" onClick={() => panel.refetch()}>
@@ -241,7 +241,7 @@ export function IpAccessWorkspace({
               />
             </div>
 
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+            <div className="rounded-lg border border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-700)]">
               Portal grants, access-review campaigns, and emergency access are not created by
               this workflow. Matter and portal access remain separate.
             </div>
@@ -494,7 +494,7 @@ export function IpAccessWorkspace({
               </ul>
             ) : null}
             {pending.preview.warnings.map((warning) => (
-              <p key={warning} className="mt-2 break-words text-sm text-amber-900">
+              <p key={warning} className="mt-2 break-words text-sm text-[var(--color-warning-900)]">
                 {warning}
               </p>
             ))}
@@ -528,7 +528,7 @@ export function IpAccessWorkspace({
 function AccessMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3">
-      <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+      <div className="text-xs font-semibold text-[var(--color-mute)]">
         {label}
       </div>
       <div className="mt-1 break-words font-semibold">{value}</div>

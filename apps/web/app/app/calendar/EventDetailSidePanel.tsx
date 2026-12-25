@@ -211,12 +211,12 @@ export function EventDetailSidePanel({
                     {meta.label}
                   </span>
                   {activeEvent.status ? (
-                    <span className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink-2)]">
+                    <span className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-ink-2)]">
                       {codeLabel(activeEvent.status)}
                     </span>
                   ) : null}
                   {activeEvent.priority ? (
-                    <span className="rounded border border-[var(--color-line-2)] px-1.5 py-0.5 text-[11px] text-[var(--color-mute)]">
+                    <span className="rounded border border-[var(--color-line-2)] px-1.5 py-0.5 text-xs text-[var(--color-mute)]">
                       {codeLabel(activeEvent.priority)} priority
                     </span>
                   ) : null}
@@ -272,7 +272,7 @@ export function EventDetailSidePanel({
               {/* Structured metadata grid */}
               <dl className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg-2)]/50 p-3">
                 <div>
-                  <dt className="text-[11px] text-[var(--color-mute)]">Date &amp; time</dt>
+                  <dt className="text-xs text-[var(--color-mute)]">Date &amp; time</dt>
                   <dd className="mt-0.5 flex items-center gap-1 font-medium text-[var(--color-ink)]">
                     <CalendarDays className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
                     {formatLegalDate(activeEvent.occurs_on)}
@@ -280,22 +280,22 @@ export function EventDetailSidePanel({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-[var(--color-mute)]">Matter / Case no.</dt>
+                  <dt className="text-xs text-[var(--color-mute)]">Matter / Case no.</dt>
                   <dd className="mt-0.5 font-medium text-[var(--color-ink)]">
-                    <span className="font-mono">{activeEvent.matter_code}</span>
+                    <span className="tabular-nums">{activeEvent.matter_code}</span>
                     {activeEvent.case_number ? ` · ${activeEvent.case_number}` : ""}
                   </dd>
                 </div>
                 {activeEvent.client_name ? (
                   <div>
-                    <dt className="text-[11px] text-[var(--color-mute)]">Client</dt>
+                    <dt className="text-xs text-[var(--color-mute)]">Client</dt>
                     <dd className="mt-0.5 font-medium text-[var(--color-ink)]">
                       {activeEvent.client_name}
                     </dd>
                   </div>
                 ) : null}
                 <div>
-                  <dt className="text-[11px] text-[var(--color-mute)]">Court / Forum</dt>
+                  <dt className="text-xs text-[var(--color-mute)]">Court / Forum</dt>
                   <dd className="mt-0.5 flex items-start gap-1 font-medium text-[var(--color-ink)]">
                     <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--color-mute)]" aria-hidden />
                     <span>
@@ -308,27 +308,27 @@ export function EventDetailSidePanel({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-[var(--color-mute)]">Owner</dt>
+                  <dt className="text-xs text-[var(--color-mute)]">Owner</dt>
                   <dd className="mt-0.5 font-medium text-[var(--color-ink)]">
                     {activeEvent.owner_name ?? "—"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-[var(--color-mute)]">Assignee</dt>
+                  <dt className="text-xs text-[var(--color-mute)]">Assignee</dt>
                   <dd className="mt-0.5 flex items-center gap-1 font-medium text-[var(--color-ink)]">
                     <UserCheck className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
                     {activeEvent.assignee_name ?? "Unassigned"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-[var(--color-mute)]">Reminder</dt>
+                  <dt className="text-xs text-[var(--color-mute)]">Reminder</dt>
                   <dd className="mt-0.5 flex items-center gap-1 font-medium text-[var(--color-ink)]">
                     <Bell className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
                     {activeEvent.reminder_summary ?? "Workspace reminder defaults"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-[var(--color-mute)]">Source</dt>
+                  <dt className="text-xs text-[var(--color-mute)]">Source</dt>
                   <dd className="mt-0.5 font-medium text-[var(--color-ink)]">
                     {activeEvent.source_label ?? codeLabel(activeEvent.source_type ?? activeEvent.kind)}
                   </dd>
@@ -338,7 +338,7 @@ export function EventDetailSidePanel({
                   if (!vcHref || !vcHref.startsWith("https://")) return null;
                   return (
                     <div className="col-span-2 border-t border-[var(--color-line-2)] pt-2">
-                      <dt className="text-[11px] text-[var(--color-mute)]">Video conferencing</dt>
+                      <dt className="text-xs text-[var(--color-mute)]">Video conferencing</dt>
                       <dd className="mt-1">
                         <a
                           href={vcHref}
@@ -372,7 +372,7 @@ export function EventDetailSidePanel({
                     {internalAppHref(detail?.source_document_url) ? (
                       <Link
                         href={internalAppHref(detail?.source_document_url) ?? "/app/calendar"}
-                        className="text-[11px] font-medium text-[var(--color-brand-700)] hover:underline"
+                        className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
                       >
                         Open source
                       </Link>
@@ -405,7 +405,7 @@ export function EventDetailSidePanel({
                     <h3 className="font-semibold text-[var(--color-ink)]">
                       Update source record
                     </h3>
-                    <span className="text-[10px] text-[var(--color-mute)]">
+                    <span className="text-xs text-[var(--color-mute)]">
                       Updates original record in place
                     </span>
                   </div>
@@ -413,7 +413,7 @@ export function EventDetailSidePanel({
                     <div className="flex flex-col gap-1">
                       <label
                         htmlFor="calendar-panel-date"
-                        className="text-[11px] font-medium text-[var(--color-mute)]"
+                        className="text-xs font-medium text-[var(--color-mute)]"
                       >
                         Date
                       </label>
@@ -423,7 +423,7 @@ export function EventDetailSidePanel({
                         onChange={(e) => setEditDate(e.target.value)}
                       />
                     </div>
-                    <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+                    <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
                       Status
                       <select
                         aria-label="Event status"
@@ -441,7 +441,7 @@ export function EventDetailSidePanel({
                     </label>
                   </div>
 
-                  <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+                  <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
                     Assigned team member
                     <select
                       aria-label="Assigned team member"
@@ -459,7 +459,7 @@ export function EventDetailSidePanel({
                     </select>
                   </label>
 
-                  <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--color-mute)]">
+                  <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-mute)]">
                     Note or reason (optional)
                     <input
                       type="text"
@@ -478,7 +478,7 @@ export function EventDetailSidePanel({
                       onClick={handleSave}
                       disabled={updateMutation.isPending}
                       data-testid="calendar-panel-save"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
                       {updateMutation.isPending ? "Saving..." : "Save changes"}
@@ -508,7 +508,7 @@ export function EventDetailSidePanel({
                   <h3 className="font-semibold text-[var(--color-ink)]">
                     Connected external calendars
                   </h3>
-                  <p className="text-[11px] text-[var(--color-mute)]">
+                  <p className="text-xs text-[var(--color-mute)]">
                     CaseOps always asks for your confirmation before creating, editing, or cancelling an external calendar event.
                   </p>
                   <ul className="space-y-2">
@@ -526,7 +526,7 @@ export function EventDetailSidePanel({
                               {providerLabel}
                               {sync.display_email ? ` · ${sync.display_email}` : ""}
                             </div>
-                            <div className="text-[11px] text-[var(--color-mute)]">
+                            <div className="text-xs text-[var(--color-mute)]">
                               Status: {codeLabel(sync.sync_status)}
                             </div>
                           </div>
@@ -558,7 +558,7 @@ export function EventDetailSidePanel({
                                   })
                                 }
                                 data-testid={`calendar-panel-cancel-external-${sync.provider}`}
-                                className="inline-flex h-7 items-center rounded-md border border-red-200 px-2 text-xs font-medium text-red-700 hover:bg-red-50"
+                                className="inline-flex h-7 items-center rounded-md border border-[var(--color-danger-200)] px-2 text-xs font-medium text-[var(--color-danger-700)] hover:bg-[var(--color-danger-50)]"
                               >
                                 Cancel external
                               </button>
@@ -578,7 +578,7 @@ export function EventDetailSidePanel({
                     <h3 className="font-semibold text-[var(--color-ink)]">Scheduled reminders</h3>
                     <Link
                       href="/app/admin/notifications"
-                      className="text-[11px] font-medium text-[var(--color-brand-700)] hover:underline"
+                      className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
                     >
                       Reminder rules
                     </Link>
@@ -587,7 +587,7 @@ export function EventDetailSidePanel({
                     {detail.reminders.map((rem, idx) => (
                       <li
                         key={`${rem.channel}-${idx}`}
-                        className="flex items-center justify-between rounded border border-[var(--color-line-2)] px-2.5 py-1.5 text-[11px]"
+                        className="flex items-center justify-between rounded border border-[var(--color-line-2)] px-2.5 py-1.5 text-xs"
                       >
                         <span className="font-medium text-[var(--color-ink)]">
                           {codeLabel(rem.channel)}
@@ -611,14 +611,14 @@ export function EventDetailSidePanel({
                 {detailQuery.isPending ? (
                   <Skeleton className="h-12 w-full" />
                 ) : detail?.history && detail.history.length > 0 ? (
-                  <ol className="space-y-2 border-l-2 border-[var(--color-line-2)] pl-3">
+                  <ol className="space-y-2 border-l border-[var(--color-line-2)] pl-3">
                     {detail.history.map((entry) => (
                       <li key={entry.id} className="text-xs">
                         <div className="font-medium text-[var(--color-ink)]">
                           {entry.action_label}
                         </div>
                         <div className="text-[var(--color-ink-2)]">{entry.summary}</div>
-                        <div className="mt-0.5 flex items-center gap-1 text-[10px] text-[var(--color-mute)]">
+                        <div className="mt-0.5 flex items-center gap-1 text-xs text-[var(--color-mute)]">
                           <Clock className="h-2.5 w-2.5" aria-hidden />
                           {formatLegalDateTime(entry.occurred_at)}
                           {entry.actor_name ? ` · ${entry.actor_name}` : ""}

@@ -817,7 +817,7 @@ async function draftSyncMatterTableTeamsAndMobile({ page, request, browser }) {
 
     // --- BUG-11: Matter List displays compact claim (₹25L Cr) with full tooltip & zero page horizontal overflow ---
     await page.goto(`${cfg.webBase}/app/matters`);
-    await expect(page.getByRole("heading", { name: "Matter portfolio" })).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "Matters", exact: true })).toBeVisible({ timeout: 25_000 });
     const searchInput = page.locator("input[placeholder*='Search'], input[type='search']").first();
     if (await searchInput.isVisible()) {
       await searchInput.fill(`Trident 200 Extended Commercial Dispute ${stamp}`);

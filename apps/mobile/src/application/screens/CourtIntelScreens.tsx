@@ -365,7 +365,7 @@ export function ActiveAlertsScreen({
     >
       <RegisterHeader
         eyebrow="Workspace Monitoring"
-        title="Active Alerts"
+        title="Alerts"
         subtitle="Court orders, hearing updates, cause-list changes, and related cases for your visible matters."
         action={
           <ActionChip
@@ -405,7 +405,7 @@ export function ActiveAlertsScreen({
           { value: "all", label: "All Types" },
           { value: "new_order", label: "Orders" },
           { value: "hearing_update", label: "Hearings" },
-          { value: "cause_list_update", label: "Cause List" },
+          { value: "cause_list_update", label: "Cause list" },
           { value: "related_matter", label: "Related" },
           { value: "new_notice", label: "Notices" },
         ]}
@@ -2247,7 +2247,7 @@ export function OfficialCauseListSheet({
                           {formatEnumLabel(entry.match_status)}
                         </Text>
                         {entry.manual_override_fields.length > 0 ? (
-                          <Text style={[styles.muted, { color: colors.accent }]}>
+                          <Text style={[styles.muted, { color: colors.brand }]}>
                             Overridden: {entry.manual_override_fields.join(", ")}
                           </Text>
                         ) : null}
@@ -2276,7 +2276,7 @@ export function OfficialCauseListSheet({
       )}
 
       {overrideEntry ? (
-        <SurfaceCard accentColor={colors.accent} testID="official-cl-override-box">
+        <SurfaceCard accentColor={colors.brand} testID="official-cl-override-box">
           <Text style={styles.heading}>Override Entry (Originals Preserved)</Text>
           <FocusedInput label="Court No." value={ovCourtNo} onChangeText={setOvCourtNo} />
           <FocusedInput label="Item No." value={ovItemNo} onChangeText={setOvItemNo} />

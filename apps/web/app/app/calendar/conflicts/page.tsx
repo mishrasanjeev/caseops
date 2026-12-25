@@ -68,7 +68,6 @@ export default function CalendarConflictsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Calendar"
         title="Sync conflicts"
         description="Google Calendar and Outlook event candidates."
         actions={<Button href="/app/calendar" variant="outline">Calendar</Button>}
@@ -160,7 +159,7 @@ export default function CalendarConflictsPage() {
                     <div className="mt-1">Choose a Matter for Accept above to accept this event.</div>
                   )}
                   {row.conflict_reason ? (
-                    <div className="mt-1 flex items-center gap-1 text-amber-800">
+                    <div className="mt-1 flex items-center gap-1 text-[var(--color-warning-800)]">
                       <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
                       {row.conflict_reason}
                     </div>

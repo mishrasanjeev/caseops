@@ -391,7 +391,6 @@ export default function InboundEmailAdminPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Admin"
         title="Inbound email"
         description="Configure tenant and matter forwarding aliases, sender allowlists, and review incoming email events."
         actions={
@@ -445,7 +444,7 @@ export default function InboundEmailAdminPage() {
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="break-all font-mono text-sm font-medium text-[var(--color-ink)]">
+                    <span className="break-all tabular-nums text-sm font-medium text-[var(--color-ink)]">
                       {alias.alias_address}
                     </span>
                     <Badge tone={alias.status === "enabled" ? "success" : "neutral"}>
@@ -658,7 +657,7 @@ export default function InboundEmailAdminPage() {
                     ) : null}
 
                     {event.redacted_failure_reason ? (
-                      <p className="text-xs text-amber-800">{event.redacted_failure_reason}</p>
+                      <p className="text-xs text-[var(--color-warning-800)]">{event.redacted_failure_reason}</p>
                     ) : null}
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">

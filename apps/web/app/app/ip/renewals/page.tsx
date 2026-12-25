@@ -135,7 +135,6 @@ export default function IpRenewalsPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
         title="Trademark renewals"
         description="Instruction, filing, registry acceptance, certificate and next-term control."
         actions={
@@ -243,7 +242,7 @@ export default function IpRenewalsPage() {
                             {STATE_LABEL[row.reporting_state]}
                           </Badge>
                           {row.state_reconciliation_required ? (
-                            <div className="mt-2 text-xs font-medium text-amber-800">
+                            <div className="mt-2 text-xs font-medium text-[var(--color-warning-800)]">
                               Recorded state: {STATE_LABEL[row.term.state]}
                             </div>
                           ) : null}
@@ -278,8 +277,8 @@ function RenewalMetrics({ data }: { data: Awaited<ReturnType<typeof fetchIpRenew
   return (
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Renewal totals">
       {metrics.map(([label, value, Icon]) => (
-        <div className="border-l-2 border-[var(--color-brand-500)] bg-white px-4 py-3" key={label}>
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase text-[var(--color-mute)]">
+        <div className="border-l border-[var(--color-line)] bg-white px-4 py-3" key={label}>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-mute)]">
             <Icon className="h-4 w-4" /> {label}
           </div>
           <div className="mt-2 text-2xl font-semibold tabular-nums">{value}</div>
@@ -315,7 +314,7 @@ function RenewalWorkspace({ row, canWrite }: { row: IpRenewalWorkflow; canWrite:
     <section className="border-t border-[var(--color-line)] pt-6" data-testid="renewal-workspace">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase text-[var(--color-mute)]">Selected renewal</p>
+          <p className="text-xs font-semibold text-[var(--color-mute)]">Selected renewal</p>
           <h2 className="mt-1 text-xl font-semibold">{row.docket_title}</h2>
           <p className="mt-1 text-sm text-[var(--color-mute)]">
             {row.primary_identifier ?? "Identifier not recorded"} · Term {row.term.term_sequence}
@@ -354,7 +353,7 @@ function RenewalWorkspace({ row, canWrite }: { row: IpRenewalWorkflow; canWrite:
               wide
             />
             {row.state_reconciliation_required ? (
-              <div className="sm:col-span-2 flex gap-2 border-l-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-900">
+              <div className="sm:col-span-2 flex gap-2 border-l border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-900)]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 The calendar is in {codeLabel(row.calendar_phase)}; record the corresponding workflow transition.
               </div>
@@ -383,7 +382,7 @@ function RenewalWorkspace({ row, canWrite }: { row: IpRenewalWorkflow; canWrite:
               </div>
             ) : null}
             {row.reminders.blocked_or_failed ? (
-              <p className="text-sm font-medium text-amber-800">
+              <p className="text-sm font-medium text-[var(--color-warning-800)]">
                 {row.reminders.blocked_or_failed} notification delivery exception{row.reminders.blocked_or_failed === 1 ? "" : "s"}
               </p>
             ) : null}
@@ -601,7 +600,7 @@ function TransitionPanel({ row, canWrite, onChanged }: { row: IpRenewalWorkflow;
         {!canWrite ? (
           <p className="text-sm text-[var(--color-mute)]">Current state: {STATE_LABEL[row.term.state]}</p>
         ) : options.length === 0 ? (
-          <div className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-green-700" />This renewal term is closed.</div>
+          <div className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-[var(--color-success-700)]" />This renewal term is closed.</div>
         ) : (
           <form className="grid min-w-0 gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); transition.mutate(); }}>
             <Field label="Next state">
@@ -634,7 +633,7 @@ function TransitionPanel({ row, canWrite, onChanged }: { row: IpRenewalWorkflow;
 
 const LINK = "font-semibold text-[var(--color-brand-700)]";
 const REFERENCE_SELECT =
-  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
+  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 
 function eventOption(event: IpRenewalReferenceEvent) {
   const kind = event.event_kind.replaceAll("_", " ");
@@ -692,7 +691,7 @@ function ReferenceSelect({ id, label, value, onChange, options, recorded, query,
 function Datum({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
   return (
     <div className={wide ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-      <dt className="text-xs font-semibold uppercase text-[var(--color-mute)]">{label}</dt>
+      <dt className="text-xs font-semibold text-[var(--color-mute)]">{label}</dt>
       <dd className="mt-1 break-words text-sm">{value}</dd>
     </div>
   );

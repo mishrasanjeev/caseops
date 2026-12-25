@@ -52,7 +52,7 @@ export function PlatformMfa() {
   if (verified) return (
     <section className="max-w-xl space-y-5">
       <h2 className="flex items-center gap-2 text-lg font-bold"><ShieldCheck className="h-5 w-5" aria-hidden />MFA verified</h2>
-      {recoveryCodes.length ? <div><h3 className="mb-3 font-bold">Recovery codes</h3><ul aria-label="Recovery codes" className="grid grid-cols-1 gap-2 font-mono text-sm sm:grid-cols-2">{recoveryCodes.map((value) => <li key={value}><code>{value}</code></li>)}</ul></div> : null}
+      {recoveryCodes.length ? <div><h3 className="mb-3 font-bold">Recovery codes</h3><ul aria-label="Recovery codes" className="grid grid-cols-1 gap-2 tabular-nums text-sm sm:grid-cols-2">{recoveryCodes.map((value) => <li key={value}><code>{value}</code></li>)}</ul></div> : null}
       <Button onClick={() => { setRecoveryCodes([]); router.replace("/platform/reports"); }}>Continue to reports</Button>
     </section>
   );
@@ -74,7 +74,7 @@ export function PlatformMfa() {
         />
         <div className="min-w-0 space-y-3">
           <Label htmlFor="platform-setup-key">Authenticator setup key</Label>
-          <Input id="platform-setup-key" readOnly autoComplete="off" value={enrollment.secret} className="font-mono" />
+          <Input id="platform-setup-key" readOnly autoComplete="off" value={enrollment.secret} className="tabular-nums" />
         </div>
       </div> : null}
       {!needsEnrollment || enrollment ? <form onSubmit={verify} className="space-y-4">

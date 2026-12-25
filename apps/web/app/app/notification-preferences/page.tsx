@@ -53,8 +53,7 @@ export default function NotificationPreferencesPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Notifications"
-        title="Preferences"
+        title="Notifications"
         description="In-app and email delivery, plus opt-in text and WhatsApp reminders."
         actions={
           <Button

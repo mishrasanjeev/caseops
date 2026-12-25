@@ -255,7 +255,6 @@ export default function AdminNotificationsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Admin · Notifications"
         title="Notification delivery and recovery"
         description="Every intended reminder, its immutable recipient snapshot, provider evidence, fallback, and versioned recovery path."
       />
@@ -304,7 +303,7 @@ export default function AdminNotificationsPage() {
             data-testid="notification-rule-form"
           >
             <div>
-              <label className="text-[11px] font-medium text-[var(--color-mute)]">
+              <label className="text-xs font-medium text-[var(--color-mute)]">
                 Scope
               </label>
               <Select
@@ -364,13 +363,13 @@ export default function AdminNotificationsPage() {
                 </div>
               ) : (
                 <div className="text-xs text-[var(--color-mute)]">
-                  <span className="text-[11px] font-medium">Applies to</span>
+                  <span className="text-xs font-medium">Applies to</span>
                   <p className="mt-2">Every Matter and colleague in the company.</p>
                 </div>
               )}
             </div>
             <div>
-              <label className="text-[11px] font-medium text-[var(--color-mute)]">
+              <label className="text-xs font-medium text-[var(--color-mute)]">
                 Event
               </label>
               <Select
@@ -879,7 +878,7 @@ function KpiCard({
           <Icon className="h-5 w-5" aria-hidden />
         </span>
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+          <div className="text-xs font-semibold text-[var(--color-mute-2)]">
             {label}
           </div>
           <div className="tabular text-xl font-semibold text-[var(--color-ink)]">

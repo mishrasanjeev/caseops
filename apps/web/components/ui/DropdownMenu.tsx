@@ -54,7 +54,7 @@ export const DropdownMenuLabel = forwardRef<
     <DropdownMenuPrimitive.Label
       ref={ref}
       className={cn(
-        "px-2.5 py-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]",
+        "px-2.5 py-1.5 text-xs font-semibold text-[var(--color-mute-2)]",
         className,
       )}
       {...props}

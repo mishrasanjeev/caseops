@@ -515,7 +515,7 @@ const TONE_PALETTE: Record<
   info: { dot: colors.info, bg: colors.infoSurface, text: colors.info },
   warning: { dot: colors.warning, bg: colors.warningSurface, text: colors.warning },
   danger: { dot: colors.danger, bg: colors.dangerSurface, text: colors.danger },
-  accent: { dot: colors.accent, bg: colors.accentSurface, text: colors.accent },
+  accent: { dot: colors.brand, bg: colors.tonal, text: colors.brand },
   hollow: {
     dot: colors.muted,
     bg: colors.surfaceMuted,
@@ -542,29 +542,25 @@ export function StatusMarker({
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 5,
+        gap: 6,
         alignSelf: "flex-start",
-        backgroundColor: palette.bg,
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: radii.pill,
       }}
     >
       <View
         style={
           palette.hollow
             ? {
-                width: 6,
-                height: 6,
-                borderRadius: 3,
-                borderWidth: 1.5,
+                width: 8,
+                height: 8,
+                borderRadius: 2,
+                borderWidth: 1,
                 borderColor: palette.dot,
                 backgroundColor: "transparent",
               }
             : {
-                width: 6,
-                height: 6,
-                borderRadius: 3,
+                width: 8,
+                height: 8,
+                borderRadius: 2,
                 backgroundColor: palette.dot,
               }
         }
@@ -573,8 +569,8 @@ export function StatusMarker({
         style={{
           color: palette.text,
           fontFamily: fonts.sansSemiBold,
-          fontSize: 11.5,
-          lineHeight: 15,
+          fontSize: 12,
+          lineHeight: 16,
         }}
       >
         {text}
@@ -690,7 +686,7 @@ export function formatRelativeTime(iso: string | null | undefined): string {
 export function eventKindColor(kind: string | null | undefined): string {
   switch ((kind ?? "").toLowerCase()) {
     case "hearing":
-      return colors.accent;
+      return colors.brand;
     case "task":
     case "task_date":
       return colors.info;
@@ -818,8 +814,8 @@ export function HeroSpotlightCard({
             style={{
               color: colors.sidebarMuted,
               fontFamily: fonts.sansSemiBold,
-              fontSize: 11.5,
-              letterSpacing: 0.2,
+              fontSize: 12,
+              letterSpacing: 0,
             }}
           >
             {eyebrow}
@@ -832,28 +828,22 @@ export function HeroSpotlightCard({
               alignItems: "center",
               gap: 6,
               alignSelf: "flex-start",
-              backgroundColor: "rgba(180, 83, 9, 0.28)",
-              borderWidth: 1,
-              borderColor: "rgba(245, 158, 11, 0.45)",
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: radii.pill,
+              paddingVertical: 2,
             }}
           >
             <View
               style={{
-                width: 6,
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: "#F59E0B",
+                width: 8,
+                height: 8,
+                backgroundColor: colors.sidebarText,
               }}
             />
             <Text
               style={{
-                color: "#FDE68A",
-                fontFamily: fonts.monoMedium,
-                fontSize: 11,
-                letterSpacing: 0.5,
+                color: colors.sidebarText,
+                fontFamily: fonts.sansMedium,
+                fontSize: 12,
+                letterSpacing: 0,
                 fontVariant: ["tabular-nums"],
               }}
             >
@@ -864,8 +854,8 @@ export function HeroSpotlightCard({
       </View>
       <Text
         style={{
-          color: "#FFFFFF",
-          fontFamily: fonts.serifSemiBold,
+          color: colors.surface,
+          fontFamily: fonts.sansSemiBold,
           fontSize: 22,
           lineHeight: 28,
           letterSpacing: -0.2,
@@ -889,7 +879,7 @@ export function HeroSpotlightCard({
         <Text
           style={{
             color: colors.sidebarMuted,
-            fontFamily: fonts.mono,
+            fontFamily: fonts.sans,
             fontSize: 12,
             lineHeight: 18,
             fontVariant: ["tabular-nums"],
@@ -907,7 +897,7 @@ export function HeroSpotlightCard({
               alignItems: "center",
               gap: 6,
               borderWidth: 1,
-              borderColor: "rgba(255, 255, 255, 0.35)",
+              borderColor: colors.sidebarMuted,
               borderRadius: radii.pill,
               paddingHorizontal: 14,
               paddingVertical: 8,
@@ -915,14 +905,14 @@ export function HeroSpotlightCard({
           >
             <Text
               style={{
-                color: "#FFFFFF",
+                color: colors.surface,
                 fontFamily: fonts.sansSemiBold,
                 fontSize: 13,
               }}
             >
               {buttonText}
             </Text>
-            <ChamberIcon name="chevron-forward" size={14} color="#FFFFFF" />
+            <ChamberIcon name="chevron-forward" size={14} color={colors.surface} />
           </View>
         </View>
       ) : null}
@@ -959,7 +949,7 @@ export function CounterStrip({
   const toneColor = (tone?: string) => {
     switch (tone) {
       case "accent":
-        return colors.accent;
+        return colors.brand;
       case "danger":
         return colors.danger;
       case "info":
@@ -1000,7 +990,7 @@ export function CounterStrip({
               adjustsFontSizeToFit
               minimumFontScale={0.72}
               style={{
-                fontFamily: fonts.monoBold,
+                fontFamily: fonts.sansBold,
                 fontSize: 19,
                 lineHeight: 23,
                 color: toneColor(item.tone),
@@ -1015,7 +1005,7 @@ export function CounterStrip({
               style={{
                 color: colors.muted,
                 fontFamily: fonts.sansMedium,
-                fontSize: 11,
+                fontSize: 12,
                 lineHeight: 14,
                 textAlign: "center",
               }}
@@ -1107,8 +1097,8 @@ export function SectionRule({
           >
             <Text
               style={{
-                fontFamily: fonts.monoMedium,
-                fontSize: 11,
+                fontFamily: fonts.sansMedium,
+                fontSize: 12,
                 color: colors.muted,
                 fontVariant: ["tabular-nums"],
               }}
@@ -1148,28 +1138,21 @@ export function SectionRule({
 
 export function SurfaceCard({
   children,
-  accentColor,
   onPress,
   testID,
   padding = 14,
 }: {
   children: React.ReactNode;
+  /** Retained for callers; Option A shows state with a marker, not a coloured side stripe. */
   accentColor?: string;
   onPress?: () => void;
   testID?: string;
   padding?: number;
 }) {
-  const isSemanticAccent =
-    accentColor === colors.danger ||
-    accentColor === colors.warning ||
-    accentColor === colors.accent ||
-    accentColor === colors.success;
   const cardStyle = {
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
-    borderLeftWidth: isSemanticAccent ? 3 : 1,
-    borderLeftColor: isSemanticAccent ? accentColor : colors.line,
     borderRadius: radii.lg,
     padding,
     gap: 8,
@@ -1246,13 +1229,13 @@ export function ActionChip({
           : variant === "secondary"
             ? colors.tonal
             : variant === "danger"
-              ? "rgba(185, 28, 28, 0.35)"
+              ? colors.danger
               : variant === "ghost"
                 ? "transparent"
                 : colors.rule;
   const fg =
     variant === "primary" || variant === "selected" || variant === "dangerSolid"
-      ? "#FFFFFF"
+      ? colors.surface
       : variant === "secondary"
         ? colors.brand
         : variant === "danger"
@@ -1352,7 +1335,7 @@ export function FilterChipRow<T extends string>({
           >
             <Text
               style={{
-                color: active ? "#FFFFFF" : colors.inkSecondary,
+                color: active ? colors.surface : colors.inkSecondary,
                 fontFamily: active ? fonts.sansSemiBold : fonts.sansMedium,
                 fontSize: 13,
               }}
@@ -1362,8 +1345,8 @@ export function FilterChipRow<T extends string>({
             {option.count !== undefined ? (
               <Text
                 style={{
-                  fontFamily: fonts.monoMedium,
-                  fontSize: 11,
+                  fontFamily: fonts.sansMedium,
+                  fontSize: 12,
                   color: active ? colors.sidebarMuted : colors.muted,
                   fontVariant: ["tabular-nums"],
                 }}
@@ -1438,8 +1421,8 @@ export function HorizontalTabStrip<T extends string>({
               {item.count !== undefined ? (
                 <Text
                   style={{
-                    fontFamily: fonts.monoMedium,
-                    fontSize: 11,
+                    fontFamily: fonts.sansMedium,
+                    fontSize: 12,
                     color: active ? colors.brand : colors.muted,
                     fontVariant: ["tabular-nums"],
                   }}
@@ -1567,7 +1550,7 @@ export function SearchBar({
         >
           <Text
             style={{
-              color: "#FFFFFF",
+              color: colors.surface,
               fontFamily: fonts.sansSemiBold,
               fontSize: 13,
             }}
@@ -1631,7 +1614,7 @@ export function FocusedInput({
       >
         <Text style={styles.fieldLabel}>{label}</Text>
         {maxLength ? (
-          <Text style={[styles.mono, { fontSize: 11, color: colors.muted }]}>
+          <Text style={[styles.mono, { fontSize: 12, color: colors.muted }]}>
             {value.length}/{maxLength}
           </Text>
         ) : null}
@@ -1734,11 +1717,9 @@ export function InlineBanner({
       testID={testID}
       accessibilityRole={tone === "danger" || tone === "warning" ? "alert" : undefined}
       style={{
-        backgroundColor: palette.bg,
-        borderLeftWidth: 3.5,
-        borderLeftColor: palette.border,
+        backgroundColor: colors.surface,
         borderWidth: 1,
-        borderColor: colors.lineSubtle,
+        borderColor: colors.line,
         borderRadius: radii.lg,
         padding: 13,
         gap: 8,
@@ -2174,7 +2155,7 @@ export function FloatingActionButton({
         ...floatingShadow,
       })}
     >
-      <ChamberIcon name={icon} size={24} color="#FFFFFF" />
+      <ChamberIcon name={icon} size={24} color={colors.surface} />
     </Pressable>
   );
 }
@@ -2253,7 +2234,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               flexDirection: "row",
               alignItems: "center",
               gap: 9,
-              backgroundColor: palette.bg,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.line,
               paddingHorizontal: 15,
               paddingVertical: 12,
               borderRadius: radii.lg,
@@ -2261,10 +2244,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               ...floatingShadow,
             }}
           >
-            <ChamberIcon name={palette.icon} size={17} color="#FFFFFF" />
+            <ChamberIcon name={palette.icon} size={17} color={colors.surface} />
             <Text
               style={{
-                color: "#FFFFFF",
+                color: colors.surface,
                 fontFamily: fonts.sansMedium,
                 fontSize: 13.5,
                 lineHeight: 19,

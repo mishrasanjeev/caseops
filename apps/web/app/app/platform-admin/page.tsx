@@ -164,7 +164,6 @@ export default function PlatformAdminPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Platform"
           title="Access denied"
           description="Platform administration is restricted to the configured founder super-admin."
         />
@@ -186,7 +185,6 @@ export default function PlatformAdminPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Founder console"
         title="Platform admin"
         description="Cross-tenant billing, revenue, costs, margins, enrollment, and provider reconciliation."
         actions={
@@ -289,13 +287,13 @@ export default function PlatformAdminPage() {
                   Internal cost and profit visibility is restricted to platform admin.
                 </CardDescription>
               </div>
-              <AlertTriangle className="h-5 w-5 text-amber-700" aria-hidden />
+              <AlertTriangle className="h-5 w-5 text-[var(--color-warning-700)]" aria-hidden />
             </CardHeader>
             <CardContent className="space-y-3">
               {alerts.map((alert, index) => (
                 <div
                   key={String(alert.company_id ?? alert.plan_code ?? index)}
-                  className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                  className="rounded-lg border border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-700)]"
                 >
                   <div className="font-semibold">
                     {String(alert.company_name ?? alert.plan_code ?? "Margin alert")}

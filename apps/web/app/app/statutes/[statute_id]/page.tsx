@@ -320,7 +320,7 @@ export default function StatuteDetailPage() {
                     >
                       <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
                         <div>
-                          <div className="flex flex-wrap items-center gap-2 font-mono text-sm font-semibold">
+                          <div className="flex flex-wrap items-center gap-2 tabular-nums text-sm font-semibold">
                             <span className="text-[var(--color-ink)]">
                               {entry.old_provision.statute_short_name}{" "}
                               {entry.old_provision.canonical_section}
@@ -409,7 +409,7 @@ export default function StatuteDetailPage() {
                       className="min-w-0 flex-1 hover:text-[var(--color-brand-600)]"
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-mono font-semibold text-[var(--color-ink)]">
+                        <span className="text-sm tabular-nums font-semibold text-[var(--color-ink)]">
                           {s.section_number}
                         </span>
                         {counterparts.map((cpLabel) => (
@@ -473,7 +473,7 @@ function SectionSideBySidePane({
     <div className="flex flex-col justify-between gap-2 rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] p-3">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-xs font-semibold text-[var(--color-ink)]">
+          <span className="tabular-nums text-xs font-semibold text-[var(--color-ink)]">
             {provision.statute_short_name} · {provision.canonical_section}
           </span>
           <div className="flex flex-wrap gap-1">
@@ -492,7 +492,7 @@ function SectionSideBySidePane({
           <p className="text-xs font-medium text-[var(--color-ink)]">{provision.heading}</p>
         ) : null}
         {provision.hydrated_from_parent && provision.matched_db_section_number ? (
-          <p className="text-[11px] text-[var(--color-mute)]">
+          <p className="text-xs text-[var(--color-mute)]">
             Hydrated from parent catalog row ({provision.matched_db_section_number}).
           </p>
         ) : null}

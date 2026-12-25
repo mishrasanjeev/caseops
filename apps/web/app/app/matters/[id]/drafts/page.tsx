@@ -45,7 +45,7 @@ export default function MatterDraftsPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[var(--color-ink)]">
-            Drafting studio
+            Drafts
           </h2>
           <p className="text-sm text-[var(--color-mute)]">
             Citation-grounded drafts. Every new version resets status to draft
@@ -272,7 +272,7 @@ function DraftingDataReviewQueue({ matterId }: { matterId: string }) {
                     </p>
                   ) : null}
                   {field.source_snippet ? (
-                    <blockquote className="mt-2 border-l-2 border-[var(--color-line)] pl-3 text-xs text-[var(--color-mute)]">
+                    <blockquote className="mt-2 border-l border-[var(--color-line)] pl-3 text-xs text-[var(--color-mute)]">
                       {field.source_snippet}
                     </blockquote>
                   ) : (

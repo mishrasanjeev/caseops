@@ -87,7 +87,7 @@ export function AgendaView({
               <section
                 key={iso}
                 data-testid={`calendar-agenda-day-${iso}`}
-                className={cn("p-3 sm:p-4", isToday && "bg-[var(--color-accent-bg)]/50")}
+                className={cn("p-3 sm:p-4", isToday && "bg-[var(--color-brand-50)]/50")}
               >
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -97,12 +97,12 @@ export function AgendaView({
                       {parsed ? ` (${parsed.getDate()} ${monthShort})` : ""}
                     </h2>
                     {isToday ? (
-                      <span className="rounded-full bg-[var(--color-accent)] px-2 py-0.5 text-[10px] font-semibold text-white">
+                      <span className="rounded-full bg-[var(--color-brand-700)] px-2 py-0.5 text-xs font-semibold text-white">
                         Today
                       </span>
                     ) : null}
                     {isPast && items.some((i) => i.is_overdue) ? (
-                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-800">
+                      <span className="rounded-full px-2 py-0.5 text-xs font-semibold text-[var(--color-danger-700)]">
                         Overdue
                       </span>
                     ) : null}
@@ -143,17 +143,17 @@ export function AgendaView({
                                 <span className="text-sm font-medium text-[var(--color-ink)] group-hover:underline">
                                   {event.title}
                                 </span>
-                                <span className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-ink-2)]">
+                                <span className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-ink-2)]">
                                   {meta.label}
                                 </span>
                                 {event.status ? (
                                   <span
                                     className={cn(
-                                      "rounded px-1.5 py-0.5 text-[10px] font-medium",
+                                      "rounded px-1.5 py-0.5 text-xs font-medium",
                                       event.is_completed
-                                        ? "bg-emerald-50 text-emerald-800"
+                                        ? "bg-[var(--color-success-50)] text-[var(--color-success-800)]"
                                         : event.is_overdue
-                                          ? "bg-red-50 text-red-800"
+                                          ? "text-[var(--color-danger-700)]"
                                           : "bg-[var(--color-line-1)] text-[var(--color-mute)]",
                                     )}
                                   >
@@ -161,14 +161,14 @@ export function AgendaView({
                                   </span>
                                 ) : null}
                                 {event.priority ? (
-                                  <span className="rounded border border-[var(--color-line-2)] px-1.5 py-0.5 text-[10px] text-[var(--color-mute)]">
+                                  <span className="rounded border border-[var(--color-line-2)] px-1.5 py-0.5 text-xs text-[var(--color-mute)]">
                                     {codeLabel(event.priority)} priority
                                   </span>
                                 ) : null}
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-mute)]">
                                 <span>
-                                  <span className="font-mono text-[var(--color-ink-2)]">
+                                  <span className="tabular-nums text-[var(--color-ink-2)]">
                                     {event.matter_code}
                                   </span>
                                   {" · "}

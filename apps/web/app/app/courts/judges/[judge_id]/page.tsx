@@ -190,7 +190,7 @@ export default function JudgeProfilePage() {
 
       <section className="flex min-w-0 flex-col gap-3 border-y border-[var(--color-line)] py-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <div className="text-xs font-semibold uppercase text-[var(--color-mute-2)]">
+          <div className="text-xs font-semibold text-[var(--color-mute-2)]">
             Canonical identity
           </div>
           <div className="mt-1 flex min-w-0 flex-wrap gap-1.5">
@@ -373,7 +373,7 @@ export default function JudgeProfilePage() {
                       {appt.end_date ?? (appt.start_date ? "present" : "—")}
                     </div>
                   </div>
-                  <div className="text-xs uppercase tracking-wide text-[var(--color-mute-2)]">
+                  <div className="text-xs text-[var(--color-mute-2)]">
                     {codeLabel(appt.role)}
                   </div>
                   {appt.source_evidence_text ? (
@@ -549,14 +549,14 @@ export default function JudgeProfilePage() {
                       <span>{formatLegalDate(authority.decision_date)}</span>
                     ) : null}
                     {authority.case_reference ? (
-                      <span className="font-mono">· {authority.case_reference}</span>
+                      <span className="tabular-nums">· {authority.case_reference}</span>
                     ) : null}
                     {authority.neutral_citation ? (
-                      <span className="font-mono">
+                      <span className="tabular-nums">
                         {authority.neutral_citation}
                       </span>
                     ) : null}
-                    <span className="rounded border border-[var(--color-line)] px-1.5 py-0.5 uppercase">
+                    <span className="rounded border border-[var(--color-line)] px-1.5 py-0.5">
                       {codeLabel(authority.mapping_confidence)}
                     </span>
                     {!authority.analytics_eligible ? (
@@ -623,7 +623,7 @@ function KpiCard({
           <Icon className="h-5 w-5" aria-hidden />
         </span>
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+          <div className="text-xs font-semibold text-[var(--color-mute-2)]">
             {label}
           </div>
           <div className="tabular text-xl font-semibold tracking-tight text-[var(--color-ink)]">
@@ -639,7 +639,7 @@ function KpiCard({
 function ContextStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-[var(--color-line)] bg-white px-3 py-3">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+      <div className="text-xs font-semibold text-[var(--color-mute-2)]">
         {label}
       </div>
       <div className="mt-1 tabular text-lg font-semibold text-[var(--color-ink)]">
@@ -705,7 +705,7 @@ function DecisionVolumeBars({
               className="w-full rounded-t bg-[var(--color-brand-700)]"
               style={{ height: `${h}%` }}
             />
-            <span className="tabular text-[10px] text-[var(--color-mute)]">
+            <span className="tabular text-xs text-[var(--color-mute)]">
               {String(p.year).slice(-2)}
             </span>
           </div>
@@ -806,10 +806,10 @@ function AuthorityCaseList({
                 ) : null}
                 <span>{authority.practice_area}</span>
                 {authority.case_reference ? (
-                  <span className="font-mono">{authority.case_reference}</span>
+                  <span className="tabular-nums">{authority.case_reference}</span>
                 ) : null}
                 {authority.neutral_citation ? (
-                  <span className="font-mono">{authority.neutral_citation}</span>
+                  <span className="tabular-nums">{authority.neutral_citation}</span>
                 ) : null}
               </div>
               {authority.summary_preview ? (

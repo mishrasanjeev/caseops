@@ -284,7 +284,7 @@ async function hearingsDashboardScrollAndMobile({ page }) {
   await signInThroughUi(page, cfg);
   await page.goto(`${cfg.webBase}/app/hearings`);
 
-  await expect(page.getByRole("heading", { name: "Hearings across your portfolio" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Hearings", exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   // BUG-005: Scroll containers use hidden scrollbar + overscroll containment.

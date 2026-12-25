@@ -252,7 +252,7 @@ export function DraftScreen({
                     icon="library-outline"
                   />
                   {value.current.citations.length ? (
-                    <SurfaceCard accentColor={colors.accent}>
+                    <SurfaceCard accentColor={colors.brand}>
                       {value.current.citations.map((citation, index) => (
                         <Text selectable key={index} style={styles.body}>
                           {index + 1}. {citation}

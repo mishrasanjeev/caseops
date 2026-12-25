@@ -493,7 +493,7 @@ test("[local-only] on a tablet the Matters and Notices filters open from a Filte
 
   // Notices: Search stays; the other five filters open from the button.
   await page.goto("/app/notices");
-  await expect(page.getByRole("heading", { level: 1, name: "Notice management" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Notices", exact: true })).toBeVisible();
   const noticeToggle = page.getByTestId("notice-filters-toggle");
   await expect(noticeToggle).toHaveText("Filters");
   await expect(page.locator("#notice-search")).toBeVisible();
@@ -577,7 +577,7 @@ test("[local-only] the search box offers New matter and opens the form, also fro
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(/\/app\/matters$/);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Matter portfolio" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Matters", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Letters from inside its words do not call the action up.
@@ -643,7 +643,7 @@ test("[local-only] Admin opens on people, roles and teams, and audit export, sto
   await page.setViewportSize(LAPTOP);
   await signIn(page, tenant);
   await page.goto("/app/admin");
-  await expect(page.getByRole("heading", { level: 1, name: "Admin & governance" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Admin", exact: true })).toBeVisible();
 
   // People, roles and teams are the first thing on the page.
   const groups = page.locator("main section[data-testid^='admin-']");
@@ -726,7 +726,7 @@ test("[local-only] a page opened by a link is on screen only once its title has 
     ["Audit export", "Audit trail export"],
   ] as const) {
     await page.goto("/app/admin");
-    await expect(page.getByRole("heading", { level: 1, name: "Admin & governance" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Admin", exact: true })).toBeVisible();
     await page.evaluate(() => {
       (window as unknown as { __titleHold: TitleHold }).__titleHold.notes.length = 0;
     });

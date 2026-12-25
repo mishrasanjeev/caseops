@@ -70,7 +70,7 @@ describe("ClientsIndexPage", () => {
       next_cursor: null,
     });
     render(withClient(<ClientsIndexPage />));
-    expect(screen.getByText(/Clients & engagements/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Clients" })).toBeInTheDocument();
     await waitFor(() => expect(listClientsMock).toHaveBeenCalled());
 
     const row1 = await screen.findByTestId("client-card-c1");

@@ -60,12 +60,12 @@ function SourceBadge({ source }: { source: string | null | undefined }) {
           : source;
   const tone =
     source === "model_generated" || source === "haiku_generated"
-      ? "border-amber-300 bg-amber-50 text-amber-900"
+      ? "border-[var(--color-line)] text-[var(--color-warning-700)]"
       : "border-[var(--color-line)] bg-[var(--color-bg-2)] text-[var(--color-mute-2)]";
   return (
     <span
       data-testid={`statute-section-source-${source}`}
-      className={`ml-1 inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${tone}`}
+      className={`ml-1 inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-semibold ${tone}`}
     >
       {label}
     </span>
@@ -393,7 +393,7 @@ export default function StatuteSectionDetailPage() {
           ) : null}
           {section.is_provisional ? (
             <div
-              className="mb-4 flex items-start gap-2 rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+              className="mb-4 flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
               data-testid="statute-section-provisional-warning"
             >
               <AlertTriangle
@@ -433,12 +433,12 @@ export default function StatuteSectionDetailPage() {
                 ))}
                 <details>
                   <summary className="cursor-pointer text-sm font-medium">Published text transcription</summary>
-                  <div className="mt-3 max-w-[72ch] whitespace-pre-line font-serif text-[1.03rem] leading-[1.82] text-[var(--color-ink)]" data-testid="statute-section-text">{section.section_text}</div>
+                  <div className="mt-3 max-w-[72ch] whitespace-pre-line text-base leading-[1.7] text-[var(--color-ink)]" data-testid="statute-section-text">{section.section_text}</div>
                 </details>
               </div>
             ) : <div
               data-testid="statute-section-text"
-              className="max-w-[72ch] whitespace-pre-line font-serif text-[1.03rem] leading-[1.82] text-[var(--color-ink)]"
+              className="max-w-[72ch] whitespace-pre-line text-base leading-[1.7] text-[var(--color-ink)]"
             >{section.section_text}</div>
           ) : (
             <EmptyState
@@ -509,7 +509,7 @@ export default function StatuteSectionDetailPage() {
               href={`/app/statutes/${statute.id}/sections/${encodeURIComponent(parent_section.section_number)}`}
               className="block hover:text-[var(--color-brand-600)] hover:underline"
             >
-              <div className="font-mono text-sm font-semibold">
+              <div className="tabular-nums text-sm font-semibold">
                 {parent_section.section_number}
               </div>
               {parent_section.section_label ? (
@@ -535,7 +535,7 @@ export default function StatuteSectionDetailPage() {
                     href={`/app/statutes/${statute.id}/sections/${encodeURIComponent(c.section_number)}`}
                     className="block hover:text-[var(--color-brand-600)]"
                   >
-                    <div className="font-mono text-sm font-semibold">
+                    <div className="tabular-nums text-sm font-semibold">
                       {c.section_number}
                     </div>
                     {c.section_label ? (

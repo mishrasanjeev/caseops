@@ -164,7 +164,6 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Home"
         title={`Good to have you back, ${userFirstName}.`}
         description={emptyWorkspace ? "Your workspace is ready. It has no matters yet." : portfolioLine}
         actions={
@@ -347,7 +346,7 @@ export default function DashboardPage() {
                           <div className="line-clamp-2 text-sm font-semibold text-[var(--color-ink)]">
                             {matter.title}
                           </div>
-                          <div className="truncate font-mono text-xs text-[var(--color-mute)]">
+                          <div className="truncate tabular-nums text-xs text-[var(--color-mute)]">
                             {matter.matter_code}
                           </div>
                         </div>
@@ -459,7 +458,7 @@ function FirstSteps({ companyType }: { companyType?: CompanySummary["company_typ
               <li key={step.title} className="flex items-start gap-4">
                 <span
                   aria-hidden
-                  className="w-6 shrink-0 font-mono text-xl font-medium text-[var(--color-ink)]"
+                  className="w-6 shrink-0 tabular-nums text-xl font-medium text-[var(--color-ink)]"
                 >
                   {index + 1}
                 </span>
@@ -520,14 +519,14 @@ function StatCard({
       className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 bg-[var(--color-surface)] px-4 py-3.5 transition-colors last:odd:col-span-2 hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-brand-500)] lg:last:odd:col-span-1"
     >
       <span className="col-start-2 row-start-1 text-sm font-semibold text-[var(--color-ink)]">{label}</span>
-      <span className="col-start-1 row-start-1 font-mono text-xl font-semibold tabular text-[var(--color-brand-700)]">{value}</span>
+      <span className="col-start-1 row-start-1 tabular-nums text-xl font-semibold tabular text-[var(--color-brand-700)]">{value}</span>
       <span className="col-start-2 row-start-2 text-xs text-[var(--color-mute)]">{hint}</span>
     </Link>
   );
 }
 
 const HEARING_HEAD =
-  "border-b border-[var(--color-line)] px-2 py-1.5 text-left align-bottom text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)] first:pl-0 last:pr-0";
+  "border-b border-[var(--color-line)] px-2 py-1.5 text-left align-bottom text-xs font-semibold text-[var(--color-mute)] first:pl-0 last:pr-0";
 const HEARING_CELL = "px-2 py-2 align-top text-[var(--color-ink-2)] first:pl-0 last:pr-0";
 
 function MatterRow({ matter }: { matter: Matter }) {
@@ -537,7 +536,7 @@ function MatterRow({ matter }: { matter: Matter }) {
     internalAppHref(`/app/matters/${encodeURIComponent(matter.id)}`) ?? "/app/matters";
   return (
     <tr className="border-b border-[var(--color-line-2)] last:border-0 hover:bg-[var(--color-bg-2)]">
-      <td className={cn(HEARING_CELL, "whitespace-nowrap font-mono text-xs")}>{hearingDate}</td>
+      <td className={cn(HEARING_CELL, "whitespace-nowrap tabular-nums text-xs")}>{hearingDate}</td>
       <td className={HEARING_CELL}>
         <Link
           href={matterHref}

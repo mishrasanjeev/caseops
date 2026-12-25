@@ -45,7 +45,7 @@ export function PlatformShell({ children }: {
             ))}
           </nav>
           {session.auth ? <Tooltip label="Sign out of platform"><button type="button" disabled={signingOut}
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[var(--color-line)] disabled:opacity-50"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[var(--color-line)] disabled:text-[var(--color-disabled-text)]"
             onClick={async () => { setSigningOut(true); setError(null); try { await session.signOut(); } catch (failure) { setError(consoleErrorMessage(failure)); } finally { setSigningOut(false); } }}>
             <LogOut className="h-4 w-4" aria-hidden />
           </button></Tooltip> : null}

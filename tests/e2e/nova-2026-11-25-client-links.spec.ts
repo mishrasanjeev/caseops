@@ -115,7 +115,7 @@ async function createClientThroughUi(page: Page, rt: Runtime, name: string): Pro
   await page.goto(`${rt.web.origin}/app/clients`);
   // A tenant with no clients also shows the same trigger in its empty state (CI app-mobile,
   // 26 Nov 2026), so use the page header action, which is present in both states.
-  await page.locator("header").filter({ has: page.getByRole("heading", { name: "Clients & engagements" }) })
+  await page.locator("header").filter({ has: page.getByRole("heading", { name: "Clients", exact: true }) })
     .getByTestId("new-client-open").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByTestId("new-client-name").fill(name);

@@ -2439,8 +2439,8 @@ export function SharedSpacesScreen({
                             <View
                               key={`${cit.item_id}-${idx}`}
                               style={{
-                                borderLeftWidth: 2,
-                                borderLeftColor: colors.accent,
+                                borderLeftWidth: 1,
+                                borderLeftColor: colors.rule,
                                 paddingLeft: 10,
                                 gap: 2,
                               }}
@@ -2870,7 +2870,7 @@ export function SharedSpacesScreen({
       <RegisterHeader
         testID="screen-shared-spaces"
         eyebrow="Client & General Counsel Collaboration"
-        title="Shared Spaces & GC Panel"
+        title="Shared spaces"
         subtitle="Bilateral client deal rooms, clause redlines & cross-firm outside counsel oversight"
       />
 

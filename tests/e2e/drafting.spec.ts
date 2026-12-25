@@ -68,7 +68,7 @@ test.describe("Drafting studio (§4.3)", () => {
     await page.getByRole("link", { name: "Drafts", exact: true }).click();
     await page.waitForURL(/\/app\/matters\/[0-9a-f-]+\/drafts$/);
     await expect(
-      page.getByRole("heading", { name: "Drafting studio", exact: true }),
+      page.getByRole("heading", { name: "Drafts", exact: true }),
     ).toBeVisible();
 
     // ENH-004 (2026-05-01): "New draft" no longer opens a dialog — it

@@ -156,8 +156,7 @@ export default function AllHearingsPage() {
     <div className="flex flex-col gap-6">
       <ScheduleViews current="hearings" />
       <PageHeader
-        eyebrow="Hearings"
-        title="Hearings across your portfolio"
+        title="Hearings"
         description="Every open matter with a scheduled hearing, bucketed by urgency. Open a matter to run court-sync or generate a hearing pack."
       />
 

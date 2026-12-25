@@ -358,7 +358,7 @@ export function SidebarBody({
                 onClick={() => toggleGroup(group.key)}
                 data-testid={`sidebar-group-${group.key}`}
                 className={cn(
-                  "flex min-h-8 items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-xs font-semibold tracking-[0.01em] transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-11",
+                  "flex min-h-8 items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-xs font-semibold transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-11",
                   // A closed group that holds the current page reads as
                   // current; the others stay in the sidebar's muted tone.
                   holdsActive && !expanded ? "text-white" : "text-[var(--color-side-mute)]",
@@ -385,7 +385,7 @@ export function SidebarBody({
                               data-testid={`sidebar-more-cluster-${cluster.id}`}
                               data-active-cluster={clusterHoldsActive ? "true" : undefined}
                               className={cn(
-                                "flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-xs font-semibold tracking-[0.01em] transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-10",
+                                "flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-xs font-semibold transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-10",
                                 clusterHoldsActive
                                   ? "bg-[var(--color-side-2)]/60 text-white"
                                   : "text-[var(--color-side-mute)]",
@@ -474,7 +474,7 @@ function NavLink({
       className={cn(
         "group relative flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-[var(--color-brand-300)] max-md:min-h-11",
         active
-          ? "bg-[var(--color-side-2)] font-semibold text-white before:absolute before:bottom-1.5 before:left-0 before:top-1.5 before:w-0.5 before:rounded-full before:bg-[var(--color-accent-500)]"
+          ? "bg-[var(--color-side-2)] font-semibold text-white before:absolute before:bottom-1.5 before:left-0 before:top-1.5 before:w-0.5 before:rounded-full before:bg-[var(--color-brand-700)]"
           : "font-medium text-[var(--color-side-text)] hover:bg-[var(--color-side-2)] hover:text-white",
       )}
     >

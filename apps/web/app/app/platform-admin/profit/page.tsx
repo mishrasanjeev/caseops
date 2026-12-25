@@ -113,7 +113,6 @@ export default function PlatformProfitPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Platform"
           title="Access denied"
           description="Profit reports are restricted to the configured founder super-admin."
         />
@@ -124,7 +123,6 @@ export default function PlatformProfitPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Founder console"
         title="Profit dashboard"
         description="Internal revenue, provider costs, estimated COGS, gross profit, and margin."
         actions={

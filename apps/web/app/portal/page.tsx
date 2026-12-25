@@ -146,7 +146,6 @@ export default function PortalLandingPage() {
   return (
     <main className="mx-auto flex min-h-screen max-w-4xl flex-col gap-6 px-6 py-10">
       <PageHeader
-        eyebrow="Workspace portal"
         title={
           portalUser
             ? `Welcome, ${portalUser.full_name.split(" ")[0]}`

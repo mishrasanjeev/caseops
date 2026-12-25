@@ -253,8 +253,7 @@ export default function ClientsIndexPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Clients"
-        title="Clients & engagements"
+        title="Clients"
         description="The law firm's client book — individuals and companies represented on one or more matters."
         actions={canCreate ? <NewClientDialog /> : null}
       />
@@ -791,7 +790,7 @@ function NewClientDialog(): React.JSX.Element {
                 <Label htmlFor="client-pan">PAN (optional)</Label>
                 <Input
                   id="client-pan"
-                  className="font-mono uppercase"
+                  className="tabular-nums"
                   value={pan}
                   onChange={(e) => setPan(e.target.value)}
                   maxLength={PAN_MAX_LENGTH}
@@ -809,7 +808,7 @@ function NewClientDialog(): React.JSX.Element {
                 <Label htmlFor="client-gstin">GSTIN (optional)</Label>
                 <Input
                   id="client-gstin"
-                  className="font-mono uppercase"
+                  className="tabular-nums"
                   value={gstin}
                   onChange={(e) => setGstin(e.target.value)}
                   maxLength={GSTIN_MAX_LENGTH}

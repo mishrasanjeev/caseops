@@ -78,7 +78,7 @@ export default function ContractsPage() {
         cell: (ctx) => (
           <Link
             href={`/app/contracts/${ctx.row.original.id}`}
-            className="tabular font-mono text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+            className="tabular tabular-nums text-xs font-medium text-[var(--color-brand-700)] hover:underline"
           >
             {ctx.getValue<string>()}
           </Link>
@@ -149,8 +149,7 @@ export default function ContractsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Contracts"
-        title="Contract repository"
+        title="Contracts"
         description="Every contract under your workspace. Open one to extract clauses, run the playbook comparison, and view counterparty redlines."
         actions={canCreateContract ? <NewContractDialog /> : null}
       />

@@ -56,7 +56,6 @@ export default function PlatformProviderEventsPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
-          eyebrow="Platform"
           title="Access denied"
           description="Provider reconciliation is restricted to the configured founder super-admin."
         />
@@ -67,7 +66,6 @@ export default function PlatformProviderEventsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Founder console"
         title="Provider events and reconciliation"
         description="Plural payment, subscription, adjustment, and refund events with idempotent processing status."
       />

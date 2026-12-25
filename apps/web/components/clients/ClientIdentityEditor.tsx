@@ -206,7 +206,7 @@ export function ClientIdentityEditor({ client }: { client: ClientRecord }) {
               <div className="min-w-0">
                 <Label htmlFor={`${id}-pan`}>PAN</Label>
                 <Input
-                  id={`${id}-pan`} className="mt-1 min-w-0 font-mono uppercase" autoComplete="off" spellCheck={false}
+                  id={`${id}-pan`} className="mt-1 min-w-0 tabular-nums" autoComplete="off" spellCheck={false}
                   maxLength={PAN_MAX_LENGTH} value={editor.values.pan}
                   aria-invalid={Boolean(errors.pan)} aria-describedby={described("pan", true)}
                   onChange={(event) => set("pan", event.target.value)}
@@ -217,7 +217,7 @@ export function ClientIdentityEditor({ client }: { client: ClientRecord }) {
               <div className="min-w-0">
                 <Label htmlFor={`${id}-gstin`}>GSTIN</Label>
                 <Input
-                  id={`${id}-gstin`} className="mt-1 min-w-0 font-mono uppercase" autoComplete="off" spellCheck={false}
+                  id={`${id}-gstin`} className="mt-1 min-w-0 tabular-nums" autoComplete="off" spellCheck={false}
                   maxLength={GSTIN_MAX_LENGTH} value={editor.values.gstin}
                   aria-invalid={Boolean(errors.gstin)} aria-describedby={described("gstin", true)}
                   onChange={(event) => set("gstin", event.target.value)}

@@ -93,7 +93,7 @@ test.describe("App spine", () => {
     // Navigate to Matters.
     await page.getByRole("link", { name: "Matters", exact: true }).click();
     await page.waitForURL("**/app/matters");
-    await expect(page.getByRole("heading", { name: "Matter portfolio" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Matters", exact: true })).toBeVisible();
 
     // Create a matter.
     const code = `SPINE-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
@@ -225,14 +225,14 @@ test.describe("App spine", () => {
     // Sprint 8a — every top-level nav destination is a real page now.
     // These headings assert the new surfaces exist (not RoadmapStubs).
     const stubs = [
-      { label: "Hearings", heading: /Hearings across your portfolio/ },
-      { label: "Research", heading: /Grounded legal research/ },
-      { label: "Drafting", heading: /Drafting studio/ },
+      { label: "Hearings", heading: /^Hearings$/ },
+      { label: "Research", heading: /^Research$/ },
+      { label: "Drafting", heading: /^Drafting$/ },
       { label: "Recommendations", heading: /^Recommendations$/ },
-      { label: "Contracts", heading: /Contract repository/ },
-      { label: "Outside Counsel", heading: /Outside counsel & spend/ },
-      { label: "Portfolio", heading: /Portfolio health/ },
-      { label: "Admin", heading: /Admin & governance/ },
+      { label: "Contracts", heading: /^Contracts$/ },
+      { label: "Outside Counsel", heading: /^Outside Counsel$/ },
+      { label: "Portfolio", heading: /^Portfolio$/ },
+      { label: "Admin", heading: /^Admin$/ },
     ];
     for (const stub of stubs) {
       // Research and Drafting are daily links; the rest sit in a group that
@@ -272,7 +272,7 @@ test.describe("App spine", () => {
     await page.getByRole("link", { name: "Contracts", exact: true }).click();
     await page.waitForURL(/\/app\/contracts$/);
     await expect(
-      page.getByRole("heading", { name: /Contract repository/ }),
+      page.getByRole("heading", { name: /^Contracts$/ }),
     ).toBeVisible();
     await expect(page.getByText(/No contracts yet/i)).toBeVisible();
 
@@ -281,7 +281,7 @@ test.describe("App spine", () => {
       .click();
     await page.waitForURL(/\/app\/outside-counsel$/);
     await expect(
-      page.getByRole("heading", { name: /Outside counsel & spend/ }),
+      page.getByRole("heading", { name: /^Outside Counsel$/ }),
     ).toBeVisible();
     await expect(page.getByText(/No active counsel on panel yet/i)).toBeVisible();
     await expect(page.getByText("Active counsel", { exact: true })).toBeVisible();

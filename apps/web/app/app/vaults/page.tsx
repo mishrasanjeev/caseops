@@ -592,7 +592,7 @@ export default function VaultsDiligencePage() {
       >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--color-line)] pb-3">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+            <p className="text-xs font-semibold text-[var(--color-mute)]">
               Vault source document · Full page view
             </p>
             <h1 className="truncate text-lg font-semibold text-[var(--color-ink)]">
@@ -661,8 +661,7 @@ export default function VaultsDiligencePage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Diligence & Bulk Extraction"
-        title="CaseOps Vaults & review matrices"
+        title="Vaults"
         description="Ingest multi-file data rooms and .zip archives with ethical-wall inheritance, run 100% full-document extraction across 15 diligence templates, inspect verbatim page citations, and export styled Excel matrices."
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -845,7 +844,7 @@ export default function VaultsDiligencePage() {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold text-[var(--color-brand-700)]">
+                        <span className="tabular-nums text-xs font-semibold text-[var(--color-brand-700)]">
                           {v.vault_code}
                         </span>
                         <Badge tone="neutral">{v.document_count} docs</Badge>
@@ -853,7 +852,7 @@ export default function VaultsDiligencePage() {
                       <span className="text-sm font-semibold text-[var(--color-ink)]">
                         {v.name}
                       </span>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-mute)]">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-mute)]">
                         <span>{formatLegalDate(v.created_at)}</span>
                         {v.linked_matter_id ? (
                           <Badge tone="brand">
@@ -1017,7 +1016,7 @@ export default function VaultsDiligencePage() {
                         </span>
                         <Badge tone="neutral">{enumLabel(doc.doc_classification ?? "other")}</Badge>
                       </div>
-                      <span className="text-[11px] text-[var(--color-mute)]">
+                      <span className="text-xs text-[var(--color-mute)]">
                         {doc.folder_path} · {doc.page_count}p · {doc.char_count.toLocaleString()} chars
                       </span>
                     </div>
@@ -1393,7 +1392,7 @@ export default function VaultsDiligencePage() {
                                   className="min-w-[220px] px-3 py-2.5 font-semibold text-[var(--color-ink)]"
                                 >
                                   <div>{col.label}</div>
-                                  <span className="font-mono text-[10px] font-normal text-[var(--color-mute)]">
+                                  <span className="tabular-nums text-xs font-normal text-[var(--color-mute)]">
                                     {enumLabel(col.data_type)}
                                   </span>
                                 </th>
@@ -1407,7 +1406,7 @@ export default function VaultsDiligencePage() {
                                   <div className="truncate font-semibold text-[var(--color-ink)]">
                                     {doc.filename}
                                   </div>
-                                  <div className="text-[11px] text-[var(--color-mute)]">
+                                  <div className="text-xs text-[var(--color-mute)]">
                                     {doc.page_count} pages · {doc.char_count.toLocaleString()} chars
                                   </div>
                                 </td>
@@ -1480,7 +1479,7 @@ export default function VaultsDiligencePage() {
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+                              <span className="text-xs font-semibold text-[var(--color-mute)]">
                                 Cell citation &amp; page inspector
                               </span>
                               <h4 className="text-sm font-semibold text-[var(--color-ink)]">
@@ -1551,7 +1550,7 @@ export default function VaultsDiligencePage() {
                             <div className="mb-1 font-semibold text-[var(--color-ink)]">
                               Verified verbatim quote
                             </div>
-                            <blockquote className="border-l-2 border-[var(--color-brand-500)] pl-2.5 italic text-[var(--color-ink-2)]">
+                            <blockquote className="border-l border-[var(--color-line)] pl-2.5 italic text-[var(--color-ink-2)]">
                               &ldquo;{inspectedCell.verbatim_quote ?? "No verbatim quote available."}&rdquo;
                             </blockquote>
                           </div>

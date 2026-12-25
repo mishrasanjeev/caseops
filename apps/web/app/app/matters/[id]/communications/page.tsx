@@ -448,8 +448,8 @@ function TimelineFilterBar({
           className={cn(
             "rounded-md border px-3 py-1.5 text-xs font-medium transition",
             selected === filter.key
-              ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-white"
-              : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)] hover:border-[var(--color-accent)]",
+              ? "border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white"
+              : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)] hover:border-[var(--color-brand-700)]",
           )}
           data-testid={`comm-timeline-filter-${filter.key}`}
         >
@@ -483,7 +483,7 @@ function CommunicationTimelineRow({
           : MessageSquare;
   const accent =
     row.direction === "outbound"
-      ? "bg-[var(--color-accent)]"
+      ? "bg-[var(--color-brand-700)]"
       : row.item_type === "internal_note"
         ? "bg-[var(--color-warning-500)]"
         : row.item_type === "attachment"
@@ -546,14 +546,14 @@ function CommunicationTimelineRow({
             ) : null}
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <span className="rounded bg-[var(--color-line-1)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-2)]">
+            <span className="rounded bg-[var(--color-line-1)] px-2 py-0.5 text-xs font-medium text-[var(--color-ink-2)]">
               {ITEM_TYPE_LABEL[row.item_type]}
             </span>
-            <span className="rounded bg-[var(--color-line-1)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-2)]">
+            <span className="rounded bg-[var(--color-line-1)] px-2 py-0.5 text-xs font-medium text-[var(--color-ink-2)]">
               {VISIBILITY_LABEL[row.visibility]}
             </span>
             {row.thread_key ? (
-              <span className="rounded bg-[var(--color-line-1)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-mute)]">
+              <span className="rounded bg-[var(--color-line-1)] px-2 py-0.5 text-xs font-medium text-[var(--color-mute)]">
                 Threaded
               </span>
             ) : null}

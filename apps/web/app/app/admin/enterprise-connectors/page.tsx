@@ -242,8 +242,7 @@ export default function EnterpriseConnectorsAdminPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Workspace Administration"
-        title="Enterprise DMS, Microsoft 365, eSign & Office add-in hub"
+        title="DMS & Word Add-in"
         description="Configure iManage Work, NetDocuments, Microsoft 365 SharePoint/OneDrive/Outlook with ethical-wall ACL mirroring, DocuSign & Aadhaar eSign, Google Workspace native export, and centralized Word/Outlook add-in deployment."
         actions={
           <Button
@@ -397,7 +396,7 @@ export default function EnterpriseConnectorsAdminPage() {
                     Synced target: {syncPreview.workspace_target} ({syncPreview.provider_key})
                   </p>
                   {syncPreview.ethical_wall_acl && (
-                    <p className="mt-1 font-mono">
+                    <p className="mt-1 tabular-nums">
                       ACL Policy SHA-256: {syncPreview.ethical_wall_acl.policy_digest_sha256.slice(0, 24)}...
                       (Excluded Memberships: {syncPreview.ethical_wall_acl.excluded_membership_ids.length})
                     </p>
@@ -577,7 +576,7 @@ export default function EnterpriseConnectorsAdminPage() {
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
                     Envelope: {esignResult.envelope_id} ({esignResult.created_at_dmy})
                   </p>
-                  <p className="mt-0.5 font-mono text-[11px]">
+                  <p className="mt-0.5 tabular-nums text-xs">
                     SHA-256: {esignResult.document_sha256.slice(0, 24)}...
                   </p>
                 </div>
@@ -601,7 +600,7 @@ export default function EnterpriseConnectorsAdminPage() {
                   key={item.source_mime_type}
                   className="flex items-center justify-between rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs"
                 >
-                  <span className="font-mono text-[var(--color-ink-2)]">
+                  <span className="tabular-nums text-[var(--color-ink-2)]">
                     {codeLabel(item.source_mime_type)}
                   </span>
                   <Badge tone="brand">

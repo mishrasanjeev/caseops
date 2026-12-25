@@ -782,7 +782,7 @@ export function IpDocumentWorkspace({
               <Label htmlFor="ip-document-taxonomy">Classification</Label>
               <select
                 id="ip-document-taxonomy"
-                className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:opacity-60"
+                className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                 value={documentTaxonomyKey}
                 disabled={!taxonomyReady}
                 aria-describedby={taxonomyDescription}
@@ -844,13 +844,13 @@ export function IpDocumentWorkspace({
                   confidentiality, and controlled name before upload.
                 </p>
                 {namePreview.conflict_detected ? (
-                  <p className="mt-1 text-xs text-amber-800">
+                  <p className="mt-1 text-xs text-[var(--color-warning-800)]">
                     A deterministic conflict suffix will prevent overwrite.
                   </p>
                 ) : null}
                 {namePreview.warnings.length > 0 ? (
                   <ul
-                    className="mt-2 list-disc space-y-1 pl-5 text-xs text-amber-900"
+                    className="mt-2 list-disc space-y-1 pl-5 text-xs text-[var(--color-warning-900)]"
                     data-testid="ip-document-name-warnings"
                   >
                     {namePreview.warnings.map((warning, idx) => (
@@ -900,7 +900,7 @@ export function IpDocumentWorkspace({
         ) : null}
 
         {duplicate ? (
-          <div className="flex min-w-0 w-full flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex min-w-0 w-full flex-col gap-3 rounded-lg border border-[var(--color-line)] p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="font-semibold">Duplicate content found</p>
               <p className="break-words text-sm">Reuse {duplicate.displayName} on the selected docket.</p>
@@ -911,7 +911,7 @@ export function IpDocumentWorkspace({
                   <Link2 className="h-4 w-4" aria-hidden /> Link existing document
                 </Button>
               ) : (
-                <p className="text-xs text-amber-900">
+                <p className="text-xs text-[var(--color-warning-900)]">
                   A document manager must approve the reusable legal-record link.
                 </p>
               )}
@@ -934,7 +934,7 @@ export function IpDocumentWorkspace({
                 <Label htmlFor="ip-alias-taxonomy">Alias classification</Label>
                 <select
                   id="ip-alias-taxonomy"
-                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:opacity-60"
+                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                   value={aliasTaxonomyKey}
                   disabled={!taxonomyReady}
                   aria-describedby={taxonomyDescription}
@@ -981,7 +981,7 @@ export function IpDocumentWorkspace({
                   <div
                     role="alert"
                     data-testid="ip-alias-conflicts"
-                    className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-900"
+                    className="rounded-md border border-[var(--color-line)] p-3 text-xs text-[var(--color-danger-700)]"
                   >
                     <p className="font-semibold">
                       Conflicting aliases cannot be imported until resolved:
@@ -1080,7 +1080,7 @@ export function IpDocumentWorkspace({
                 <Label htmlFor="ip-bulk-taxonomy">Bulk classification</Label>
                 <select
                   id="ip-bulk-taxonomy"
-                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:opacity-60"
+                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                   value={bulkTaxonomyKey}
                   disabled={!taxonomyReady}
                   aria-describedby={taxonomyDescription}
@@ -1303,7 +1303,7 @@ export function IpDocumentWorkspace({
                     />
                   ) : null}
                   {version.low_ocr_quality || version.processing_status !== "indexed" ? (
-                    <div className="mt-3 flex min-w-0 gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+                    <div className="mt-3 flex min-w-0 gap-2 rounded-md p-3 text-sm text-[var(--color-warning-700)]">
                       <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
                       <span>
                         Low or incomplete extraction quality. AI/search legal conclusions are disabled;
@@ -1566,7 +1566,7 @@ function TaxonomyStatus({
     <div
       id={TAXONOMY_STATUS_ID}
       role="status"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+      className="flex min-w-0 flex-col gap-2 rounded-lg border border-[var(--color-line)] p-4 text-sm text-[var(--color-warning-700)]"
     >
       <p className="font-semibold">
         {state === "empty"
@@ -1592,7 +1592,7 @@ function TaxonomyStatus({
         <p>Ask an IP workspace admin to load the standard document classifications.</p>
       )}
       {seedError ? (
-        <p role="alert" className="text-red-800">
+        <p role="alert" className="text-[var(--color-danger-800)]">
           {apiErrorMessage(seedError, "Standard classifications could not be loaded.")}
         </p>
       ) : null}

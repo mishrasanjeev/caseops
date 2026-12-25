@@ -75,7 +75,7 @@ async function createMatterFromUi(
   title: string,
 ): Promise<string> {
   await page.goto("/app/matters");
-  await expectSurface(page, "/app/matters", /Matter portfolio/i);
+  await expectSurface(page, "/app/matters", /^Matters$/i);
   await page.locator("main").getByTestId("new-matter-trigger").first().click();
 
   const dialog = page.getByRole("dialog");
@@ -170,26 +170,26 @@ test.describe("Functional QA automation spine", () => {
       const topLevelSurfaces: Array<[string, RegExp]> = [
         ["/app", /Good to have you back/i],
         ["/app/today", /^Today$/i],
-        ["/app/matters", /Matter portfolio/i],
+        ["/app/matters", /^Matters$/i],
         ["/app/calendar", /^Calendar$/i],
-        ["/app/hearings", /Hearings across your portfolio/i],
-        ["/app/case-tracking", /CNR and case-number tracking/i],
+        ["/app/hearings", /^Hearings$/i],
+        ["/app/case-tracking", /^Case tracking$/i],
         ["/app/cause-list", /Cause list/i],
-        ["/app/clients", /Clients & engagements/i],
-        ["/app/contracts", /Contract repository/i],
-        ["/app/courts", /Court directory/i],
-        ["/app/drafting", /Drafting studio/i],
-        ["/app/drive", /Document review queue/i],
-        ["/app/intake", /Legal intake queue/i],
-        ["/app/mailbox", /Review queue/i],
-        ["/app/outside-counsel", /Outside counsel & spend/i],
-        ["/app/portfolio", /Portfolio health/i],
+        ["/app/clients", /^Clients$/i],
+        ["/app/contracts", /^Contracts$/i],
+        ["/app/courts", /^Courts$/i],
+        ["/app/drafting", /^Drafting$/i],
+        ["/app/drive", /^Drive$/i],
+        ["/app/intake", /^Intake$/i],
+        ["/app/mailbox", /^Mailbox$/i],
+        ["/app/outside-counsel", /^Outside Counsel$/i],
+        ["/app/portfolio", /^Portfolio$/i],
         ["/app/recommendations", /^Recommendations$/i],
-        ["/app/research", /Grounded legal research/i],
+        ["/app/research", /^Research$/i],
         ["/app/research/saved", /Saved research/i],
-        ["/app/statutes", /Bare Acts/i],
-        ["/app/admin", /Admin & governance/i],
-        ["/app/admin/billing", /Plan, usage, invoices, and credits/i],
+        ["/app/statutes", /^Statutes$/i],
+        ["/app/admin", /^Admin$/i],
+        ["/app/admin/billing", /^Billing$/i],
         ["/app/admin/billing/usage", /Usage and spend report/i],
         ["/app/admin/email-templates", /Email templates/i],
         ["/app/admin/employees", /Employee directory/i],
@@ -241,7 +241,7 @@ test.describe("Functional QA automation spine", () => {
       const matterSurfaces: Array<[string, RegExp]> = [
         [`/app/matters/${matterId}/billing`, /Billing setup|Invoices/i],
         [`/app/matters/${matterId}/communications`, /^Communications$/i],
-        [`/app/matters/${matterId}/drafts`, /Drafting studio/i],
+        [`/app/matters/${matterId}/drafts`, /^Drafts$/i],
         [`/app/matters/${matterId}/knowledge-graph`, /Legal Knowledge Graph|Legal knowledge graph unavailable/i],
         [`/app/matters/${matterId}/litigation-intelligence`, /Litigation Intelligence Review|Litigation intelligence review unavailable/i],
         [`/app/matters/${matterId}/outside-counsel`, /Outside counsel/i],

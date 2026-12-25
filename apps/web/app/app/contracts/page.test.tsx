@@ -69,7 +69,7 @@ describe("ContractsPage", () => {
     listContractsMock.mockResolvedValue(CONTRACTS_FIXTURE);
     useCapabilityMock.mockReturnValue(false);
     render(withClient(<ContractsPage />));
-    expect(await screen.findByText(/Contract repository/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Contracts" })).toBeInTheDocument();
   });
 
   it("renders contract rows with code, title, and counterparty", async () => {
@@ -86,7 +86,7 @@ describe("ContractsPage", () => {
     listContractsMock.mockResolvedValue(CONTRACTS_FIXTURE);
     useCapabilityMock.mockReturnValue(false);
     render(withClient(<ContractsPage />));
-    await screen.findByText(/Contract repository/i);
+    await screen.findByRole("heading", { level: 1, name: "Contracts" });
     expect(screen.queryByTestId("new-contract-dialog")).not.toBeInTheDocument();
   });
 
@@ -94,7 +94,7 @@ describe("ContractsPage", () => {
     listContractsMock.mockResolvedValue(CONTRACTS_FIXTURE);
     useCapabilityMock.mockReturnValue(true);
     render(withClient(<ContractsPage />));
-    await screen.findByText(/Contract repository/i);
+    await screen.findByRole("heading", { level: 1, name: "Contracts" });
     expect(screen.getByTestId("new-contract-dialog")).toBeInTheDocument();
   });
 });

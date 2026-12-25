@@ -107,7 +107,7 @@ function NoticeBody({ item }: { item: JournalSearchItem }) {
         {numbers(item).map(([label, value]) => (
           <span key={label} className="text-sm">
             <span className="text-[var(--color-mute)]">{label} </span>
-            <span className="font-mono tabular-nums">{value}</span>
+            <span className="tabular-nums tabular-nums">{value}</span>
           </span>
         ))}
       </div>
@@ -194,7 +194,7 @@ function YourRecords() {
         ) : data ? (
           <>
             {data.records_truncated ? (
-              <p role="status" className="break-words text-sm text-amber-800">
+              <p role="status" className="break-words text-sm text-[var(--color-warning-800)]">
                 This workspace holds more {noun} than one pass compares, so this list is incomplete.
               </p>
             ) : null}
@@ -291,7 +291,6 @@ export default function IpJournalSearchPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        eyebrow="IP operations"
         title="Journal search"
         description="Search the official IP India journals CaseOps has stored. Every result cites the journal issue and page it was printed on."
       />
@@ -364,7 +363,7 @@ export default function IpJournalSearchPage() {
                   aria-describedby={datesReversed ? `${id}-dates` : undefined}
                 />
                 {datesReversed ? (
-                  <span id={`${id}-dates`} role="alert" className="text-xs text-amber-800">
+                  <span id={`${id}-dates`} role="alert" className="text-xs text-[var(--color-warning-800)]">
                     The end date is before the start date.
                   </span>
                 ) : null}

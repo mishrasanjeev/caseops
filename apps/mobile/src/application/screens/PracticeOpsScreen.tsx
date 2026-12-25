@@ -241,7 +241,7 @@ export function ClientsScreen({
                       }
                     >
                       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                        <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
+                        <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
                           {m.matter_code}
                         </Text>
                         <StatusMarker status={m.status} />
@@ -735,7 +735,7 @@ export function NoticesScreen({
                           })
                         }
                       >
-                        <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
+                        <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
                           {m.matter_code}
                         </Text>
                         <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>

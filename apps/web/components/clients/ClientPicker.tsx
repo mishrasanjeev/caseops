@@ -183,7 +183,7 @@ export function ClientPicker({
           const next = event.target.value;
           onChange(next, active.find((client) => client.id === next) ?? null);
         }}
-        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] disabled:cursor-not-allowed disabled:opacity-60"
+        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-[var(--color-mute)] @md:col-span-2">
         {clients.isError ? (

@@ -206,8 +206,7 @@ export default function PointInTimeStatutesPage() {
       </div>
 
       <PageHeader
-        eyebrow="Point-in-Time Legislation & Regulatory Intelligence"
-        title="Point-in-time statutes & regulatory circulars"
+        title="Point-in-time & circulars"
         description="Inspect exact statutory text in force on any historical DD-MM-YYYY date, view word-level amendment redlines with Gazette provenance, and trace RBI, SEBI, MCA, CBIC/GST, and IBBI circular supersession chains."
       />
 
@@ -362,7 +361,7 @@ export default function PointInTimeStatutesPage() {
                           RESOLUTION_STATUS_LABELS,
                         )}
                       </Badge>
-                      <span className="text-xs font-mono text-[var(--color-mute)]">
+                      <span className="text-xs tabular-nums text-[var(--color-mute)]">
                         As of {formatLegalDate(pitQuery.data.as_of_date)}
                       </span>
                     </div>
@@ -428,7 +427,7 @@ export default function PointInTimeStatutesPage() {
                       <div className="text-xs text-[var(--color-mute)]">
                         Gazette notification reference
                       </div>
-                      <div className="font-mono text-xs text-[var(--color-ink)]">
+                      <div className="tabular-nums text-xs text-[var(--color-ink)]">
                         {pitQuery.data.active_version?.gazette_notification_ref ?? "—"}
                       </div>
                     </div>
@@ -493,7 +492,7 @@ export default function PointInTimeStatutesPage() {
                           return (
                             <del
                               key={`rem-${idx}`}
-                              className="mx-0.5 rounded bg-[var(--color-danger-50)] px-1 py-0.5 text-[var(--color-danger-700)] line-through ring-1 ring-[var(--color-danger-200)]"
+                              className="mx-0.5 rounded px-1 py-0.5 text-[var(--color-danger-700)] line-through ring-1 ring-[var(--color-danger-200)]"
                             >
                               {tok.text}
                             </del>
@@ -676,7 +675,7 @@ export default function PointInTimeStatutesPage() {
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-[var(--color-ink)]">
+                          <span className="tabular-nums text-xs font-semibold text-[var(--color-ink)]">
                             {index + 1}. {node.circular_number}
                           </span>
                           <Badge
@@ -736,12 +735,12 @@ export default function PointInTimeStatutesPage() {
                             {codeLabel(circ.legal_status, CIRCULAR_STATUS_LABELS)}
                           </Badge>
                         </div>
-                        <span className="font-mono text-xs text-[var(--color-mute)]">
+                        <span className="tabular-nums text-xs text-[var(--color-mute)]">
                           {formatLegalDate(circ.issue_date)}
                         </span>
                       </div>
                       <CardTitle className="mt-1 text-base">{circ.title}</CardTitle>
-                      <CardDescription className="font-mono text-xs">
+                      <CardDescription className="tabular-nums text-xs">
                         {circ.circular_number}
                         {circ.superseded_by_ref
                           ? ` · Superseded by ${circ.superseded_by_ref}`

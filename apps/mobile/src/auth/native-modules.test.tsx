@@ -277,9 +277,8 @@ test("files/native handles Android & iOS picking, staging, multipart encoding, c
 
 test("brand-fonts hook loads vendored faces, settles cleanly on expo-font failure, and theme helpers resolve tones", async () => {
   rnMockControls.reset();
-  assert.equal(BRAND_FONT_FAMILIES.serif, "Newsreader-Regular");
   assert.equal(BRAND_FONT_FAMILIES.sans, "Geist-Regular");
-  assert.equal(BRAND_FONT_FAMILIES.mono, "JetBrainsMono-Regular");
+  assert.deepEqual(Object.values(BRAND_FONT_FAMILIES).every((face) => face.startsWith("Geist-")), true);
 
   function FontProbe() {
     const ready = useBrandFonts();
@@ -311,7 +310,7 @@ test("brand-fonts hook loads vendored faces, settles cleanly on expo-font failur
 
   assert.ok(colors.ink.startsWith("#"));
   assert.ok(colors.brand.startsWith("#"));
-  assert.equal(fonts.serifSemiBold, BRAND_FONT_FAMILIES.serifSemiBold);
+  assert.equal(fonts.sansSemiBold, BRAND_FONT_FAMILIES.sansSemiBold);
   assert.equal(radii.pill, 999);
   assert.ok(target >= 44);
   assert.ok(styles.body);

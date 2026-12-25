@@ -305,7 +305,7 @@ function MailboxAttachmentPreviewPanel({
       ) : error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-line)] p-3.5 text-sm text-[var(--color-warning-700)]"
         >
           <span>{error}</span>
           <Button
@@ -373,7 +373,7 @@ function MailboxAttachmentPreviewPanel({
           </div>
         ) : previewKind === "text" ? (
           <pre
-            className="max-h-[55vh] overflow-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4 font-mono text-xs leading-relaxed text-[var(--color-ink)] whitespace-pre-wrap break-words"
+            className="max-h-[55vh] overflow-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4 tabular-nums text-xs leading-relaxed text-[var(--color-ink)] whitespace-pre-wrap break-words"
             data-testid="mailbox-attachment-preview-text"
           >
             {activeContent.textContent ?? ""}
@@ -462,7 +462,7 @@ function renderSanitizedDomNode(node: ChildNode, key: string): ReactNode {
       return (
         <blockquote
           key={key}
-          className="my-2 border-l-2 border-[var(--color-line)] pl-3 text-[var(--color-mute)]"
+          className="my-2 border-l border-[var(--color-line)] pl-3 text-[var(--color-mute)]"
         >
           {children}
         </blockquote>
@@ -471,14 +471,14 @@ function renderSanitizedDomNode(node: ChildNode, key: string): ReactNode {
       return (
         <pre
           key={key}
-          className="my-2 overflow-x-auto rounded bg-[var(--color-bg)] p-2 font-mono text-xs"
+          className="my-2 overflow-x-auto rounded bg-[var(--color-bg)] p-2 tabular-nums text-xs"
         >
           {children}
         </pre>
       );
     case "code":
       return (
-        <code key={key} className="rounded bg-[var(--color-bg)] px-1 font-mono text-xs">
+        <code key={key} className="rounded bg-[var(--color-bg)] px-1 tabular-nums text-xs">
           {children}
         </code>
       );
@@ -634,7 +634,7 @@ function MessageRow({
           Attachments: {row.attachment_count}
         </div>
         {row.last_error_redacted ? (
-          <div className="mt-1 text-amber-800">{row.last_error_redacted}</div>
+          <div className="mt-1 text-[var(--color-warning-800)]">{row.last_error_redacted}</div>
         ) : null}
       </div>
       <div className="flex flex-col items-start gap-1.5 lg:items-end">
@@ -809,8 +809,7 @@ export default function MailboxPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Mailbox"
-        title="Review queue"
+        title="Mailbox"
         description="Emails from Gmail and Outlook waiting to be filed to a matter."
         actions={
           <div className="flex flex-wrap gap-2">
@@ -847,7 +846,7 @@ export default function MailboxPage() {
       />
 
       {needsReconnect ? (
-        <p role="status" className="text-sm text-amber-800">
+        <p role="status" className="text-sm text-[var(--color-warning-800)]">
           Gmail authorization needs to be reconnected. Existing mailbox items are retained.
         </p>
       ) : null}
@@ -995,7 +994,7 @@ export default function MailboxPage() {
             <div className="space-y-4">
               <dl className="grid gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3.5 text-sm sm:grid-cols-2">
                 <div>
-                  <dt className="text-xs font-medium uppercase tracking-wide text-[var(--color-mute)]">
+                  <dt className="text-xs font-medium text-[var(--color-mute)]">
                     Sender
                   </dt>
                   <dd className="mt-0.5 text-[var(--color-ink)]" data-testid="mailbox-preview-sender">
@@ -1004,7 +1003,7 @@ export default function MailboxPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium uppercase tracking-wide text-[var(--color-mute)]">
+                  <dt className="text-xs font-medium text-[var(--color-mute)]">
                     Recipient
                   </dt>
                   <dd className="mt-0.5 text-[var(--color-ink)]" data-testid="mailbox-preview-recipient">
@@ -1012,7 +1011,7 @@ export default function MailboxPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium uppercase tracking-wide text-[var(--color-mute)]">
+                  <dt className="text-xs font-medium text-[var(--color-mute)]">
                     Date / time
                   </dt>
                   <dd className="mt-0.5 text-[var(--color-ink)]" data-testid="mailbox-preview-date">
@@ -1020,7 +1019,7 @@ export default function MailboxPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium uppercase tracking-wide text-[var(--color-mute)]">
+                  <dt className="text-xs font-medium text-[var(--color-mute)]">
                     Status
                   </dt>
                   <dd className="mt-0.5">
@@ -1030,7 +1029,7 @@ export default function MailboxPage() {
               </dl>
 
               {preview.fallback_reason ? (
-                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <p className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]">
                   {preview.fallback_reason}
                 </p>
               ) : null}
@@ -1072,7 +1071,7 @@ export default function MailboxPage() {
                             {canDownload ? (
                               <button
                                 type="button"
-                                className="text-left font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline disabled:opacity-60"
+                                className="text-left font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline disabled:text-[var(--color-disabled-text)]"
                                 disabled={isDownloading}
                                 data-testid={`mailbox-attachment-open-${keyId}`}
                                 onClick={() => {
@@ -1097,7 +1096,7 @@ export default function MailboxPage() {
                             </span>
                             {!canDownload ? (
                               <p
-                                className="mt-0.5 text-[11px] text-[var(--color-mute)]"
+                                className="mt-0.5 text-xs text-[var(--color-mute)]"
                                 data-testid={`mailbox-attachment-unavailable-${idx}`}
                               >
                                 Reconnect mailbox or import to matter to download

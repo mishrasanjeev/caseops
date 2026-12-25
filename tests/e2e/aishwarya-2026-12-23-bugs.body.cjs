@@ -714,7 +714,7 @@ async function draftsNoticesVaultsAndClauseValidation({ page, request, browser }
 
     await page.goto(`${cfg.webBase}/app/notices`);
     await expect(
-      page.getByRole("heading", { level: 1, name: /Notice management/i }),
+      page.getByRole("heading", { level: 1, name: /^Notices$/i }),
     ).toBeVisible({
       timeout: 20_000,
     });

@@ -258,7 +258,6 @@ export default function RolesAdminPage() {
         Back to admin
       </Link>
       <PageHeader
-        eyebrow="Admin"
         title="Custom role templates"
         description="Create tenant-scoped templates over approved server capabilities. Owner-only powers remain fixed to owners."
         actions={
@@ -455,7 +454,7 @@ export default function RolesAdminPage() {
                                     {capability.label}
                                     {labelSuffix}
                                   </span>
-                                  <span className="block font-mono text-xs text-[var(--color-mute)]">
+                                  <span className="block tabular-nums text-xs text-[var(--color-mute)]">
                                     {capability.capability}
                                   </span>
                                   {capability.description ? (

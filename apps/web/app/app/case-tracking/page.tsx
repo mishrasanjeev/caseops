@@ -24,6 +24,7 @@ import { useEffect, useState } from "react";
 import { AssistedOfficialCaptureCard } from "@/components/case-tracking/AssistedOfficialCaptureCard";
 import { BulkOrderImportBar } from "@/components/case-tracking/BulkOrderImportBar";
 import { Badge } from "@/components/ui/Badge";
+import { STATUS_TEXT, StatusMarker } from "@/components/ui/StatusMarker";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
@@ -216,8 +217,7 @@ export default function CaseTrackingPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Case tracking"
-        title="CNR and case-number tracking"
+        title="Case tracking"
         description="Bookmark provider-normalized court cases and receive durable in-app notifications when orders, judgments, hearings, or status change."
         actions={
           <Link href="/app/litigation-search">
@@ -801,7 +801,7 @@ function BookmarkRow({
             nextHearing={bookmark.tracked_case.next_hearing_on}
           />
           {matterCode || tracking.cnr_number || tracking.case_number ? (
-            <p className="mt-1 flex flex-wrap gap-x-3 font-mono text-xs tabular-nums text-[var(--color-ink-2)]">
+            <p className="mt-1 flex flex-wrap gap-x-3 tabular-nums text-xs text-[var(--color-ink-2)]">
               {matterCode ? (
                 <span data-testid="case-tracking-bookmark-matter-code">{matterCode}</span>
               ) : null}
@@ -849,27 +849,49 @@ function BookmarkRow({
           </IconButton>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        <Badge tone={selected ? "brand" : "neutral"}>{bookmark.update_count} updates</Badge>
-        <Badge tone="neutral">In-app only</Badge>
-        <Badge tone={tracking.provider_health === "healthy" ? "success" : "warning"}>
+      <p
+        className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-[var(--color-mute)]"
+        data-testid="case-tracking-status-line"
+      >
+        <span className={selected ? "font-semibold text-[var(--color-brand-700)]" : "font-semibold text-[var(--color-ink-2)]"}>
+          {bookmark.update_count} updates
+        </span>
+        <span aria-hidden>·</span>
+        <span>In-app only</span>
+        <span aria-hidden>·</span>
+        <span className={`inline-flex items-center gap-1.5 ${STATUS_TEXT[tracking.provider_health === "healthy" ? "success" : "warning"]}`}>
+          <StatusMarker tone={tracking.provider_health === "healthy" ? "success" : "warning"} />
           {tracking.provider} · {tracking.provider_health}
-        </Badge>
-        <Badge tone={tracking.freshness_status === "fresh" ? "success" : "warning"}>
+        </span>
+        <span aria-hidden>·</span>
+        <span className={`inline-flex items-center gap-1.5 ${STATUS_TEXT[tracking.freshness_status === "fresh" ? "success" : "warning"]}`}>
+          <StatusMarker tone={tracking.freshness_status === "fresh" ? "success" : "warning"} />
           {tracking.freshness_status.replaceAll("_", " ")}
-        </Badge>
-        <Badge tone="neutral">Attempted {formatTimestamp(tracking.last_provider_attempted_at)}</Badge>
-        <Badge tone="neutral">Last good {formatTimestamp(tracking.last_provider_successful_at)}</Badge>
-        <Badge tone="neutral">Next {formatTimestamp(tracking.next_provider_refresh_at)}</Badge>
-        <Badge tone="neutral">
+        </span>
+        <span aria-hidden>·</span>
+        <span className="tabular-nums">Attempted {formatTimestamp(tracking.last_provider_attempted_at)}</span>
+        <span aria-hidden>·</span>
+        <span className="tabular-nums">Last good {formatTimestamp(tracking.last_provider_successful_at)}</span>
+        <span aria-hidden>·</span>
+        <span className="tabular-nums">Next {formatTimestamp(tracking.next_provider_refresh_at)}</span>
+        <span aria-hidden>·</span>
+        <span className="tabular-nums">
           Refresh cost {tracking.refresh_currency} {(tracking.refresh_cost_minor / 100).toFixed(2)}
-        </Badge>
-        {tracking.response_class ? <Badge tone="neutral">{codeLabel(tracking.response_class)}</Badge> : null}
-      </div>
+        </span>
+        {tracking.response_class ? (
+          <>
+            <span aria-hidden>·</span>
+            <span>{codeLabel(tracking.response_class)}</span>
+          </>
+        ) : null}
+      </p>
       {tracking.last_error || tracking.manual_refresh_disabled_reason ? (
-        <p className="text-xs text-amber-800" role="status">
-          {tracking.last_error ?? tracking.manual_refresh_disabled_reason} Evidence remains available;
-          use manual docketing while provider health is degraded.
+        <p className="flex items-start gap-1.5 text-[13px] text-[var(--color-warning-700)]" role="status">
+          <StatusMarker tone="warning" className="mt-1.5" />
+          <span>
+            {tracking.last_error ?? tracking.manual_refresh_disabled_reason} Evidence remains available;
+            use manual docketing while provider health is degraded.
+          </span>
         </p>
       ) : null}
     </div>

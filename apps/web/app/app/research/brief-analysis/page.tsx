@@ -332,7 +332,6 @@ export default function OpposingBriefAnalysisPage() {
       </Link>
 
       <PageHeader
-        eyebrow="Legal Research"
         title="Opposing brief & pleading analyzer"
         description="Audit opposing written submissions, bail petitions, or counter-affidavits against the CaseOps judgment corpus: check Shepard's good-law signals, detect altered quotes and ellipsis omissions, crosswalk pre-2024 criminal code sections, and surface verified counter-authorities."
       />
@@ -340,7 +339,7 @@ export default function OpposingBriefAnalysisPage() {
       {persistedRuns.length > 0 ? (
         <Card data-testid="brief-analysis-recent-runs">
           <CardContent className="flex flex-col gap-2.5 p-3.5">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-mute)]">
               <History className="h-3.5 w-3.5" aria-hidden />
               Recent runs ({persistedRuns.length})
             </div>
@@ -379,7 +378,7 @@ export default function OpposingBriefAnalysisPage() {
                     >
                       {run.title}
                     </button>
-                    <span className="text-[11px] text-[var(--color-mute)]">
+                    <span className="text-xs text-[var(--color-mute)]">
                       · {formatLegalDate(run.createdAt)}
                     </span>
                     <Button
@@ -474,7 +473,7 @@ export default function OpposingBriefAnalysisPage() {
                 <select
                   id="brief-matter-document-select"
                   data-testid="brief-matter-document-select"
-                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] disabled:opacity-60"
+                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                   value={selectedAttachmentId}
                   disabled={
                     matterWorkspaceQuery.isPending ||
@@ -860,7 +859,7 @@ function CitedAuthoritiesSection({
                       </span>
                     )}
                     {item.canonical_citation ? (
-                      <span className="font-mono text-xs text-[var(--color-mute)]">
+                      <span className="tabular-nums text-xs text-[var(--color-mute)]">
                         {item.canonical_citation}
                       </span>
                     ) : null}
@@ -918,7 +917,7 @@ function CitedAuthoritiesSection({
               </p>
 
               {item.adverse_citing_samples.length > 0 ? (
-                <div className="space-y-1.5 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3">
+                <div className="space-y-1.5 rounded-md border border-[var(--color-line)] p-3">
                   <p className="text-xs font-semibold text-[var(--color-warning-700)]">
                     Subsequent judicial treatment flagging this authority:
                   </p>
@@ -947,7 +946,7 @@ function CitedAuthoritiesSection({
                             ? ` · ${formatLegalDate(sample.citing_decision_date)}`
                             : ""}
                           {sample.evidence_text ? (
-                            <span className="mt-0.5 block text-[11px] text-[var(--color-warning-700)]">
+                            <span className="mt-0.5 block text-xs text-[var(--color-warning-700)]">
                               &ldquo;{sample.evidence_text}&rdquo;
                             </span>
                           ) : null}
@@ -1071,7 +1070,7 @@ function QuoteAccuracySection({
 
               <div className="grid gap-3 lg:grid-cols-2">
                 <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                  <p className="text-xs font-semibold text-[var(--color-mute)]">
                     Opposing brief quote
                   </p>
                   <p className="text-xs text-[var(--color-ink)] whitespace-pre-line">
@@ -1080,7 +1079,7 @@ function QuoteAccuracySection({
                 </div>
 
                 <div className="rounded-md border border-[var(--color-line)] bg-white p-3 space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                  <p className="text-xs font-semibold text-[var(--color-mute)]">
                     Actual corpus judgment text
                   </p>
                   {item.actual_corpus_passage ? (
@@ -1097,13 +1096,13 @@ function QuoteAccuracySection({
               </div>
 
               {item.omitted_text ? (
-                <div className="space-y-1 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3 text-xs text-[var(--color-warning-700)]">
+                <div className="space-y-1 rounded-md border border-[var(--color-line)] p-3 text-xs text-[var(--color-warning-700)]">
                   <p className="font-semibold">
                     Omitted intervening words in original judgment:
                   </p>
-                  <p className="font-mono text-xs">&ldquo;{item.omitted_text}&rdquo;</p>
+                  <p className="tabular-nums text-xs">&ldquo;{item.omitted_text}&rdquo;</p>
                   {item.detected_qualifiers.length > 0 ? (
-                    <p className="text-[11px]">
+                    <p className="text-xs">
                       Detected negation / qualification markers:{" "}
                       <span className="font-semibold">
                         {item.detected_qualifiers.join(", ")}
@@ -1156,12 +1155,12 @@ function StatutesCrosswalkSection({
                   {actHref ? (
                     <Link
                       href={actHref}
-                      className="font-mono text-sm font-semibold text-[var(--color-brand-700)] hover:underline"
+                      className="tabular-nums text-sm font-semibold text-[var(--color-brand-700)] hover:underline"
                     >
                       {st.statute_short_name} · {st.canonical_provision}
                     </Link>
                   ) : (
-                    <span className="font-mono text-sm font-semibold text-[var(--color-ink)]">
+                    <span className="tabular-nums text-sm font-semibold text-[var(--color-ink)]">
                       {st.statute_short_name} · {st.canonical_provision}
                     </span>
                   )}
@@ -1213,7 +1212,7 @@ function StatutesCrosswalkSection({
                         className="rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] p-3 space-y-2"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold">
+                          <div className="flex flex-wrap items-center gap-2 tabular-nums text-xs font-semibold">
                             <span>
                               {entry.old_provision.statute_short_name}{" "}
                               {entry.old_provision.canonical_section}
@@ -1263,7 +1262,7 @@ function StatutesCrosswalkSection({
                                 {entry.old_provision.statute_short_name}{" "}
                                 {entry.old_provision.canonical_section}
                               </span>
-                              <span className="text-[11px] text-[var(--color-mute)]">
+                              <span className="text-xs text-[var(--color-mute)]">
                                 {codeLabel(
                                   entry.old_provision.legal_status,
                                   STATUTE_LEGAL_STATUS_LABELS,
@@ -1287,7 +1286,7 @@ function StatutesCrosswalkSection({
                                 {entry.new_provision.statute_short_name}{" "}
                                 {entry.new_provision.canonical_section}
                               </span>
-                              <span className="text-[11px] text-[var(--color-mute)]">
+                              <span className="text-xs text-[var(--color-mute)]">
                                 {codeLabel(
                                   entry.new_provision.legal_status,
                                   STATUTE_LEGAL_STATUS_LABELS,
@@ -1367,7 +1366,7 @@ function CounterAuthoritiesSection({
                       </span>
                     )}
                     {item.citation ? (
-                      <span className="font-mono text-xs text-[var(--color-mute)]">
+                      <span className="tabular-nums text-xs text-[var(--color-mute)]">
                         {item.citation}
                       </span>
                     ) : null}
@@ -1429,7 +1428,7 @@ function CounterAuthoritiesSection({
                 Addresses contested ground: {item.addresses_proposition}
               </p>
 
-              <blockquote className="rounded border-l-2 border-[var(--color-brand-600)] bg-[var(--color-bg-2)] p-2.5 text-xs text-[var(--color-ink-2)]">
+              <blockquote className="rounded border-l border-[var(--color-line)] bg-[var(--color-bg-2)] p-2.5 text-xs text-[var(--color-ink-2)]">
                 &ldquo;{item.verbatim_passage}&rdquo;
               </blockquote>
             </CardContent>

@@ -211,7 +211,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 393, height: 851 
         if (new URL(request.url()).pathname === reviewPath && request.method() === "PATCH") mutationCount++;
       });
       await page.goto("/app/drive");
-      await expect(page.getByRole("heading", { name: "Document review queue" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Drive", exact: true })).toBeVisible();
       await expect(page.getByText(fixture.filename, { exact: true })).toBeVisible();
       const importButton = page.getByRole("button", { name: "Import", exact: true });
       await importButton.scrollIntoViewIfNeeded();
