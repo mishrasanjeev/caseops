@@ -350,7 +350,7 @@ test.describe.serial("Ram 2026-08-24 local and deployed regressions", () => {
 
     await page.goto(`${BASE_URL}/law-firms`);
     await expect(
-      page.getByRole("heading", { name: "Journal watch", exact: true }),
+      page.getByRole("heading", { name: "Trademark journal watch" }),
     ).toBeVisible();
     await expect(
       page.getByText(/Live provider polling stays fail-closed until licensing and credentials are approved/),
