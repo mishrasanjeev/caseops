@@ -160,7 +160,7 @@ export function MatterTagsSection({ matter, editable = true }: MatterTagsSection
                 <Tooltip label={`Remove tag ${tag.name}`}>
                   <button
                     type="button"
-                    className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[var(--color-mute)] hover:bg-[var(--color-line)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-brand-600)] disabled:opacity-50"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[var(--color-mute)] hover:bg-[var(--color-line)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-brand-600)] disabled:text-[var(--color-disabled-text)]"
                     disabled={busy}
                     onClick={() => removeMutation.mutate(tag.id)}
                   >

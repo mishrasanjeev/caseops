@@ -769,7 +769,7 @@ function CauseListTableRow({
 }) {
   const marker = (active: boolean) =>
     active ? (
-      <span className="ml-1 text-[0.7rem] font-medium uppercase tracking-wide text-[var(--color-brand-700)]">
+      <span className="ml-1 text-[0.7rem] font-medium text-[var(--color-brand-700)]">
         Edited
       </span>
     ) : null;
@@ -862,7 +862,7 @@ function CauseListTableRow({
     <>
       <tr className="border-b border-[var(--color-line-2)]" data-testid={`cause-list-row-${row.serial_number}`}>
         <td className="px-3 py-2 align-top">{row.serial_number}</td>
-        <td className="px-3 py-2 align-top font-mono text-xs">
+        <td className="px-3 py-2 align-top tabular-nums text-xs">
           {rowHref && row.file_number !== MISSING ? (
             <Link
               href={rowHref}
@@ -926,7 +926,7 @@ function CauseListTableRow({
             {marker(edited.has("item_number") || edited.has("court_item"))}
           </div>
           {officialVersion ? (
-            <div className="mt-0.5 text-[11px] text-[var(--color-brand-700)]">
+            <div className="mt-0.5 text-xs text-[var(--color-brand-700)]">
               {officialSourceHref ? (
                 <a
                   href={officialSourceHref}
@@ -974,7 +974,7 @@ function CauseListTableRow({
                   type="button"
                   onClick={onViewFullNote}
                   data-testid="cause-list-note-read-more"
-                  className="text-[11px] font-medium text-[var(--color-brand-700)] hover:underline"
+                  className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
                 >
                   Read more
                 </button>

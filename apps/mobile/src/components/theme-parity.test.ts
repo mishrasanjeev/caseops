@@ -85,6 +85,7 @@ const DRIFT = new Set([
   "warning",
   "warningSurface",
   "danger",
+  "dangerSurface",
   "violet",
   "violetSurface",
 ]);

@@ -410,7 +410,7 @@ export function IpMatterLinksPanel({
                   </div>
                 </div>
                 {link.access_mismatch_warning ? (
-                  <div className="mt-2 flex items-start gap-2 text-xs text-amber-800" role="status">
+                  <div className="mt-2 flex items-start gap-2 text-xs text-[var(--color-warning-800)]" role="status">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                     Matter and IP access policies differ.
                   </div>
@@ -533,7 +533,7 @@ export function MatterIpLinksPanel({
                   <div className="min-w-0"><span className="text-[var(--color-mute)]">IP</span><strong className="mt-1 block break-words">{titleCase(link.lifecycle.docket_status)}</strong></div>
                 </div>
                 {link.access_mismatch_warning ? (
-                  <div className="mt-2 flex items-center gap-2 text-xs text-amber-800">
+                  <div className="mt-2 flex items-center gap-2 text-xs text-[var(--color-warning-800)]">
                     <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden /> Access policies differ
                   </div>
                 ) : null}

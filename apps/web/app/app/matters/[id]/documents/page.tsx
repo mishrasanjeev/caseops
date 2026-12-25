@@ -1463,7 +1463,7 @@ export default function MatterDocumentsPage() {
           </span>
           {uploadBlockedByQuota ? (
             <span
-              className="inline-flex items-center gap-1 font-medium text-red-700"
+              className="inline-flex items-center gap-1 font-medium text-[var(--color-danger-700)]"
               data-testid="matter-storage-upload-blocked"
             >
               <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
@@ -1777,7 +1777,7 @@ export default function MatterDocumentsPage() {
               data-testid={`matter-document-group-${group.stage}`}
             >
               <div className="flex items-center justify-between gap-3 bg-[var(--color-bg)] px-4 py-2.5">
-                <div className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                <div className="text-xs font-semibold text-[var(--color-mute)]">
                   {group.stage === UNCLASSIFIED
                     ? "Unclassified"
                     : group.stage === OUTSIDE_COUNSEL_STAGE
@@ -2572,7 +2572,7 @@ function AskCaseFileSection({
                 {answerText ? (
                   <div className="mt-3 w-full" data-testid="matter-file-qa-answer">
                     {resultAnalysisLanguage !== "en" ? (
-                      <div className="mb-1 text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                      <div className="mb-1 text-xs font-medium text-[var(--color-mute)]">
                         English authoritative answer
                       </div>
                     ) : null}
@@ -2591,7 +2591,7 @@ function AskCaseFileSection({
                     className="mt-3 w-full rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] px-3 py-2"
                     data-testid="matter-file-qa-local-language-analysis"
                   >
-                    <div className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                    <div className="text-xs font-medium text-[var(--color-mute)]">
                       {matterFileLanguageLabel(resultAnalysisLanguage)} translation aid
                     </div>
                     <p className="mt-1 w-full whitespace-pre-wrap break-words text-sm leading-6 text-[var(--color-ink)]">
@@ -2630,7 +2630,7 @@ function AskCaseFileSection({
                       >
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <div>
-                            <div className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
+                            <div className="text-xs font-medium text-[var(--color-mute)]">
                               {compactLabel(item.item_type)}
                             </div>
                             <div className="mt-1 text-sm font-semibold text-[var(--color-ink)]">
@@ -3153,7 +3153,7 @@ function AffidavitStatementsList({
             <p className="mt-2 text-sm text-[var(--color-ink)]">
               {statement.statement_text}
             </p>
-            <blockquote className="mt-2 border-l-2 border-[var(--color-line)] pl-3 text-xs text-[var(--color-mute)]">
+            <blockquote className="mt-2 border-l border-[var(--color-line)] pl-3 text-xs text-[var(--color-mute)]">
               {statement.source_quote}
             </blockquote>
           </div>
@@ -3218,7 +3218,7 @@ function AffidavitQuestionGroups({
       <div className="grid gap-3">
         {entries.map(([category, questions]) => (
           <div key={category}>
-            <div className="mb-1 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+            <div className="mb-1 text-xs font-semibold text-[var(--color-mute)]">
               {compactLabel(category)}
             </div>
             <div className="grid gap-2">
@@ -3239,7 +3239,7 @@ function AffidavitQuestionGroups({
                     {question.question_text}
                   </p>
                   <p className="mt-1 text-xs text-[var(--color-mute)]">{question.reason}</p>
-                  <blockquote className="mt-2 border-l-2 border-[var(--color-line)] pl-3 text-xs text-[var(--color-mute)]">
+                  <blockquote className="mt-2 border-l border-[var(--color-line)] pl-3 text-xs text-[var(--color-mute)]">
                     {question.source_quote}
                   </blockquote>
                 </article>

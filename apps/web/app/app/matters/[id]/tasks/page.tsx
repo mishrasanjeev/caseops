@@ -401,7 +401,7 @@ export default function MatterTasksPage() {
       {focusKind && focusLoaded && !focusFound ? (
         <p
           role="status"
-          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 xl:col-span-2"
+          className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm text-[var(--color-warning-700)] xl:col-span-2"
           data-testid="matter-tasks-focus-missing"
         >
           The {focusKind} you opened is no longer on this matter. It may have been removed.
@@ -920,7 +920,7 @@ function TaskRow({
             isOverdue ? (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span
-                  className="text-xs font-medium text-amber-800"
+                  className="text-xs font-medium text-[var(--color-warning-800)]"
                   data-testid={`matter-task-due-reassigned-${task.id}`}
                 >
                   {ownerIsAdmin && task.owner_name
@@ -973,7 +973,7 @@ function TaskRow({
               onClick={onDelete}
               disabled={busy}
               label={`Delete task ${task.title}`}
-              className="border-red-200 text-red-700 hover:border-red-300 hover:text-red-800"
+              className="border-[var(--color-danger-200)] text-[var(--color-danger-700)] hover:border-[var(--color-danger-300)] hover:text-[var(--color-danger-800)]"
               data-testid={`matter-task-delete-${task.id}`}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden />

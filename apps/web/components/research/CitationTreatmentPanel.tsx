@@ -113,7 +113,7 @@ export function CitationTreatmentPanel({
           <>
             {summary.is_mixed ? (
               <div
-                className="rounded-md border border-slate-300 bg-slate-50 p-3 text-xs text-slate-900"
+                className="rounded-md border border-[var(--color-rule)] bg-[var(--color-bg-2)] p-3 text-xs text-[var(--color-ink)]"
                 data-testid="citation-treatment-mixed-notice"
               >
                 <p className="font-semibold">
@@ -198,21 +198,21 @@ export function CitationTreatmentPanel({
                                 </span>
                               )}
                               {sample.citing_neutral_citation ? (
-                                <span className="font-mono text-[11px] text-[var(--color-mute)]">
+                                <span className="tabular-nums text-xs text-[var(--color-mute)]">
                                   {sample.citing_neutral_citation}
                                 </span>
                               ) : null}
                             </div>
                             {hierarchyParts.length > 0 ? (
                               <p
-                                className="mt-1 text-[11px] text-[var(--color-ink-2)]"
+                                className="mt-1 text-xs text-[var(--color-ink-2)]"
                                 data-testid="citation-citing-hierarchy"
                               >
                                 {hierarchyParts.join(" · ")}
                               </p>
                             ) : null}
                             {sample.paragraph_ref || sample.proposition_text ? (
-                              <p className="mt-1 text-[11px] text-[var(--color-ink)]">
+                              <p className="mt-1 text-xs text-[var(--color-ink)]">
                                 <span className="font-semibold">Scope:</span>{" "}
                                 {sample.paragraph_ref ? `Para ${sample.paragraph_ref}` : ""}
                                 {sample.paragraph_ref && sample.proposition_text ? " — " : ""}
@@ -238,7 +238,7 @@ export function CitationTreatmentPanel({
                 className="flex flex-col gap-2 border-t border-[var(--color-line)] pt-3"
                 data-testid="citation-proposition-treatments"
               >
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute-2)]">
+                <h3 className="text-xs font-semibold text-[var(--color-mute-2)]">
                   Proposition-level treatment
                 </h3>
                 <p className="text-xs text-[var(--color-mute)]">
@@ -278,7 +278,7 @@ export function CitationTreatmentPanel({
                 className="flex flex-col gap-2 border-t border-[var(--color-line)] pt-3"
                 data-testid="citation-statutory-treatments"
               >
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute-2)]">
+                <h3 className="text-xs font-semibold text-[var(--color-mute-2)]">
                   Statutory provision outcomes
                 </h3>
                 <p className="text-xs text-[var(--color-mute)]">
@@ -333,14 +333,14 @@ export function CitationTreatmentPanel({
                       showCodePrefix
                     />
                   </div>
-                  <span className="pl-1 text-[11px] text-[var(--color-mute)]">
+                  <span className="pl-1 text-xs text-[var(--color-mute)]">
                     {spec.meaning} {spec.guidance}
                   </span>
                 </li>
               );
             })}
           </ul>
-          <p className="mt-2.5 text-[11px] text-[var(--color-mute)]">
+          <p className="mt-2.5 text-xs text-[var(--color-mute)]">
             CaseOps citation treatment signals are automated indicators for legal research and
             must be verified against the primary citing judgment before reliance.
           </p>

@@ -46,18 +46,18 @@ export function NextActionCard({
 
   const tone =
     action.severity === "urgent"
-      ? "border-red-300 bg-red-50"
+      ? "border-[var(--color-line)]"
       : action.severity === "soon"
-        ? "border-amber-300 bg-amber-50"
+        ? "border-[var(--color-line)]"
         : "border-[var(--color-line)] bg-[var(--color-bg-2)]";
 
   const Icon =
     action.severity === "urgent" ? AlertTriangle : action.severity === "soon" ? Clock : Sun;
   const iconTone =
     action.severity === "urgent"
-      ? "text-red-700"
+      ? "text-[var(--color-danger-700)]"
       : action.severity === "soon"
-        ? "text-amber-700"
+        ? "text-[var(--color-warning-700)]"
         : "text-[var(--color-brand-700)]";
 
   return (
@@ -65,7 +65,7 @@ export function NextActionCard({
       <CardContent className="flex items-start gap-3 py-4">
         <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${iconTone}`} aria-hidden />
         <div className="flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+          <p className="text-xs font-semibold text-[var(--color-mute)]">
             Next action
           </p>
           <p className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">

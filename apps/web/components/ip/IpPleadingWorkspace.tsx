@@ -285,7 +285,7 @@ export function IpPleadingWorkspace({
       ) : null}
 
       {templates.data && templates.data.templates.length === 0 ? (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+        <div className="rounded-md border border-[var(--color-line)] p-3 text-sm">
           No pleading template matches the represented side and current opposition stage.
         </div>
       ) : null}
@@ -352,7 +352,7 @@ export function IpPleadingWorkspace({
               </div>
               <Label className="block min-w-0 space-y-1.5" htmlFor={`${controlId}-body`}>
                 <span className="block">Pleading body</span>
-                <Textarea aria-label="Pleading body" id={`${controlId}-body`} className="min-h-80 font-mono" value={body} onChange={(event) => setBody(event.target.value)} disabled={!canEdit || immutableStatus} />
+                <Textarea aria-label="Pleading body" id={`${controlId}-body`} className="min-h-80 tabular-nums" value={body} onChange={(event) => setBody(event.target.value)} disabled={!canEdit || immutableStatus} />
               </Label>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -386,8 +386,8 @@ export function IpPleadingWorkspace({
               </div>
               {validation.isError ? <QueryErrorState error={validation.error} title="Could not validate this revision" onRetry={() => validation.refetch()} /> : null}
               {validation.data ? (
-                <div className={`border-l-4 p-3 text-sm ${validation.data.blocker_count ? "border-red-500 bg-red-50" : validation.data.warning_count ? "border-amber-500 bg-amber-50" : "border-emerald-500 bg-emerald-50"}`} data-testid="ip-draft-validation">
-                  <div className="flex flex-wrap items-center gap-2 font-semibold">
+                <div className="border-l border-[var(--color-line)] p-3 text-sm" data-testid="ip-draft-validation">
+                  <div className={`flex flex-wrap items-center gap-2 font-semibold ${validation.data.blocker_count ? "text-[var(--color-danger-700)]" : validation.data.warning_count ? "text-[var(--color-warning-800)]" : "text-[var(--color-success-700)]"}`}>
                     {validation.data.blocker_count ? <AlertTriangle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
                     {validation.data.blocker_count} blockers, {validation.data.warning_count} warnings
                   </div>
@@ -431,7 +431,7 @@ export function IpPleadingWorkspace({
                 <details className="rounded-md border border-[var(--color-line)] p-3 text-sm">
                   <summary className="cursor-pointer font-semibold">Frozen document versions</summary>
                   <ul className="mt-2 space-y-2">
-                    {sourceRows.map((row, index) => <li className="min-w-0 break-words" key={String(row.document_version_id ?? index)}><strong>{String(row.display_name ?? row.document_title ?? "Document")}</strong><div className="font-mono text-xs text-[var(--color-mute)]">{String(row.sha256 ?? "Hash unavailable")}</div></li>)}
+                    {sourceRows.map((row, index) => <li className="min-w-0 break-words" key={String(row.document_version_id ?? index)}><strong>{String(row.display_name ?? row.document_title ?? "Document")}</strong><div className="tabular-nums text-xs text-[var(--color-mute)]">{String(row.sha256 ?? "Hash unavailable")}</div></li>)}
                   </ul>
                 </details>
               ) : null}

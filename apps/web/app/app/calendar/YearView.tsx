@@ -86,7 +86,7 @@ export function YearView({
                 {monthName}
               </button>
             </h2>
-            <div className="grid grid-cols-7 text-center text-[10px] font-semibold uppercase text-[var(--color-mute)]" aria-hidden>
+            <div className="grid grid-cols-7 text-center text-xs font-semibold text-[var(--color-mute)]" aria-hidden>
               {WEEKDAY_LABELS.map((w) => (
                 <div key={w}>{w.slice(0, 1)}</div>
               ))}
@@ -118,7 +118,7 @@ export function YearView({
                       data-total={total}
                       className={cn(
                         "flex min-h-11 min-w-0 flex-col items-center justify-start rounded-sm pt-0.5 text-xs tabular-nums hover:bg-[var(--color-line-1)] focus-visible:outline focus-visible:outline-2",
-                        isToday && "bg-[var(--color-accent-bg)] font-semibold text-[var(--color-accent)]",
+                        isToday && "bg-[var(--color-brand-50)] font-semibold text-[var(--color-brand-700)]",
                         !isToday && (total > 0 ? "font-semibold text-[var(--color-ink)]" : "text-[var(--color-mute)]"),
                       )}
                     >
@@ -133,7 +133,7 @@ export function YearView({
                             />
                           ))}
                           {total > 1 ? (
-                            <span className="text-[11px] font-medium leading-none text-[var(--color-ink-2)]">{total}</span>
+                            <span className="text-xs font-medium leading-none text-[var(--color-ink-2)]">{total}</span>
                           ) : null}
                         </span>
                       ) : null}

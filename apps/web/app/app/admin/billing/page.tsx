@@ -495,7 +495,7 @@ export default function TenantBillingPage() {
               <CardDescription>{checkoutMessage(lastCheckout)}</CardDescription>
             </div>
             {["paid", "completed"].includes(lastCheckout.status) ? (
-              <CheckCircle2 className="h-5 w-5 text-green-700" aria-hidden />
+              <CheckCircle2 className="h-5 w-5 text-[var(--color-success-700)]" aria-hidden />
             ) : (
               <RefreshCw className="h-5 w-5 text-[var(--color-brand-700)]" aria-hidden />
             )}

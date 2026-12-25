@@ -183,7 +183,7 @@ export default function CourtsIndexPage() {
                             {court.seat_city ?? court.jurisdiction ?? court.short_name}
                           </div>
                         </div>
-                        <span className="text-xs font-mono text-[var(--color-mute)]">
+                        <span className="text-xs tabular-nums text-[var(--color-mute)]">
                           {court.short_name}
                         </span>
                       </Link>

@@ -89,7 +89,7 @@ export function FilingChecklistCard({ matterId, draftId, courtProfile }: Props) 
         {query.isLoading ? (
           <Skeleton className="h-32 w-full" />
         ) : query.error ? (
-          <p className="text-sm text-red-700">
+          <p className="text-sm text-[var(--color-danger-700)]">
             Failed to load checklist: {String(query.error)}
           </p>
         ) : query.data ? (
@@ -227,9 +227,9 @@ function ChecklistBody({
                 data-testid={`required-field-${finding.key}`}
               >
                 {finding.satisfied ? (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden />
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--color-success-700)]" aria-hidden />
                 ) : (
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden />
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--color-warning-700)]" aria-hidden />
                 )}
                 <span>
                   <span className="font-medium">{finding.label}</span>
@@ -239,7 +239,7 @@ function ChecklistBody({
                       satisfied from {codeLabel(finding.source) || "matter details"}
                     </span>
                   ) : (
-                    <span className="text-amber-800"> needs review</span>
+                    <span className="text-[var(--color-warning-800)]"> needs review</span>
                   )}
                 </span>
               </li>
@@ -250,7 +250,7 @@ function ChecklistBody({
 
       {data.limitation_note ? (
         <div
-          className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          className="flex items-start gap-2 rounded-md border border-[var(--color-line)] px-3 py-2 text-sm text-[var(--color-warning-700)]"
           data-testid="filing-checklist-limitation"
         >
           <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -263,7 +263,7 @@ function ChecklistBody({
         if (items.length === 0) return null;
         return (
           <div key={cat}>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+            <h3 className="mb-2 text-xs font-semibold text-[var(--color-mute)]">
               {CATEGORY_LABEL[cat]}
             </h3>
             <ul className="flex flex-col gap-1.5 text-sm">
@@ -274,7 +274,7 @@ function ChecklistBody({
                     key={item.id}
                     className={`flex items-start gap-2 rounded-md border px-3 py-2 ${
                       ticked
-                        ? "border-emerald-200 bg-emerald-50"
+                        ? "border-[var(--color-success-200)] bg-[var(--color-success-50)]"
                         : "border-[var(--color-line)] bg-white"
                     }`}
                     data-testid={`checklist-item-${item.id}`}
@@ -298,7 +298,7 @@ function ChecklistBody({
                       <div className="flex items-baseline gap-2">
                         <span
                           className={`font-medium ${
-                            ticked ? "text-emerald-900" : "text-[var(--color-ink)]"
+                            ticked ? "text-[var(--color-success-900)]" : "text-[var(--color-ink)]"
                           }`}
                         >
                           {item.label}
@@ -313,7 +313,7 @@ function ChecklistBody({
                         {item.description}
                       </p>
                       {item.auto_satisfied && item.auto_satisfied_reason ? (
-                        <p className="mt-1 flex items-center gap-1 text-xs text-emerald-700">
+                        <p className="mt-1 flex items-center gap-1 text-xs text-[var(--color-success-700)]">
                           <CheckCircle2 className="h-3 w-3" aria-hidden />
                           {item.auto_satisfied_reason}
                         </p>
@@ -342,7 +342,7 @@ function ChecklistBody({
               <span data-testid="filing-checklist-unsaved">Unsaved checklist changes</span>
             ) : justSaved ? (
               <span
-                className="inline-flex items-center gap-1 text-emerald-700"
+                className="inline-flex items-center gap-1 text-[var(--color-success-700)]"
                 data-testid="filing-checklist-saved-status"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Checklist saved

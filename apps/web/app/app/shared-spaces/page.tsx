@@ -423,7 +423,7 @@ export default function SharedClientSpacesPage() {
         >
           <span>
             Zero-seat business intake URL copied:{" "}
-            <code className="font-mono font-semibold">{copiedLink}</code>
+            <code className="tabular-nums font-semibold">{copiedLink}</code>
           </span>
           <Badge tone="success">Zero lawyer seats consumed</Badge>
         </div>
@@ -432,7 +432,7 @@ export default function SharedClientSpacesPage() {
       {errorBanner ? (
         <div
           role="alert"
-          className="rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] px-4 py-3 text-sm text-[var(--color-warning-700)]"
+          className="rounded-md border border-[var(--color-line)] px-4 py-3 text-sm text-[var(--color-warning-700)]"
         >
           {errorBanner}
         </div>
@@ -801,7 +801,7 @@ export default function SharedClientSpacesPage() {
                             </p>
                             {qaResult.citations.length > 0 ? (
                               <div className="space-y-1.5 border-t border-[var(--color-line)] pt-2">
-                                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+                                <span className="text-xs font-semibold text-[var(--color-mute)]">
                                   Provenance citations
                                 </span>
                                 {qaResult.citations.map((cit) => (
@@ -1102,7 +1102,7 @@ export default function SharedClientSpacesPage() {
                                         {c.body}
                                       </p>
                                       {c.proposed_redline_text ? (
-                                        <p className="mt-1 font-mono text-[var(--color-brand-700)]">
+                                        <p className="mt-1 tabular-nums text-[var(--color-brand-700)]">
                                           Proposed redline: {c.proposed_redline_text}
                                         </p>
                                       ) : null}
@@ -1201,7 +1201,7 @@ export default function SharedClientSpacesPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Card boxed>
                   <CardContent className="pt-4">
-                    <div className="text-xs uppercase text-[var(--color-mute)]">
+                    <div className="text-xs text-[var(--color-mute)]">
                       Active shared matters
                     </div>
                     <div className="mt-1 text-2xl font-bold text-[var(--color-ink)]">
@@ -1216,7 +1216,7 @@ export default function SharedClientSpacesPage() {
 
                 <Card boxed>
                   <CardContent className="pt-4">
-                    <div className="text-xs uppercase text-[var(--color-mute)]">
+                    <div className="text-xs text-[var(--color-mute)]">
                       Outside counsel panel
                     </div>
                     <div className="mt-1 text-2xl font-bold text-[var(--color-ink)]">
@@ -1230,7 +1230,7 @@ export default function SharedClientSpacesPage() {
 
                 <Card boxed>
                   <CardContent className="pt-4">
-                    <div className="text-xs uppercase text-[var(--color-mute)]">
+                    <div className="text-xs text-[var(--color-mute)]">
                       Deliverable turnaround SLA
                     </div>
                     <div className="mt-1 text-2xl font-bold text-[var(--color-ink)]">
@@ -1245,7 +1245,7 @@ export default function SharedClientSpacesPage() {
 
                 <Card boxed>
                   <CardContent className="pt-4">
-                    <div className="text-xs uppercase text-[var(--color-mute)]">
+                    <div className="text-xs text-[var(--color-mute)]">
                       Outside counsel spend
                     </div>
                     <div className="mt-1 text-2xl font-bold text-[var(--color-ink)]">

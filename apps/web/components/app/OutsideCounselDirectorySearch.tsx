@@ -299,7 +299,7 @@ export function OutsideCounselDirectorySearch({
                           <p className="mt-1 text-xs text-[var(--color-ink-2)]">
                             {ext.experience_summary}
                           </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[var(--color-mute)]">
+                          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--color-mute)]">
                             {ext.contact_email && !/\.example(?:\.[a-z]+)?$/i.test(ext.contact_email) ? (
                               <span>{ext.contact_email}</span>
                             ) : (

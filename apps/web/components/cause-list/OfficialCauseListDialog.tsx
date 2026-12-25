@@ -472,7 +472,7 @@ export function OfficialCauseListDialog({
                     {snap.status_detail ? (
                       <p className="text-xs text-[var(--color-ink-2)]">{snap.status_detail}</p>
                     ) : null}
-                    <div className="flex flex-wrap gap-3 text-[11px] text-[var(--color-mute)]">
+                    <div className="flex flex-wrap gap-3 text-xs text-[var(--color-mute)]">
                       <span>Matched: {snap.matched_count}</span>
                       <span>Needs review: {snap.needs_review_count}</span>
                       <span>Unmatched: {snap.no_match_count}</span>
@@ -531,7 +531,7 @@ export function OfficialCauseListDialog({
                               {isEditing ? (
                                 <div className="flex flex-wrap items-end gap-2 pt-1">
                                   <div className="w-28">
-                                    <Label htmlFor={`ocl-ov-court-${entry.id}`} className="text-[11px]">
+                                    <Label htmlFor={`ocl-ov-court-${entry.id}`} className="text-xs">
                                       Court no.
                                     </Label>
                                     <Input
@@ -542,7 +542,7 @@ export function OfficialCauseListDialog({
                                     />
                                   </div>
                                   <div className="w-28">
-                                    <Label htmlFor={`ocl-ov-item-${entry.id}`} className="text-[11px]">
+                                    <Label htmlFor={`ocl-ov-item-${entry.id}`} className="text-xs">
                                       Item no.
                                     </Label>
                                     <Input

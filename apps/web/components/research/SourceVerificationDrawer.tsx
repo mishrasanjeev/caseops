@@ -365,7 +365,7 @@ export function SourceVerificationDrawer({
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                 <FileCheck2 className="h-3.5 w-3.5 text-[var(--color-brand-700)]" aria-hidden />
-                <span className="font-semibold uppercase tracking-[0.06em]">
+                <span className="font-semibold">
                   Inline source verification
                 </span>
                 {target?.kind === "vault_document" && target.columnLabel ? (
@@ -413,7 +413,7 @@ export function SourceVerificationDrawer({
               <span className="font-semibold text-[var(--color-ink)]">
                 Cited excerpt:{" "}
               </span>
-              <span className="font-serif italic">“{target.quote}”</span>
+              <span className="italic">“{target.quote}”</span>
             </div>
           ) : null}
 
@@ -478,7 +478,7 @@ export function SourceVerificationDrawer({
                     ) : null}
                     {authorityQuery.data.neutral_citation ||
                     authorityQuery.data.case_reference ? (
-                      <span className="font-mono text-[var(--color-ink-2)]">
+                      <span className="tabular-nums text-[var(--color-ink-2)]">
                         ·{" "}
                         {authorityQuery.data.neutral_citation ??
                           authorityQuery.data.case_reference}
@@ -564,7 +564,7 @@ export function SourceVerificationDrawer({
                   ) : null}
                   <div
                     data-testid="source-verification-statute-body"
-                    className="max-w-[72ch] whitespace-pre-line font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]"
+                    className="max-w-[72ch] whitespace-pre-line text-base leading-[1.7] text-[var(--color-ink)]"
                   >
                     {renderHighlightedLegalText(
                       statuteQuery.data.section.section_text ??
@@ -635,7 +635,7 @@ export function SourceVerificationDrawer({
                     <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
                       <div
                         data-testid="source-verification-matter-text"
-                        className="max-w-[72ch] whitespace-pre-wrap font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]"
+                        className="max-w-[72ch] whitespace-pre-wrap text-base leading-[1.7] text-[var(--color-ink)]"
                       >
                         {renderHighlightedLegalText(
                           matterPlainText ?? "Loading text preview…",
@@ -736,7 +736,7 @@ export function PaginatedSerifReader({
       >
         <div
           data-testid="source-verification-page-body"
-          className="max-w-[72ch] whitespace-pre-line rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg)] p-4 font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]"
+          className="max-w-[72ch] whitespace-pre-line rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg)] p-4 text-base leading-[1.7] text-[var(--color-ink)]"
         >
           {renderHighlightedLegalText(current?.text ?? "", quote)}
         </div>

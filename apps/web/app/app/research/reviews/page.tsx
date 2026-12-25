@@ -488,7 +488,7 @@ export default function IntelligentReviewsPage() {
                     <select
                       id="review-pick-matter-doc"
                       data-testid="review-pick-matter-doc"
-                      className="h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs text-[var(--color-ink)] disabled:opacity-60"
+                      className="h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs text-[var(--color-ink)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                       value=""
                       disabled={
                         matterDocumentsQuery.isPending || matterAttachments.length === 0
@@ -1007,7 +1007,7 @@ function ReviewDetail({
               </span>
             </div>
             <span
-              className="font-mono text-xs font-medium tabular-nums text-[var(--color-mute)]"
+              className="tabular-nums text-xs font-medium text-[var(--color-mute)]"
               data-testid="intelligent-review-progress-pct"
             >
               {progressPct}%
@@ -1050,9 +1050,9 @@ function ReviewDetail({
               <ReviewList title="Lawyer checks" items={review.lawyer_checks} />
             </div>
             {review.unresolved_contradictions.length ? (
-              <section aria-labelledby="review-contradictions-title" className="border-l-4 border-amber-400 bg-amber-50 p-4">
-                <h3 id="review-contradictions-title" className="flex items-center gap-2 text-sm font-semibold text-amber-900"><AlertTriangle className="h-4 w-4" aria-hidden /> Unresolved contradictions</h3>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-950">{review.unresolved_contradictions.map((item) => <li key={item}>{item}</li>)}</ul>
+              <section aria-labelledby="review-contradictions-title" className="border-l border-[var(--color-line)] p-4">
+                <h3 id="review-contradictions-title" className="flex items-center gap-2 text-sm font-semibold text-[var(--color-warning-900)]"><AlertTriangle className="h-4 w-4" aria-hidden /> Unresolved contradictions</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--color-warning-950)]">{review.unresolved_contradictions.map((item) => <li key={item}>{item}</li>)}</ul>
               </section>
             ) : null}
 
@@ -1063,7 +1063,7 @@ function ReviewDetail({
                 <Textarea id="review-lawyer-notes" className="mt-2" rows={4} maxLength={5000} value={lawyerNotes} disabled={!mutable || !canDecide} onChange={(event) => setLawyerNotes(event.target.value)} />
               </div>
               {!review.completeness.complete ? (
-                <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{review.completeness.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+                <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[var(--color-warning-900)]">{review.completeness.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
               ) : null}
               {review.state === "finalized" && !draftHandoffAvailable ? (
                 <Notice tone="warning">
@@ -1132,7 +1132,7 @@ function AuthorityColumn({
                 <span className="mt-1 block text-xs text-[var(--color-mute)]">{[authority.citation, authority.court, authority.decision_date ? formatLegalDate(authority.decision_date) : null].filter(Boolean).join(" · ")}</span>
               </span>
             </label>
-            <blockquote className="mt-3 border-l-2 border-[var(--color-line)] pl-3 text-sm leading-relaxed text-[var(--color-ink-2)]">{authority.passage}</blockquote>
+            <blockquote className="mt-3 border-l border-[var(--color-line)] pl-3 text-sm leading-relaxed text-[var(--color-ink-2)]">{authority.passage}</blockquote>
             <p className="mt-3 text-sm"><span className="font-medium">Relevance:</span> {authority.relevance}</p>
             {authority.treatment ? <p className="mt-1 text-sm"><span className="font-medium">Treatment:</span> {authority.treatment}</p> : null}
             {authority.source_url ? (
@@ -1173,8 +1173,8 @@ function AuthorityColumn({
                   Indexed in CaseOps court corpus
                 </span>
               </div>
-            ) : <p className="mt-3 text-xs text-rose-700">Source cannot be opened; this authority cannot support finalization.</p>}
-            <p className="mt-2 break-all text-[11px] text-[var(--color-mute-2)]">Version {authority.source_version ?? "unknown"} · {authority.content_hash ?? "hash unavailable"}</p>
+            ) : <p className="mt-3 text-xs text-[var(--color-danger-700)]">Source cannot be opened; this authority cannot support finalization.</p>}
+            <p className="mt-2 break-all text-xs text-[var(--color-mute-2)]">Version {authority.source_version ?? "unknown"} · {authority.content_hash ?? "hash unavailable"}</p>
           </article>
         ))}
       </div>
@@ -1217,7 +1217,7 @@ function ReviewList({ title, items }: { title: string; items: string[] }) {
 }
 
 function Notice({ children, tone }: { children: React.ReactNode; tone: "neutral" | "warning" }) {
-  return <div className={tone === "warning" ? "border-l-4 border-amber-400 bg-amber-50 p-3 text-sm text-amber-950" : "border-l-4 border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-sm text-[var(--color-ink-2)]"}>{children}</div>;
+  return <div className={tone === "warning" ? "border-l border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-950)]" : "border-l border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-sm text-[var(--color-ink-2)]"}>{children}</div>;
 }
 
 function toggleId(ids: string[], id: string) {

@@ -47,12 +47,14 @@ type Kind = "success" | "info" | "warning" | "error" | "plain";
 type Reading = { kind: Kind; raisedBy: "the app" | "type attribute"; outcome: string; ratio: number | null; why: string };
 
 const TEXT_FLOOR = 4.5;
-// The house tokens app/globals.css gives each type.
+// The house tokens app/globals.css gives each type. Option A (R2) moved the
+// success and error borders to 600 so they keep 3:1 against the page and the
+// tint (lib/toast-contrast.test.ts).
 const HOUSE: Record<Exclude<Kind, "plain">, { background: string; border: string; text: string }> = {
-  success: { background: "--color-success-50", border: "--color-success-500", text: "--color-success-700" },
+  success: { background: "--color-success-50", border: "--color-success-600", text: "--color-success-700" },
   info: { background: "--color-brand-50", border: "--color-brand-500", text: "--color-brand-700" },
   warning: { background: "--color-warning-50", border: "--color-warning-600", text: "--color-warning-700" },
-  error: { background: "--color-danger-50", border: "--color-danger-500", text: "--color-danger-700" },
+  error: { background: "--color-danger-50", border: "--color-danger-600", text: "--color-danger-700" },
 };
 
 function requireLoopback(value: string): void {

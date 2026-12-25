@@ -36,7 +36,7 @@ const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
 
 const BASE_INPUT_CLASSES =
-  "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white pl-3 pr-10 py-2 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-mute-2)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50";
+  "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white pl-3 pr-10 py-2 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-mute-2)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 
 export type DateInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type">;
 
@@ -456,7 +456,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
           }}
           aria-expanded={open}
           aria-haspopup="dialog"
-          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 rounded-r-md disabled:cursor-not-allowed disabled:opacity-40"
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 rounded-r-md disabled:cursor-not-allowed disabled:text-[var(--color-disabled-text)]"
         >
           <Calendar className="h-4 w-4" aria-hidden />
         </button>
@@ -504,7 +504,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
             </Tooltip>
           </div>
 
-          <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium text-[var(--color-mute)]">
+          <div className="mb-1 grid grid-cols-7 text-center text-xs font-medium text-[var(--color-mute)]">
             {WEEKDAY_LABELS.map((day) => (
               <span key={day} className="py-1">
                 {day}
@@ -529,7 +529,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
                   aria-pressed={selected}
                   onClick={() => selectIsoDay(dayIso)}
                   className={cn(
-                    "flex h-8 w-full items-center justify-center rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:opacity-30",
+                    "flex h-8 w-full items-center justify-center rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:text-[var(--color-disabled-text)]",
                     selected
                       ? "bg-[var(--color-brand-600)] font-semibold text-white"
                       : inMonth
@@ -549,7 +549,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
               type="button"
               disabled={todayDisabled}
               onClick={() => selectIsoDay(todayIso)}
-              className="rounded px-2 py-1 text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-bg-2)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded px-2 py-1 text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-bg-2)] disabled:cursor-not-allowed disabled:text-[var(--color-disabled-text)]"
             >
               Today
             </button>
@@ -850,7 +850,7 @@ export const DateTimeInput = forwardRef<HTMLInputElement, DateInputProps>(functi
           }}
           aria-expanded={open}
           aria-haspopup="dialog"
-          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 rounded-r-md disabled:cursor-not-allowed disabled:opacity-40"
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 rounded-r-md disabled:cursor-not-allowed disabled:text-[var(--color-disabled-text)]"
         >
           <Calendar className="h-4 w-4" aria-hidden />
         </button>
@@ -898,7 +898,7 @@ export const DateTimeInput = forwardRef<HTMLInputElement, DateInputProps>(functi
             </Tooltip>
           </div>
 
-          <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium text-[var(--color-mute)]">
+          <div className="mb-1 grid grid-cols-7 text-center text-xs font-medium text-[var(--color-mute)]">
             {WEEKDAY_LABELS.map((day) => (
               <span key={day} className="py-1">
                 {day}
@@ -925,7 +925,7 @@ export const DateTimeInput = forwardRef<HTMLInputElement, DateInputProps>(functi
                   aria-pressed={selected}
                   onClick={() => applyDateTime(dayIso, currentHour, currentMinute)}
                   className={cn(
-                    "flex h-8 w-full items-center justify-center rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:opacity-30",
+                    "flex h-8 w-full items-center justify-center rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:text-[var(--color-disabled-text)]",
                     selected
                       ? "bg-[var(--color-brand-600)] font-semibold text-white"
                       : inMonth
@@ -976,7 +976,7 @@ export const DateTimeInput = forwardRef<HTMLInputElement, DateInputProps>(functi
               type="button"
               disabled={todayDisabled}
               onClick={() => applyDateTime(todayIso, currentHour, currentMinute)}
-              className="rounded px-2 py-1 text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-bg-2)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded px-2 py-1 text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-bg-2)] disabled:cursor-not-allowed disabled:text-[var(--color-disabled-text)]"
             >
               Today
             </button>

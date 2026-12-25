@@ -963,7 +963,7 @@ export default function MatterHearingsPage() {
             <CardContent>
               <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
                 <div>
-                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                  <dt className="text-xs text-[var(--color-mute)]">
                     Status
                   </dt>
                   <dd className="mt-1">
@@ -971,7 +971,7 @@ export default function MatterHearingsPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                  <dt className="text-xs text-[var(--color-mute)]">
                     Started
                   </dt>
                   <dd className="mt-1 text-[var(--color-ink-2)]">
@@ -981,7 +981,7 @@ export default function MatterHearingsPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                  <dt className="text-xs text-[var(--color-mute)]">
                     Cause-list imports
                   </dt>
                   <dd className="mt-1 text-[var(--color-ink-2)]">
@@ -989,7 +989,7 @@ export default function MatterHearingsPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                  <dt className="text-xs text-[var(--color-mute)]">
                     Orders imported
                   </dt>
                   <dd className="mt-1 text-[var(--color-ink-2)]">
@@ -1285,7 +1285,7 @@ export default function MatterHearingsPage() {
                   <Video className="h-3.5 w-3.5 text-[var(--color-brand-600)]" aria-hidden />
                   <button
                     type="button"
-                    className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)]"
+                    className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)]"
                     onClick={() =>
                       setEditHearingForm((cur) => ({
                         ...cur,
@@ -2236,7 +2236,7 @@ function ProceedingMetric({
 }) {
   return (
     <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2">
-      <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+      <div className="text-xs text-[var(--color-mute)]">
         {label}
       </div>
       <div className="mt-1 text-sm font-semibold text-[var(--color-ink)]">
@@ -2568,7 +2568,7 @@ function HearingCoachFeedbackRow({
       </p>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+          <div className="text-xs font-semibold text-[var(--color-mute)]">
             Typed response
           </div>
           <p className="mt-1 text-sm text-[var(--color-ink-2)]">
@@ -2576,7 +2576,7 @@ function HearingCoachFeedbackRow({
           </p>
         </div>
         <div>
-          <div className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+          <div className="text-xs font-semibold text-[var(--color-mute)]">
             Source quote
           </div>
           <p className="mt-1 text-sm text-[var(--color-ink-2)]">{item.source_quote}</p>
@@ -2775,7 +2775,7 @@ function MockHearingSection({
               </p>
               {question ? (
                 <div className="mt-4" data-testid="mock-hearing-current-question">
-                  <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                  <div className="text-xs text-[var(--color-mute)]">
                     Question {question.turn_index + 1}
                   </div>
                   <p className="mt-1 text-base font-semibold text-[var(--color-ink)]">
@@ -2783,7 +2783,7 @@ function MockHearingSection({
                   </p>
                   <p className="mt-2 text-sm text-[var(--color-mute)]">{question.reason}</p>
                   <div className="mt-3 rounded-md border border-[var(--color-line)] bg-white p-3">
-                    <div className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                    <div className="text-xs font-semibold text-[var(--color-mute)]">
                       Source quote
                     </div>
                     <p className="mt-1 text-sm text-[var(--color-ink-2)]">
@@ -2945,7 +2945,7 @@ function MockHearingSection({
 function MockMetric({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="rounded-lg border border-[var(--color-line)] bg-white px-3 py-2">
-      <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+      <div className="text-xs text-[var(--color-mute)]">
         {label}
       </div>
       <div className="mt-1 text-sm font-semibold text-[var(--color-ink)]">{value}</div>

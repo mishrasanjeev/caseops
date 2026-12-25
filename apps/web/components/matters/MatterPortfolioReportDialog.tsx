@@ -238,7 +238,7 @@ export function MatterPortfolioReportDialog({
                 >
                   <span className="truncate">{col.label}</span>
                   <span
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-xs font-semibold ${
                       isOn
                         ? "bg-[var(--color-brand-600)] text-white"
                         : "bg-[var(--color-line)] text-[var(--color-mute)]"

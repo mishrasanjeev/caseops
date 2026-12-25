@@ -173,7 +173,7 @@ export function MatterLifecycleDialog({
           </p>
           {errorMessage ? (
             <p
-              className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+              className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm text-[var(--color-danger-700)]"
               role="alert"
               data-testid="matter-lifecycle-error"
             >

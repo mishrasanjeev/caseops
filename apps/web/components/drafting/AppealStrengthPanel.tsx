@@ -113,7 +113,7 @@ export function AppealStrengthPanel({ matterId }: { matterId: string }) {
         </CardDescription>
         {isPredictive && rep.disclaimer ? (
           <p
-            className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            className="mt-2 rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
             role="note"
             data-testid="appeal-strength-disclaimer"
           >
@@ -124,7 +124,7 @@ export function AppealStrengthPanel({ matterId }: { matterId: string }) {
       <CardContent className="flex flex-col gap-4">
         {!rep.has_draft ? (
           <p
-            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
             data-testid="appeal-strength-no-draft-note"
           >
             No appeal-memorandum draft on this matter yet. Per-ground
@@ -176,9 +176,9 @@ export function AppealStrengthPanel({ matterId }: { matterId: string }) {
                       {g.supporting_authorities.map((ref) => (
                         <li
                           key={ref.citation}
-                          className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5 text-[10px] text-[var(--color-ink-2)]"
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5 text-xs text-[var(--color-ink-2)]"
                         >
-                          <span className="font-mono">{ref.citation}</span>
+                          <span className="tabular-nums">{ref.citation}</span>
                           <span className="text-[var(--color-mute)]">
                             · {ref.strength_label}
                           </span>
@@ -206,7 +206,7 @@ export function AppealStrengthPanel({ matterId }: { matterId: string }) {
 
         {rep.weak_evidence_paths.length > 0 ? (
           <Section title="Weak-evidence paths (address before submission)">
-            <ul className="flex flex-col gap-1.5 text-xs text-amber-900">
+            <ul className="flex flex-col gap-1.5 text-xs text-[var(--color-warning-900)]">
               {rep.weak_evidence_paths.map((p, i) => (
                 <li key={i} className="flex items-start gap-1.5">
                   <AlertTriangle
@@ -244,7 +244,7 @@ function Section({
 }) {
   return (
     <div>
-      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+      <div className="mb-1.5 text-xs font-semibold text-[var(--color-mute-2)]">
         {title}
       </div>
       {children}

@@ -47,7 +47,7 @@ function PlatformConnectorTile({ connector }: { connector: ConnectorRecord }) {
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-xs font-medium uppercase text-[var(--color-mute)]">
+          <div className="text-xs font-medium text-[var(--color-mute)]">
             {connector.category}
           </div>
           <h2 className="mt-1 text-base font-semibold text-[var(--color-ink)]">
@@ -99,7 +99,7 @@ function PlatformConnectorTile({ connector }: { connector: ConnectorRecord }) {
       </dl>
 
       {connector.internal_cost_label || connector.risk_label ? (
-        <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        <div className="mt-4 rounded-md border border-[var(--color-line)] p-3 text-xs text-[var(--color-warning-700)]">
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4" aria-hidden />
             Founder-only labels

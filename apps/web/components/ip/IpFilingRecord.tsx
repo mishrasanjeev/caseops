@@ -94,7 +94,7 @@ const STAGE_SUMMARY: Record<FilingStage["kind"], string> = {
 
 const DATE_TIME = { format: (value: Date) => formatLegalDateTime(value) };
 const SELECT_CLASS =
-  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
+  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 const ERROR_CLASS = "break-words text-xs text-[var(--color-danger-text)]";
 
 function documentOptionLabel(doc: IpDocument): string {
@@ -375,7 +375,7 @@ function FilingLedger({
               <div className="break-words text-xs text-[var(--color-mute)]">
                 <time dateTime={row.occurred_at} className="tabular-nums">{DATE_TIME.format(new Date(row.occurred_at))}</time>
                 {" · Ref "}
-                <span className="font-mono text-[var(--color-ink-2)]">{row.external_reference}</span>
+                <span className="tabular-nums text-[var(--color-ink-2)]">{row.external_reference}</span>
               </div>
               <div className="break-words text-xs text-[var(--color-mute)]">
                 Evidence: {evidenceDisplayText(row.evidence_reference, documents)}
@@ -471,7 +471,7 @@ function EvidenceDocumentSelect({
           </Button>
         </div>
       ) : !documentsLoading && documents.length === 0 ? (
-        <p id={hintId} className="text-xs text-amber-900">
+        <p id={hintId} className="text-xs text-[var(--color-warning-900)]">
           No documents uploaded to this trademark docket yet. Upload a document in the Documents tab to attach evidence.
         </p>
       ) : (
@@ -917,7 +917,7 @@ function FilingForm({
           </div>
           {number.confirmedNumber ? (
             <p className="text-sm">
-              Application number <span className="font-mono">{number.confirmedNumber}</span> is confirmed.
+              Application number <span className="tabular-nums">{number.confirmedNumber}</span> is confirmed.
             </p>
           ) : number.pendingAllocation ? (
             <p className="text-sm">The office has confirmed the application number is pending allocation.</p>

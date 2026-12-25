@@ -122,7 +122,7 @@ export function BenchContextCard({ matterId }: { matterId: string }) {
         </CardDescription>
         {isPredictive && ctx.disclaimer ? (
           <p
-            className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            className="mt-2 rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
             role="note"
             data-testid="bench-context-disclaimer"
           >
@@ -143,19 +143,19 @@ export function BenchContextCard({ matterId }: { matterId: string }) {
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div>
-                <div className="text-base font-semibold text-emerald-700">
+                <div className="text-base font-semibold text-[var(--color-success-700)]">
                   {ctx.predictive_summary.favorable_count}
                 </div>
                 <div className="text-[var(--color-mute)]">Favorable</div>
               </div>
               <div>
-                <div className="text-base font-semibold text-rose-700">
+                <div className="text-base font-semibold text-[var(--color-danger-700)]">
                   {ctx.predictive_summary.adverse_count}
                 </div>
                 <div className="text-[var(--color-mute)]">Adverse</div>
               </div>
               <div>
-                <div className="text-base font-semibold text-slate-700">
+                <div className="text-base font-semibold text-[var(--color-ink-2)]">
                   {ctx.predictive_summary.neutral_count}
                 </div>
                 <div className="text-[var(--color-mute)]">Neutral / other</div>
@@ -198,7 +198,7 @@ export function BenchContextCard({ matterId }: { matterId: string }) {
 
         {ctx.context_quality === "low" || ctx.context_quality === "none" ? (
           <p
-            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
             data-testid="bench-context-fallback-note"
           >
             Bench-history evidence is sparse for this matter. The
@@ -281,10 +281,10 @@ export function BenchContextCard({ matterId }: { matterId: string }) {
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                       {a.decision_date ? <span>{formatLegalDate(a.decision_date)}</span> : null}
                       {a.case_reference ? (
-                        <span className="font-mono">· {a.case_reference}</span>
+                        <span className="tabular-nums">· {a.case_reference}</span>
                       ) : null}
                       {a.neutral_citation ? (
-                        <span className="font-mono">
+                        <span className="tabular-nums">
                           · {a.neutral_citation}
                         </span>
                       ) : null}
@@ -299,7 +299,7 @@ export function BenchContextCard({ matterId }: { matterId: string }) {
           </Section>
         ) : ctx.bench_specific_limitation_note ? (
           <p
-            className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            className="flex items-start gap-2 rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
             data-testid="bench-context-specific-note"
           >
             <AlertTriangle
@@ -344,7 +344,7 @@ function Stat({
     <div className="flex items-start gap-2 rounded-md border border-[var(--color-line)] px-3 py-2">
       <Icon className="mt-0.5 h-4 w-4 text-[var(--color-ink-3)]" aria-hidden />
       <div>
-        <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+        <div className="text-xs font-semibold text-[var(--color-mute-2)]">
           {label}
         </div>
         <div className="tabular text-base font-semibold text-[var(--color-ink)]">
@@ -365,7 +365,7 @@ function Section({
 }) {
   return (
     <div>
-      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+      <div className="mb-1.5 text-xs font-semibold text-[var(--color-mute-2)]">
         {title}
       </div>
       {children}

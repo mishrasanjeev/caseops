@@ -326,7 +326,7 @@ export function DocumentBrandingCard({ enabled }: { enabled: boolean }) {
               </div>
             </fieldset>
             <div className="rounded-md border border-[var(--color-line)] px-3 py-2" data-testid="branding-letterhead">
-              <p className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">Letterhead text</p>
+              <p className="text-xs text-[var(--color-mute)]">Letterhead text</p>
               <p className="text-sm font-semibold text-[var(--color-ink)]">{record.letterhead.issuer_name}</p>
               {record.letterhead.detail_lines.map((line) => (
                 <p key={line} className="text-xs text-[var(--color-ink-2)]">{line}</p>

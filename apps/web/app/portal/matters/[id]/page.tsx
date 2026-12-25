@@ -188,7 +188,7 @@ function OverviewCard({
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-md border border-[var(--color-line)] px-3 py-2">
-      <span className="text-xs uppercase tracking-wide text-[var(--color-mute)]">
+      <span className="text-xs text-[var(--color-mute)]">
         {label}
       </span>
       <span className="text-sm text-[var(--color-ink)]">{value}</span>

@@ -122,15 +122,15 @@ const FORUM_LEVEL_LABEL: Record<string, string> = {
 };
 
 const SEVERITY_TONE: Record<string, string> = {
-  info: "border-slate-200 bg-slate-50 text-slate-800",
-  warning: "border-amber-200 bg-amber-50 text-amber-900",
-  critical: "border-red-300 bg-red-50 text-red-900",
+  info: "border-[var(--color-line)] bg-[var(--color-bg-2)] text-[var(--color-ink-2)]",
+  warning: "border-[var(--color-line)] text-[var(--color-warning-700)]",
+  critical: "border-[var(--color-line)] text-[var(--color-danger-700)]",
 };
 
 const RISK_TONE: Record<string, string> = {
-  low: "border-slate-200 bg-slate-50 text-slate-800",
-  medium: "border-amber-200 bg-amber-50 text-amber-900",
-  high: "border-red-300 bg-red-50 text-red-900",
+  low: "border-[var(--color-line)] bg-[var(--color-bg-2)] text-[var(--color-ink-2)]",
+  medium: "border-[var(--color-line)] text-[var(--color-warning-700)]",
+  high: "border-[var(--color-line)] text-[var(--color-danger-700)]",
 };
 
 function formatDateTime(value: string): string {
@@ -323,17 +323,17 @@ export default function MatterStrategyPage() {
     <div className="flex flex-col gap-5">
       {lastError ? (
         <Card
-          className="border-amber-300 bg-amber-50"
+          className="border-[var(--color-line)]"
           data-testid="strategy-last-error"
         >
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base text-amber-900">
+            <CardTitle className="flex items-center gap-2 text-base text-[var(--color-warning-900)]">
               <XCircle className="h-4 w-4" aria-hidden />
               {lastError.problemType === "llm_quota_exhausted"
                 ? "Strategy generation is temporarily unavailable"
                 : "Strategy generation needs more grounding"}
             </CardTitle>
-            <CardDescription className="text-amber-800">
+            <CardDescription className="text-[var(--color-warning-800)]">
               {lastError.message}
             </CardDescription>
           </CardHeader>
@@ -650,13 +650,13 @@ function StrategyCard({
     // it does, surface it as a degraded state rather than crashing
     // the page.
     return (
-      <Card boxed className="border-amber-300 bg-amber-50">
+      <Card boxed className="border-[var(--color-line)]">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base text-amber-900">
+          <CardTitle className="flex items-center gap-2 text-base text-[var(--color-warning-900)]">
             <AlertTriangle className="h-4 w-4" aria-hidden />
             Strategy payload missing
           </CardTitle>
-          <CardDescription className="text-amber-800">
+          <CardDescription className="text-[var(--color-warning-800)]">
             This strategy row has no payload attached. Re-generate to recover.
           </CardDescription>
         </CardHeader>
@@ -687,7 +687,7 @@ function StrategyCard({
             <Badge tone="brand">Strategy</Badge>
             {rec.review_required ? (
               <span
-                className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-warning-700)]"
                 data-testid="strategy-review-required"
               >
                 <FileQuestion className="h-3.5 w-3.5" aria-hidden />
@@ -696,7 +696,7 @@ function StrategyCard({
             ) : null}
             {approved ? (
               <span
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--color-success-200)] bg-[var(--color-success-50)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-success-800)]"
                 data-testid="strategy-approved-badge"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
@@ -839,7 +839,7 @@ function StrategyCard({
               {payload.missing_facts.map((fact) => (
                 <li key={fact} className="flex items-start gap-2">
                   <AlertTriangle
-                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning-600)]"
                     aria-hidden
                   />
                   <span>{fact}</span>
@@ -896,7 +896,7 @@ function StrategyCard({
                         the corpus could not back. */}
                     {nba.unverified ? (
                       <span
-                        className="ml-2 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800"
+                        className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] px-2 py-0.5 text-xs font-medium text-[var(--color-warning-700)]"
                         data-testid="strategy-nba-unverified"
                       >
                         Unverified
@@ -1063,7 +1063,7 @@ function RouteCard({
         </p>
       )}
       {route.risk_notes ? (
-        <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <p className="mt-3 rounded-md px-3 py-2 text-xs text-[var(--color-warning-700)]">
           {route.risk_notes}
         </p>
       ) : null}
@@ -1083,7 +1083,7 @@ function ForumSequenceTimeline({ steps }: { steps: ForumStep[] }) {
           className="flex gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3"
         >
           <div className="flex flex-col items-center pt-0.5">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--color-bg-2)] text-[11px] font-semibold text-[var(--color-ink-2)]">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--color-bg-2)] text-xs font-semibold text-[var(--color-ink-2)]">
               {idx + 1}
             </span>
             {idx < steps.length - 1 ? (
@@ -1105,7 +1105,7 @@ function ForumSequenceTimeline({ steps }: { steps: ForumStep[] }) {
               ) : null}
               {step.unverified ? (
                 <span
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] px-2 py-0.5 text-xs font-medium text-[var(--color-warning-700)]"
                   data-testid={`strategy-forum-step-unverified-${idx}`}
                 >
                   Unverified
@@ -1189,7 +1189,7 @@ function DraftPackList({
             </Button>
           ) : (
             <p
-              className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900"
+              className="rounded-md px-2 py-1 text-xs text-[var(--color-warning-700)]"
               data-testid={`strategy-draft-unavailable-${draft.template_type}`}
             >
               {draft.reason_unavailable ?? "Not available at this stage."}
@@ -1219,7 +1219,7 @@ function LimitationFlagRow({ flag }: { flag: LimitationFlag }) {
         ) : null}
         {flag.unverified ? (
           <span
-            className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] px-2 py-0.5 text-xs font-medium text-[var(--color-warning-700)]"
             data-testid="strategy-limitation-flag-unverified"
           >
             Unverified
@@ -1257,7 +1257,7 @@ function RiskRow({ risk }: { risk: StrategyRisk }) {
         </Badge>
         {risk.unverified ? (
           <span
-            className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] px-2 py-0.5 text-xs font-medium text-[var(--color-warning-700)]"
             data-testid="strategy-risk-unverified"
           >
             Unverified

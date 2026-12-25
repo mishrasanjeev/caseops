@@ -87,7 +87,7 @@ function SearchSteps({ kind, query }: { kind: OfficialSearchKind; query: Officia
             <span>{step.label}</span>
             {step.value ? (
               <span className="ml-2 inline-flex items-center gap-2">
-                <code className="rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 font-mono text-[0.8125rem] tabular-nums">
+                <code className="rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 tabular-nums text-[0.8125rem]">
                   {step.value}
                 </code>
                 <IconButton label={`Copy ${step.label.toLowerCase()}`}
@@ -233,7 +233,7 @@ function ImportItem({ record, canLink, canWrite }: { record: IpOfficialSearchImp
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
         <h3 id={`${id}-title`} className="min-w-0 break-words text-sm font-semibold text-[var(--color-ink)]">
           {OFFICIAL_SEARCHES[record.source_kind].site}
-          {typeof number === "string" ? <span className="font-mono tabular-nums"> · {number}</span> : null}
+          {typeof number === "string" ? <span className="tabular-nums tabular-nums"> · {number}</span> : null}
         </h3>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={status.tone}>{status.label}</Badge>
@@ -273,7 +273,7 @@ function ImportItem({ record, canLink, canWrite }: { record: IpOfficialSearchImp
             {record.matches.map((match) => (
               <li key={match.application_id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 break-words font-medium">{match.docket_title}</span>
-                <span className="font-mono text-xs tabular-nums text-[var(--color-mute)]">{match.application_number}</span>
+                <span className="tabular-nums text-xs text-[var(--color-mute)]">{match.application_number}</span>
                 {canLink ? (
                   <Button
                     type="button"
@@ -331,7 +331,7 @@ function ImportItem({ record, canLink, canWrite }: { record: IpOfficialSearchImp
           <dt>File</dt>
           <dd className="min-w-0 break-all">{record.original_filename} ({record.content_kind.toUpperCase()}, {Math.ceil(record.byte_size / 1024)} KB)</dd>
           <dt>SHA-256</dt>
-          <dd className="min-w-0 break-all font-mono">{record.file_sha256}</dd>
+          <dd className="min-w-0 break-all tabular-nums">{record.file_sha256}</dd>
           <dt>Source</dt>
           <dd className="min-w-0 break-words">{record.attribution}</dd>
         </dl>

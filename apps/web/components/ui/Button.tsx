@@ -6,8 +6,10 @@ import { cn } from "@/lib/cn";
 type Variant = "primary" | "secondary" | "ghost" | "outline" | "selected";
 type Size = "sm" | "md" | "lg";
 
+// Option A: a disabled button is plain grey (4.5:1), not a faded copy of the
+// live colour, and the screen says why beside it (see DisabledReason).
 const base =
-  "inline-flex items-center justify-center gap-2 [font-weight:var(--button-weight)] rounded-[var(--radius-md)] transition-all disabled:opacity-60 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]";
+  "inline-flex items-center justify-center gap-2 [font-weight:var(--button-weight)] rounded-[var(--radius-md)] transition-all disabled:pointer-events-none disabled:border-transparent disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)] disabled:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]";
 
 const variants: Record<Variant, string> = {
   // Fill and text come from tokens: on a dark band of a public page the

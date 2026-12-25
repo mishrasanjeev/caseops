@@ -271,7 +271,7 @@ export function AccountSecurityWorkspace({
                 )}
                 <div className="space-y-3">
                   {enroll.data ? (
-                    <div className="font-mono text-sm">{enroll.data.secret}</div>
+                    <div className="tabular-nums text-sm">{enroll.data.secret}</div>
                   ) : null}
                   <Input
                     aria-label="MFA verification code"
@@ -355,7 +355,7 @@ export function AccountSecurityWorkspace({
                   {recoveryCodes.map((code) => (
                     <div
                       key={code}
-                      className="rounded border border-[var(--color-line)] p-2 font-mono text-sm"
+                      className="rounded border border-[var(--color-line)] p-2 tabular-nums text-sm"
                     >
                       {code}
                     </div>

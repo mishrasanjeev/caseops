@@ -367,7 +367,7 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
                     type="button"
                     onClick={() => remove(number)}
                     disabled={disabled}
-                    className="shrink-0 rounded p-0.5 text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-brand-500)] disabled:opacity-50"
+                    className="shrink-0 rounded p-0.5 text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-brand-500)] disabled:text-[var(--color-disabled-text)]"
                   >
                     <X className="h-4 w-4" aria-hidden />
                   </button>
@@ -408,7 +408,7 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
           }}
           onKeyDown={onKeyDown}
           className={cn(
-            "h-10 w-full min-w-0 rounded-md border bg-white px-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-mute-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
+            "h-10 w-full min-w-0 rounded-md border bg-white px-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-mute-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]",
             invalid || queryError ? "border-[var(--color-danger-500)]" : "border-[var(--color-line)]",
           )}
         />
@@ -424,7 +424,7 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
               setOpen((value) => !value);
               document.getElementById(id)?.focus();
             }}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[var(--color-line)] bg-white text-[var(--color-ink-2)] hover:border-[var(--color-ink-3)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[var(--color-line)] bg-white text-[var(--color-ink-2)] hover:border-[var(--color-ink-3)] disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
           >
             <ChevronDown className={cn("h-4 w-4", open && "rotate-180")} aria-hidden />
           </button>
@@ -483,7 +483,7 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
                       <span className="shrink-0 tabular-nums text-[var(--color-ink)]">
                         Class {row.number}
                       </span>
-                      <span className="text-xs uppercase tracking-wide text-[var(--color-mute-2)]">
+                      <span className="text-xs text-[var(--color-mute-2)]">
                         {row.kind === "goods" ? "Goods" : "Services"}
                       </span>
                       {isSelected ? (

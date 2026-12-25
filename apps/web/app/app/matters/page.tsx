@@ -405,7 +405,7 @@ export default function MattersPage() {
           const code = ctx.getValue<string>();
           return (
             <span
-              className="block max-w-[120px] truncate whitespace-nowrap font-mono text-xs text-[var(--color-ink-2)]"
+              className="block max-w-[120px] truncate whitespace-nowrap tabular-nums text-xs text-[var(--color-ink-2)]"
               title={code}
             >
               {code}
@@ -495,14 +495,14 @@ export default function MattersPage() {
           );
           if (!compact) {
             return (
-              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-ink-2)]">
+              <span className="whitespace-nowrap tabular-nums text-xs text-[var(--color-ink-2)]">
                 —
               </span>
             );
           }
           const claimNode = (
             <span
-              className="inline-block whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-ink-2)]"
+              className="inline-block whitespace-nowrap tabular-nums text-xs text-[var(--color-ink-2)]"
               title={compact.isCompact ? compact.full : undefined}
               data-full-claim={compact.full}
               data-testid={`matter-claim-${ctx.row.original.id}`}

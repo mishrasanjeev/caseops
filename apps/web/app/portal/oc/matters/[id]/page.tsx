@@ -320,7 +320,7 @@ function AssignedTasksCard({
                           tone={task.priority === "urgent" ? "warning" : "neutral"}
                           className={
                             task.priority === "urgent"
-                              ? "border-rose-200 bg-rose-50 text-rose-700"
+                              ? "border-[var(--color-line)] text-[var(--color-danger-700)]"
                               : undefined
                           }
                         >
@@ -328,7 +328,7 @@ function AssignedTasksCard({
                         </Badge>
                         {task.is_overdue ? (
                           <span data-testid={`portal-oc-task-overdue-${task.id}`}>
-                            <Badge tone="warning" className="border-rose-200 bg-rose-50 text-rose-700">
+                            <Badge tone="warning" className="border-[var(--color-line)] text-[var(--color-danger-700)]">
                               Overdue
                             </Badge>
                           </span>
@@ -371,7 +371,7 @@ function AssignedTasksCard({
 
                   {task.review_comment ? (
                     <div
-                      className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                      className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
                       data-testid={`portal-oc-task-review-comment-${task.id}`}
                     >
                       <span className="font-semibold">Firm review comment:</span>{" "}
@@ -458,7 +458,7 @@ function AssignedTasksCard({
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-md border border-[var(--color-line)] px-3 py-2">
-      <span className="text-xs uppercase tracking-wide text-[var(--color-mute)]">
+      <span className="text-xs text-[var(--color-mute)]">
         {label}
       </span>
       <span className="text-sm text-[var(--color-ink)]">{value}</span>
@@ -676,7 +676,7 @@ function WorkProductCard({
                 </div>
 
                 {selectedTask.review_comment ? (
-                  <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <div className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]">
                     <span className="font-semibold">Firm review comment:</span>{" "}
                     {selectedTask.review_comment}
                   </div>
@@ -686,7 +686,7 @@ function WorkProductCard({
                   <>
                     {!canUpload ? (
                       <p
-                        className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                        className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
                         data-testid="portal-oc-upload-disabled-notice"
                       >
                         Document upload is disabled on your portal grant. Ask the firm to enable
@@ -739,7 +739,7 @@ function WorkProductCard({
                     />
 
                     <div>
-                      <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                      <div className="mb-1.5 text-xs font-semibold text-[var(--color-mute)]">
                         Staged draft files ({selectedStagedFiles.length})
                       </div>
                       {selectedStagedFiles.length === 0 ? (
@@ -866,7 +866,7 @@ function WorkProductCard({
 
                 {selectedSubmittedFiles.length > 0 ? (
                   <div className="border-t border-[var(--color-line)] pt-2">
-                    <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                    <div className="mb-1.5 text-xs font-semibold text-[var(--color-mute)]">
                       Submitted versions ({selectedSubmittedFiles.length})
                     </div>
                     <ul className="flex flex-col gap-1.5">
@@ -1164,7 +1164,7 @@ function InvoicesCard({
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {!canInvoice ? (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <p className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]">
               Invoice submission is disabled on your portal grant.
             </p>
           ) : null}

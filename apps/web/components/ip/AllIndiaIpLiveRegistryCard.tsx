@@ -272,7 +272,7 @@ export function AllIndiaIpLiveRegistryCard() {
                           </a>
                         ) : null}
                       </div>
-                      <div className="flex flex-wrap gap-3 text-[11px] text-[var(--color-mute)]">
+                      <div className="flex flex-wrap gap-3 text-xs text-[var(--color-mute)]">
                         {hit.applicant_or_proprietor ? (
                           <span>Applicant/Proprietor: {hit.applicant_or_proprietor}</span>
                         ) : null}
@@ -284,7 +284,7 @@ export function AllIndiaIpLiveRegistryCard() {
                         {hit.publication_date ? <span>Published: {hit.publication_date}</span> : null}
                       </div>
                       {hit.family_members.length > 0 ? (
-                        <p className="text-[11px] text-[var(--color-ink-2)]">
+                        <p className="text-xs text-[var(--color-ink-2)]">
                           Patent family: {hit.family_members.slice(0, 8).join(", ")}
                         </p>
                       ) : null}

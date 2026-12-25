@@ -2,18 +2,17 @@
 
 /* CaseOps design tokens.
  *
- * Typography: Modern Chambers editorial pairing shared across Web and Mobile —
- * Geist Variable for crisp UI/body, Newsreader Variable (optical size) for
- * display headings, and JetBrains Mono for tabular codes, citations, and
- * monetary figures. Font faces are vendored offline via @fontsource in
- * app/layout.tsx and exposed as --font-sans-loaded / --font-serif-loaded /
- * --font-mono-loaded.
- *
- * Colour: OKLCH only. Warm alabaster paper (~85° hue) meets deep courtroom
- * ink (~262° hue), judicial indigo primary actions (~265°), and antique brass
- * accents (~68°). Public marketing pages keep their own editorial black-button
- * and pill-badge override below whenever a page carries no
- * `data-product-surface` mark.
+ * Product screens follow Option A, the quiet visual system (caseops-design
+ * skill, rule 8, decided 24 December 2026):
+ * - Type: Geist only. --font-serif and --font-mono resolve to Geist on product
+ *   screens; numbers use tabular-nums. Nothing below 12px.
+ * - Colour: OKLCH only. Warm paper, ink, one action colour (indigo) and three
+ *   status colours (red, amber, green) plus grey. No brass accent.
+ * Public marketing pages keep their editorial faces (Newsreader headlines,
+ * JetBrains Mono details) and black buttons through the override below,
+ * whenever a page carries no `data-product-surface` mark. Faces are vendored
+ * offline via @fontsource in app/layout.tsx.
+ * apps/mobile/src/components/theme-parity.test.ts holds the app to these values.
  */
 
 @theme {
@@ -25,19 +24,25 @@
     "Segoe UI",
     Roboto,
     sans-serif;
+  /* Option A: one face. The serif and mono names stay so shared components
+   * (the guide, code samples) follow the surface: Geist here, the editorial
+   * faces on public pages. */
   --font-serif:
-    var(--font-serif-loaded, "Newsreader Variable"),
-    ui-serif,
-    Georgia,
-    "Cambria",
-    "Times New Roman",
-    serif;
+    var(--font-sans-loaded, "Geist Variable"),
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
   --font-mono:
-    var(--font-mono-loaded, "JetBrains Mono"),
-    ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+    var(--font-sans-loaded, "Geist Variable"),
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
 
   /* Neutrals — deep courtroom ink over warm alabaster paper and stone rules. */
   --color-ink: oklch(0.20 0.022 262);
@@ -81,32 +86,52 @@
   --color-brand-800: oklch(0.325 0.125 265);
   --color-brand-900: oklch(0.235 0.085 265);
 
-  /* Secondary accent — antique brass, for hearing markers, active rails, and
-   * rare editorial flourishes. */
-  --color-accent-500: oklch(0.60 0.105 72);
-  --color-accent-600: oklch(0.50 0.105 68);
+  /* Status colours (Option A): red, amber and green, anchored on AA-checked
+   * 700 shades (#b42318 6.2:1, #9f5c0c 4.9:1, #2f7d4f 4.7:1 on paper). Amber sits
+   * at hue 62 so it stays 30 degrees or more from red (lib/toast-contrast.test.ts).
+   * 600-950 carry text and icons; 50-300 are tints and borders. Status is
+   * shown by a marker and coloured text, never a filled box or side stripe. */
+  --color-danger-50:  oklch(0.975 0.025 29.5);
+  --color-danger-100: oklch(0.948 0.047 29.5);
+  --color-danger-200: oklch(0.905 0.076 29.5);
+  --color-danger-300: oklch(0.845 0.109 29.5);
+  --color-danger-400: oklch(0.750 0.155 29.5);
+  --color-danger-500: oklch(0.650 0.182 29.5);
+  --color-danger-600: oklch(0.560 0.182 29.5);
+  --color-danger-700: oklch(0.500 0.182 29.5);
+  --color-danger-800: oklch(0.440 0.160 29.5);
+  --color-danger-900: oklch(0.380 0.135 29.5);
+  --color-danger-950: oklch(0.290 0.109 29.5);
+  --color-warning-50:  oklch(0.975 0.017 62);
+  --color-warning-100: oklch(0.948 0.031 62);
+  --color-warning-200: oklch(0.905 0.050 62);
+  --color-warning-300: oklch(0.845 0.072 62);
+  --color-warning-400: oklch(0.750 0.102 62);
+  --color-warning-500: oklch(0.650 0.120 62);
+  --color-warning-600: oklch(0.555 0.120 62);
+  --color-warning-700: oklch(0.539 0.120 62);
+  --color-warning-800: oklch(0.440 0.105 62);
+  --color-warning-900: oklch(0.380 0.089 62);
+  --color-warning-950: oklch(0.290 0.072 62);
+  --color-success-50:  oklch(0.975 0.015 154.4);
+  --color-success-100: oklch(0.948 0.027 154.4);
+  --color-success-200: oklch(0.905 0.044 154.4);
+  --color-success-300: oklch(0.845 0.063 154.4);
+  --color-success-400: oklch(0.750 0.090 154.4);
+  --color-success-500: oklch(0.650 0.106 154.4);
+  --color-success-600: oklch(0.533 0.106 154.4);
+  --color-success-700: oklch(0.529 0.106 154.4);
+  --color-success-800: oklch(0.440 0.093 154.4);
+  --color-success-900: oklch(0.380 0.078 154.4);
+  --color-success-950: oklch(0.290 0.063 154.4);
 
-  /* Status colours — kept restrained, no neon. Shades 600/700 carry text and
-   * stay at or above WCAG AA 4.5:1 on white; 50-300 are tints and borders. */
-  --color-success-50:  oklch(0.97 0.020 150);
-  --color-success-300: oklch(0.85 0.070 150);
-  --color-success-500: oklch(0.55 0.115 150);
-  --color-success-600: oklch(0.48 0.110 150);
-  --color-success-700: oklch(0.42 0.100 150);
-  --color-warning-50:  oklch(0.98 0.025 85);
-  --color-warning-300: oklch(0.87 0.100 85);
-  --color-warning-500: oklch(0.70 0.130 75);
-  --color-warning-600: oklch(0.55 0.120 70);
-  --color-warning-700: oklch(0.49 0.110 65);
-  --color-danger-50:   oklch(0.97 0.014 25);
-  --color-danger-200:  oklch(0.89 0.055 25);
-  --color-danger-500:  oklch(0.55 0.165 25);
-  --color-danger-600:  oklch(0.50 0.160 25);
-  --color-danger-700:  oklch(0.44 0.140 25);
+  /* Information is not a fourth status colour: it reads as quiet grey. */
+  --color-info-500: oklch(0.40 0.016 262);
 
-  /* Information — a steel blue, kept clear of the indigo brand hue so a task
-   * reads apart from a brand action and from the brass hearing marker. */
-  --color-info-500: oklch(0.56 0.130 240);
+  /* Disabled controls are grey with the reason shown beside them, never a
+   * faded copy of the live colour (#6b675e on #e9e6de, 4.5:1). */
+  --color-disabled-bg: oklch(0.925 0.011 89.7);
+  --color-disabled-text: oklch(0.515 0.015 86.9);
 
   /* Names pages already use. Each one was undefined, and in Tailwind v4 an
    * undefined var() voids the whole declaration: calendar hearing and task
@@ -119,8 +144,6 @@
   --color-surface-muted: var(--color-bg-2);
   --color-surface-raised: var(--color-surface);
   --color-primary: var(--color-brand-700);
-  --color-accent: var(--color-accent-600);
-  --color-accent-bg: oklch(0.965 0.022 75);
   --color-danger: var(--color-danger-600);
   --color-danger-bg: var(--color-danger-50);
   --color-danger-border: var(--color-danger-200);
@@ -184,6 +207,8 @@
       Roboto, sans-serif;
     --font-serif:
       "Newsreader Variable", ui-serif, Georgia, "Times New Roman", serif;
+    --font-mono:
+      "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
     /* Warm neutrals (hue 60 to 85), where the product's are indigo. */
     --color-ink: oklch(0.17 0.006 60);
@@ -343,7 +368,7 @@
  * ratio from these declarations. */
 :root [data-sonner-toaster][data-sonner-theme="light"] {
   --success-bg: var(--color-success-50);
-  --success-border: var(--color-success-500);
+  --success-border: var(--color-success-600);
   --success-text: var(--color-success-700);
 
   --info-bg: var(--color-brand-50);
@@ -355,7 +380,7 @@
   --warning-text: var(--color-warning-700);
 
   --error-bg: var(--color-danger-50);
-  --error-border: var(--color-danger-500);
+  --error-border: var(--color-danger-600);
   --error-text: var(--color-danger-700);
 }
 

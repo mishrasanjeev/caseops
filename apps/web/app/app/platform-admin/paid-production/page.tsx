@@ -94,7 +94,7 @@ function UnifiedProductionGates({
       </CardHeader>
       <CardContent className="space-y-4">
         {(readiness?.not_ready_reasons ?? []).length > 0 ? (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          <div className="rounded-lg border border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-700)]">
             <div className="font-semibold">Not production ready reasons</div>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               {readiness?.not_ready_reasons.map((reason) => (
@@ -120,7 +120,7 @@ function UnifiedProductionGates({
                   <td className="py-3 pr-4">
                     <div className="font-medium text-[var(--color-ink)]">{gate.label}</div>
                     {gate.not_ready_reason ? (
-                      <div className="mt-1 max-w-xl text-xs text-amber-800">
+                      <div className="mt-1 max-w-xl text-xs text-[var(--color-warning-800)]">
                         {gate.not_ready_reason}
                       </div>
                     ) : null}
@@ -284,7 +284,7 @@ function PineEvidenceTable({
             Scenario results come from exact-release CI and provider probes. This console cannot self-attest a pass.
           </CardDescription>
         </div>
-        <ShieldAlert className="h-5 w-5 text-amber-700" aria-hidden />
+        <ShieldAlert className="h-5 w-5 text-[var(--color-warning-700)]" aria-hidden />
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -295,7 +295,7 @@ function PineEvidenceTable({
           <Badge tone="neutral">env {readiness?.environment ?? "unknown"}</Badge>
         </div>
         {(readiness?.activation_blockers ?? []).length > 0 ? (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          <div className="rounded-lg border border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-700)]">
             <div className="font-semibold">Activation blockers</div>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               {readiness?.activation_blockers.map((blocker) => (
@@ -469,7 +469,7 @@ function MarginReadiness({ readiness }: { readiness: MarginReadinessResponse | u
             Public plan activation is blocked by missing, low-margin, or unapproved estimated scenarios.
           </CardDescription>
         </div>
-        <AlertTriangle className="h-5 w-5 text-amber-700" aria-hidden />
+        <AlertTriangle className="h-5 w-5 text-[var(--color-warning-700)]" aria-hidden />
       </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">

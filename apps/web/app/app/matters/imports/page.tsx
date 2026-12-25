@@ -59,7 +59,7 @@ function Metric({
 }) {
   return (
     <div className="rounded-md border border-[var(--color-line)] bg-white p-3">
-      <div className="text-xs font-semibold uppercase text-[var(--color-mute)]">{label}</div>
+      <div className="text-xs font-semibold text-[var(--color-mute)]">{label}</div>
       <div className={`mt-1 text-xl font-semibold ${typeof value === "number" ? metricTone(value, kind) : "text-[var(--color-ink)]"}`}>
         {value}
       </div>
@@ -415,7 +415,7 @@ export default function BulkMatterImportPage() {
               {conflictHeldRows.length > 0 ? (
                 <div
                   role="alert"
-                  className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+                  className="border-b border-[var(--color-line)] px-4 py-3 text-xs text-[var(--color-warning-700)]"
                   data-testid="matter-import-conflict-hold-summary"
                 >
                   <strong className="font-semibold">
@@ -448,14 +448,14 @@ export default function BulkMatterImportPage() {
                           row.status === "duplicate"
                             ? "bg-[var(--color-bg-2)]"
                             : row.errors.length
-                              ? "bg-[var(--color-danger-50)]"
+                              ? ""
                               : Boolean(row.normalized?.conflict_hold)
-                                ? "bg-amber-50/70"
+                                ? ""
                                 : undefined
                         }
                       >
                         <td className="px-3 py-2 tabular-nums">{row.row_number}</td>
-                        <td className="px-3 py-2 font-mono text-xs">{normalizedText(row, "matter_code")}</td>
+                        <td className="px-3 py-2 tabular-nums text-xs">{normalizedText(row, "matter_code")}</td>
                         <td className="px-3 py-2">{normalizedText(row, "title")}</td>
                         <td className="px-3 py-2">{normalizedText(row, "client_name")}</td>
                         <td className="px-3 py-2">
@@ -483,7 +483,7 @@ export default function BulkMatterImportPage() {
                                 {row.errors.map((error) => <li key={error}>• {error}</li>)}
                               </ul>
                               {forumCandidates(row).length ? (
-                                <div className="rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-950">
+                                <div className="rounded-md border border-[var(--color-line)] p-2 text-[var(--color-warning-700)]">
                                   <div className="font-semibold">Possible canonical courts</div>
                                   <ul className="mt-1 space-y-1">
                                     {forumCandidates(row).map((candidate) => (
@@ -497,7 +497,7 @@ export default function BulkMatterImportPage() {
                             </div>
                           ) : Boolean(row.normalized?.conflict_hold) ? (
                             <span
-                              className="text-xs font-medium text-amber-900"
+                              className="text-xs font-medium text-[var(--color-warning-900)]"
                               data-testid={`matter-import-conflict-row-${row.row_number}`}
                             >
                               Placed on conflict hold (

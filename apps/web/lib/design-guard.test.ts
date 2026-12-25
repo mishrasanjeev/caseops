@@ -33,8 +33,14 @@ const PRODUCT_ROOTS = [
   "app/sign-in",
   "app/verify",
   "components",
+  "lib",
 ];
-const EXCLUDED_DIRS = new Set(["components/marketing", "node_modules", "__snapshots__"]);
+// components/guide is shared with the public guide (app/guide); its faces
+// resolve through --font-serif/--font-mono, which are Geist on product
+// screens and the editorial faces on public pages.
+const EXCLUDED_DIRS = new Set(["components/marketing", "components/guide", "node_modules", "__snapshots__"]);
+/** Primitives used only by the public marketing pages. */
+const EXCLUDED_FILES = new Set(["components/ui/SectionHeader.tsx"]);
 
 const COLOUR_PREFIX = "(?:bg|text|border(?:-[xytrbl])?|ring|fill|stroke|from|via|to|outline|divide|decoration|placeholder|caret|shadow)";
 const TAILWIND_PALETTE =
@@ -46,11 +52,13 @@ const DESIGN_GUARD_RULES: Record<string, { pattern: RegExp; why: string }> = {
     why: "Use Geist with tabular numbers (tabular-nums), not a monospace face.",
   },
   serif: {
-    pattern: /\bfont-(?:display|serif)\b|var\(--font-(?:serif|display)\)|\bpageTitleClass\b/g,
+    pattern: /\bfont-(?:display|serif)\b|var\(--font-(?:serif|display)\)/g,
     why: "Product screens use Geist only; the serif face is for public pages.",
   },
   uppercase: {
-    pattern: /\buppercase\b/g,
+    // The CSS class, not the word: password rules say "one uppercase letter"
+    // and a checklist item may be keyed "uppercase".
+    pattern: /(?<!["'])\buppercase\b(?! (?:\d+-)?letter)|(?<=["'])uppercase\b(?!["'])(?! (?:\d+-)?letter)/g,
     why: "No uppercase labels or eyebrows; write labels in sentence case.",
   },
   tracking: {
@@ -73,6 +81,15 @@ const DESIGN_GUARD_RULES: Record<string, { pattern: RegExp; why: string }> = {
     pattern: new RegExp(`\\b${COLOUR_PREFIX}-accent-\\d{2,3}\\b|var\\(--color-accent(?:-[\\w]+)?\\)`, "g"),
     why: "One action colour (indigo); the brass accent is retired.",
   },
+  disabledFade: {
+    pattern: /(?<![\w-])(?:peer-)?disabled:opacity-\d+/g,
+    why: "A disabled control is grey (--color-disabled-*) with the reason beside it, not faded.",
+  },
+  tintedAlert: {
+    // A hover/focus tint on a destructive control is feedback, not an alert.
+    pattern: /(?<![\w-])(?<!(?:hover|focus|focus-visible|active|group-hover):)bg-\[var\(--color-(?:danger|warning)-(?:50|100)\)\]/g,
+    why: "Quiet alerts: a marker and coloured text, not a filled pink or amber box.",
+  },
   sideStripe: {
     pattern: /\bborder-[lr]-(?:2|4|8|\[\d)/g,
     why: "No coloured side stripes; show state with a marker and coloured text.",
@@ -88,7 +105,11 @@ function productFiles(): string[] {
       const child = `${relative}/${entry.name}`;
       if (entry.isDirectory()) {
         if (!EXCLUDED_DIRS.has(child) && !EXCLUDED_DIRS.has(entry.name)) walk(child);
-      } else if (/\.(?:tsx|ts)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+      } else if (
+        /\.(?:tsx|ts)$/.test(entry.name) &&
+        !/\.test\.tsx?$/.test(entry.name) &&
+        !EXCLUDED_FILES.has(child)
+      ) {
         found.push(child);
       }
     }
@@ -130,9 +151,9 @@ describe("Option A design guard (ratchet)", () => {
 
   it("detects every rule on a known offending sample and ignores the quiet version", () => {
     const loud =
-      'className="font-mono font-serif uppercase tracking-[0.14em] text-[11px] text-rose-700 bg-[#fff1f2] text-accent-600 bg-[var(--color-accent-bg)] border-l-4"';
+      'className="font-mono font-serif uppercase tracking-[0.14em] text-[11px] text-rose-700 bg-[#fff1f2] text-accent-600 bg-[var(--color-accent-bg)] border-l-4 disabled:opacity-60 bg-[var(--color-danger-50)]"';
     const quiet =
-      'className="tabular-nums text-[13px] font-semibold text-[var(--color-danger-700)] tracking-[-0.01em] border-l border-[var(--color-line)]"';
+      'className="tabular-nums text-[13px] font-semibold text-[var(--color-danger-700)] tracking-[-0.01em] border-l border-[var(--color-line)] hover:bg-[var(--color-danger-50)] disabled:bg-[var(--color-disabled-bg)]" label="One uppercase letter (A–Z)" id: "uppercase"';
     for (const [rule, { pattern }] of Object.entries(DESIGN_GUARD_RULES)) {
       expect(loud.match(pattern)?.length ?? 0, `${rule} should match the loud sample`).toBeGreaterThan(0);
       expect(quiet.match(pattern)?.length ?? 0, `${rule} should not match the quiet sample`).toBe(0);

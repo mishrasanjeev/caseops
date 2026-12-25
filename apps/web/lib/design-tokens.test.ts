@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { DISPLAY_META } from "@/lib/calendar/display";
+
 // Ram 2026-10-30 (ENH-017 evidence): the calendar's hearing and task markers
 // and its today highlight used var(--color-accent), var(--color-info-500)
 // and var(--color-accent-bg), none of which globals.css defined. In Tailwind
@@ -115,17 +117,21 @@ describe("design tokens", () => {
     expect(REAL_COLOUR.test("#a55400")).toBe(true);
   });
 
-  it("keeps the calendar's hearing and task markers on distinct hues", () => {
-    const value = (token: string) => themeCss.match(new RegExp(`${token}:\\s*([^;]+);`))?.[1].trim();
-    expect(value("--color-accent")).toBe("var(--color-accent-600)");
-    const hue = (oklch: string | undefined) => Number(oklch?.match(/oklch\([\d.]+\s+[\d.]+\s+([\d.]+)\)/)?.[1]);
-    const hearing = hue(value("--color-accent-600"));
-    const task = hue(value("--color-info-500"));
-    const brand = hue(value("--color-brand-700"));
-    expect(Math.abs(hearing - task)).toBeGreaterThan(90);
-    // Info is a blue, but not the indigo brand.
-    expect(task).toBeGreaterThanOrEqual(220);
-    expect(task).toBeLessThanOrEqual(250);
-    expect(Math.abs(task - brand)).toBeGreaterThanOrEqual(20);
+  it("keeps the calendar to one action colour, three status colours and grey (Option A)", () => {
+    // 24 Dec 2026: the brass accent and the per-type rainbow are retired. A
+    // calendar type is told by its icon; colour marks what needs attention.
+    expect(themeCss).not.toMatch(/--color-accent(?:-\d+|-bg)?\s*:/);
+    const allowed = new Set([
+      "bg-[var(--color-brand-700)]",
+      "bg-[var(--color-danger-700)]",
+      "bg-[var(--color-warning-700)]",
+      "bg-[var(--color-ink-3)]",
+    ]);
+    const dots = Object.values(DISPLAY_META).map((meta) => meta.dot);
+    expect(dots.filter((dot) => !allowed.has(dot))).toEqual([]);
+    expect(DISPLAY_META.hearing.dot).toBe("bg-[var(--color-brand-700)]");
+    expect(DISPLAY_META.filing_deadline.dot).toBe("bg-[var(--color-danger-700)]");
+    const icons = new Set(Object.values(DISPLAY_META).map((meta) => meta.icon));
+    expect(icons.size).toBe(Object.keys(DISPLAY_META).length);
   });
 });

@@ -31,6 +31,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { StatusMarker } from "@/components/ui/StatusMarker";
 import {
   type TodayDeadline,
   type TodayDraftInReview,
@@ -263,7 +264,7 @@ function TodayBody({ data }: { data: TodayView }) {
           >
             <span>{stream.label}</span>
             <span
-              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+              className={`rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
                 stream.count > 0
                   ? "bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
                   : "bg-[var(--color-bg-2)] text-[var(--color-mute)]"
@@ -435,11 +436,7 @@ function DeadlinesCard({
             return (
               <li
                 key={d.id}
-                className={
-                  isOverdue
-                    ? "flex flex-col gap-0.5 rounded-md border border-[var(--color-danger-500)]/40 bg-[var(--color-danger-500)]/5 px-3 py-2"
-                    : "flex flex-col gap-0.5 rounded-md border border-[var(--color-line)] px-3 py-2"
-                }
+                className="flex flex-col gap-0.5 rounded-md border border-[var(--color-line)] px-3 py-2"
                 data-testid={`today-deadline-${d.id}`}
               >
                 <div className="flex items-baseline justify-between gap-2">
@@ -452,12 +449,13 @@ function DeadlinesCard({
                   <span
                     className={
                       isOverdue
-                        ? "tabular text-xs font-semibold text-[var(--color-danger-600)]"
+                        ? "tabular inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--color-danger-700)]"
                         : d.days_until === 0
-                          ? "tabular text-xs font-semibold text-[var(--color-warning-700)]"
+                          ? "tabular inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--color-warning-700)]"
                           : "tabular text-xs text-[var(--color-mute)]"
                     }
                   >
+                    {isOverdue ? <StatusMarker tone="danger" /> : d.days_until === 0 ? <StatusMarker tone="warning" /> : null}
                     {timingLabel}
                   </span>
                 </div>
@@ -508,23 +506,24 @@ function TasksCard({
           {tasks.map((t) => (
             <li
               key={t.id}
-              className={`flex flex-col gap-0.5 rounded-md border px-3 py-2 ${
-                t.overdue
-                  ? "border-red-200 bg-red-50"
-                  : "border-[var(--color-line)]"
-              }`}
+              className="flex flex-col gap-0.5 rounded-md border border-[var(--color-line)] px-3 py-2"
               data-testid={`today-task-${t.id}`}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <Link
                   href={`/app/matters/${encodeURIComponent(t.matter.id)}/tasks?task=${encodeURIComponent(t.id)}`}
-                  className={`font-medium hover:underline ${
-                    t.overdue ? "text-red-900" : "text-[var(--color-ink)]"
-                  }`}
+                  className="font-medium text-[var(--color-ink)] hover:underline"
                 >
                   {t.matter.matter_code} — {t.title}
                 </Link>
-                <span className="tabular text-xs text-[var(--color-mute)]">
+                <span
+                  className={
+                    t.overdue
+                      ? "tabular inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--color-danger-700)]"
+                      : "tabular text-xs text-[var(--color-mute)]"
+                  }
+                >
+                  {t.overdue ? <StatusMarker tone="danger" /> : null}
                   {t.due_on
                     ? t.overdue
                       ? `overdue (${formatDate(t.due_on)})`
@@ -635,7 +634,7 @@ function OverdueInvoicesCard({
       <CardHeader>
         <CardTitle as="h2">
           <AlertTriangle
-            className="mr-2 inline-block h-4 w-4 text-red-700"
+            className="mr-2 inline-block h-4 w-4 text-[var(--color-danger-700)]"
             aria-hidden
           />
           Overdue invoices ({invoices.length})
@@ -649,22 +648,23 @@ function OverdueInvoicesCard({
           {invoices.map((inv) => (
             <li
               key={inv.id}
-              className="flex flex-col gap-0.5 rounded-md border border-red-200 bg-red-50 px-3 py-2"
+              className="flex flex-col gap-0.5 rounded-md border border-[var(--color-line)] px-3 py-2"
               data-testid={`today-invoice-${inv.id}`}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <Link
                   href={`/app/matters/${encodeURIComponent(inv.matter.id)}/billing`}
-                  className="font-medium text-red-900 hover:underline"
+                  className="font-medium text-[var(--color-ink)] hover:underline"
                 >
                   {inv.matter.matter_code} — {inv.invoice_number ?? "(no number)"}
                 </Link>
-                <span className="tabular text-xs text-red-900">
+                <span className="tabular inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--color-danger-700)]">
+                  <StatusMarker tone="danger" />
                   {formatAmount(inv.total_amount_minor, inv.currency)} ·{" "}
                   {inv.days_overdue}d overdue
                 </span>
               </div>
-              <p className="text-xs text-red-900/80">
+              <p className="text-xs text-[var(--color-mute)]">
                 Due {formatDate(inv.due_on)} · {codeLabel(inv.status, INVOICE_STATUS_LABELS)} · {inv.matter.title}
               </p>
             </li>

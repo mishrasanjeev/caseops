@@ -398,7 +398,7 @@ function NodeRow({
         {href ? (
           <Link
             href={href}
-            className="mt-2 inline-flex text-xs font-medium text-[var(--color-accent)] hover:underline"
+            className="mt-2 inline-flex text-xs font-medium text-[var(--color-brand-700)] hover:underline"
             data-testid={`legal-knowledge-graph-source-link-${node.id}`}
           >
             View source
@@ -428,7 +428,7 @@ function EdgeCard({
       className={cn(
         "rounded-md border bg-white px-3 py-2 transition",
         isSelected
-          ? "border-[var(--color-accent)] ring-1 ring-[var(--color-accent)]"
+          ? "border-[var(--color-brand-700)] ring-1 ring-[var(--color-brand-700)]"
           : "border-[var(--color-line)]",
       )}
     >
@@ -462,10 +462,10 @@ function EdgeCard({
 function SummaryMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-[var(--color-line)] bg-white px-3 py-2">
-      <div className="text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-[var(--color-mute)]">
+      <div className="text-[0.68rem] font-semibold text-[var(--color-mute)]">
         {label}
       </div>
-      <div className="mt-1 font-mono text-sm tabular-nums text-[var(--color-ink)]">
+      <div className="mt-1 tabular-nums text-sm text-[var(--color-ink)]">
         {value}
       </div>
     </div>

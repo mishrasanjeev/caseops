@@ -272,15 +272,12 @@ describe("visual system: Modern Chambers guardrails", () => {
     expect(layout).toContain('import "@fontsource-variable/newsreader/opsz-italic.css";');
   });
 
-  it("styles Badge success and warning tones with OKLCH CSS variables instead of raw green/amber utilities", () => {
+  it("styles Badge success and warning tones as token-coloured words on a neutral hairline, never a tinted pill (Option A)", () => {
     const badge = read("components", "ui", "Badge.tsx");
     const rawGreenOrAmber = new RegExp(`\\b(?:bg|text|border)-(?:${"green"}|${"amber"})-\\d+\\b`);
     expect(badge).not.toMatch(rawGreenOrAmber);
-    expect(badge).toContain("bg-[var(--color-success-50)]");
-    expect(badge).toContain("text-[var(--color-success-700)]");
-    expect(badge).toContain("border-[var(--color-success-300)]");
-    expect(badge).toContain("bg-[var(--color-warning-50)]");
-    expect(badge).toContain("text-[var(--color-warning-700)]");
-    expect(badge).toContain("border-[var(--color-warning-300)]");
+    expect(badge).toContain('success: "text-[var(--color-success-700)] border-[var(--color-line)]"');
+    expect(badge).toContain('warning: "text-[var(--color-warning-700)] border-[var(--color-line)]"');
+    expect(badge).not.toMatch(/bg-\[var\(--color-(?:success|warning)-50\)\]/);
   });
 });

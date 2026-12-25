@@ -259,7 +259,7 @@ export default function PerMatterOutsideCounselPage() {
             Assignments
           </CardTitle>
           <CardDescription>
-            Counsel engaged on <span className="font-mono">{matterData?.matter.matter_code ?? "this matter"}</span>.
+            Counsel engaged on <span className="tabular-nums">{matterData?.matter.matter_code ?? "this matter"}</span>.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -492,14 +492,14 @@ function FirmMatterOcTasksCard({
                         tone={task.priority === "urgent" ? "warning" : "neutral"}
                         className={
                           task.priority === "urgent"
-                            ? "border-rose-200 bg-rose-50 text-rose-700"
+                            ? "border-[var(--color-line)] text-[var(--color-danger-700)]"
                             : undefined
                         }
                       >
                         {codeLabel(task.priority)}
                       </Badge>
                       {task.is_overdue ? (
-                        <Badge tone="warning" className="border-rose-200 bg-rose-50 text-rose-700">
+                        <Badge tone="warning" className="border-[var(--color-line)] text-[var(--color-danger-700)]">
                           Overdue
                         </Badge>
                       ) : null}
@@ -955,7 +955,7 @@ function KpiCard({
           <Icon className="h-5 w-5" aria-hidden />
         </span>
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+          <div className="text-xs font-semibold text-[var(--color-mute-2)]">
             {label}
           </div>
           <div className="tabular text-xl font-semibold text-[var(--color-ink)]">

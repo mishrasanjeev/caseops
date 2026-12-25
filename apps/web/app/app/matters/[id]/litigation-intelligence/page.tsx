@@ -411,7 +411,7 @@ function ReviewItemRow({
       <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,0.6fr)]">
         <SourceBlock source={item.source} />
         <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2">
-          <div className="text-[11px] font-semibold uppercase text-[var(--color-mute)]">
+          <div className="text-xs font-semibold text-[var(--color-mute)]">
             Limitation
           </div>
           <p className="mt-1 text-xs leading-relaxed text-[var(--color-mute)]">
@@ -425,7 +425,7 @@ function ReviewItemRow({
         data-testid={`litigation-review-actions-${item.id}`}
       >
         <textarea
-          className="min-h-16 rounded-md border border-[var(--color-line)] bg-white px-2 py-1.5 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+          className="min-h-16 rounded-md border border-[var(--color-line)] bg-white px-2 py-1.5 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-brand-700)]"
           value={noteDraft}
           onChange={(event) => setNoteDraft(event.target.value)}
           aria-label={`Review note for ${item.title}`}
@@ -465,7 +465,7 @@ function ReviewItemRow({
             type="button"
             size="sm"
             variant="outline"
-            className="border-red-200 text-red-700 hover:border-red-300 hover:text-red-800"
+            className="border-[var(--color-danger-200)] text-[var(--color-danger-700)] hover:border-[var(--color-danger-300)] hover:text-[var(--color-danger-800)]"
             disabled={pending}
             onClick={() => onAction(item, "reject", noteDraft)}
             data-testid={`litigation-review-action-reject-${item.id}`}
@@ -482,7 +482,7 @@ function ReviewItemRow({
 function SourceBlock({ source }: { source: LitigationIntelligenceReviewSource }) {
   return (
     <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-mute)]">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
         <span>{sourceLabel(source.source_type)}</span>
         {source.reference ? <span>{source.reference}</span> : null}
         {source.page_reference ? <span>{source.page_reference}</span> : null}
@@ -538,7 +538,7 @@ function SideList({ title, values }: { title: string; values: Record<string, num
   const entries = Object.entries(values);
   return (
     <div>
-      <div className="text-[11px] font-semibold uppercase text-[var(--color-mute)]">
+      <div className="text-xs font-semibold text-[var(--color-mute)]">
         {title}
       </div>
       {entries.length === 0 ? (
@@ -560,7 +560,7 @@ function SideList({ title, values }: { title: string; values: Record<string, num
 function SummaryMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-[var(--color-line)] bg-white px-3 py-2">
-      <div className="text-[11px] font-medium uppercase text-[var(--color-mute)]">
+      <div className="text-xs font-medium text-[var(--color-mute)]">
         {label}
       </div>
       <div className="mt-1 text-sm font-semibold text-[var(--color-ink)]">

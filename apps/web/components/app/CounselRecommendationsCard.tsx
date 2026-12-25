@@ -55,7 +55,7 @@ function CounselRow({ rec }: { rec: OutsideCounselRecommendation }) {
             </span>
             <StatusBadge status={rec.panel_status} className="whitespace-nowrap" />
           </span>
-          <span className="truncate text-[11px] text-[var(--color-mute-2)]">
+          <span className="truncate text-xs text-[var(--color-mute-2)]">
             {rec.total_matters_count} matter{rec.total_matters_count === 1 ? "" : "s"}
             {rec.active_matters_count > 0 ? ` · ${rec.active_matters_count} active` : ""}
           </span>

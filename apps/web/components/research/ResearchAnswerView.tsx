@@ -165,14 +165,14 @@ function AuthorityCard({
     >
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="font-mono font-semibold text-[var(--color-ink)]">[{source.number}]</span>
-          <span className="text-[0.7rem] font-semibold uppercase tracking-wide text-[var(--color-mute-2)]">
+          <span className="tabular-nums font-semibold text-[var(--color-ink)]">[{source.number}]</span>
+          <span className="text-[0.7rem] font-semibold text-[var(--color-mute-2)]">
             {source.kind === "statute_section" ? "Statute" : "Judgment"} ·{" "}
             {entry.disposition === "contrary" ? "Contrary" : entry.disposition === "context" ? "Context" : "Supporting"}
           </span>
           {source.repealed ? (
             <span
-              className="rounded-sm bg-[var(--color-warn-50)] px-1.5 py-0.5 text-[0.7rem] font-semibold uppercase tracking-wide text-[var(--color-warn-700)]"
+              className="rounded-sm bg-[var(--color-warn-50)] px-1.5 py-0.5 text-[0.7rem] font-semibold text-[var(--color-warn-700)]"
               data-testid="research-source-repealed"
             >
               Repealed law
@@ -256,11 +256,11 @@ function AuthorityCard({
         ) : null}
       </dl>
       {entry.passage ? (
-        <blockquote className="flex flex-col gap-1 border-l-2 border-[var(--color-line)] pl-3 text-[var(--color-ink-2)]">
-          <span className="text-[0.7rem] font-semibold uppercase tracking-wide text-[var(--color-mute-2)]">
+        <blockquote className="flex flex-col gap-1 border-l border-[var(--color-line)] pl-3 text-[var(--color-ink-2)]">
+          <span className="text-[0.7rem] font-semibold text-[var(--color-mute-2)]">
             Verified passage
           </span>
-          <span className="font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+          <span className="text-base leading-[1.7] text-[var(--color-ink)]">
             {entry.passage}
           </span>
         </blockquote>
@@ -387,11 +387,11 @@ export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord })
 
           <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-short`} data-testid="research-short-answer">
             <PartHeading id={`${record.id}-short`}>Short answer</PartHeading>
-            <p className="font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+            <p className="text-base leading-[1.7] text-[var(--color-ink)]">
               {cite(answer.short_answer)}
             </p>
             {answer.key_points.length ? (
-              <ul className="flex list-disc flex-col gap-1.5 pl-5 font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+              <ul className="flex list-disc flex-col gap-1.5 pl-5 text-base leading-[1.7] text-[var(--color-ink)]">
                 {answer.key_points.map((point, index) => <li key={index}>{cite(point)}</li>)}
               </ul>
             ) : null}
@@ -446,7 +446,7 @@ export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord })
                   {index + 1}. {section.title}
                 </h4>
                 {section.paragraphs.map((paragraph, i) => (
-                  <p key={i} className="font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+                  <p key={i} className="text-base leading-[1.7] text-[var(--color-ink)]">
                     {cite(paragraph)}
                   </p>
                 ))}
@@ -467,7 +467,7 @@ export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord })
                   </div>
                 ) : null}
                 {section.steps.length ? (
-                  <ol className="flex list-decimal flex-col gap-1.5 pl-5 font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+                  <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-base leading-[1.7] text-[var(--color-ink)]">
                     {section.steps.map((step, i) => <li key={i}>{cite(step)}</li>)}
                   </ol>
                 ) : null}

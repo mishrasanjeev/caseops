@@ -293,7 +293,7 @@ export function DataTable<TData, TValue>({
           <button
             type="button"
             aria-label="Previous page"
-            className="rounded-md border border-[var(--color-line)] bg-white px-2.5 py-1 disabled:opacity-50"
+            className="rounded-md border border-[var(--color-line)] bg-white px-2.5 py-1 disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
             onClick={() => (server ? server.onPreviousPage() : table.previousPage())}
             disabled={!canPrevious}
           >
@@ -302,7 +302,7 @@ export function DataTable<TData, TValue>({
           <button
             type="button"
             aria-label="Next page"
-            className="rounded-md border border-[var(--color-line)] bg-white px-2.5 py-1 disabled:opacity-50"
+            className="rounded-md border border-[var(--color-line)] bg-white px-2.5 py-1 disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
             onClick={() => (server ? server.onNextPage() : table.nextPage())}
             disabled={!canNext}
           >

@@ -58,7 +58,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#1e3a5f",
     stroke: "#0f233f",
     text: "#ffffff",
-    badgeBg: "bg-slate-800 text-white border-slate-900",
+    badgeBg: "bg-[var(--color-ink-2)] text-white border-[var(--color-ink)]",
     shortTag: "Matter",
     layer: 0,
   },
@@ -66,7 +66,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#ecfdf5",
     stroke: "#059669",
     text: "#065f46",
-    badgeBg: "bg-emerald-50 text-emerald-900 border-emerald-300",
+    badgeBg: "bg-[var(--color-success-50)] text-[var(--color-success-900)] border-[var(--color-success-300)]",
     shortTag: "Legal source",
     layer: 1,
   },
@@ -74,7 +74,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#f0fdfa",
     stroke: "#0d9488",
     text: "#115e59",
-    badgeBg: "bg-teal-50 text-teal-900 border-teal-300",
+    badgeBg: "bg-[var(--color-success-50)] text-[var(--color-success-900)] border-[var(--color-success-300)]",
     shortTag: "Statute / issue",
     layer: 1,
   },
@@ -82,7 +82,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#eff6ff",
     stroke: "#2563eb",
     text: "#1e40af",
-    badgeBg: "bg-blue-50 text-blue-900 border-blue-300",
+    badgeBg: "bg-[var(--color-brand-50)] text-[var(--color-brand-900)] border-[var(--color-brand-300)]",
     shortTag: "Proceeding signal",
     layer: 1,
   },
@@ -90,7 +90,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#f5f3ff",
     stroke: "#7c3aed",
     text: "#5b21b6",
-    badgeBg: "bg-violet-50 text-violet-900 border-violet-300",
+    badgeBg: "bg-[var(--color-brand-50)] text-[var(--color-brand-900)] border-[var(--color-brand-300)]",
     shortTag: "Bench context",
     layer: 1,
   },
@@ -98,7 +98,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#fffbeb",
     stroke: "#d97706",
     text: "#92400e",
-    badgeBg: "bg-amber-50 text-amber-900 border-amber-300",
+    badgeBg: "text-[var(--color-warning-700)] border-[var(--color-line)]",
     shortTag: "Affidavit statement",
     layer: 2,
   },
@@ -106,7 +106,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#fff7ed",
     stroke: "#ea580c",
     text: "#9a3412",
-    badgeBg: "bg-orange-50 text-orange-900 border-orange-300",
+    badgeBg: "text-[var(--color-warning-700)] border-[var(--color-line)]",
     shortTag: "Affidavit question",
     layer: 2,
   },
@@ -114,7 +114,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#fdf2f8",
     stroke: "#db2777",
     text: "#9d174d",
-    badgeBg: "bg-pink-50 text-pink-900 border-pink-300",
+    badgeBg: "text-[var(--color-danger-700)] border-[var(--color-line)]",
     shortTag: "Hearing question",
     layer: 2,
   },
@@ -122,7 +122,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#fef2f2",
     stroke: "#dc2626",
     text: "#991b1b",
-    badgeBg: "bg-red-50 text-red-900 border-red-300",
+    badgeBg: "text-[var(--color-danger-700)] border-[var(--color-line)]",
     shortTag: "Hearing response",
     layer: 2,
   },
@@ -130,7 +130,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#f0f9ff",
     stroke: "#0284c7",
     text: "#075985",
-    badgeBg: "bg-sky-50 text-sky-900 border-sky-300",
+    badgeBg: "bg-[var(--color-brand-50)] text-[var(--color-brand-900)] border-[var(--color-brand-300)]",
     shortTag: "Predictive signal",
     layer: 2,
   },
@@ -138,7 +138,7 @@ const NODE_STYLES: Record<LegalKnowledgeGraphNode["node_type"], NodeStyle> = {
     fill: "#f8fafc",
     stroke: "#475569",
     text: "#1e293b",
-    badgeBg: "bg-slate-100 text-slate-900 border-slate-300",
+    badgeBg: "bg-[var(--color-bg-3)] text-[var(--color-ink)] border-[var(--color-rule)]",
     shortTag: "Review action",
     layer: 2,
   },
@@ -630,7 +630,7 @@ export function KnowledgeGraphCanvas({
                   <ZoomOut className="h-3.5 w-3.5" aria-hidden />
                 </IconButton>
                 <span
-                  className="min-w-12 px-1 text-center font-mono text-xs tabular-nums text-[var(--color-ink-2)]"
+                  className="min-w-12 px-1 text-center tabular-nums text-xs text-[var(--color-ink-2)]"
                   data-testid="knowledge-graph-zoom-value"
                 >
                   {Math.round(zoom * 100)}%
@@ -668,7 +668,7 @@ export function KnowledgeGraphCanvas({
               type="button"
               onClick={() => onFilterChange("all")}
               className={cn(
-                "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition",
+                "rounded-full border px-2.5 py-0.5 text-xs font-medium transition",
                 filter === "all"
                   ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-white"
                   : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)] hover:border-[var(--color-ink)]",
@@ -685,9 +685,9 @@ export function KnowledgeGraphCanvas({
                   type="button"
                   onClick={() => onFilterChange(active ? "all" : type)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition",
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition",
                     style.badgeBg,
-                    active ? "ring-2 ring-[var(--color-accent)] ring-offset-1" : "opacity-90 hover:opacity-100",
+                    active ? "ring-2 ring-[var(--color-brand-700)] ring-offset-1" : "opacity-90 hover:opacity-100",
                   )}
                 >
                   <span
@@ -696,7 +696,7 @@ export function KnowledgeGraphCanvas({
                     aria-hidden
                   />
                   <span>{codeLabel(type)}</span>
-                  <span className="font-mono text-[10px]">({count})</span>
+                  <span className="tabular-nums text-xs">({count})</span>
                 </button>
               );
             })}
@@ -704,7 +704,7 @@ export function KnowledgeGraphCanvas({
         </CardHeader>
 
         <CardContent className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] text-[var(--color-mute)]">
+          <div className="flex items-center justify-between text-xs text-[var(--color-mute)]">
             <span className="inline-flex items-center gap-1">
               <Move className="h-3 w-3" aria-hidden />
               Showing {visibleNodes.length} of {nodes.length} nodes ·{" "}
@@ -960,18 +960,18 @@ export function KnowledgeGraphCanvas({
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <div className="rounded-md bg-[var(--color-bg)] p-2.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+                  <div className="text-xs font-semibold text-[var(--color-mute)]">
                     Visible nodes
                   </div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-[var(--color-ink)]">
+                  <div className="mt-1 tabular-nums text-sm font-semibold text-[var(--color-ink)]">
                     {visibleNodes.length}
                   </div>
                 </div>
                 <div className="rounded-md bg-[var(--color-bg)] p-2.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+                  <div className="text-xs font-semibold text-[var(--color-mute)]">
                     Visible edges
                   </div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-[var(--color-ink)]">
+                  <div className="mt-1 tabular-nums text-sm font-semibold text-[var(--color-ink)]">
                     {visibleEdges.length}
                   </div>
                 </div>
@@ -1027,19 +1027,19 @@ function NodeInspectorContent({
       </div>
 
       <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] p-3 space-y-1.5">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+        <div className="text-xs font-semibold text-[var(--color-mute)]">
           Source provenance
         </div>
         <div className="font-medium text-[var(--color-ink)]">
           {codeLabel(node.source_type)}
         </div>
-        <div className="break-all font-mono text-[11px] text-[var(--color-mute)]">
+        <div className="break-all tabular-nums text-xs text-[var(--color-mute)]">
           {node.source_id}
         </div>
         {href ? (
           <Link
             href={href}
-            className="mt-1 inline-flex items-center gap-1 font-medium text-[var(--color-accent)] hover:underline"
+            className="mt-1 inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)] hover:underline"
             data-testid={`knowledge-graph-inspector-source-link-${node.id}`}
           >
             <BookOpen className="h-3.5 w-3.5" aria-hidden />
@@ -1050,17 +1050,17 @@ function NodeInspectorContent({
 
       {node.source_quote ? (
         <div className="space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+          <div className="text-xs font-semibold text-[var(--color-mute)]">
             Source quote
           </div>
-          <blockquote className="rounded-md border-l-2 border-[var(--color-accent)] bg-white px-3 py-2 italic leading-relaxed text-[var(--color-ink-2)]">
+          <blockquote className="rounded-md border-l border-[var(--color-line)] bg-white px-3 py-2 italic leading-relaxed text-[var(--color-ink-2)]">
             {node.source_quote}
           </blockquote>
         </div>
       ) : null}
 
       <div className="space-y-1">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+        <div className="text-xs font-semibold text-[var(--color-mute)]">
           Limitation note
         </div>
         <p className="rounded-md bg-[var(--color-bg)] px-3 py-2 leading-relaxed text-[var(--color-mute)]">
@@ -1069,7 +1069,7 @@ function NodeInspectorContent({
       </div>
 
       <div className="space-y-1.5">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+        <div className="text-xs font-semibold text-[var(--color-mute)]">
           Connected relationships ({connectedEdges.length})
         </div>
         {connectedEdges.length === 0 ? (
@@ -1088,7 +1088,7 @@ function NodeInspectorContent({
                   <button
                     type="button"
                     onClick={() => onSelectEdge(edge.id)}
-                    className="flex w-full items-center gap-1.5 text-left font-medium text-[var(--color-ink)] hover:text-[var(--color-accent)]"
+                    className="flex w-full items-center gap-1.5 text-left font-medium text-[var(--color-ink)] hover:text-[var(--color-brand-700)]"
                   >
                     <GitBranch className="h-3 w-3 shrink-0" aria-hidden />
                     <span>{edge.label || codeLabel(edge.edge_type)}</span>
@@ -1097,7 +1097,7 @@ function NodeInspectorContent({
                     <button
                       type="button"
                       onClick={() => onSelectNode(otherNode.id)}
-                      className="mt-1 block text-left text-[11px] text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:underline"
+                      className="mt-1 block text-left text-xs text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:underline"
                     >
                       {isOutgoing ? "→ " : "← "}
                       {otherNode.label} ({codeLabel(otherNode.node_type)})
@@ -1147,7 +1147,7 @@ function EdgeInspectorContent({
       <h3 className="text-sm font-semibold text-[var(--color-ink)]">{edge.label}</h3>
 
       <div className="space-y-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+        <div className="text-xs font-semibold text-[var(--color-mute)]">
           Connected nodes
         </div>
         <div className="flex flex-col gap-1">
@@ -1155,7 +1155,7 @@ function EdgeInspectorContent({
             <button
               type="button"
               onClick={() => onSelectNode(fromNode.id)}
-              className="text-left font-medium text-[var(--color-accent)] hover:underline"
+              className="text-left font-medium text-[var(--color-brand-700)] hover:underline"
             >
               From: {fromNode.label} ({codeLabel(fromNode.node_type)})
             </button>
@@ -1166,7 +1166,7 @@ function EdgeInspectorContent({
             <button
               type="button"
               onClick={() => onSelectNode(toNode.id)}
-              className="text-left font-medium text-[var(--color-accent)] hover:underline"
+              className="text-left font-medium text-[var(--color-brand-700)] hover:underline"
             >
               To: {toNode.label} ({codeLabel(toNode.node_type)})
             </button>
@@ -1177,19 +1177,19 @@ function EdgeInspectorContent({
       </div>
 
       <div className="space-y-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+        <div className="text-xs font-semibold text-[var(--color-mute)]">
           Source provenance
         </div>
         <div className="font-medium text-[var(--color-ink)]">
           {codeLabel(edge.source_type)}
         </div>
-        <div className="break-all font-mono text-[11px] text-[var(--color-mute)]">
+        <div className="break-all tabular-nums text-xs text-[var(--color-mute)]">
           {edge.source_id}
         </div>
         {href ? (
           <Link
             href={href}
-            className="mt-1 inline-flex items-center gap-1 font-medium text-[var(--color-accent)] hover:underline"
+            className="mt-1 inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)] hover:underline"
             data-testid={`knowledge-graph-inspector-edge-source-link-${edge.id}`}
           >
             <BookOpen className="h-3.5 w-3.5" aria-hidden />
@@ -1200,17 +1200,17 @@ function EdgeInspectorContent({
 
       {edge.source_quote ? (
         <div className="space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+          <div className="text-xs font-semibold text-[var(--color-mute)]">
             Source quote
           </div>
-          <blockquote className="rounded-md border-l-2 border-[var(--color-accent)] bg-white px-3 py-2 italic leading-relaxed text-[var(--color-ink-2)]">
+          <blockquote className="rounded-md border-l border-[var(--color-line)] bg-white px-3 py-2 italic leading-relaxed text-[var(--color-ink-2)]">
             {edge.source_quote}
           </blockquote>
         </div>
       ) : null}
 
       <div className="space-y-1">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+        <div className="text-xs font-semibold text-[var(--color-mute)]">
           Limitation note
         </div>
         <p className="rounded-md bg-[var(--color-bg)] px-3 py-2 leading-relaxed text-[var(--color-mute)]">
