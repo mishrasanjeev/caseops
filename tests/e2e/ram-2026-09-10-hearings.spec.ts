@@ -33,7 +33,8 @@ async function visibleMatter(page: Page, code: string, expectedDate: string | nu
       await cell.scrollIntoViewIfNeeded();
       await expect(cell).toBeVisible();
       if (expectedDate) {
-        const formatted = await page.evaluate(value => new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" }), expectedDate);
+        const [year, month, day] = expectedDate.split("-");
+        const formatted = `${day}-${month}-${year}`;
         await expect(cell.getByText(formatted, { exact: true })).toBeVisible();
       } else {
         await expect(cell.locator("span").first()).toHaveText(String.fromCharCode(8212));

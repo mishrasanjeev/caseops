@@ -785,7 +785,7 @@ export default function MattersPage() {
       chips.push({
         id: "status",
         label: `Status: ${label}`,
-        removeLabel: `Remove status filter ${label}`,
+        removeLabel: `Clear status: ${label}`,
         onRemove: () => setAppliedFilters((prev) => ({ ...prev, status: "all" })),
       });
     }
@@ -795,7 +795,7 @@ export default function MattersPage() {
       chips.push({
         id: "forum",
         label: `Forum: ${label}`,
-        removeLabel: `Remove forum filter ${label}`,
+        removeLabel: `Clear forum: ${label}`,
         onRemove: () =>
           setAppliedFilters((prev) => ({ ...prev, forum_level: "all" })),
       });
@@ -805,7 +805,7 @@ export default function MattersPage() {
       chips.push({
         id: `tag:${tagId}`,
         label: `Tag: ${name}`,
-        removeLabel: `Remove tag filter ${name}`,
+        removeLabel: `Clear tag: ${name}`,
         onRemove: () =>
           setAppliedFilters((prev) => ({
             ...prev,
@@ -817,7 +817,7 @@ export default function MattersPage() {
       chips.push({
         id: "min-claim",
         label: `Min claim: ${appliedFilters.min_claim_amount.trim()}`,
-        removeLabel: "Remove min claim filter",
+        removeLabel: "Clear min claim",
         onRemove: () => updateClaimInputs("", claimInputs.max),
       });
     }
@@ -825,7 +825,7 @@ export default function MattersPage() {
       chips.push({
         id: "max-claim",
         label: `Max claim: ${appliedFilters.max_claim_amount.trim()}`,
-        removeLabel: "Remove max claim filter",
+        removeLabel: "Clear max claim",
         onRemove: () => updateClaimInputs(claimInputs.min, ""),
       });
     }

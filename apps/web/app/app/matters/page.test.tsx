@@ -265,7 +265,7 @@ describe("MattersPage (R6)", () => {
     expect(toggle).toHaveFocus();
 
     // Removing the chip clears the filter immediately.
-    await user.click(screen.getByRole("button", { name: "Remove min claim filter" }));
+    await user.click(screen.getByRole("button", { name: "Clear min claim" }));
     await waitFor(() => expect(toggle).toHaveAccessibleName("Filters"));
     expect(screen.queryByTestId("matter-active-filter-chips")).toBeNull();
   });

@@ -474,14 +474,18 @@ test("[local-only] on a tablet the Matters and Notices filters open from a Filte
   await expect(page.getByTestId("matter-claim-filter-error")).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
-  // A valid range applies immediately, updates the badge + removable chip, and Done closes the panel.
+  // A valid range applies immediately, updates the badge + removable chips, and Done closes the panel.
   const filtered = page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return url.pathname === "/api/matters/" && url.searchParams.get("min_claim_amount_minor") === "50000";
+    return (
+      url.pathname === "/api/matters/" &&
+      url.searchParams.get("min_claim_amount_minor") === "50000" &&
+      url.searchParams.get("max_claim_amount_minor") === "100000"
+    );
   });
-  await page.getByLabel("Max claim").fill("");
+  await page.getByLabel("Max claim").fill("1000");
   expect((await filtered).status()).toBe(200);
-  await expect(toggle).toHaveText("Filters (1)");
+  await expect(toggle).toHaveText("Filters (2)");
   await page.getByTestId("matter-filters-done").click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(grid).toBeHidden();
@@ -598,12 +602,15 @@ test("[local-only] Dispose matter and Reopen matter are in Matter actions on eve
   await expect(menu).toHaveText("Matter actions");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 
-  // By keyboard: open the menu, choose the one item.
+  // By keyboard: open the menu, verify R6 Set status options + Dispose matter.
   await menu.focus();
   await page.keyboard.press("Enter");
   const item = page.getByRole("menuitem", { name: "Dispose matter", exact: true });
   await expect(item).toBeVisible();
-  await expect(page.getByRole("menuitem")).toHaveCount(1);
+  await expect(page.getByRole("menuitem")).toHaveCount(4);
+  for (const statusName of ["Intake", "Active", "On hold"]) {
+    await expect(page.getByRole("menuitem", { name: statusName, exact: true })).toBeVisible();
+  }
   await expectAccessible(page, "A matter with Matter actions open");
   await page.keyboard.press("Escape");
   await expect(item).toBeHidden();

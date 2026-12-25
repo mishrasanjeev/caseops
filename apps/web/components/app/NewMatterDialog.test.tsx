@@ -289,6 +289,23 @@ describe("NewMatterDialog (R6)", () => {
     expect(createButton(dialog)).toBeDisabled();
   });
 
+  it("keeps user-typed court search without snapping back to Delhi High Court and avoids opening an empty client listbox over More details", async () => {
+    const user = userEvent.setup();
+    const { view } = renderDialog();
+    const { dialog } = await openDialog(user, view);
+
+    const courtBox = dialog.getByTestId("new-matter-court-combobox");
+    await waitFor(() => expect(courtBox).toHaveValue("Delhi High Court"));
+    await user.clear(courtBox);
+    await user.type(courtBox, "Bombay HC");
+    expect(courtBox).toHaveValue("Bombay HC");
+
+    const clientBox = dialog.getByTestId("new-matter-client-name");
+    await user.click(clientBox);
+    await user.type(clientBox, "Brand New Petitioner");
+    expect(dialog.queryByTestId("new-matter-client-listbox")).toBeNull();
+  });
+
   it("supports choosing an uncatalogued court when the catalog fails", async () => {
     const user = userEvent.setup();
     fetchForumCatalogMock.mockRejectedValue(new Error("catalog down"));

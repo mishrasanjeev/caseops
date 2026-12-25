@@ -336,6 +336,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     EMPTY_FORUM_SELECTION,
   );
   const [courtQuery, setCourtQuery] = useState("");
+  const [courtDefaultApplied, setCourtDefaultApplied] = useState(false);
   const [courtListOpen, setCourtListOpen] = useState(false);
   const [clientListOpen, setClientListOpen] = useState(false);
   const [linkClientId, setLinkClientId] = useState("");
@@ -487,16 +488,17 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     !forumSelection.forum_consumer_level;
 
   useEffect(() => {
-    if (!open || !shouldApplyDefaultForumSelection) return;
+    if (!open || courtDefaultApplied || !shouldApplyDefaultForumSelection) return;
     const defaultEntry =
       forumCatalogEntries.find((entry) => entry.id === "hc:delhi") ??
       forumCatalogEntries.find((entry) => entry.forum_type === "high_court") ??
       forumCatalogEntries[0];
     if (defaultEntry) {
+      setCourtDefaultApplied(true);
       setForumSelection(forumSelectionFromEntry(defaultEntry));
       setCourtQuery(defaultEntry.name);
     }
-  }, [forumCatalogEntries, open, shouldApplyDefaultForumSelection]);
+  }, [courtDefaultApplied, forumCatalogEntries, open, shouldApplyDefaultForumSelection]);
 
   const activeClients = useMemo(
     () => (clientsQuery.data?.clients ?? []).filter((client) => client.is_active),
@@ -509,6 +511,10 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
       .filter((client) => clientMatchesQuery(client, needle))
       .slice(0, 30);
   }, [activeClients, typedClientName]);
+  const showClientListbox =
+    canLinkClients &&
+    clientListOpen &&
+    (clientsQuery.isPending || clientsQuery.isError || matchingClients.length > 0);
 
   const matchingCourts = useMemo(
     () =>
@@ -552,6 +558,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     setLinkClientKycStatus(null);
     setClientListOpen(false);
     setCourtListOpen(false);
+    setCourtDefaultApplied(false);
     setCourtQuery("");
     setSelectedTagIds([]);
     setOtherTagChecked(false);
@@ -839,7 +846,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                   <Input
                     id={fieldId}
                     role={canLinkClients ? "combobox" : undefined}
-                    aria-expanded={canLinkClients ? clientListOpen : undefined}
+                    aria-expanded={canLinkClients ? showClientListbox : undefined}
                     aria-controls={canLinkClients ? clientListId : undefined}
                     aria-autocomplete={canLinkClients ? "list" : undefined}
                     aria-invalid={invalid || undefined}
@@ -895,7 +902,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                     </Tooltip>
                   ) : null}
                 </div>
-                {canLinkClients && clientListOpen ? (
+                {showClientListbox ? (
                   <div
                     id={clientListId}
                     role="listbox"
