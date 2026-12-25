@@ -2261,6 +2261,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/authorities/crawlers/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List official zero-CAPTCHA Indian judgment & order crawler portals and corpus counts */
+        get: operations["get_judgment_crawler_sources_api_authorities_crawlers_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/authorities/crawlers/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Crawl official zero-CAPTCHA tribunal, regulator, SC, and HC portals into the corpus */
+        post: operations["post_judgment_crawler_sync_api_authorities_crawlers_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/authorities/dockets/lookup": {
         parameters: {
             query?: never;
@@ -21815,12 +21849,38 @@ export interface components {
             /** Scope Summary */
             scope_summary: string;
         };
+        /** AuthoritySearchFacetBucket */
+        AuthoritySearchFacetBucket: {
+            /** Count */
+            count: number;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** AuthoritySearchFacets */
+        AuthoritySearchFacets: {
+            /** By Court */
+            by_court?: components["schemas"]["AuthoritySearchFacetBucket"][];
+            /** By Document Type */
+            by_document_type?: components["schemas"]["AuthoritySearchFacetBucket"][];
+            /** By Forum */
+            by_forum?: components["schemas"]["AuthoritySearchFacetBucket"][];
+            /** By Outcome */
+            by_outcome?: components["schemas"]["AuthoritySearchFacetBucket"][];
+            /** By Year */
+            by_year?: components["schemas"]["AuthoritySearchFacetBucket"][];
+        };
         /** AuthoritySearchRequest */
         AuthoritySearchRequest: {
             /** Act Section */
             act_section?: string | null;
             /** Court Name */
             court_name?: string | null;
+            /** Decision Year From */
+            decision_year_from?: number | null;
+            /** Decision Year To */
+            decision_year_to?: number | null;
             /** Document Type */
             document_type?: ("judgment" | "order" | "practice_direction" | "notice" | "statute" | "regulation" | "other") | null;
             /** Forum Level */
@@ -21852,6 +21912,14 @@ export interface components {
              * @default 0
              */
             offset: number;
+            /** Outcome Label */
+            outcome_label?: string | null;
+            /**
+             * Party Role
+             * @default any
+             * @enum {string}
+             */
+            party_role: "any" | "petitioner" | "respondent";
             /**
              * Query
              * @default
@@ -21868,6 +21936,7 @@ export interface components {
             diagnostics?: {
                 [key: string]: number | boolean;
             };
+            facets?: components["schemas"]["AuthoritySearchFacets"] | null;
             /**
              * Generated At
              * Format: date-time
@@ -21943,6 +22012,8 @@ export interface components {
             matched_terms: string[];
             /** Neutral Citation */
             neutral_citation?: string | null;
+            /** Outcome Label */
+            outcome_label?: string | null;
             /** Present Signal Colors */
             present_signal_colors?: ("red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed")[];
             /** Relevance Reason */
@@ -47020,6 +47091,166 @@ export interface components {
              */
             action: "read" | "dismiss";
         };
+        /** JudgmentCrawlerSourceRecord */
+        JudgmentCrawlerSourceRecord: {
+            /** Court Name */
+            court_name: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Document Type
+             * @enum {string}
+             */
+            document_type: "judgment" | "order" | "practice_direction" | "notice" | "statute" | "regulation" | "other";
+            /**
+             * Forum Level
+             * @enum {string}
+             */
+            forum_level: "lower_court" | "high_court" | "supreme_court" | "tribunal";
+            /**
+             * Ingested Count
+             * @default 0
+             */
+            ingested_count: number;
+            /** Issuing Body */
+            issuing_body: string;
+            /** Last Ingested At */
+            last_ingested_at?: string | null;
+            /** Latest Decision Date */
+            latest_decision_date?: string | null;
+            /**
+             * Robots Compliant
+             * @default true
+             */
+            robots_compliant: boolean;
+            /** Source Domain */
+            source_domain: string;
+            /** Source Key */
+            source_key: string;
+            /**
+             * Zero Captcha
+             * @default true
+             */
+            zero_captcha: boolean;
+        };
+        /** JudgmentCrawlerSourcesResponse */
+        JudgmentCrawlerSourcesResponse: {
+            /** Policy Note */
+            policy_note: string;
+            /** Sources */
+            sources?: components["schemas"]["JudgmentCrawlerSourceRecord"][];
+            /**
+             * Total Crawler Documents
+             * @default 0
+             */
+            total_crawler_documents: number;
+        };
+        /** JudgmentCrawlerSyncRequest */
+        JudgmentCrawlerSyncRequest: {
+            /**
+             * Embed Documents
+             * @default true
+             */
+            embed_documents: boolean;
+            /**
+             * Force Refresh
+             * @default false
+             */
+            force_refresh: boolean;
+            /**
+             * Max Per Source
+             * @default 3
+             */
+            max_per_source: number;
+            /** Sources */
+            sources?: string[] | null;
+        };
+        /** JudgmentCrawlerSyncResponse */
+        JudgmentCrawlerSyncResponse: {
+            /**
+             * Completed At
+             * Format: date-time
+             */
+            completed_at: string;
+            /** Results */
+            results?: components["schemas"]["JudgmentCrawlerSyncSourceResult"][];
+            /** Sources Requested */
+            sources_requested?: string[];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Total Chunks Created
+             * @default 0
+             */
+            total_chunks_created: number;
+            /**
+             * Total Discovered
+             * @default 0
+             */
+            total_discovered: number;
+            /**
+             * Total Failed
+             * @default 0
+             */
+            total_failed: number;
+            /**
+             * Total Ingested
+             * @default 0
+             */
+            total_ingested: number;
+            /**
+             * Total Skipped Existing
+             * @default 0
+             */
+            total_skipped_existing: number;
+        };
+        /** JudgmentCrawlerSyncSourceResult */
+        JudgmentCrawlerSyncSourceResult: {
+            /**
+             * Chunks Created
+             * @default 0
+             */
+            chunks_created: number;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Discovered Count
+             * @default 0
+             */
+            discovered_count: number;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Failed Count
+             * @default 0
+             */
+            failed_count: number;
+            /**
+             * Ingested Count
+             * @default 0
+             */
+            ingested_count: number;
+            /**
+             * Served Listing From Cache
+             * @default false
+             */
+            served_listing_from_cache: boolean;
+            /**
+             * Skipped Existing Count
+             * @default 0
+             */
+            skipped_existing_count: number;
+            /** Source Key */
+            source_key: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "synced" | "no_new_documents" | "refused_captcha_or_robots" | "budget_capped" | "error";
+        };
         /**
          * KycDocumentRecord
          * @description One tracked verification document.
@@ -71684,6 +71915,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorityCorpusCoverageResponse"];
+                };
+            };
+        };
+    };
+    get_judgment_crawler_sources_api_authorities_crawlers_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgmentCrawlerSourcesResponse"];
+                };
+            };
+        };
+    };
+    post_judgment_crawler_sync_api_authorities_crawlers_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JudgmentCrawlerSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgmentCrawlerSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

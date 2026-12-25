@@ -40,6 +40,9 @@ from caseops_api.schemas.authorities import (
     JudgmentAlertRunRequest,
     JudgmentAlertRunResponse,
     JudgmentAlertUpdateRequest,
+    JudgmentCrawlerSourcesResponse,
+    JudgmentCrawlerSyncRequest,
+    JudgmentCrawlerSyncResponse,
     PublicCaseDocketLookupResponse,
     SavedAnnotationListResponse,
     SavedAuthorityAnnotationRecord,
@@ -785,4 +788,61 @@ def lookup_public_case_docket(
             detail="Public case docket not found.",
         )
     return PublicCaseDocketLookupResponse(**result)
+
+
+@router.get(
+    "/crawlers/sources",
+    response_model=JudgmentCrawlerSourcesResponse,
+    summary="List official zero-CAPTCHA Indian judgment & order crawler portals and corpus counts",
+)
+def get_judgment_crawler_sources(
+    context: AuthoritySearcher,
+    session: DbSession,
+) -> JudgmentCrawlerSourcesResponse:
+    del context
+    from caseops_api.services.judgment_website_crawlers import list_judgment_crawler_sources
+
+    return list_judgment_crawler_sources(session)
+
+
+@router.post(
+    "/crawlers/sync",
+    response_model=JudgmentCrawlerSyncResponse,
+    summary="Crawl official zero-CAPTCHA tribunal, regulator, SC, and HC portals into the corpus",
+)
+def post_judgment_crawler_sync(
+    payload: JudgmentCrawlerSyncRequest,
+    context: AuthorityIngester,
+    session: DbSession,
+) -> JudgmentCrawlerSyncResponse:
+    from caseops_api.services.audit import record_audit
+    from caseops_api.services.judgment_website_crawlers import sync_official_judgment_portals
+
+    try:
+        response = sync_official_judgment_portals(session, payload=payload)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    record_audit(
+        session,
+        company_id=context.company.id,
+        action="authorities.crawler_synced",
+        target_type="authority_crawler",
+        actor_membership_id=context.membership.id,
+        actor_label=context.user.email,
+        metadata={
+            "sources_requested": response.sources_requested,
+            "total_discovered": response.total_discovered,
+            "total_ingested": response.total_ingested,
+            "total_skipped_existing": response.total_skipped_existing,
+            "total_failed": response.total_failed,
+            "total_chunks_created": response.total_chunks_created,
+        },
+        commit=True,
+    )
+    return response
+
 

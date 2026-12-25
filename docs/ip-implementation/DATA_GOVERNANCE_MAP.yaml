@@ -597,16 +597,16 @@
     {
       "id": "legal-corpus-archive-objects",
       "kind": "object_prefix_version",
-      "purpose": "Content-addressed (SHA-256) archival storage of public court-published judgment PDFs (raw-pdf/<court>/<year>/<sha256>.pdf) and extracted canonical UTF-8 full text (full-text/<court>/<year>/<sha256>.txt) under the configured legal-corpus prefix in GCS or local dev storage. Stores public court documents only (never tenant uploads or private matter attachments); platform-admin RTBF takedown (execute_rtbf_takedown) purges archived PDF/text objects alongside pgvector chunks and SQL tombstones.",
-      "legal_policy_basis": "Owner Option 1 approval (2026-12-23) for lawful public judicial-corpus archival from CAPTCHA-free AWS Open Data S3 and official court feeds, paired with DPDP Act 2023 RTBF purge support.",
+      "purpose": "Content-addressed (SHA-256) archival storage and multi-portal ingestion of public court- and tribunal-published judgment/order PDFs (raw-pdf/<court>/<year>/<sha256>.pdf, extracted canonical UTF-8 full text, and zero-CAPTCHA robots.txt-compliant official portal feeds from IBBI, NCLAT, CCI, and SEBI) under the configured legal-corpus prefix in GCS or local dev storage. Stores public judicial/regulatory documents only (never tenant uploads or private matter attachments); platform-admin RTBF takedown (execute_rtbf_takedown) purges archived PDF/text objects alongside pgvector chunks and SQL tombstones. Admin crawler sync emits an audited authorities.crawler_synced event.",
+      "legal_policy_basis": "Owner Option 1 approval (2026-12-23) and Phase 2 approval (2026-12-25) for lawful public judicial-corpus archival from CAPTCHA-free AWS Open Data S3 and official court/tribunal/regulator feeds, paired with DPDP Act 2023 RTBF purge support.",
       "sensitivity": "public_judicial_record_with_rtbf_purge",
       "default_retention": "Retained as public legal reference until superseded or permanently purged via audited platform-admin RTBF/court-suppression takedown.",
       "tenant_configurable": false,
       "tenant_retention_bounds": "Tenant-independent global public corpus; no tenant retention override or tenant-private data is stored.",
       "disposition": "Audited platform-admin RTBF takedown deletes referenced archive objects; registry_fail_closed prevents unapproved bulk deletion.",
       "hold_behavior": "Public court records are unaffected by tenant legal holds; court suppression/RTBF orders supersede display and purge archived copies.",
-      "source_licence_limits": "Restricted to public court-published judgments from CAPTCHA-free official archives (AWS Open Data S3 SC/HC buckets and official non-CAPTCHA feeds). Licensed third-party texts are excluded unless expressly permitted.",
-      "region_subprocessor": "Google Cloud Storage in the existing project (asia-south1) or local development filesystem; AWS Open Data S3 unsigned public read only.",
+      "source_licence_limits": "Restricted to public court-, tribunal-, and regulator-published judgments/orders from CAPTCHA-free official archives (AWS Open Data S3 SC/HC buckets and 11 robots.txt-compliant official portals: IBBI NCLAT/NCLT/SC/HC/IBBI/DRAT, NCLAT direct, CCI antitrust, and SEBI adjudication/WTM/settlement). Licensed third-party texts are excluded unless expressly permitted.",
+      "region_subprocessor": "Google Cloud Storage in the existing project (asia-south1) or local development filesystem; AWS Open Data S3 unsigned public read and allowlisted Indian government HTTPS portals only.",
       "owner": "CaseOps Engineering",
       "disposition_handler_id": "registry_fail_closed",
       "status": "inventory_registered_runtime_policy_unapproved",
@@ -615,7 +615,9 @@
         "apps/api/src/caseops_api/services/corpus_ingest.py",
         "apps/api/src/caseops_api/services/judicial_case_graph.py",
         "apps/api/src/caseops_api/services/s3_metadata_ingest.py",
-        "apps/api/src/caseops_api/services/corpus_pipeline_budget.py"
+        "apps/api/src/caseops_api/services/corpus_pipeline_budget.py",
+        "apps/api/src/caseops_api/services/judgment_website_crawlers.py",
+        "apps/api/src/caseops_api/scripts/run_judgment_crawler_sync.py"
       ]
     },
     {
