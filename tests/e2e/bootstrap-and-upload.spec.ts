@@ -73,7 +73,10 @@ test.describe("New cockpit — bootstrap + document upload", () => {
     // Open the new matter, navigate to documents.
     await page.getByText(matterTitle).first().click();
     await page.waitForURL(/\/app\/matters\/[^/]+/);
-    await page.getByRole("link", { name: /Documents/ }).first().click();
+    await page
+      .getByRole("navigation", { name: "Matter cockpit tabs" })
+      .getByRole("link", { name: "Documents", exact: true })
+      .click();
     await expect(page.getByText(/No documents attached yet/i)).toBeVisible();
 
     // Upload a small PDF-ish fixture. The worker runs as a BackgroundTask

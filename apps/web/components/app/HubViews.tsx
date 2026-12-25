@@ -68,7 +68,7 @@ export function HubViews<K extends string>({
     <nav
       aria-label={ariaLabel}
       data-testid={testId}
-      className="flex max-w-full items-end gap-5 overflow-x-auto border-b border-[var(--color-line)]"
+      className="flex max-w-full flex-wrap items-end gap-x-5 gap-y-1 border-b border-[var(--color-line)]"
     >
       {items.map((view) =>
         view.requiredCapability ? (
