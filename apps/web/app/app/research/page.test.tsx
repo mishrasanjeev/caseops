@@ -10,6 +10,8 @@ const {
   createReportMock,
   indianKanoonReadinessMock,
   indianKanoonSearchMock,
+  crawlerSourcesMock,
+  crawlerSyncMock,
   useCapabilityMock,
 } = vi.hoisted(() => ({
   statsMock: vi.fn(),
@@ -17,6 +19,8 @@ const {
   createReportMock: vi.fn(),
   indianKanoonReadinessMock: vi.fn(),
   indianKanoonSearchMock: vi.fn(),
+  crawlerSourcesMock: vi.fn(),
+  crawlerSyncMock: vi.fn(),
   useCapabilityMock: vi.fn(),
 }));
 
@@ -27,6 +31,11 @@ vi.mock("@/lib/api/endpoints", () => ({
   createAuthorityAnnotation: vi.fn(),
   fetchIndianKanoonReadiness: indianKanoonReadinessMock,
   searchIndianKanoon: indianKanoonSearchMock,
+}));
+
+vi.mock("@/lib/api/judgment-crawlers", () => ({
+  fetchJudgmentCrawlerSources: crawlerSourcesMock,
+  syncJudgmentCrawlers: crawlerSyncMock,
 }));
 
 vi.mock("@/lib/api/research-answers", async (load) => ({
@@ -60,6 +69,8 @@ describe("ResearchPage", () => {
     createReportMock.mockReset();
     indianKanoonReadinessMock.mockReset();
     indianKanoonSearchMock.mockReset();
+    crawlerSourcesMock.mockReset();
+    crawlerSyncMock.mockReset();
     createReportMock.mockResolvedValue({ id: "report-1" });
     useCapabilityMock.mockReset();
     useCapabilityMock.mockImplementation(() => true);
@@ -1274,5 +1285,157 @@ describe("ResearchPage", () => {
       searchParams.mockRestore();
       fetchAnswerMock.mockReset();
     }
+  });
+
+  it("renders live left-rail facets, refines search on facet click, and validates inverted years", async () => {
+    searchMock.mockResolvedValue({
+      query: "insolvency moratorium",
+      mode: "keyword",
+      provider: "caseops-authority-search-v2",
+      generated_at: "2026-12-25T00:00:00Z",
+      results: [
+        {
+          authority_document_id: "doc-nclat-1",
+          title: "State Bank of India v. Orion Steel Ltd",
+          court_name: "National Company Law Appellate Tribunal (NCLAT)",
+          forum_level: "tribunal",
+          document_type: "order",
+          decision_date: "2026-06-15",
+          case_reference: "CA (AT) 101/2026",
+          neutral_citation: null,
+          bench_name: "Court - 3",
+          outcome_label: "Allowed",
+          summary: "Section 7 IBC insolvency order.",
+          source: "crawler-ibbi_nclat",
+          source_reference: "https://ibbi.gov.in/uploads/order/nclat.pdf",
+          source_action: null,
+          snippet: "The appeal is allowed and the impugned order is set aside.",
+          score: 95,
+          matched_terms: ["insolvency"],
+          relevance_reason: null,
+          worst_treatment: null,
+          adverse_count: 0,
+        },
+      ],
+      contextual_plan: null,
+      coverage_notice: null,
+      total_after_filter: 1,
+      offset: 0,
+      outcome: "results_found",
+      diagnostics: {},
+      corpus_coverage: {
+        document_count: 1,
+        chunk_count: 1,
+        embedded_chunk_count: 1,
+        forum_counts: { tribunal: 1 },
+        last_ingested_at: "2026-12-25T00:00:00Z",
+        last_indexed_at: "2026-12-25T00:00:00Z",
+        index_state: "current",
+        scope_summary: "indexed authority corpus; en language scope",
+      },
+      facets: {
+        by_forum: [{ value: "tribunal", label: "Tribunal & Regulator", count: 1 }],
+        by_court: [
+          {
+            value: "National Company Law Appellate Tribunal (NCLAT)",
+            label: "National Company Law Appellate Tribunal (NCLAT)",
+            count: 1,
+          },
+        ],
+        by_year: [{ value: "2026", label: "2026", count: 1 }],
+        by_document_type: [{ value: "order", label: "Order", count: 1 }],
+        by_outcome: [{ value: "Allowed", label: "Allowed", count: 1 }],
+      },
+    });
+
+    render(withClient(<ResearchPage />));
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "insolvency moratorium" },
+    });
+    // Inverted year range shows validation error without calling API
+    fireEvent.change(screen.getByTestId("research-filter-year-from"), {
+      target: { value: "2026" },
+    });
+    fireEvent.change(screen.getByTestId("research-filter-year-to"), {
+      target: { value: "2020" },
+    });
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    expect(screen.getByTestId("research-query-error")).toHaveTextContent(
+      /Start year cannot be greater than end year/i,
+    );
+    expect(searchMock).not.toHaveBeenCalled();
+
+    // Clear invalid years and run search
+    fireEvent.change(screen.getByTestId("research-filter-year-from"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByTestId("research-filter-year-to"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+
+    expect(await screen.findByTestId("research-facets-rail")).toBeInTheDocument();
+    expect(screen.getByTestId("research-result-outcome")).toHaveTextContent("Allowed");
+
+    // Clicking a live year facet refines search immediately
+    fireEvent.click(screen.getByTestId("research-facet-year-2026"));
+    await waitFor(() =>
+      expect(searchMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          query: "insolvency moratorium",
+          decisionYearFrom: 2026,
+          decisionYearTo: 2026,
+        }),
+      ),
+    );
+  });
+
+  it("lazily loads official judgment portal crawlers on expand and allows authorized sync", async () => {
+    crawlerSourcesMock.mockResolvedValue({
+      sources: [
+        {
+          source_key: "ibbi_nclat",
+          display_name: "IBBI — NCLAT Insolvency Orders",
+          court_name: "National Company Law Appellate Tribunal (NCLAT)",
+          forum_level: "tribunal",
+          document_type: "order",
+          issuing_body: "NCLAT",
+          source_domain: "ibbi.gov.in",
+          zero_captcha: true,
+          robots_compliant: true,
+          ingested_count: 14,
+          latest_decision_date: "2026-12-09",
+          last_ingested_at: "2026-12-25T00:00:00Z",
+        },
+      ],
+      total_crawler_documents: 14,
+      policy_note: "All 11 official portals are zero-CAPTCHA and robots.txt compliant.",
+    });
+    crawlerSyncMock.mockResolvedValue({
+      started_at: "2026-12-25T00:00:00Z",
+      completed_at: "2026-12-25T00:00:05Z",
+      sources_requested: ["ibbi_nclat"],
+      total_discovered: 20,
+      total_ingested: 3,
+      total_skipped_existing: 17,
+      total_failed: 0,
+      total_chunks_created: 12,
+      results: [],
+    });
+
+    render(withClient(<ResearchPage />));
+    expect(crawlerSourcesMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("research-official-crawlers-toggle"));
+    expect(await screen.findByText(/IBBI — NCLAT Insolvency Orders/i)).toBeInTheDocument();
+    expect(crawlerSourcesMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("research-crawler-sync-button"));
+    expect(await screen.findByTestId("research-crawler-sync-summary")).toHaveTextContent(
+      /3 newly indexed/i,
+    );
+    expect(crawlerSyncMock).toHaveBeenCalledWith(
+      expect.objectContaining({ maxPerSource: 3, embedDocuments: true }),
+    );
   });
 });

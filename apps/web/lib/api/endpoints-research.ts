@@ -1317,6 +1317,22 @@ export type SourceActionContract = {
   opens_new_tab: boolean;
 };
 
+export type AuthoritySearchPartyRole = "any" | "petitioner" | "respondent";
+
+export type AuthoritySearchFacetBucket = {
+  value: string;
+  label: string;
+  count: number;
+};
+
+export type AuthoritySearchFacets = {
+  by_forum: AuthoritySearchFacetBucket[];
+  by_court: AuthoritySearchFacetBucket[];
+  by_year: AuthoritySearchFacetBucket[];
+  by_document_type: AuthoritySearchFacetBucket[];
+  by_outcome: AuthoritySearchFacetBucket[];
+};
+
 export type AuthoritySearchResult = {
   authority_document_id: string;
   title: string;
@@ -1327,6 +1343,7 @@ export type AuthoritySearchResult = {
   case_reference: string | null;
   neutral_citation: string | null;
   bench_name: string | null;
+  outcome_label?: string | null;
   summary: string;
   source: string;
   source_reference: string | null;
@@ -1366,6 +1383,10 @@ export async function searchAuthorities(
     courtName?: string | null;
     documentType?: AuthorityDocumentType | null;
     actSection?: string | null;
+    decisionYearFrom?: number | null;
+    decisionYearTo?: number | null;
+    partyRole?: AuthoritySearchPartyRole | null;
+    outcomeLabel?: string | null;
   },
   options?: EndpointRequestOptions,
 ): Promise<{
@@ -1378,55 +1399,67 @@ export async function searchAuthorities(
   coverage_notice: string | null;
   total_after_filter: number;
   offset: number;
-    outcome: AuthoritySearchOutcome;
-    diagnostics: Record<string, number | boolean>;
-    corpus_coverage: {
-      document_count: number;
-      chunk_count: number;
-      embedded_chunk_count: number;
-      forum_counts: Record<string, number>;
-      last_ingested_at: string | null;
-      last_indexed_at: string | null;
-      index_state: "current" | "stale" | "unavailable";
-      scope_summary: string;
-    };
-  }> {
-    const controller = new AbortController();
-    const externalSignal = options?.signal;
-    const onExternalAbort = () => controller.abort(externalSignal?.reason);
-    if (externalSignal) {
-      if (externalSignal.aborted) {
-        controller.abort(externalSignal.reason);
-      } else {
-        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-      }
-    }
-    const timeout = window.setTimeout(() => controller.abort(), 35_000);
-    const trimmedActSection = input.actSection?.trim();
-    try {
-      return await apiRequest("/api/authorities/search", {
-        method: "POST",
-        signal: controller.signal,
-        body: {
-          query: input.query,
-          mode: input.mode ?? "keyword",
-          limit: input.limit ?? 10,
-          offset: input.offset ?? 0,
-          language: input.language ?? "en",
-          forum_level: input.forumLevel ?? null,
-          court_name: input.courtName ?? null,
-          document_type: input.documentType ?? null,
-          ...(trimmedActSection ? { act_section: trimmedActSection } : {}),
-          // Sent only when asked for: an ordinary search carries the same
-          // body it always has, and the server leaves short ones out.
-          ...(input.includeShort ? { include_short: true } : {}),
-        },
-      });
-    } finally {
-      window.clearTimeout(timeout);
-      externalSignal?.removeEventListener("abort", onExternalAbort);
+  outcome: AuthoritySearchOutcome;
+  diagnostics: Record<string, number | boolean>;
+  corpus_coverage: {
+    document_count: number;
+    chunk_count: number;
+    embedded_chunk_count: number;
+    forum_counts: Record<string, number>;
+    last_ingested_at: string | null;
+    last_indexed_at: string | null;
+    index_state: "current" | "stale" | "unavailable";
+    scope_summary: string;
+  };
+  facets?: AuthoritySearchFacets | null;
+}> {
+  const controller = new AbortController();
+  const externalSignal = options?.signal;
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
     }
   }
+  const timeout = window.setTimeout(() => controller.abort(), 35_000);
+  const trimmedActSection = input.actSection?.trim();
+  const trimmedOutcome = input.outcomeLabel?.trim();
+  try {
+    return await apiRequest("/api/authorities/search", {
+      method: "POST",
+      signal: controller.signal,
+      body: {
+        query: input.query,
+        mode: input.mode ?? "keyword",
+        limit: input.limit ?? 10,
+        offset: input.offset ?? 0,
+        language: input.language ?? "en",
+        forum_level: input.forumLevel ?? null,
+        court_name: input.courtName ?? null,
+        document_type: input.documentType ?? null,
+        ...(trimmedActSection ? { act_section: trimmedActSection } : {}),
+        ...(input.decisionYearFrom != null
+          ? { decision_year_from: input.decisionYearFrom }
+          : {}),
+        ...(input.decisionYearTo != null
+          ? { decision_year_to: input.decisionYearTo }
+          : {}),
+        ...(input.partyRole && input.partyRole !== "any"
+          ? { party_role: input.partyRole }
+          : {}),
+        ...(trimmedOutcome ? { outcome_label: trimmedOutcome } : {}),
+        // Sent only when asked for: an ordinary search carries the same
+        // body it always has, and the server leaves short ones out.
+        ...(input.includeShort ? { include_short: true } : {}),
+      },
+    });
+  } finally {
+    window.clearTimeout(timeout);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+  }
+}
 
 export type IndianKanoonReadiness = {
   provider: "indian-kanoon";

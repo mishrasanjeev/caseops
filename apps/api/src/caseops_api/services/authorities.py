@@ -66,6 +66,8 @@ from caseops_api.schemas.authorities import (
     AuthorityIngestionRequest,
     AuthorityIngestionRunRecord,
     AuthoritySearchCoverage,
+    AuthoritySearchFacetBucket,
+    AuthoritySearchFacets,
     AuthoritySearchModeLiteral,
     AuthoritySearchRequest,
     AuthoritySearchResponse,
@@ -199,6 +201,8 @@ class _AuthorityDocumentSnapshot:
     has_ocr_artifacts: bool
     grounding_chunks: tuple[tuple[str, int, str], ...]
     citation_match_kind: str | None = None
+    outcome_label: str | None = None
+    parties_json: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -4685,6 +4689,8 @@ def search_authority_catalog(
                 for chunk in document_chunks
             ),
             citation_match_kind=citation_match_kind_by_doc.get(document.id),
+            outcome_label=document.outcome_label,
+            parties_json=document.parties_json,
         )
         verified_act_hint = ""
         if (
@@ -4920,6 +4926,7 @@ def search_authority_catalog(
             case_reference=document.case_reference,
             neutral_citation=document.neutral_citation,
             bench_name=document.bench_name,
+            outcome_label=document.outcome_label,
             summary=document.summary,
             source=document.source,
             source_reference=document.source_reference,
@@ -4952,6 +4959,7 @@ def search_authority_catalog(
         frozen._dedup_is_short = document.is_short
         frozen._has_raw_broken_title = document.raw_title_broken
         frozen._citation_match_kind = document.citation_match_kind
+        frozen._parties_json = document.parties_json
 
     results = sorted(
         best_by_document.values(),
@@ -5070,6 +5078,130 @@ def _session_bind_cache_key(session: Session) -> str | None:
         return None
 
 
+_FACET_FORUM_LABELS: dict[str, str] = {
+    "supreme_court": "Supreme Court",
+    "high_court": "High Court",
+    "tribunal": "Tribunal & Regulator",
+    "lower_court": "Lower Court",
+}
+
+_FACET_DOC_TYPE_LABELS: dict[str, str] = {
+    "judgment": "Judgment",
+    "order": "Order",
+    "practice_direction": "Practice direction",
+    "notice": "Notice",
+    "statute": "Statute",
+    "regulation": "Regulation",
+    "other": "Other",
+}
+
+
+def _build_authority_search_facets(
+    results: list[AuthoritySearchResult],
+) -> AuthoritySearchFacets:
+    forum_counts: dict[str, int] = {}
+    court_counts: dict[str, int] = {}
+    year_counts: dict[int, int] = {}
+    doc_type_counts: dict[str, int] = {}
+    outcome_counts: dict[str, int] = {}
+
+    for item in results:
+        forum_counts[item.forum_level] = forum_counts.get(item.forum_level, 0) + 1
+        court_label = (item.court_name or "").strip()
+        if court_label:
+            court_counts[court_label] = court_counts.get(court_label, 0) + 1
+        if item.decision_date is not None:
+            yr = item.decision_date.year
+            year_counts[yr] = year_counts.get(yr, 0) + 1
+        doc_type_counts[item.document_type] = doc_type_counts.get(item.document_type, 0) + 1
+        outcome = (item.outcome_label or "").strip()
+        if outcome:
+            outcome_counts[outcome] = outcome_counts.get(outcome, 0) + 1
+
+    return AuthoritySearchFacets(
+        by_forum=[
+            AuthoritySearchFacetBucket(
+                value=key,
+                label=_FACET_FORUM_LABELS.get(key, key.replace("_", " ").title()),
+                count=count,
+            )
+            for key, count in sorted(forum_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ],
+        by_court=[
+            AuthoritySearchFacetBucket(value=court, label=court, count=count)
+            for court, count in sorted(court_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+        ],
+        by_year=[
+            AuthoritySearchFacetBucket(value=str(yr), label=str(yr), count=count)
+            for yr, count in sorted(year_counts.items(), key=lambda kv: -kv[0])[:12]
+        ],
+        by_document_type=[
+            AuthoritySearchFacetBucket(
+                value=key,
+                label=_FACET_DOC_TYPE_LABELS.get(key, key.replace("_", " ").title()),
+                count=count,
+            )
+            for key, count in sorted(doc_type_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ],
+        by_outcome=[
+            AuthoritySearchFacetBucket(value=label, label=label, count=count)
+            for label, count in sorted(outcome_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+        ],
+    )
+
+
+def _apply_authority_facet_filters(
+    results: list[AuthoritySearchResult],
+    *,
+    payload: AuthoritySearchRequest,
+    effective_query: str,
+) -> list[AuthoritySearchResult]:
+    has_year = payload.decision_year_from is not None or payload.decision_year_to is not None
+    has_role = payload.party_role != "any" and bool(effective_query)
+    has_outcome = bool(payload.outcome_label)
+    if not (has_year or has_role or has_outcome):
+        return results
+
+    variants: list[str] = []
+    if has_role:
+        from caseops_api.services.company_litigation_search import (
+            classify_party_role,
+            normalize_entity_variants,
+        )
+
+        variants = normalize_entity_variants(effective_query)
+
+    normalized_outcome = (payload.outcome_label or "").strip().lower()
+    kept: list[AuthoritySearchResult] = []
+    for item in results:
+        if has_year:
+            if item.decision_date is None:
+                continue
+            yr = item.decision_date.year
+            if payload.decision_year_from is not None and yr < payload.decision_year_from:
+                continue
+            if payload.decision_year_to is not None and yr > payload.decision_year_to:
+                continue
+        if has_outcome:
+            if (item.outcome_label or "").strip().lower() != normalized_outcome:
+                continue
+        if has_role and variants:
+            parsed_parties = _clean_party_names(item._parties_json)
+            role, _, _, _ = classify_party_role(
+                variants=variants,
+                petitioners=[],
+                respondents=[],
+                case_title=item.title,
+                party_names=parsed_parties,
+            )
+            if payload.party_role == "petitioner" and role not in {"filed_by", "both"}:
+                continue
+            if payload.party_role == "respondent" and role not in {"filed_against", "both"}:
+                continue
+        kept.append(item)
+    return kept
+
+
 def search_authorities(
     session: Session,
     *,
@@ -5088,7 +5220,13 @@ def search_authorities(
 
     # Validate query sufficiency / format before running retrieval (BUG-05, BUG-06).
     invalid_query_notice: str | None = None
-    if payload.mode == "contextual":
+    if (
+        payload.decision_year_from is not None
+        and payload.decision_year_to is not None
+        and payload.decision_year_from > payload.decision_year_to
+    ):
+        invalid_query_notice = "Decision year 'From' cannot be greater than 'To'."
+    elif payload.mode == "contextual":
         invalid_query_notice = _validate_context_query(
             payload.query,
             payload.act_section,
@@ -5121,6 +5259,11 @@ def search_authorities(
                     "has_forum_filter": bool(payload.forum_level),
                     "has_document_type_filter": bool(payload.document_type),
                     "has_act_section_filter": bool(payload.act_section),
+                    "has_year_filter": bool(
+                        payload.decision_year_from or payload.decision_year_to
+                    ),
+                    "party_role": payload.party_role,
+                    "has_outcome_filter": bool(payload.outcome_label),
                     "language": payload.language,
                     "include_short": payload.include_short,
                     "coverage_ms": coverage_ms,
@@ -5154,6 +5297,7 @@ def search_authorities(
                 "total_latency_ms": total_latency_ms,
             },
             corpus_coverage=coverage,
+            facets=AuthoritySearchFacets(),
         )
 
     # PG-110 (2026-05-01): over-fetch from the catalog to give language
@@ -5171,8 +5315,14 @@ def search_authorities(
     search_query = (
         contextual_plan.planned_query if contextual_plan is not None else effective_query
     )
+    has_post_facet_filter = bool(
+        payload.decision_year_from is not None
+        or payload.decision_year_to is not None
+        or payload.party_role != "any"
+        or payload.outcome_label
+    )
     overfetch = min(
-        max((payload.offset + payload.limit) * 5, 50),
+        max((payload.offset + payload.limit) * (8 if has_post_facet_filter else 5), 50),
         _AUTHORITY_MAX_DOCUMENT_CANDIDATES,
     )
     provider_unavailable = False
@@ -5255,6 +5405,12 @@ def search_authorities(
                 _SEARCH_RESULTS_CACHE.move_to_end(search_cache_key)
                 while len(_SEARCH_RESULTS_CACHE) > _SEARCH_RESULTS_CACHE_MAX_ENTRIES:
                     _SEARCH_RESULTS_CACHE.popitem(last=False)
+    facets = _build_authority_search_facets(filtered)
+    filtered = _apply_authority_facet_filters(
+        filtered,
+        payload=payload,
+        effective_query=effective_query,
+    )
     total = len(filtered)
     page = filtered[payload.offset : payload.offset + payload.limit]
 
@@ -5350,6 +5506,11 @@ def search_authorities(
                 "has_forum_filter": bool(payload.forum_level),
                 "has_document_type_filter": bool(payload.document_type),
                 "has_act_section_filter": bool(payload.act_section),
+                "has_year_filter": bool(
+                    payload.decision_year_from or payload.decision_year_to
+                ),
+                "party_role": payload.party_role,
+                "has_outcome_filter": bool(payload.outcome_label),
                 "language": payload.language,
                 "include_short": payload.include_short,
                 "coverage_ms": coverage_ms,
@@ -5422,6 +5583,7 @@ def search_authorities(
             "total_latency_ms": max(0, round((perf_counter() - started_at) * 1000)),
         },
         corpus_coverage=coverage,
+        facets=facets,
     )
 
 

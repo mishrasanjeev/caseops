@@ -1,13 +1,17 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Bookmark,
+  ChevronDown,
+  ChevronRight,
   FileCheck2,
   FileText,
+  Globe,
   LibraryBig,
   Loader2,
+  RefreshCw,
   Scale,
   Search,
   SlidersHorizontal,
@@ -48,8 +52,10 @@ import {
 import {
   type AuthorityDocumentType,
   type AuthorityForumLevel,
+  type AuthoritySearchFacets,
   type AuthoritySearchMode,
   type AuthoritySearchOutcome,
+  type AuthoritySearchPartyRole,
   type AuthoritySearchResult,
   type IndianKanoonSearchResult,
   type IndianKanoonReadiness,
@@ -59,6 +65,11 @@ import {
   searchAuthorities,
   searchIndianKanoon,
 } from "@/lib/api/endpoints";
+import {
+  fetchJudgmentCrawlerSources,
+  syncJudgmentCrawlers,
+  type JudgmentCrawlerSyncResponse,
+} from "@/lib/api/judgment-crawlers";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
@@ -73,14 +84,30 @@ type SearchCriteria = {
   courtName: string;
   documentType: DocTypeFilter;
   actSection: string;
+  decisionYearFrom: string;
+  decisionYearTo: string;
+  partyRole: AuthoritySearchPartyRole;
+  outcomeLabel: string;
   language: string;
   includeShort: boolean;
   searchMode: AuthoritySearchMode;
 };
 
+const OUTCOME_FILTER_OPTIONS = [
+  "Allowed",
+  "Dismissed",
+  "Partly Allowed",
+  "Disposed",
+  "Penalty Imposed",
+  "Settled",
+  "Remanded",
+] as const;
+
 export default function ResearchPage() {
+  const queryClient = useQueryClient();
   const canSearch = useCapability("authorities:search");
   const canAnnotate = useCapability("authorities:annotate");
+  const canIngest = useCapability("authorities:ingest");
   const searchParams = useSearchParams();
   const initialUrl = parseResearchUrlState(searchParams);
   const initialQuery = initialUrl.query;
@@ -117,6 +144,19 @@ export default function ResearchPage() {
     initialUrl.documentType,
   );
   const [actSection, setActSection] = useState(initialUrl.actSection);
+  const [decisionYearFrom, setDecisionYearFrom] = useState(
+    initialUrl.decisionYearFrom,
+  );
+  const [decisionYearTo, setDecisionYearTo] = useState(
+    initialUrl.decisionYearTo,
+  );
+  const [partyRole, setPartyRole] = useState<AuthoritySearchPartyRole>(
+    initialUrl.partyRole,
+  );
+  const [outcomeLabel, setOutcomeLabel] = useState(initialUrl.outcomeLabel);
+  const [crawlersOpen, setCrawlersOpen] = useState(false);
+  const [lastCrawlerSync, setLastCrawlerSync] =
+    useState<JudgmentCrawlerSyncResponse | null>(null);
   const [searchMode, setSearchMode] =
     useState<AuthoritySearchMode>(initialUrl.mode);
   const [researchSource, setResearchSource] =
@@ -210,6 +250,10 @@ export default function ResearchPage() {
     setCourtName(nextUrl.courtName);
     setDocumentType(nextUrl.documentType);
     setActSection(nextUrl.actSection);
+    setDecisionYearFrom(nextUrl.decisionYearFrom);
+    setDecisionYearTo(nextUrl.decisionYearTo);
+    setPartyRole(nextUrl.partyRole);
+    setOutcomeLabel(nextUrl.outcomeLabel);
     setLanguage(nextUrl.language);
     setIncludeShort(nextUrl.includeShort);
     setPage(nextUrl.page);
@@ -236,6 +280,9 @@ export default function ResearchPage() {
         );
       }
       const trimmedActSection = searchCriteria.actSection.trim();
+      const parsedFrom = parseYearString(searchCriteria.decisionYearFrom);
+      const parsedTo = parseYearString(searchCriteria.decisionYearTo);
+      const trimmedOutcome = searchCriteria.outcomeLabel.trim();
       return searchAuthorities({
         query: searchCriteria.query,
         mode: searchCriteria.searchMode,
@@ -255,6 +302,12 @@ export default function ResearchPage() {
         ...(trimmedActSection && searchCriteria.searchMode !== "act_section"
           ? { actSection: trimmedActSection }
           : {}),
+        ...(parsedFrom !== null ? { decisionYearFrom: parsedFrom } : {}),
+        ...(parsedTo !== null ? { decisionYearTo: parsedTo } : {}),
+        ...(searchCriteria.partyRole !== "any"
+          ? { partyRole: searchCriteria.partyRole }
+          : {}),
+        ...(trimmedOutcome ? { outcomeLabel: trimmedOutcome } : {}),
       });
     },
     enabled:
@@ -267,6 +320,39 @@ export default function ResearchPage() {
             (searchCriteria.searchMode === "court" &&
               searchCriteria.courtName.trim().length >= 2)),
       ),
+  });
+
+  const crawlerSourcesQuery = useQuery({
+    queryKey: ["authorities", "crawlers", "sources"],
+    queryFn: ({ signal }) => fetchJudgmentCrawlerSources({ signal }),
+    staleTime: 60_000,
+    enabled: canSearch && tool === "search" && crawlersOpen,
+  });
+
+  const crawlerSyncMutation = useMutation({
+    mutationFn: (sources?: string[] | null) =>
+      syncJudgmentCrawlers({
+        sources: sources ?? null,
+        maxPerSource: 3,
+        forceRefresh: false,
+        embedDocuments: true,
+      }),
+    onSuccess: (summary) => {
+      setLastCrawlerSync(summary);
+      queryClient.invalidateQueries({
+        queryKey: ["authorities", "crawlers", "sources"],
+      });
+      toast.success(
+        summary.total_ingested > 0
+          ? `Indexed ${summary.total_ingested} new official order(s) (${summary.total_chunks_created} chunks).`
+          : `Checked ${summary.total_discovered} official order(s); all already indexed.`,
+      );
+    },
+    onError: (err) => {
+      toast.error(
+        apiErrorMessage(err, "Could not sync official judgment portals."),
+      );
+    },
   });
 
   const licensedReadinessQuery = useQuery({
@@ -380,6 +466,20 @@ export default function ResearchPage() {
       toast.error(message);
       return;
     }
+    const parsedFrom = parseYearString(decisionYearFrom);
+    const parsedTo = parseYearString(decisionYearTo);
+    if (decisionYearFrom.trim() && parsedFrom === null) {
+      setQueryValidationError("Enter a valid 4-digit start year (1947–2100).");
+      return;
+    }
+    if (decisionYearTo.trim() && parsedTo === null) {
+      setQueryValidationError("Enter a valid 4-digit end year (1947–2100).");
+      return;
+    }
+    if (parsedFrom !== null && parsedTo !== null && parsedFrom > parsedTo) {
+      setQueryValidationError("Start year cannot be greater than end year.");
+      return;
+    }
     setQueryValidationError(null);
     setPage(0); // PG-110: reset pagination on a new query
     const nextCriteria: SearchCriteria = {
@@ -388,10 +488,34 @@ export default function ResearchPage() {
       courtName: trimmedCourt,
       documentType,
       actSection: actSection.trim(),
+      decisionYearFrom: parsedFrom !== null ? String(parsedFrom) : "",
+      decisionYearTo: parsedTo !== null ? String(parsedTo) : "",
+      partyRole,
+      outcomeLabel: outcomeLabel.trim(),
       language,
       includeShort,
       searchMode,
     };
+    setSearchCriteria(nextCriteria);
+    if (researchSource === "caseops_corpus") {
+      syncCommittedCorpusUrl(nextCriteria, 0);
+    }
+  };
+
+  const applyFacetPatch = (patch: Partial<SearchCriteria>) => {
+    if (!searchCriteria) return;
+    const nextCriteria: SearchCriteria = {
+      ...searchCriteria,
+      ...patch,
+    };
+    setForumLevel(nextCriteria.forumLevel);
+    setCourtName(nextCriteria.courtName);
+    setDocumentType(nextCriteria.documentType);
+    setDecisionYearFrom(nextCriteria.decisionYearFrom);
+    setDecisionYearTo(nextCriteria.decisionYearTo);
+    setPartyRole(nextCriteria.partyRole);
+    setOutcomeLabel(nextCriteria.outcomeLabel);
+    setPage(0);
     setSearchCriteria(nextCriteria);
     if (researchSource === "caseops_corpus") {
       syncCommittedCorpusUrl(nextCriteria, 0);
@@ -413,6 +537,16 @@ export default function ResearchPage() {
   const coverageNotice = searchQuery.data?.coverage_notice ?? null;
   const searchOutcome = searchQuery.data?.outcome ?? null;
   const corpusCoverage = searchQuery.data?.corpus_coverage ?? null;
+  const searchFacets: AuthoritySearchFacets | null =
+    searchQuery.data?.facets ?? null;
+  const hasAnyFacets = Boolean(
+    searchFacets &&
+      (searchFacets.by_forum.length > 0 ||
+        searchFacets.by_court.length > 0 ||
+        searchFacets.by_year.length > 0 ||
+        searchFacets.by_document_type.length > 0 ||
+        searchFacets.by_outcome.length > 0),
+  );
   const totalAfterFilter = searchQuery.data?.total_after_filter ?? 0;
   const hasSearched = Boolean(
     searchCriteria &&
@@ -819,6 +953,99 @@ export default function ResearchPage() {
                 ) : null}
               </div>
             ) : null}
+            {researchSource === "caseops_corpus" ? (
+              <div className="grid gap-3 md:grid-cols-4">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="year-from-filter" className="text-xs">
+                    Decision year from
+                  </Label>
+                  <Input
+                    id="year-from-filter"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={decisionYearFrom}
+                    onChange={(event) => {
+                      setDecisionYearFrom(event.target.value);
+                      if (queryValidationError) setQueryValidationError(null);
+                    }}
+                    placeholder="e.g. 2018"
+                    data-testid="research-filter-year-from"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="year-to-filter" className="text-xs">
+                    Decision year to
+                  </Label>
+                  <Input
+                    id="year-to-filter"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={decisionYearTo}
+                    onChange={(event) => {
+                      setDecisionYearTo(event.target.value);
+                      if (queryValidationError) setQueryValidationError(null);
+                    }}
+                    placeholder="e.g. 2026"
+                    data-testid="research-filter-year-to"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="party-role-filter" className="text-xs">
+                    Party role
+                  </Label>
+                  <Select
+                    value={partyRole}
+                    onValueChange={(value) =>
+                      setPartyRole(value as AuthoritySearchPartyRole)
+                    }
+                  >
+                    <SelectTrigger
+                      id="party-role-filter"
+                      data-testid="research-filter-party-role"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="any">Any role</SelectItem>
+                      <SelectItem value="petitioner">
+                        Petitioner / Appellant
+                      </SelectItem>
+                      <SelectItem value="respondent">
+                        Respondent / Defendant
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="outcome-filter" className="text-xs">
+                    Outcome
+                  </Label>
+                  <Select
+                    value={outcomeLabel || "any"}
+                    onValueChange={(value) =>
+                      setOutcomeLabel(value === "any" ? "" : value)
+                    }
+                  >
+                    <SelectTrigger
+                      id="outcome-filter"
+                      data-testid="research-filter-outcome"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="any">Any outcome</SelectItem>
+                      {OUTCOME_FILTER_OPTIONS.map((opt) => (
+                        <SelectItem key={opt} value={opt}>
+                          {opt}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            ) : null}
             {/* PG-110 + BUG-087: language dropdown supporting English, All
                 languages, and every individual Indian language in the corpus. */}
             {researchSource === "caseops_corpus" ? (
@@ -1057,78 +1284,204 @@ export default function ResearchPage() {
               Save report
             </Button>
           </div>
-          <ul className="flex flex-col gap-3" data-testid="research-results">
-            {visibleResults.map((result) => (
-              <AuthorityCard
-                key={result.authority_document_id}
-                result={result}
-                fromHref={currentResearchHref}
-                saved={savedAuthorityIds.has(result.authority_document_id)}
-                canAnnotate={canAnnotate}
-                onSave={() => saveMutation.mutate(result)}
-                saving={
-                  saveMutation.isPending &&
-                  saveMutation.variables?.authority_document_id ===
-                    result.authority_document_id
-                }
+          <div
+            className={
+              hasAnyFacets
+                ? "grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]"
+                : "flex flex-col gap-3"
+            }
+          >
+            {hasAnyFacets && searchFacets && searchCriteria ? (
+              <ResearchFacetsRail
+                facets={searchFacets}
+                criteria={searchCriteria}
+                onApplyPatch={applyFacetPatch}
               />
-            ))}
-          </ul>
-          {/* PG-110 (2026-05-01): paginate over the language-filtered
-              result set. total_after_filter comes from the server. */}
-          {totalAfterFilter > PAGE_SIZE ? (
-            <div
-              className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-sm"
-              data-testid="research-pagination"
-            >
-              <span className="text-[var(--color-mute)]">
-                Showing {page * PAGE_SIZE + 1}–
-                {Math.min((page + 1) * PAGE_SIZE, totalAfterFilter)} of{" "}
-                {totalAfterFilter}
-                {searchCriteria?.language === "en"
-                  ? " English-language matches"
-                  : searchCriteria?.language === "any"
-                    ? " matches across all languages"
-                    : ` ${corpusLanguageLabel(searchCriteria?.language ?? "")} matches`}
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={!hasPrevPage}
-                  onClick={() => {
-                    const nextPage = Math.max(0, page - 1);
-                    setPage(nextPage);
-                    if (researchSource === "caseops_corpus") {
-                      syncCommittedCorpusUrl(searchCriteria, nextPage);
+            ) : null}
+            <div className="flex min-w-0 flex-col gap-3">
+              <ul className="flex flex-col gap-3" data-testid="research-results">
+                {visibleResults.map((result) => (
+                  <AuthorityCard
+                    key={result.authority_document_id}
+                    result={result}
+                    fromHref={currentResearchHref}
+                    saved={savedAuthorityIds.has(result.authority_document_id)}
+                    canAnnotate={canAnnotate}
+                    onSave={() => saveMutation.mutate(result)}
+                    saving={
+                      saveMutation.isPending &&
+                      saveMutation.variables?.authority_document_id ===
+                        result.authority_document_id
                     }
-                  }}
-                  data-testid="research-page-prev"
+                  />
+                ))}
+              </ul>
+              {/* PG-110 (2026-05-01): paginate over the language-filtered
+                  result set. total_after_filter comes from the server. */}
+              {totalAfterFilter > PAGE_SIZE ? (
+                <div
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-sm"
+                  data-testid="research-pagination"
                 >
-                  Prev
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={!hasNextPage}
-                  onClick={() => {
-                    const nextPage = page + 1;
-                    setPage(nextPage);
-                    if (researchSource === "caseops_corpus") {
-                      syncCommittedCorpusUrl(searchCriteria, nextPage);
-                    }
-                  }}
-                  data-testid="research-page-next"
-                >
-                  Next
-                </Button>
-              </div>
+                  <span className="text-[var(--color-mute)]">
+                    Showing {page * PAGE_SIZE + 1}–
+                    {Math.min((page + 1) * PAGE_SIZE, totalAfterFilter)} of{" "}
+                    {totalAfterFilter}
+                    {searchCriteria?.language === "en"
+                      ? " English-language matches"
+                      : searchCriteria?.language === "any"
+                        ? " matches across all languages"
+                        : ` ${corpusLanguageLabel(searchCriteria?.language ?? "")} matches`}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={!hasPrevPage}
+                      onClick={() => {
+                        const nextPage = Math.max(0, page - 1);
+                        setPage(nextPage);
+                        if (researchSource === "caseops_corpus") {
+                          syncCommittedCorpusUrl(searchCriteria, nextPage);
+                        }
+                      }}
+                      data-testid="research-page-prev"
+                    >
+                      Prev
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={!hasNextPage}
+                      onClick={() => {
+                        const nextPage = page + 1;
+                        setPage(nextPage);
+                        if (researchSource === "caseops_corpus") {
+                          syncCommittedCorpusUrl(searchCriteria, nextPage);
+                        }
+                      }}
+                      data-testid="research-page-next"
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          </div>
         </>
       )}
+
+      {canSearch && researchSource === "caseops_corpus" ? (
+        <Card data-testid="research-official-crawlers-section">
+          <CardHeader className="py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setCrawlersOpen((open) => !open)}
+                aria-expanded={crawlersOpen}
+                data-testid="research-official-crawlers-toggle"
+                className="flex items-center gap-2 text-left text-sm font-semibold text-[var(--color-ink)] hover:text-[var(--color-brand-700)]"
+              >
+                {crawlersOpen ? (
+                  <ChevronDown className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
+                )}
+                <Globe className="h-4 w-4 text-[var(--color-brand-700)]" aria-hidden />
+                Official tribunal &amp; court judgment portals
+              </button>
+              {canIngest ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={crawlerSyncMutation.isPending}
+                  onClick={() => {
+                    setCrawlersOpen(true);
+                    crawlerSyncMutation.mutate(null);
+                  }}
+                  data-testid="research-crawler-sync-button"
+                >
+                  {crawlerSyncMutation.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                  )}
+                  {crawlerSyncMutation.isPending
+                    ? "Syncing portals…"
+                    : "Sync official portals"}
+                </Button>
+              ) : null}
+            </div>
+          </CardHeader>
+          {crawlersOpen ? (
+            <CardContent className="flex flex-col gap-3 pt-0">
+              {crawlerSourcesQuery.isPending ? (
+                <p className="text-xs text-[var(--color-mute)]">
+                  Loading official judgment crawler feeds…
+                </p>
+              ) : crawlerSourcesQuery.isError ? (
+                <p className="text-xs text-[var(--color-danger-600)]">
+                  {apiErrorMessage(
+                    crawlerSourcesQuery.error,
+                    "Could not load official judgment crawler status.",
+                  )}
+                </p>
+              ) : crawlerSourcesQuery.data ? (
+                <>
+                  <p className="text-xs text-[var(--color-ink-2)]">
+                    {crawlerSourcesQuery.data.policy_note}{" "}
+                    <span className="font-medium tabular-nums text-[var(--color-ink)]">
+                      {crawlerSourcesQuery.data.total_crawler_documents.toLocaleString()}{" "}
+                      crawled orders indexed.
+                    </span>
+                  </p>
+                  {lastCrawlerSync ? (
+                    <div
+                      className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)] tabular-nums"
+                      data-testid="research-crawler-sync-summary"
+                    >
+                      Last sync checked {lastCrawlerSync.total_discovered} listing
+                      item(s): {lastCrawlerSync.total_ingested} newly indexed,{" "}
+                      {lastCrawlerSync.total_skipped_existing} already up to date,{" "}
+                      {lastCrawlerSync.total_chunks_created} chunks embedded.
+                    </div>
+                  ) : null}
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {crawlerSourcesQuery.data.sources.map((src) => (
+                      <div
+                        key={src.source_key}
+                        className="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3 text-xs"
+                      >
+                        <div className="font-semibold text-[var(--color-ink)]">
+                          {src.display_name}
+                        </div>
+                        <div className="mt-0.5 text-[var(--color-mute)]">
+                          {src.source_domain} ·{" "}
+                          {codeLabel(src.forum_level, FORUM_LEVEL_LABELS)}
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between text-[var(--color-ink-2)] tabular-nums">
+                          <span>
+                            {src.ingested_count.toLocaleString()} indexed
+                          </span>
+                          <span>
+                            {src.latest_decision_date
+                              ? `Latest ${formatLegalDate(src.latest_decision_date)}`
+                              : "Ready to sync"}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </CardContent>
+          ) : null}
+        </Card>
+      ) : null}
         </>
       )}
     </div>
@@ -1462,6 +1815,23 @@ function parseLanguageFilter(value: string | null | undefined): string {
   return VALID_CORPUS_LANGUAGES.has(normalized) ? normalized : "en";
 }
 
+function parseYearString(value: string | null | undefined): number | null {
+  const trimmed = (value ?? "").trim();
+  if (!/^\d{4}$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  return parsed >= 1947 && parsed <= 2100 ? parsed : null;
+}
+
+function parsePartyRoleFilter(
+  value: string | null | undefined,
+): AuthoritySearchPartyRole {
+  const normalized = (value ?? "").trim().toLowerCase();
+  if (normalized === "petitioner" || normalized === "respondent") {
+    return normalized;
+  }
+  return "any";
+}
+
 function parsePageParam(value: string | null | undefined): number {
   if (!value) return 0;
   const parsed = Number.parseInt(value, 10);
@@ -1475,6 +1845,10 @@ type ParsedResearchUrlState = {
   courtName: string;
   documentType: DocTypeFilter;
   actSection: string;
+  decisionYearFrom: string;
+  decisionYearTo: string;
+  partyRole: AuthoritySearchPartyRole;
+  outcomeLabel: string;
   language: string;
   includeShort: boolean;
   page: number;
@@ -1500,6 +1874,12 @@ function parseResearchUrlState(
   const courtName = (params?.get("court") ?? "").trim();
   const documentType = parseDocTypeFilter(params?.get("type"));
   const actSection = (params?.get("act") ?? "").trim();
+  const parsedYearFrom = parseYearString(params?.get("year_from"));
+  const parsedYearTo = parseYearString(params?.get("year_to"));
+  const decisionYearFrom = parsedYearFrom !== null ? String(parsedYearFrom) : "";
+  const decisionYearTo = parsedYearTo !== null ? String(parsedYearTo) : "";
+  const partyRole = parsePartyRoleFilter(params?.get("party_role"));
+  const outcomeLabel = (params?.get("outcome") ?? "").trim();
   const language = parseLanguageFilter(params?.get("lang"));
   const rawShort = (params?.get("short") ?? "").trim().toLowerCase();
   const includeShort = rawShort === "1" || rawShort === "true";
@@ -1514,6 +1894,10 @@ function parseResearchUrlState(
         courtName,
         documentType,
         actSection,
+        decisionYearFrom,
+        decisionYearTo,
+        partyRole,
+        outcomeLabel,
         language,
         includeShort,
         searchMode: mode,
@@ -1526,6 +1910,10 @@ function parseResearchUrlState(
     courtName,
     documentType,
     actSection,
+    decisionYearFrom,
+    decisionYearTo,
+    partyRole,
+    outcomeLabel,
     language,
     includeShort,
     page,
@@ -1539,6 +1927,10 @@ function parseResearchUrlState(
     courtName,
     documentType,
     actSection,
+    decisionYearFrom,
+    decisionYearTo,
+    partyRole,
+    outcomeLabel,
     language,
     includeShort,
     page,
@@ -1560,6 +1952,7 @@ function buildResearchSearchHref(
     const trimmedQ = criteria.query.trim();
     const trimmedCourt = criteria.courtName.trim();
     const trimmedAct = criteria.actSection.trim();
+    const trimmedOutcome = criteria.outcomeLabel.trim();
     if (trimmedQ) params.set("q", trimmedQ);
     params.set("mode", criteria.searchMode);
     if (criteria.forumLevel !== "any") params.set("forum", criteria.forumLevel);
@@ -1568,6 +1961,10 @@ function buildResearchSearchHref(
     if (trimmedAct && criteria.searchMode !== "act_section") {
       params.set("act", trimmedAct);
     }
+    if (criteria.decisionYearFrom) params.set("year_from", criteria.decisionYearFrom);
+    if (criteria.decisionYearTo) params.set("year_to", criteria.decisionYearTo);
+    if (criteria.partyRole !== "any") params.set("party_role", criteria.partyRole);
+    if (trimmedOutcome) params.set("outcome", trimmedOutcome);
     if (criteria.language !== "en") params.set("lang", criteria.language);
     if (criteria.includeShort) params.set("short", "1");
     if (pageIndex > 0) params.set("page", String(pageIndex));
@@ -1907,6 +2304,250 @@ function isUnreadableAuthorityResult(result: AuthoritySearchResult): boolean {
   );
 }
 
+function ResearchFacetsRail({
+  facets,
+  criteria,
+  onApplyPatch,
+}: {
+  facets: AuthoritySearchFacets;
+  criteria: SearchCriteria;
+  onApplyPatch: (patch: Partial<SearchCriteria>) => void;
+}) {
+  const hasActiveFacet =
+    criteria.forumLevel !== "any" ||
+    Boolean(criteria.courtName.trim()) ||
+    criteria.documentType !== "any" ||
+    Boolean(criteria.decisionYearFrom) ||
+    Boolean(criteria.decisionYearTo) ||
+    criteria.partyRole !== "any" ||
+    Boolean(criteria.outcomeLabel.trim());
+
+  return (
+    <aside
+      aria-label="Refine search facets"
+      data-testid="research-facets-rail"
+      className="flex flex-col gap-4 rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-[var(--color-ink)]">
+          Refine results
+        </span>
+        {hasActiveFacet ? (
+          <button
+            type="button"
+            onClick={() =>
+              onApplyPatch({
+                forumLevel: "any",
+                courtName: "",
+                documentType: "any",
+                decisionYearFrom: "",
+                decisionYearTo: "",
+                partyRole: "any",
+                outcomeLabel: "",
+              })
+            }
+            data-testid="research-facets-clear"
+            className="text-xs font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+          >
+            Clear
+          </button>
+        ) : null}
+      </div>
+
+      {facets.by_forum.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-[var(--color-mute)]">
+            Forum
+          </span>
+          <div className="flex flex-col gap-1">
+            {facets.by_forum.map((bucket) => {
+              const active = criteria.forumLevel === bucket.value;
+              return (
+                <button
+                  key={bucket.value}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`research-facet-forum-${bucket.value}`}
+                  onClick={() =>
+                    onApplyPatch({
+                      forumLevel: active
+                        ? "any"
+                        : (bucket.value as ForumFilter),
+                    })
+                  }
+                  className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors ${
+                    active
+                      ? "bg-[var(--color-brand-50)] font-semibold text-[var(--color-brand-700)]"
+                      : "text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+                  }`}
+                >
+                  <span className="truncate">{bucket.label}</span>
+                  <span className="shrink-0 tabular-nums text-[var(--color-mute)]">
+                    {bucket.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {facets.by_year.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-[var(--color-mute)]">
+            Decision year
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {facets.by_year.map((bucket) => {
+              const active =
+                criteria.decisionYearFrom === bucket.value &&
+                criteria.decisionYearTo === bucket.value;
+              return (
+                <button
+                  key={bucket.value}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`research-facet-year-${bucket.value}`}
+                  onClick={() =>
+                    onApplyPatch(
+                      active
+                        ? { decisionYearFrom: "", decisionYearTo: "" }
+                        : {
+                            decisionYearFrom: bucket.value,
+                            decisionYearTo: bucket.value,
+                          },
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs tabular-nums ${
+                    active
+                      ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] font-semibold text-[var(--color-brand-700)]"
+                      : "border-[var(--color-line)] bg-[var(--color-bg-2)] text-[var(--color-ink-2)] hover:bg-white"
+                  }`}
+                >
+                  <span>{bucket.label}</span>
+                  <span className="text-[var(--color-mute)]">
+                    ({bucket.count})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {facets.by_court.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-[var(--color-mute)]">
+            Court / Tribunal
+          </span>
+          <div className="flex flex-col gap-1">
+            {facets.by_court.map((bucket) => {
+              const active =
+                criteria.courtName.trim().toLowerCase() ===
+                bucket.value.trim().toLowerCase();
+              return (
+                <button
+                  key={bucket.value}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`research-facet-court-${bucket.value}`}
+                  onClick={() =>
+                    onApplyPatch({ courtName: active ? "" : bucket.value })
+                  }
+                  className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors ${
+                    active
+                      ? "bg-[var(--color-brand-50)] font-semibold text-[var(--color-brand-700)]"
+                      : "text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+                  }`}
+                >
+                  <span className="truncate">{bucket.label}</span>
+                  <span className="shrink-0 tabular-nums text-[var(--color-mute)]">
+                    {bucket.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {facets.by_document_type.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-[var(--color-mute)]">
+            Document type
+          </span>
+          <div className="flex flex-col gap-1">
+            {facets.by_document_type.map((bucket) => {
+              const active = criteria.documentType === bucket.value;
+              return (
+                <button
+                  key={bucket.value}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`research-facet-type-${bucket.value}`}
+                  onClick={() =>
+                    onApplyPatch({
+                      documentType: active
+                        ? "any"
+                        : (bucket.value as DocTypeFilter),
+                    })
+                  }
+                  className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors ${
+                    active
+                      ? "bg-[var(--color-brand-50)] font-semibold text-[var(--color-brand-700)]"
+                      : "text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+                  }`}
+                >
+                  <span className="truncate">{bucket.label}</span>
+                  <span className="shrink-0 tabular-nums text-[var(--color-mute)]">
+                    {bucket.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {facets.by_outcome.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-[var(--color-mute)]">
+            Outcome
+          </span>
+          <div className="flex flex-col gap-1">
+            {facets.by_outcome.map((bucket) => {
+              const active =
+                criteria.outcomeLabel.trim().toLowerCase() ===
+                bucket.value.trim().toLowerCase();
+              return (
+                <button
+                  key={bucket.value}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`research-facet-outcome-${bucket.value}`}
+                  onClick={() =>
+                    onApplyPatch({ outcomeLabel: active ? "" : bucket.value })
+                  }
+                  className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors ${
+                    active
+                      ? "bg-[var(--color-brand-50)] font-semibold text-[var(--color-brand-700)]"
+                      : "text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+                  }`}
+                >
+                  <span className="truncate">{bucket.label}</span>
+                  <span className="shrink-0 tabular-nums text-[var(--color-mute)]">
+                    {bucket.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </aside>
+  );
+}
+
 function AuthorityCard({
   result,
   fromHref,
@@ -1942,6 +2583,14 @@ function AuthorityCard({
             ) : null}
             {result.neutral_citation ? (
               <span className="tabular-nums">· {result.neutral_citation}</span>
+            ) : null}
+            {result.outcome_label ? (
+              <span
+                className="inline-flex items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2 py-0.5 font-medium text-[var(--color-ink-2)]"
+                data-testid="research-result-outcome"
+              >
+                {codeLabel(result.outcome_label)}
+              </span>
             ) : null}
           </div>
           {/* CaseOps Shepard's-style citation treatment badge (colour + text label). */}

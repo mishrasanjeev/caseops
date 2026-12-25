@@ -147,6 +147,9 @@ AuthorityLanguageLiteral = Literal[
 ]
 
 
+AuthoritySearchPartyRoleLiteral = Literal["any", "petitioner", "respondent"]
+
+
 class AuthoritySearchRequest(BaseModel):
     query: str = Field(default="", max_length=600)
     mode: AuthoritySearchModeLiteral = "keyword"
@@ -172,6 +175,11 @@ class AuthoritySearchRequest(BaseModel):
     # BUG-05 (2026-12-15): optional Act / Section filter usable alongside
     # contextual and keyword searches without overriding contextual relevance.
     act_section: str | None = Field(default=None, max_length=255)
+    # Phase 3 (2026-12-25): competitor-grade faceted research filters.
+    decision_year_from: int | None = Field(default=None, ge=1947, le=2100)
+    decision_year_to: int | None = Field(default=None, ge=1947, le=2100)
+    party_role: AuthoritySearchPartyRoleLiteral = "any"
+    outcome_label: str | None = Field(default=None, max_length=120)
 
     @field_validator("query", mode="before")
     @classmethod
@@ -180,7 +188,7 @@ class AuthoritySearchRequest(BaseModel):
             return value.strip()
         return value
 
-    @field_validator("court_name", "act_section", mode="before")
+    @field_validator("court_name", "act_section", "outcome_label", mode="before")
     @classmethod
     def _strip_optional_filter(cls, value: object) -> object:
         if isinstance(value, str):
@@ -188,7 +196,7 @@ class AuthoritySearchRequest(BaseModel):
             return stripped or None
         return value
 
-    @field_validator("language", mode="before")
+    @field_validator("language", "party_role", mode="before")
     @classmethod
     def _normalize_language(cls, value: object) -> object:
         if isinstance(value, str):
@@ -243,6 +251,20 @@ AuthorityCitationSignalColorLiteral = Literal[
 ]
 
 
+class AuthoritySearchFacetBucket(BaseModel):
+    value: str
+    label: str
+    count: int
+
+
+class AuthoritySearchFacets(BaseModel):
+    by_forum: list[AuthoritySearchFacetBucket] = Field(default_factory=list)
+    by_court: list[AuthoritySearchFacetBucket] = Field(default_factory=list)
+    by_year: list[AuthoritySearchFacetBucket] = Field(default_factory=list)
+    by_document_type: list[AuthoritySearchFacetBucket] = Field(default_factory=list)
+    by_outcome: list[AuthoritySearchFacetBucket] = Field(default_factory=list)
+
+
 class AuthoritySearchResult(BaseModel):
     _grounding_lineage: tuple[object, ...] | None = PrivateAttr(default=None)
     _grounding_chunks: tuple[tuple[str, int, str], ...] = PrivateAttr(default=())
@@ -251,6 +273,7 @@ class AuthoritySearchResult(BaseModel):
     _dedup_is_short: bool = PrivateAttr(default=False)
     _has_raw_broken_title: bool = PrivateAttr(default=False)
     _citation_match_kind: str | None = PrivateAttr(default=None)
+    _parties_json: str | None = PrivateAttr(default=None)
     authority_document_id: str
     title: str
     court_name: str
@@ -260,6 +283,7 @@ class AuthoritySearchResult(BaseModel):
     case_reference: str | None
     neutral_citation: str | None = None
     bench_name: str | None
+    outcome_label: str | None = None
     summary: str
     source: str
     source_reference: str | None
@@ -299,6 +323,7 @@ class AuthoritySearchResponse(BaseModel):
     outcome: AuthoritySearchOutcomeLiteral = "no_matching_documents"
     diagnostics: dict[str, int | bool] = Field(default_factory=dict)
     corpus_coverage: AuthoritySearchCoverage
+    facets: AuthoritySearchFacets | None = None
 
 
 class AuthoritySearchCoverage(BaseModel):
@@ -841,4 +866,64 @@ class CorpusRtbfTakedownResponse(BaseModel):
     archive_objects_purged: int
     affected_docket_ids: list[str] = Field(default_factory=list)
     affected_document_ids: list[str] = Field(default_factory=list)
+
+
+class JudgmentCrawlerSourceRecord(BaseModel):
+    source_key: str
+    display_name: str
+    court_name: str
+    forum_level: AuthorityForumLevelLiteral
+    document_type: AuthorityDocumentTypeLiteral
+    issuing_body: str
+    source_domain: str
+    zero_captcha: bool = True
+    robots_compliant: bool = True
+    ingested_count: int = 0
+    latest_decision_date: date | None = None
+    last_ingested_at: datetime | None = None
+
+
+class JudgmentCrawlerSourcesResponse(BaseModel):
+    sources: list[JudgmentCrawlerSourceRecord] = Field(default_factory=list)
+    total_crawler_documents: int = 0
+    policy_note: str
+
+
+class JudgmentCrawlerSyncRequest(BaseModel):
+    sources: list[str] | None = Field(default=None, max_length=15)
+    max_per_source: int = Field(default=3, ge=1, le=15)
+    force_refresh: bool = False
+    embed_documents: bool = True
+
+
+class JudgmentCrawlerSyncSourceResult(BaseModel):
+    source_key: str
+    display_name: str
+    status: Literal[
+        "synced",
+        "no_new_documents",
+        "refused_captcha_or_robots",
+        "budget_capped",
+        "error",
+    ]
+    discovered_count: int = 0
+    ingested_count: int = 0
+    skipped_existing_count: int = 0
+    failed_count: int = 0
+    chunks_created: int = 0
+    served_listing_from_cache: bool = False
+    detail: str | None = None
+
+
+class JudgmentCrawlerSyncResponse(BaseModel):
+    started_at: datetime
+    completed_at: datetime
+    sources_requested: list[str] = Field(default_factory=list)
+    total_discovered: int = 0
+    total_ingested: int = 0
+    total_skipped_existing: int = 0
+    total_failed: int = 0
+    total_chunks_created: int = 0
+    results: list[JudgmentCrawlerSyncSourceResult] = Field(default_factory=list)
+
 
