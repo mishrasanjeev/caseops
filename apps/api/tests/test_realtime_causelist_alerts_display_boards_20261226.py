@@ -745,6 +745,33 @@ def test_phase4_live_display_boards_parsers_matching_and_alerts(
             )
             assert res2.notifications.intents_enqueued == 0
 
+        # Exercise both live HTTP endpoints (GET cached snapshot + POST forced poll & alert).
+        from caseops_api.services import display_board_fetchers as dbf
+
+        orig_fetch_all = dbf.fetch_all_live_display_boards
+        monkeypatch.setattr(
+            dbf,
+            "fetch_all_live_display_boards",
+            lambda sess, *, force_refresh=False, transport=None: orig_fetch_all(
+                sess, force_refresh=force_refresh, transport=board_transport
+            ),
+        )
+        get_boards = client.get(
+            "/api/cause-lists/display-boards?listing_date=2026-12-28",
+            headers=auth_headers(token),
+        )
+        assert get_boards.status_code == 200
+        assert len(get_boards.json()["matched_matters"]) == 2
+
+        poll_boards = client.post(
+            "/api/cause-lists/display-boards/poll?listing_date=2026-12-28",
+            headers=auth_headers(token),
+        )
+        assert poll_boards.status_code == 200
+        poll_body = poll_boards.json()
+        assert len(poll_body["matched_matters"]) == 2
+        assert poll_body["notifications"]["intents_enqueued"] == 0  # already deduplicated
+
         # Both approaching & on-board alerts also appear in the topbar NotificationBell inbox!
         inbox = client.get("/api/recipient-inbox?view=active&limit=20", headers=auth_headers(token))
         assert inbox.status_code == 200
