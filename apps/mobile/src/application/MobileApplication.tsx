@@ -209,10 +209,32 @@ function recordLinkToAppRoute(target: RecordLinkRoute): Route {
   }
 }
 
+function matterSectionToRecordLinkSection(
+  section: MatterSection,
+): "Summary" | "Activity" | "Files" | "Work" {
+  switch (section) {
+    case "Documents":
+    case "Files":
+      return "Files";
+    case "Tasks":
+    case "Hearings":
+    case "Work":
+      return "Work";
+    case "Activity":
+      return "Activity";
+    default:
+      return "Summary";
+  }
+}
+
 function routeToRecordLink(route: Route): RecordLinkRoute | null {
   switch (route.type) {
     case "matter":
-      return { type: "matter", matterId: route.matterId, section: route.section };
+      return {
+        type: "matter",
+        matterId: route.matterId,
+        section: matterSectionToRecordLinkSection(route.section),
+      };
     case "draft":
       return { type: "draft", matterId: route.matterId, draftId: route.draftId };
     case "counsel":

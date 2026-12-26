@@ -78,6 +78,10 @@ type DataTableProps<TData, TValue> = {
   rowClassName?: (row: TData) => string | undefined;
   searchInputId?: string;
   searchAriaLabel?: string;
+  /** Optional controls placed beside the single search input (e.g. a Filters button). */
+  toolbarSlot?: ReactNode;
+  /** Optional content placed directly beneath the search/Filters bar and above the table (e.g. filter chips and panel). */
+  belowToolbarSlot?: ReactNode;
 } & (
   // Every caller must say which kind of rows it passes. The client search,
   // pager and sorting are only truthful over the complete list; a page of a
@@ -101,6 +105,8 @@ export function DataTable<TData, TValue>({
   rowClassName,
   searchInputId,
   searchAriaLabel,
+  toolbarSlot,
+  belowToolbarSlot,
   server,
 }: DataTableProps<TData, TValue>) {
   const [globalFilter, setGlobalFilter] = useState("");
@@ -145,7 +151,7 @@ export function DataTable<TData, TValue>({
 
   return (
     <div className="flex flex-col gap-3" aria-busy={server?.busy || undefined}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full max-w-xs">
           <Search
             aria-hidden
@@ -164,6 +170,7 @@ export function DataTable<TData, TValue>({
             maxLength={server?.searchMaxLength}
           />
         </div>
+        {toolbarSlot}
         <div
           className="ml-auto text-xs text-[var(--color-mute)]"
           role={server ? "status" : undefined}
@@ -176,6 +183,7 @@ export function DataTable<TData, TValue>({
               : `${pageFrom}-${pageTo}${ofTotal}`}
         </div>
       </div>
+      {belowToolbarSlot}
 
       <div className="overflow-x-auto border-b border-[var(--color-line)] @container">
         <table className="w-full text-sm @max-[40rem]:stacked-table @max-[40rem]:px-4">
@@ -238,6 +246,10 @@ export function DataTable<TData, TValue>({
             ) : (
               table.getRowModel().rows.map((row) => {
                 const href = rowHref ? rowHref(row.original) : undefined;
+                const visibleCells = row.getVisibleCells();
+                const primaryIndex = visibleCells.findIndex(
+                  (cell) => cell.column.id !== "select",
+                );
                 return (
                   <tr
                     key={row.id}
@@ -251,7 +263,7 @@ export function DataTable<TData, TValue>({
                       rowClassName?.(row.original),
                     )}
                   >
-                    {row.getVisibleCells().map((cell, index, cells) => {
+                    {visibleCells.map((cell, index, cells) => {
                       const content = flexRender(cell.column.columnDef.cell, cell.getContext());
                       return (
                         <td
@@ -262,7 +274,7 @@ export function DataTable<TData, TValue>({
                             pinLastColumn && index === cells.length - 1 && PINNED_CELL,
                           )}
                         >
-                          {href && index === 0 ? (
+                          {href && index === (primaryIndex === -1 ? 0 : primaryIndex) ? (
                             <Link
                               href={href}
                               data-row-primary=""

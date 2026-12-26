@@ -124,6 +124,7 @@ const PRIMARY_GROUP: NavItem["section"] = "primary";
 const SECONDARY_GROUPS: readonly NavItem["section"][] = ["ip", "settings"];
 
 const HUB_CHILD_PREFIXES: Record<string, readonly string[]> = {
+  "/app/today": ["/app"],
   "/app/matters": ["/app/intake", "/app/portfolio", "/app/case-tracking", "/app/imports"],
   "/app/calendar": ["/app/hearings", "/app/cause-list"],
   "/app/notices": ["/app/mailbox"],

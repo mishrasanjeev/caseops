@@ -263,7 +263,8 @@ test.describe("Hari 2026-06-27 bugs", () => {
         ) &&
         response.request().method() === "PATCH",
     );
-    await matterRow.getByTestId("matter-dispose-trigger").click();
+    await matterRow.getByLabel("Select H627-STATUS").check();
+    await page.getByTestId("matters-bulk-bar").getByTestId("matter-dispose-trigger").click();
     const lifecycleDialog = page.getByRole("dialog", {
       name: "Dispose matter",
     });
@@ -277,16 +278,19 @@ test.describe("Hari 2026-06-27 bugs", () => {
       "disposed",
     );
     // BUG-08 (2026-12-16): disposed matters move out of Active matters into the
-    // dedicated Disposed matters tab.
+    // dedicated Disposed matters tab. R6: Reopen lives in the bulk bar after selection.
     await expect(matterRow).toHaveCount(0, { timeout: 15_000 });
     await page.getByTestId("matters-tab-disposed").click();
     const disposedMatterRow = page
       .locator("tbody tr")
       .filter({ has: page.getByRole("link", { name: "H627-STATUS", exact: true }) });
-    await expect(
-      disposedMatterRow.getByTestId("matter-reopen-trigger"),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(disposedMatterRow).toBeVisible({ timeout: 15_000 });
     await expect(disposedMatterRow.getByLabel("Status for H627-STATUS")).toHaveCount(0);
+    await disposedMatterRow.getByLabel("Select H627-STATUS").check();
+    await expect(
+      page.getByTestId("matters-bulk-bar").getByTestId("matter-reopen-trigger"),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("matters-bulk-status-trigger")).toHaveCount(0);
 
     await page.reload();
     await expect(page.getByTestId("matters-tab-disposed")).toHaveAttribute(
@@ -296,8 +300,10 @@ test.describe("Hari 2026-06-27 bugs", () => {
     const reloadedMatterRow = page
       .locator("tbody tr")
       .filter({ has: page.getByRole("link", { name: "H627-STATUS", exact: true }) });
+    await expect(reloadedMatterRow).toBeVisible({ timeout: 15_000 });
+    await reloadedMatterRow.getByLabel("Select H627-STATUS").check();
     await expect(
-      reloadedMatterRow.getByTestId("matter-reopen-trigger"),
+      page.getByTestId("matters-bulk-bar").getByTestId("matter-reopen-trigger"),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       reloadedMatterRow.getByLabel("Status for H627-STATUS"),

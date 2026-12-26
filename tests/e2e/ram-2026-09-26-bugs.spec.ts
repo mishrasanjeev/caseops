@@ -465,7 +465,7 @@ test.describe("Product-wide form layout sweep (2026-09-26)", () => {
         .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
       const routes = [...appRoutes, ...matterRoutes].filter(Boolean);
       expect(appRoutes.length, "sidebar inventory").toBeGreaterThanOrEqual(7);
-      expect(matterRoutes.length, "matter tab inventory").toBeGreaterThan(10);
+      expect(matterRoutes.length, "matter tab inventory").toBeGreaterThanOrEqual(7);
 
       await page.setViewportSize(size);
       const failures: string[] = [];

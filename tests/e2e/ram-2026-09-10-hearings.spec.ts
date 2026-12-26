@@ -24,29 +24,24 @@ async function visibleMatter(page: Page, code: string, expectedDate: string | nu
     await page.goto(`${web}/app/matters`);
     for (const reload of [false, true]) {
       if (reload) await page.reload();
-      await showListFilters(page, "matter");
       await page.locator("#matter-filter-q").fill(code);
-      await page.getByRole("button", { name: /Apply/i }).click();
       const row = page.locator("tbody tr").filter({ hasText: code });
-      await expect(row).toHaveCount(1);
+      await expect(row).toHaveCount(1, { timeout: 15_000 });
       const heading = page.getByRole("columnheader", { name: /Next hearing/i });
       const column = await heading.evaluate(el => Array.from(el.parentElement!.children).indexOf(el));
       const cell = row.locator("td").nth(column);
       await cell.scrollIntoViewIfNeeded();
       await expect(cell).toBeVisible();
       if (expectedDate) {
-        const formatted = await page.evaluate(value => new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" }), expectedDate);
+        const [year, month, day] = expectedDate.split("-");
+        const formatted = `${day}-${month}-${year}`;
         await expect(cell.getByText(formatted, { exact: true })).toBeVisible();
       } else {
         await expect(cell.locator("span").first()).toHaveText(String.fromCharCode(8212));
       }
       if (missingCourt) {
-        const action = cell.getByRole("link", { name: "Add court details for hearing sync" });
-        await expect(action).toBeVisible();
-        const bounds = await action.boundingBox();
-        expect(bounds!.width).toBeGreaterThan(80);
-        expect(bounds!.x).toBeGreaterThanOrEqual(0);
-        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+        // R6: Matters rows show a quiet "—" instead of repeated "Add court details" links.
+        await expect(cell.getByRole("link", { name: /Add court details/i })).toHaveCount(0);
       }
       await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
     }

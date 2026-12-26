@@ -51,7 +51,7 @@ async function signIn(page: Page, tenant: BootstrapResult): Promise<void> {
   await page.getByRole("button", { name: /^Sign in$/ }).click();
   await page.waitForURL(/\/app/);
   await expect(
-    page.getByRole("heading", { name: /Good to have you back/i }),
+    page.getByRole("heading", { level: 1, name: /^Today$/i }),
   ).toBeVisible();
 }
 
@@ -80,12 +80,13 @@ async function createMatterFromUi(
 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
   await dialog.getByLabel("Title").fill(title);
   await dialog.getByLabel("Matter code").fill(code);
   await dialog.getByLabel("Practice area").fill("Litigation");
-  await dialog.getByLabel("Client name").fill("Functional QA Client");
-  await dialog.getByLabel("Opposing party").fill("Functional QA Respondent");
+  await dialog.getByLabel("Client", { exact: true }).fill("Functional QA Client");
   await openNewMatterDetails(dialog);
+  await dialog.getByLabel("Opposing party").fill("Functional QA Respondent");
   await dialog.getByLabel("Case number", { exact: true }).fill("WP(C) 77/2026");
   await dialog.getByLabel("CNR number").fill("dlhc-0100-7777-2026");
 
@@ -168,7 +169,7 @@ test.describe("Functional QA automation spine", () => {
       await expectCaseTrackingBookmark(api, tenant.token, matterCode);
 
       const topLevelSurfaces: Array<[string, RegExp]> = [
-        ["/app", /Good to have you back/i],
+        ["/app", /^Today$/i],
         ["/app/today", /^Today$/i],
         ["/app/matters", /^Matters$/i],
         ["/app/calendar", /^Calendar$/i],

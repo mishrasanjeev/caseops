@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FlatList, Keyboard, RefreshControl, Text, View } from "react-native";
+import { FlatList, Keyboard, Modal, Pressable, RefreshControl, Text, View } from "react-native";
 import { NativeButton } from "../../components/NativeControls";
 import { Empty, RecordRow, ResourceView } from "../../components/Content";
 import {
@@ -25,6 +25,14 @@ import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
 import { PortfolioReportSheet } from "./CourtIntelScreens";
 import { CreateMatterModal } from "./MatterExtendedTabs";
+
+const MATTER_STATUS_FILTER_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "intake", label: "Intake" },
+  { value: "on_hold", label: "On hold" },
+  { value: "disposed", label: "Disposed" },
+] as const;
 
 type MatterVisit = {
   query: string;
@@ -67,6 +75,7 @@ export function MattersScreen({
   const lastDebounced = useRef(debouncedInput);
   const [createOpen, setCreateOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const lastCreateTrigger = useRef(createTrigger ?? 0);
   const lastQueryRev = useRef(initialQueryRevision ?? 0);
   useEffect(() => {
@@ -165,7 +174,6 @@ export function MattersScreen({
   // A repeated continuation is refused when Next is pressed, so the rows the
   // server authorized for this page stay readable until then.
   const next = (continuation: string) => {
-    // move() refuses a retained press; a refusal belongs to its own visit.
     let advanced: (string | null)[];
     try {
       advanced = advanceCursorHistory(
@@ -189,6 +197,11 @@ export function MattersScreen({
   const readyData =
     page.resource.state === "ready" ? page.resource.data : null;
   const matters = readyData ? readyData.matters : [];
+  const activeStatusLabel =
+    status === "all"
+      ? null
+      : (MATTER_STATUS_FILTER_OPTIONS.find((item) => item.value === status)
+          ?.label ?? status);
 
   return (
     <View style={styles.fill}>
@@ -211,12 +224,10 @@ export function MattersScreen({
           parity && canWrite ? { paddingBottom: 88 } : undefined,
         ]}
         ListHeaderComponent={
-          <View style={{ gap: 12 }}>
+          <View style={{ gap: 10 }}>
             <RegisterHeader
               testID="screen-matters"
-              eyebrow="Matter Portfolio"
               title="Matters"
-              subtitle="Search permitted matter identifiers or title"
               action={
                 parity && canWrite ? (
                   <ActionChip
@@ -228,20 +239,6 @@ export function MattersScreen({
                   />
                 ) : undefined
               }
-            />
-
-            <FilterChipRow
-              value={status}
-              onChange={(nextStatus) =>
-                move({ status: nextStatus, history: [null], firstPage: 1 })
-              }
-              options={[
-                { value: "all", label: "All" },
-                { value: "active", label: "Active" },
-                { value: "intake", label: "Intake" },
-                { value: "on_hold", label: "On hold" },
-                { value: "disposed", label: "Disposed" },
-              ]}
             />
 
             <SearchBar
@@ -262,37 +259,44 @@ export function MattersScreen({
               placeholder="Matter, case, filing or CNR"
             />
 
-            {dec22 || openRelatedMatters || openCourtCards ? (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {openRelatedMatters ? (
-                  <ActionChip
-                    testID="matters-open-related"
-                    label="Related Search"
-                    icon="search-outline"
-                    variant="outline"
-                    onPress={openRelatedMatters}
-                  />
-                ) : null}
-                {openCourtCards ? (
-                  <ActionChip
-                    testID="matters-open-court-cards"
-                    label="Court Cards"
-                    icon="stats-chart-outline"
-                    variant="outline"
-                    onPress={openCourtCards}
-                  />
-                ) : null}
-                {dec22 ? (
-                  <ActionChip
-                    testID="matters-open-report"
-                    label="Portfolio Report"
-                    icon="document-text-outline"
-                    variant="secondary"
-                    onPress={() => setReportOpen(true)}
-                  />
-                ) : null}
-              </View>
-            ) : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              <ActionChip
+                testID="matters-filter-open"
+                label={
+                  activeStatusLabel ? `Filters · ${activeStatusLabel}` : "Filters"
+                }
+                icon="options-outline"
+                variant={activeStatusLabel ? "secondary" : "outline"}
+                onPress={() => setFilterSheetOpen(true)}
+              />
+              {openRelatedMatters ? (
+                <ActionChip
+                  testID="matters-open-related"
+                  label="Related search"
+                  icon="search-outline"
+                  variant="outline"
+                  onPress={openRelatedMatters}
+                />
+              ) : null}
+              {openCourtCards ? (
+                <ActionChip
+                  testID="matters-open-court-cards"
+                  label="Court cards"
+                  icon="stats-chart-outline"
+                  variant="outline"
+                  onPress={openCourtCards}
+                />
+              ) : null}
+              {dec22 ? (
+                <ActionChip
+                  testID="matters-open-report"
+                  label="Portfolio report"
+                  icon="document-text-outline"
+                  variant="outline"
+                  onPress={() => setReportOpen(true)}
+                />
+              ) : null}
+            </View>
 
             {readyData && query ? (
               <Text style={styles.muted}>Results for: {query}</Text>
@@ -303,33 +307,24 @@ export function MattersScreen({
           const isSelected = Boolean(
             selectedMatterId && matter.id === selectedMatterId,
           );
+          const secondLine = [
+            matter.matter_code,
+            matter.court_name ?? matter.client_name,
+            matter.next_hearing_on ? displayDay(matter.next_hearing_on) : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
           const row = (
             <RecordRow
               testID={`matter-row-${matter.id}`}
               title={matter.title}
-              subtitle={[
-                matter.matter_code,
-                matter.client_name,
-                matter.court_name,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              meta={[
-                matter.case_number,
-                matter.next_hearing_on
-                  ? `Next hearing ${displayDay(matter.next_hearing_on)}`
-                  : "Next hearing not recorded",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              subtitle={secondLine}
               accentColor={
                 isSelected
                   ? colors.brand
                   : matter.status === "disposed" || matter.status === "closed"
                     ? colors.muted
-                    : matter.next_hearing_on
-                      ? colors.brand
-                      : colors.brand
+                    : colors.brand
               }
               badge={<StatusMarker status={matter.status} />}
               onPress={() => openMatter(matter)}
@@ -412,6 +407,69 @@ export function MattersScreen({
           </View>
         }
       />
+      <Modal
+        visible={filterSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterSheetOpen(false)}
+      >
+        <View
+          testID="matters-filter-sheet"
+          style={{
+            flex: 1,
+            justifyContent: "flex-end",
+            backgroundColor: colors.overlay,
+          }}
+        >
+          <Pressable
+            accessibilityLabel="Close filters"
+            style={{ flex: 1 }}
+            onPress={() => setFilterSheetOpen(false)}
+          />
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              padding: 20,
+              gap: 14,
+              borderTopWidth: 1,
+              borderColor: colors.line,
+            }}
+          >
+            <Text style={styles.heading}>Filter matters</Text>
+            <Text style={styles.sectionLabel}>Status</Text>
+            <FilterChipRow
+              value={status}
+              onChange={(nextStatus) => {
+                move({ status: nextStatus, history: [null], firstPage: 1 });
+                setFilterSheetOpen(false);
+              }}
+              options={[...MATTER_STATUS_FILTER_OPTIONS]}
+            />
+            <View style={styles.row}>
+              {status !== "all" ? (
+                <View style={{ flex: 1 }}>
+                  <NativeButton
+                    label="Reset"
+                    secondary
+                    onPress={() => {
+                      move({ status: "all", history: [null], firstPage: 1 });
+                      setFilterSheetOpen(false);
+                    }}
+                  />
+                </View>
+              ) : null}
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Done"
+                  onPress={() => setFilterSheetOpen(false)}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
       {parity ? (
         <CreateMatterModal
           visible={createOpen}

@@ -35,13 +35,21 @@ export function MatterPortfolioReportDialog({
   triggerLabel = "Portfolio report",
   triggerVariant = "outline",
   triggerSize = "sm",
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  hideTrigger = false,
 }: {
   triggerLabel?: string;
   triggerVariant?: "primary" | "secondary" | "outline" | "ghost";
   triggerSize?: "sm" | "md" | "lg";
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = controlledOnOpenChange ?? setUncontrolledOpen;
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [searchQ, setSearchQ] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -156,16 +164,18 @@ export function MatterPortfolioReportDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant={triggerVariant}
-          size={triggerSize}
-          data-testid="portfolio-report-open"
-        >
-          <SlidersHorizontal className="h-4 w-4" aria-hidden /> {triggerLabel}
-        </Button>
-      </DialogTrigger>
+      {hideTrigger ? null : (
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant={triggerVariant}
+            size={triggerSize}
+            data-testid="portfolio-report-open"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden /> {triggerLabel}
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent
         className="max-h-[90vh] max-w-5xl overflow-y-auto"
         data-testid="portfolio-report-dialog"

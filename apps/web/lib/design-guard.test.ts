@@ -206,7 +206,8 @@ describe("Option A design guard (ratchet)", () => {
 // or the page's own <h1>). Pages whose title is rendered by a shared component
 // are listed with the reason; any other page without a literal title fails.
 const TITLE_NOT_LITERAL: Record<string, string> = {
-  "/app": "Home greets the user by name; it merges into Today (plan R10).",
+  "/app": "TodayCockpit renders the shared Today header (merged in R10).",
+  "/app/today": "TodayCockpit renders the shared Today header (merged in R10).",
   "/app/assistant": "WorkspaceAssistant renders its own header.",
   "/app/guide": "GuideContent renders the shared guide header.",
   "/app/ip/patents": "PatentFamilyIndex renders its own header.",

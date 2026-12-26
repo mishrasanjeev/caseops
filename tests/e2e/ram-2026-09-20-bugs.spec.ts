@@ -93,7 +93,7 @@ test("Ram 2026-09-20 dashboard counts, hearing filters, follow-up queues and cou
   }
 
   await signIn(page);
-  await expect(page.getByRole("heading", { name: /Good to have you back/i })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Today$/i })).toBeVisible();
   // Home states the portfolio counts in one line and the week's hearings on a tile.
   await expect(
     page.getByText("53 active matters, 3 in intake, 56 in this workspace.", { exact: true }),

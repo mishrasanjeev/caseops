@@ -22,10 +22,14 @@ const ALLOWED: Record<string, string> = {
     "The Admin page's groups are fixed lists of in-app admin paths written in that page.",
   "components/app/Sidebar.tsx :: item.href":
     "Sidebar entries come from the static navigation table in this component.",
+  "components/app/MatterCockpitNav.tsx :: group.href":
+    "Primary cockpit tabs are built in this component from the Matter id and a static tab-group list.",
   "components/app/MatterCockpitNav.tsx :: tab.href":
     "Cockpit tabs are built in this component from the Matter id and a static tab list.",
   "components/app/ScheduleViews.tsx :: view.href":
     "The three schedule pages are a fixed list of in-app paths written in this component.",
+  "components/app/TodayCockpit.tsx :: step.href":
+    "Finish setup checklist links are fixed in-app paths defined statically inside TodayCockpit.",
   "components/marketing/Footer.tsx :: it.href":
     "Footer links come from the static marketing site configuration.",
   "components/marketing/pitch/primitives.tsx :: it.href":

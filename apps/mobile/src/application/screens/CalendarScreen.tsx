@@ -147,7 +147,7 @@ export function CalendarScreen({
     [input, setInput] = useState(day),
     [error, setError] = useState<string | null>(null),
     [kind, setKind] = useState("all"),
-    [viewMode, setViewMode] = useState<"week" | "month">("week"),
+    [viewMode, setViewMode] = useState<"agenda" | "week" | "month">("agenda"),
     [limit, setLimit] = useState(50),
     [showTypedDate, setShowTypedDate] = useState(isAutomatedTest);
 
@@ -196,7 +196,7 @@ export function CalendarScreen({
       parity
         ? parity.calendarRange(rangeFrom, rangeTo, signal)
         : Promise.resolve([]),
-    active && Boolean(parity),
+    active && Boolean(parity) && viewMode !== "agenda",
     rangeDotsCache ? { cache: rangeDotsCache } : undefined,
   );
 
@@ -267,7 +267,6 @@ export function CalendarScreen({
     >
       <RegisterHeader
         testID="screen-calendar"
-        eyebrow={monthInfo.monthLabel}
         title="Calendar"
         action={
           <ActionChip
@@ -284,12 +283,21 @@ export function CalendarScreen({
         contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
       >
         <ActionChip
+          testID="calendar-view-agenda"
+          label="Agenda"
+          icon="list-outline"
+          variant={viewMode === "agenda" ? "selected" : "outline"}
+          onPress={() => setViewMode("agenda")}
+        />
+        <ActionChip
+          testID="calendar-view-week"
           label="Week"
           icon="calendar-outline"
           variant={viewMode === "week" ? "selected" : "outline"}
           onPress={() => setViewMode("week")}
         />
         <ActionChip
+          testID="calendar-view-month"
           label="Month"
           icon="grid-outline"
           variant={viewMode === "month" ? "selected" : "outline"}
@@ -298,7 +306,7 @@ export function CalendarScreen({
         {openCauseList ? (
           <ActionChip
             label="Cause list"
-            icon="list-outline"
+            icon="document-text-outline"
             variant="secondary"
             onPress={() => openCauseList(day)}
           />
@@ -313,7 +321,7 @@ export function CalendarScreen({
         ) : null}
       </ScrollView>
 
-      {/* Interactive Week Strip or Month Grid with >=44pt targets and real Month navigation */}
+      {/* Single date navigation bar, with Week strip or Month grid only when chosen */}
       <SurfaceCard padding={12}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <Pressable
@@ -401,22 +409,24 @@ export function CalendarScreen({
           </Pressable>
         </View>
 
-        <View style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 4 }}>
-          {WEEKDAYS.map((w) => (
-            <Text
-              key={w}
-              style={{
-                flex: 1,
-                textAlign: "center",
-                fontFamily: fonts.sansSemiBold,
-                fontSize: 12,
-                color: colors.muted,
-              }}
-            >
-              {w}
-            </Text>
-          ))}
-        </View>
+        {viewMode !== "agenda" ? (
+          <View style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 4 }}>
+            {WEEKDAYS.map((w) => (
+              <Text
+                key={w}
+                style={{
+                  flex: 1,
+                  textAlign: "center",
+                  fontFamily: fonts.sansSemiBold,
+                  fontSize: 12,
+                  color: colors.muted,
+                }}
+              >
+                {w}
+              </Text>
+            ))}
+          </View>
+        ) : null}
 
         {viewMode === "week" ? (
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -478,7 +488,7 @@ export function CalendarScreen({
               );
             })}
           </View>
-        ) : (
+        ) : viewMode === "month" ? (
           <View style={{ gap: 2 }}>
             {Array.from({ length: monthInfo.cells.length / 7 }, (_, rowIdx) => (
               <View key={rowIdx} style={{ flexDirection: "row" }}>
@@ -542,17 +552,17 @@ export function CalendarScreen({
               </View>
             ))}
           </View>
-        )}
+        ) : null}
       </SurfaceCard>
 
       <NativeSegments
-        label="Event type"
+        label="Show"
         value={kind}
         options={[
           { value: "all", label: "All" },
           { value: "hearing", label: "Hearings" },
-          { value: "task_date", label: "Tasks" },
           { value: "due", label: "Deadlines" },
+          { value: "task_date", label: "Tasks" },
         ]}
         onChange={(value) => {
           setKind(value);

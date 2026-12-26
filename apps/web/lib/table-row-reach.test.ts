@@ -62,7 +62,6 @@ const ACKNOWLEDGED: Record<string, string> = {
   // The row action is the first column, so it is on screen at every width.
   "app/app/ip/renewals/page.tsx#1": "row action is the first column",
   // The table is never wider than its container, so nothing scrolls out of view.
-  "app/app/page.tsx#1": "takes its section's width with wrapping cells; a phone drops the court column, so the matter link is on screen at every width",
   "app/app/matters/imports/page.tsx#2": "whole row opens the import; the first column is always on screen",
   // Known offenders in the separate platform operator console, still to fix.
   "app/app/platform-admin/forum-aliases/page.tsx#1": "KNOWN OFFENDER: operator Edit action in a 980px table",
@@ -152,7 +151,7 @@ describe("table rows stay reachable (B4-ADJ-13)", () => {
     expect(mislabelled).toEqual([]);
   });
 
-  it("stacks every DataTable below 40rem and pins the matters list's action column above it", () => {
+  it("stacks every DataTable below 40rem and keeps Matters rows free of trailing inline actions (R6)", () => {
     const table = readFileSync(path.join(webRoot, "components/ui/DataTable.tsx"), "utf8");
     expect(table).toMatch(/PINNED_CELL = "@min-\[40rem\]:sticky @min-\[40rem\]:right-0 /);
     // Every DataTable stacks into labelled rows below 40rem, not only pinned ones.
@@ -164,7 +163,7 @@ describe("table rows stay reachable (B4-ADJ-13)", () => {
     expect(table).not.toMatch(/data-label=\{pinLastColumn\s*&&/);
     expect(table).toMatch(/pinLastColumn && index === cells\.length - 1 && PINNED_CELL/);
     const matters = readFileSync(path.join(webRoot, "app/app/matters/page.tsx"), "utf8");
-    expect(matters).toMatch(/pinLastColumn=\{canEditMatters \|\| canArchiveMatters\}/);
+    expect(matters).toMatch(/pinLastColumn=\{false\}/);
   });
 
   it("covers the IP and billing tables the batch-4 audit named", () => {

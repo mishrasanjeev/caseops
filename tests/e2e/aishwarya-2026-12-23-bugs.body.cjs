@@ -559,6 +559,7 @@ async function activeAlertsPaginationRelatedSearchValidationAndPortfolioPdf({ pa
     }
 
     await page.goto(`${cfg.webBase}/app/matters`);
+    await page.getByTestId("matters-more-actions").click();
     await page.getByTestId("related-matters-search-open").click();
     const rmDialog = page.getByTestId("related-matters-search-dialog");
     await expect(rmDialog).toBeVisible({ timeout: 10_000 });

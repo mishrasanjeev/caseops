@@ -83,7 +83,7 @@ test.describe("App spine", () => {
     // Dashboard.
     await page.waitForURL("**/app");
     await expect(
-      page.getByRole("heading", { name: /Good to have you back/i }),
+      page.getByRole("heading", { level: 1, name: /^Today$/i }),
     ).toBeVisible();
     // A workspace with no matter yet lands on the three first steps.
     const firstSteps = page.getByTestId("home-first-steps");
@@ -100,10 +100,13 @@ test.describe("App spine", () => {
     await page.getByTestId("new-matter-trigger").first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
     await dialog.getByLabel("Title").fill("Spine matter");
     await dialog.getByLabel("Matter code").fill(code);
     await dialog.getByLabel("Practice area").fill("Commercial");
-    await dialog.getByLabel("Client name").fill("Spine Industries");
+    await dialog.getByLabel("Client", { exact: true }).fill("Spine Industries");
+    const moreToggle = dialog.getByTestId("new-matter-more-details");
+    if ((await moreToggle.getAttribute("aria-expanded")) !== "true") await moreToggle.click();
     await dialog.getByLabel("Opposing party").fill("Opposing Holdings");
     const createResponse = page.waitForResponse(
       (r) =>
@@ -126,7 +129,7 @@ test.describe("App spine", () => {
     await page.goto("/app");
     await page.waitForURL("**/app");
     await expect(
-      page.getByRole("heading", { name: /Good to have you back/i }),
+      page.getByRole("heading", { level: 1, name: /^Today$/i }),
     ).toBeVisible();
     // Today is still reachable as a distinct surface via the Sidebar.
     await page.getByRole("link", { name: "Today", exact: true }).click();
@@ -157,9 +160,9 @@ test.describe("App spine", () => {
     await page.waitForURL(/\/billing$/);
     await expect(page.getByText("Total billed")).toBeVisible();
 
-    // The six daily tabs are in view; the rest sit under More.
-    await expect(cockpitTabs.getByRole("link")).toHaveText([
-      "Overview", "Hearings", "Documents", "Drafts", "Tasks & deadlines", "Billing",
+    // R9: seven flat primary tabs on every matter.
+    await expect(cockpitTabs.getByTestId("matter-tabs-primary").getByRole("link")).toHaveText([
+      "Overview", "Hearings", "Documents", "Tasks", "Billing", "Insights", "Activity",
     ]);
     await (await revealMatterTab(page, "AI recommendations")).click();
     await page.waitForURL(/\/matters\/[0-9a-f-]+\/recommendations$/);

@@ -208,7 +208,9 @@ describe("BUGS-6 Wave 2 Lane 2A UI requirements", () => {
     });
     render(withClient(<NewMatterDialog />));
     await user.click(screen.getByTestId("new-matter-trigger"));
-    await waitFor(() => expect(screen.getByTestId("new-matter-forum-state")).toHaveValue("Delhi"));
+    await waitFor(() =>
+      expect(screen.getByTestId("new-matter-court-combobox")).toHaveValue("Delhi High Court"),
+    );
 
     // BUG-008: numeric-only title is rejected inline.
     await user.type(screen.getByLabelText("Title"), "123456");

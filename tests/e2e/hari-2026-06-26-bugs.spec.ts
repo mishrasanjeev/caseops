@@ -183,7 +183,9 @@ test.describe("Hari 2026-06-26 bugs", () => {
 
     await page.goto("/app/matters");
     await page.getByTestId("new-matter-trigger").first().click();
-    await expect(page.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
+    await expect(page.getByTestId("new-matter-court-combobox")).toHaveValue("Delhi High Court", {
+      timeout: 15_000,
+    });
     await page.getByLabel("Title").fill("Invalid matter code workflow");
     await page.getByLabel("Matter code").fill("BAD CODE/1");
     await page.getByLabel("Practice area").fill("Commercial");

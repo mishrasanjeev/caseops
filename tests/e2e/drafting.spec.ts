@@ -2,6 +2,7 @@ import { expect, request, test } from "@playwright/test";
 import type { APIRequestContext } from "@playwright/test";
 
 import { apiBaseUrl } from "./support/env";
+import { revealMatterTab } from "./support/matter-tabs";
 
 const PASSWORD = "DraftingPass123!";
 
@@ -64,8 +65,8 @@ test.describe("Drafting studio (§4.3)", () => {
     await page.getByText("Drafting studio e2e").first().click();
     await page.waitForURL(/\/app\/matters\/[0-9a-f-]+$/);
 
-    // Navigate to Drafts tab.
-    await page.getByRole("link", { name: "Drafts", exact: true }).click();
+    // Navigate to Drafts under Documents.
+    await (await revealMatterTab(page, "Drafts")).click();
     await page.waitForURL(/\/app\/matters\/[0-9a-f-]+\/drafts$/);
     await expect(
       page.getByRole("heading", { name: "Drafts", exact: true }),

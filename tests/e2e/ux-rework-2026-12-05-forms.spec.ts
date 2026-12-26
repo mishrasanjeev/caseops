@@ -80,7 +80,9 @@ async function openNewMatter(page: Page) {
   await page.locator("main").getByTestId("new-matter-trigger").first().click();
   const dialog = page.getByRole("dialog", { name: "New matter" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue("Delhi High Court", {
+    timeout: 15_000,
+  });
   return dialog;
 }
 
@@ -107,16 +109,18 @@ test("[local-only] New matter is created from the short form, and the optional f
   await page.setViewportSize({ width: 1366, height: 800 });
   await signIn(page, tenant);
 
-  // The short form: five text fields, the link to an existing client and
-  // the court. No optional field is offered until More details is opened.
+  // R6 short form: 5 visible fields — Title, Matter code, Practice area,
+  // Client (single combobox), and Court (single combobox). Optional fields
+  // including Opposing party sit under More details.
   let dialog = await openNewMatter(page);
-  for (const label of ["Title", "Matter code", "Practice area", "Client name", "Opposing party"]) {
+  for (const label of ["Title", "Matter code", "Practice area"]) {
     await expect(dialog.getByRole("textbox", { name: label, exact: true })).toBeVisible();
   }
-  await expect(dialog.getByTestId("new-matter-forum-category")).toBeVisible();
+  await expect(dialog.getByLabel("Client", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Court", { exact: true })).toBeVisible();
   await expect(dialog.getByTestId("new-matter-more-details")).toHaveAttribute("aria-expanded", "false");
   await expect(dialog.getByTestId("new-matter-details")).toBeHidden();
-  await expect(dialog.getByRole("textbox")).toHaveCount(5);
+  await expect(dialog.getByRole("textbox")).toHaveCount(3);
   await expect(dialog.getByRole("combobox", { name: "Status" })).toHaveCount(0);
 
   const shortCode = `UXP4-${randomUUID().slice(0, 8)}`;

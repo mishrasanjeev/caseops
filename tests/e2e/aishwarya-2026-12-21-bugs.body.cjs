@@ -900,6 +900,7 @@ async function conflictAlignmentCourtLinkCourtCardsAlertsRelatedSearchAndMobile(
     // MOM-004: Cross-India Related Matters Keyword Search on Matters Page
     // -------------------------------------------------------------------------
     await page.goto(`${cfg.webBase}/app/matters`);
+    await page.getByTestId("matters-more-actions").click();
     await page.getByTestId("related-matters-search-open").click();
     const relDialog = page.getByTestId("related-matters-search-dialog");
     await expect(relDialog).toBeVisible({ timeout: 10_000 });
