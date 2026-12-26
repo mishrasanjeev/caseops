@@ -2,17 +2,28 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
-import dynamic from "next/dynamic";
+import { Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useId, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
-import { ClientPicker } from "@/components/clients/ClientPicker";
+import { filterForumCatalogEntries } from "@/components/matters/court-combobox-search";
+import type {
+  ForumCategory,
+  ForumSelection,
+} from "@/components/matters/ForumSelector";
 import { Button } from "@/components/ui/Button";
-import { Tooltip } from "@/components/ui/Tooltip";
 import {
   Dialog,
   DialogContent,
@@ -22,6 +33,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/Dialog";
+import { DisabledReason } from "@/components/ui/DisabledReason";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -40,21 +52,20 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
-import type {
-  ForumCategory,
-  ForumSelection,
-} from "@/components/matters/ForumSelector";
-import type { ForumCatalogEntry } from "@/lib/api/schemas";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   createMatter,
   fetchForumCatalog,
+  listClients,
   lookupMatterDetailsFromEcourts,
+  type ClientRecord,
 } from "@/lib/api/endpoints";
 import {
   CLIENT_KYC_LINK_REQUIRED_MESSAGE,
   fetchMatterTagsSafe,
 } from "@/lib/api/matters-ext";
+import type { ForumCatalogEntry } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
 import {
@@ -71,16 +82,6 @@ import {
   normalizeMatterCodeInput,
 } from "@/lib/matter-code";
 
-const ForumSelector = dynamic(
-  () => import("@/components/matters/ForumSelector").then((m) => m.ForumSelector),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-24 animate-pulse rounded-md bg-[var(--color-bg-2)]" />
-    ),
-  },
-);
-
 const EMPTY_FORUM_SELECTION: ForumSelection = {
   forum_category: "high_court",
   forum_level: "high_court",
@@ -93,6 +94,15 @@ const EMPTY_FORUM_SELECTION: ForumSelection = {
   forum_consumer_level: null,
 };
 
+const LEGACY_FORUM_LEVELS = [
+  { value: "high_court", label: "High Court" },
+  { value: "lower_court", label: "Lower court" },
+  { value: "supreme_court", label: "Supreme Court" },
+  { value: "tribunal", label: "Tribunal" },
+  { value: "arbitration", label: "Arbitration" },
+  { value: "advisory", label: "Advisory" },
+] as const;
+
 function isLegacyForumSelection(value: ForumSelection): boolean {
   return (
     value.forum_category === "legacy" ||
@@ -100,29 +110,6 @@ function isLegacyForumSelection(value: ForumSelection): boolean {
       !value.forum_catalog_entry_id &&
       !value.court_id &&
       Boolean(value.court_name?.trim()))
-  );
-}
-
-function isDistrictFallbackForumSelection(value: ForumSelection): boolean {
-  return (
-    value.forum_category === "district_court" &&
-    value.forum_level === "lower_court" &&
-    !value.forum_catalog_entry_id &&
-    !value.court_id
-  );
-}
-
-function isConsumerDistrictFallbackForumSelection(
-  value: ForumSelection,
-): boolean {
-  return (
-    ["consumer_forum", "district_commission"].includes(
-      value.forum_category ?? "",
-    ) &&
-    value.forum_level === "tribunal" &&
-    value.forum_consumer_level === "district" &&
-    !value.forum_catalog_entry_id &&
-    !value.court_id
   );
 }
 
@@ -147,6 +134,22 @@ function forumSelectionFromEntry(entry: ForumCatalogEntry): ForumSelection {
     forum_city: entry.city ?? null,
     forum_consumer_level: entry.consumer_level ?? null,
   };
+}
+
+function clientMatchesQuery(client: ClientRecord, needle: string): boolean {
+  if (!needle) return true;
+  const hay = [
+    client.name,
+    client.primary_contact_name,
+    client.primary_contact_email,
+    client.pan,
+    client.gstin,
+    client.city,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(needle);
 }
 
 const schema = z.object({
@@ -290,6 +293,7 @@ const STATUSES: { value: FormValues["status"]; label: string }[] = [
 
 /** The optional fields kept under "More details". */
 const DETAIL_FIELDS = [
+  "opposing_party",
   "temporary_e_case_number",
   "case_number",
   "cnr_number",
@@ -308,10 +312,6 @@ const DETAIL_FIELDS = [
  * Arriving by the New matter link opens the form once. The marker is then
  * taken out of the address, so a reload or the back button does not open the
  * form again on someone who has closed it.
- *
- * The link can also be followed while this page is already open (the search
- * box offers "New matter" everywhere), so the address is read again whenever
- * the router reports a change to it, not only when the page first appears.
  */
 function OpenFromLink({ onOpen }: { onOpen: () => void }) {
   const marker = useSearchParams()?.get("new") ?? null;
@@ -319,10 +319,11 @@ function OpenFromLink({ onOpen }: { onOpen: () => void }) {
     const address = new URL(window.location.href);
     if (address.searchParams.get("new") !== "1") return;
     address.searchParams.delete("new");
-    // A null state, as Next.js documents for the native history calls: the
-    // router then takes the new address as its own. Handing back the
-    // router's state object would leave it believing the marker is still there.
-    window.history.replaceState(null, "", `${address.pathname}${address.search}${address.hash}`);
+    window.history.replaceState(
+      null,
+      "",
+      `${address.pathname}${address.search}${address.hash}`,
+    );
     onOpen();
   }, [marker, onOpen]);
   return null;
@@ -334,25 +335,37 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
   const [forumSelection, setForumSelection] = useState<ForumSelection>(
     EMPTY_FORUM_SELECTION,
   );
-  // An existing client to link as the primary client (same validation as
-  // linking from the Matter overview); empty keeps the typed name.
+  const [courtQuery, setCourtQuery] = useState("");
+  const [courtDefaultApplied, setCourtDefaultApplied] = useState(false);
+  const [courtListOpen, setCourtListOpen] = useState(false);
+  const [clientListOpen, setClientListOpen] = useState(false);
   const [linkClientId, setLinkClientId] = useState("");
   const [linkClientName, setLinkClientName] = useState("");
   const [linkClientKycStatus, setLinkClientKycStatus] = useState<string | null>(null);
   const canLinkClients = useCapability("clients:edit");
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // BUG-010: Multi-select tags + 48th "Other" custom tag option.
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [otherTagChecked, setOtherTagChecked] = useState(false);
   const [customTagInput, setCustomTagInput] = useState("");
   const [customTagError, setCustomTagError] = useState<string | null>(null);
   const [customTags, setCustomTags] = useState<string[]>([]);
-  const detailsId = `new-matter-details${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const detailsId = `new-matter-details-${baseId}`;
+  const clientListId = `new-matter-client-list-${baseId}`;
+  const courtListId = `new-matter-court-list-${baseId}`;
+  const createReasonId = `new-matter-create-why-${baseId}`;
+  const courtInputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
+
   const forumCatalogQuery = useQuery({
     queryKey: ["courts", "forum-catalog"],
     queryFn: fetchForumCatalog,
     enabled: open,
+  });
+  const clientsQuery = useQuery({
+    queryKey: ["clients", "list"],
+    queryFn: () => listClients(),
+    enabled: open && canLinkClients,
   });
   const tagsQuery = useQuery({
     queryKey: ["matter-tags"],
@@ -362,6 +375,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     retry: false,
   });
   const availableTags = tagsQuery.data?.tags ?? [];
+
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -384,24 +398,24 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
       description: "",
     },
   });
-  const forumCatalogEntries = forumCatalogQuery.data?.entries ?? [];
+
+  const forumCatalogEntries = useMemo(
+    () => forumCatalogQuery.data?.entries ?? [],
+    [forumCatalogQuery.data?.entries],
+  );
   const forumCatalogEmpty =
     forumCatalogQuery.isSuccess && forumCatalogEntries.length === 0;
   const forumCatalogFailed = forumCatalogQuery.isError;
   const forumCatalogUnavailable = forumCatalogFailed || forumCatalogEmpty;
   const legacyFallbackSelected = isLegacyForumSelection(forumSelection);
   const legacyFallbackIncomplete =
-    forumCatalogUnavailable &&
-    legacyFallbackSelected &&
-    !forumSelection.court_name?.trim();
-  const districtFallbackIncomplete =
-    isDistrictFallbackForumSelection(forumSelection) &&
-    (!forumSelection.forum_district?.trim() ||
-      !forumSelection.court_name?.trim());
-  const consumerDistrictFallbackIncomplete =
-    isConsumerDistrictFallbackForumSelection(forumSelection) &&
-    (!forumSelection.forum_district?.trim() ||
-      !forumSelection.court_name?.trim());
+    legacyFallbackSelected && !forumSelection.court_name?.trim();
+  const catalogEntryMissing =
+    !forumCatalogQuery.isPending &&
+    !forumCatalogUnavailable &&
+    !legacyFallbackSelected &&
+    !forumSelection.forum_catalog_entry_id &&
+    !forumSelection.court_id;
   const unverifiedLinkedClient = Boolean(
     linkClientId && linkClientKycStatus && linkClientKycStatus !== "verified",
   );
@@ -423,26 +437,45 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
         maxLength: 255,
       }),
   );
+
   const forumSubmissionBlocked =
     forumCatalogQuery.isPending ||
     (forumCatalogUnavailable && !legacyFallbackSelected) ||
     legacyFallbackIncomplete ||
-    districtFallbackIncomplete ||
-    consumerDistrictFallbackIncomplete ||
+    catalogEntryMissing ||
     forumFallbackInvalid ||
     unverifiedLinkedClient;
-  const forumCatalogStatusMessage = forumCatalogQuery.isPending
-    ? "Loading forum catalog before matter creation."
-    : forumCatalogFailed
-      ? "Forum catalog could not be loaded. Select Other / uncatalogued and enter a court or forum name to use the legacy fallback."
-      : forumCatalogEmpty
-        ? "Forum catalog is empty. Select Other / uncatalogued and enter a court or forum name to use the legacy fallback."
-        : null;
-  const forumCatalogStatusTone = forumCatalogFailed
-    ? "error"
-    : forumCatalogEmpty
-      ? "warning"
-      : "info";
+
+  const createDisabledReason = useMemo(() => {
+    if (forumCatalogQuery.isPending) return "Loading courts…";
+    if (unverifiedLinkedClient) return CLIENT_KYC_LINK_REQUIRED_MESSAGE;
+    if (forumCatalogFailed && !legacyFallbackSelected) {
+      return "Court list could not be loaded. Choose Other / uncatalogued court and type a court name.";
+    }
+    if (forumCatalogEmpty && !legacyFallbackSelected) {
+      return "No catalogued courts available. Choose Other / uncatalogued court and type a court name.";
+    }
+    if (legacyFallbackIncomplete) {
+      return "Enter a court or forum name to continue.";
+    }
+    if (catalogEntryMissing) {
+      return "Pick a court from the list or choose Other / uncatalogued court.";
+    }
+    if (forumFallbackInvalid) {
+      return "Enter a valid court or forum name to continue.";
+    }
+    return null;
+  }, [
+    catalogEntryMissing,
+    forumCatalogEmpty,
+    forumCatalogFailed,
+    forumCatalogQuery.isPending,
+    forumFallbackInvalid,
+    legacyFallbackIncomplete,
+    legacyFallbackSelected,
+    unverifiedLinkedClient,
+  ]);
+
   const shouldApplyDefaultForumSelection =
     forumSelection.forum_category === "high_court" &&
     forumSelection.forum_level === "high_court" &&
@@ -455,19 +488,47 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     !forumSelection.forum_consumer_level;
 
   useEffect(() => {
-    if (!open || !shouldApplyDefaultForumSelection) return;
-    const entries = forumCatalogQuery.data?.entries ?? [];
+    if (!open || courtDefaultApplied || !shouldApplyDefaultForumSelection) return;
     const defaultEntry =
-      entries.find((entry) => entry.id === "hc:delhi") ??
-      entries.find((entry) => entry.forum_type === "high_court") ??
-      entries[0];
-    if (defaultEntry) setForumSelection(forumSelectionFromEntry(defaultEntry));
-  }, [forumCatalogQuery.data?.entries, open, shouldApplyDefaultForumSelection]);
+      forumCatalogEntries.find((entry) => entry.id === "hc:delhi") ??
+      forumCatalogEntries.find((entry) => entry.forum_type === "high_court") ??
+      forumCatalogEntries[0];
+    if (defaultEntry) {
+      setCourtDefaultApplied(true);
+      setForumSelection(forumSelectionFromEntry(defaultEntry));
+      setCourtQuery(defaultEntry.name);
+    }
+  }, [courtDefaultApplied, forumCatalogEntries, open, shouldApplyDefaultForumSelection]);
 
-  // Nothing under More details is ever saved unseen. Closing the dialog with
-  // Escape or a click outside keeps what was typed (only Cancel and a
-  // successful save clear it), so on opening the section starts open whenever
-  // one of its fields holds something other than its starting value.
+  const activeClients = useMemo(
+    () => (clientsQuery.data?.clients ?? []).filter((client) => client.is_active),
+    [clientsQuery.data?.clients],
+  );
+  const typedClientName = form.watch("client_name") ?? "";
+  const matchingClients = useMemo(() => {
+    const needle = typedClientName.trim().toLowerCase();
+    return activeClients
+      .filter((client) => clientMatchesQuery(client, needle))
+      .slice(0, 30);
+  }, [activeClients, typedClientName]);
+  const showClientListbox =
+    canLinkClients &&
+    clientListOpen &&
+    (clientsQuery.isPending || clientsQuery.isError || matchingClients.length > 0);
+
+  const matchingCourts = useMemo(
+    () =>
+      filterForumCatalogEntries(
+        forumCatalogEntries,
+        forumSelection.court_name &&
+          courtQuery.trim() === forumSelection.court_name.trim()
+          ? ""
+          : courtQuery,
+        30,
+      ),
+    [courtQuery, forumCatalogEntries, forumSelection.court_name],
+  );
+
   const getValues = form.getValues;
   useEffect(() => {
     if (!open) return;
@@ -478,16 +539,14 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
         customTags.length > 0 ||
         otherTagChecked,
     );
-    // Read once per opening; defaults do not change while the dialog is open.
   }, [open, getValues, selectedTagIds.length, customTags.length, otherTagChecked]);
-  // A mistake in an optional field must never be hidden behind a closed
-  // section. This runs on every refused save, not only the first: the section
-  // is opened and the cursor is put in the first field that needs fixing.
-  const [focusDetail, setFocusDetail] = useState<(typeof DETAIL_FIELDS)[number] | null>(null);
+
+  const [focusDetail, setFocusDetail] = useState<(typeof DETAIL_FIELDS)[number] | null>(
+    null,
+  );
   const setFocus = form.setFocus;
   useEffect(() => {
     if (!focusDetail || !detailsOpen) return;
-    // The section has rendered by now, so the field can take the cursor.
     setFocus(focusDetail);
     setFocusDetail(null);
   }, [focusDetail, detailsOpen, setFocus]);
@@ -497,12 +556,34 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     setLinkClientId("");
     setLinkClientName("");
     setLinkClientKycStatus(null);
+    setClientListOpen(false);
+    setCourtListOpen(false);
+    setCourtDefaultApplied(false);
+    setCourtQuery("");
     setSelectedTagIds([]);
     setOtherTagChecked(false);
     setCustomTagInput("");
     setCustomTagError(null);
     setCustomTags([]);
     setForumSelection(EMPTY_FORUM_SELECTION);
+  }
+
+  function selectCatalogCourt(entry: ForumCatalogEntry) {
+    setForumSelection(forumSelectionFromEntry(entry));
+    setCourtQuery(entry.name);
+    setCourtListOpen(false);
+  }
+
+  function selectUncataloguedCourt(initialName?: string) {
+    const name = (initialName ?? courtQuery).trim();
+    setForumSelection({
+      ...EMPTY_FORUM_SELECTION,
+      forum_category: "legacy",
+      forum_level: forumSelection.forum_level || "high_court",
+      court_name: name || null,
+    });
+    setCourtQuery(name);
+    setCourtListOpen(false);
   }
 
   function addCustomTag() {
@@ -568,7 +649,9 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
         form.setValue("judge_name", result.judge_name, { shouldValidate: true });
       }
       if (result.court_forum_number) {
-        form.setValue("court_forum_number", result.court_forum_number, { shouldValidate: true });
+        form.setValue("court_forum_number", result.court_forum_number, {
+          shouldValidate: true,
+        });
       }
       if (result.item_number) {
         form.setValue("item_number", result.item_number, { shouldValidate: true });
@@ -655,33 +738,33 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     },
   });
 
+  const clientField = form.register("client_name");
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {opensFromLink ? (
-        // Reading the address suspends while a page is prepared ahead of time;
-        // the boundary keeps that to this one reader.
         <Suspense fallback={null}>
           <OpenFromLink onOpen={openFromLink} />
         </Suspense>
       ) : null}
       <DialogTrigger asChild>
         <Button size="md" data-testid="new-matter-trigger">
-          <Plus className="h-4 w-4" /> New matter
+          <Plus className="h-4 w-4" aria-hidden /> New matter
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>New matter</DialogTitle>
           <DialogDescription>
-            Create the matter shell now — details like parties, hearings, and
-            documents can be added from the cockpit.
+            Enter the essentials now. Parties, case numbers, hearings and tags can
+            be added under More details or later on the matter.
           </DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-x-4 gap-y-3 md:grid-cols-2"
           onSubmit={form.handleSubmit(
             (values) => {
-              if (unverifiedLinkedClient || forumFallbackInvalid) return;
+              if (forumSubmissionBlocked) return;
               mutation.mutate(values);
             },
             (errors) => {
@@ -693,14 +776,18 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
           )}
           noValidate
         >
+          {/* 1. Title (required) */}
           <Field
             label="Title"
+            required
             error={form.formState.errors.title?.message}
             className="md:col-span-2"
           >
             {({ fieldId, errorId, invalid }) => (
               <Input
                 id={fieldId}
+                required
+                aria-required="true"
                 aria-invalid={invalid || undefined}
                 aria-describedby={errorId}
                 placeholder="State v. Rao — Bail Appeal"
@@ -709,13 +796,18 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               />
             )}
           </Field>
+
+          {/* 2. Matter code (required) */}
           <Field
             label="Matter code"
+            required
             error={form.formState.errors.matter_code?.message}
           >
             {({ fieldId, errorId, invalid }) => (
               <Input
                 id={fieldId}
+                required
+                aria-required="true"
                 aria-invalid={invalid || undefined}
                 aria-describedby={errorId}
                 placeholder="BLR-2026-001"
@@ -723,13 +815,18 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               />
             )}
           </Field>
+
+          {/* 3. Practice area (required) */}
           <Field
             label="Practice area"
+            required
             error={form.formState.errors.practice_area?.message}
           >
             {({ fieldId, errorId, invalid }) => (
               <Input
                 id={fieldId}
+                required
+                aria-required="true"
                 aria-invalid={invalid || undefined}
                 aria-describedby={errorId}
                 placeholder="Criminal / Commercial"
@@ -737,87 +834,350 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               />
             )}
           </Field>
+
+          {/* 4. Client (single combobox: find existing verified client or type a new name) */}
           <Field
-            label="Client name"
+            label="Client"
             error={form.formState.errors.client_name?.message}
           >
             {({ fieldId, errorId, invalid }) => (
-              <Input
-                id={fieldId}
-                aria-invalid={invalid || undefined}
-                aria-describedby={errorId}
-                placeholder="Rao Family Office"
-                disabled={Boolean(linkClientId)}
-                data-testid="new-matter-client-name"
-                {...form.register("client_name")}
-              />
+              <div className="relative flex flex-col gap-1">
+                <div className="relative flex items-center">
+                  <Input
+                    id={fieldId}
+                    role={canLinkClients ? "combobox" : undefined}
+                    aria-expanded={canLinkClients ? showClientListbox : undefined}
+                    aria-controls={canLinkClients ? clientListId : undefined}
+                    aria-autocomplete={canLinkClients ? "list" : undefined}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={errorId}
+                    autoComplete="off"
+                    placeholder={
+                      canLinkClients
+                        ? "Find a client or type a new name"
+                        : "Rao Family Office"
+                    }
+                    data-testid="new-matter-client-name"
+                    name={clientField.name}
+                    ref={clientField.ref}
+                    value={typedClientName}
+                    onFocus={() => {
+                      if (canLinkClients) setClientListOpen(true);
+                    }}
+                    onBlur={(event) => {
+                      clientField.onBlur(event);
+                      window.setTimeout(() => setClientListOpen(false), 120);
+                    }}
+                    onChange={(event) => {
+                      if (linkClientId) {
+                        setLinkClientId("");
+                        setLinkClientName("");
+                        setLinkClientKycStatus(null);
+                      }
+                      void clientField.onChange(event);
+                      if (canLinkClients) setClientListOpen(true);
+                    }}
+                    onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+                      if (event.key === "Escape") {
+                        setClientListOpen(false);
+                      }
+                    }}
+                    className={linkClientId ? "pr-8" : undefined}
+                  />
+                  {linkClientId ? (
+                    <Tooltip label="Clear linked client">
+                      <button
+                        type="button"
+                        aria-label="Clear linked client"
+                        onClick={() => {
+                          setLinkClientId("");
+                          setLinkClientName("");
+                          setLinkClientKycStatus(null);
+                          form.setValue("client_name", "", { shouldValidate: true });
+                        }}
+                        className="absolute right-2 inline-flex h-6 w-6 items-center justify-center rounded-sm text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                    </Tooltip>
+                  ) : null}
+                </div>
+                {showClientListbox ? (
+                  <div
+                    id={clientListId}
+                    role="listbox"
+                    aria-label="Clients"
+                    data-testid="new-matter-client-listbox"
+                    className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border border-[var(--color-line)] bg-white p-1 shadow-[var(--shadow-raised)]"
+                  >
+                    {clientsQuery.isPending ? (
+                      <div className="px-2 py-1.5 text-xs text-[var(--color-mute)]">
+                        Loading clients…
+                      </div>
+                    ) : clientsQuery.isError ? (
+                      <div className="px-2 py-1.5 text-xs text-[var(--color-mute)]">
+                        Existing clients unavailable — keep typing to use the client
+                        name.
+                      </div>
+                    ) : (
+                      <>
+                        {matchingClients.map((client) => {
+                          const needsKyc = client.kyc_status !== "verified";
+                          const isSelected = linkClientId === client.id;
+                          return (
+                            <button
+                              key={client.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              aria-disabled={needsKyc || undefined}
+                              disabled={needsKyc}
+                              onMouseDown={(event) => event.preventDefault()}
+                              onClick={() => {
+                                if (needsKyc) return;
+                                setLinkClientId(client.id);
+                                setLinkClientName(client.name);
+                                setLinkClientKycStatus(client.kyc_status);
+                                form.setValue("client_name", client.name, {
+                                  shouldValidate: true,
+                                });
+                                setClientListOpen(false);
+                              }}
+                              className={cn(
+                                "flex w-full items-start justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-sm",
+                                needsKyc
+                                  ? "cursor-not-allowed text-[var(--color-mute)] opacity-70"
+                                  : "text-[var(--color-ink)] hover:bg-[var(--color-bg-2)]",
+                              )}
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-medium">
+                                  {client.name}
+                                </span>
+                                <span className="block truncate text-xs text-[var(--color-mute)]">
+                                  {[
+                                    client.client_type,
+                                    client.city,
+                                    needsKyc ? "KYC verification required" : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </span>
+                              </span>
+                              {isSelected ? (
+                                <Check
+                                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brand-700)]"
+                                  aria-hidden
+                                />
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                        {typedClientName.trim() ? (
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={!linkClientId}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                              setLinkClientId("");
+                              setLinkClientName("");
+                              setLinkClientKycStatus(null);
+                              setClientListOpen(false);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-sm border-t border-[var(--color-line-2)] px-2 py-1.5 text-left text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-bg-2)]"
+                          >
+                            Use &ldquo;{typedClientName.trim()}&rdquo; as a new client
+                            name
+                          </button>
+                        ) : matchingClients.length === 0 ? (
+                          <div className="px-2 py-1.5 text-xs text-[var(--color-mute)]">
+                            No saved clients yet — type a client name.
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                ) : null}
+                {unverifiedLinkedClient ? (
+                  <p
+                    role="alert"
+                    className="text-xs text-[var(--color-danger-500)]"
+                    data-testid="new-matter-client-kyc-error"
+                  >
+                    {CLIENT_KYC_LINK_REQUIRED_MESSAGE}
+                  </p>
+                ) : linkClientId ? (
+                  <p
+                    className="break-words text-xs text-[var(--color-mute)]"
+                    data-testid="new-matter-client-link-caption"
+                  >
+                    Linked to {linkClientName} as primary client.
+                  </p>
+                ) : null}
+              </div>
             )}
           </Field>
-          <Field
-            label="Opposing party"
-            error={form.formState.errors.opposing_party?.message}
-          >
-            {({ fieldId, errorId, invalid }) => (
-              <Input
-                id={fieldId}
-                aria-invalid={invalid || undefined}
-                aria-describedby={errorId}
-                placeholder="State of Karnataka"
-                {...form.register("opposing_party")}
-              />
+
+          {/* 5. Court (single combobox: type "Delhi HC", "Bombay HC", "NCDRC", etc.) */}
+          <Field label="Court">
+            {({ fieldId }) => (
+              <div className="relative flex flex-col gap-1.5">
+                <Input
+                  id={fieldId}
+                  ref={courtInputRef}
+                  role="combobox"
+                  aria-expanded={courtListOpen}
+                  aria-controls={courtListId}
+                  aria-autocomplete="list"
+                  autoComplete="off"
+                  placeholder="Type a court, e.g. Delhi HC, Supreme Court, NCLT"
+                  value={courtQuery}
+                  data-testid="new-matter-court-combobox"
+                  onFocus={() => setCourtListOpen(true)}
+                  onBlur={() => {
+                    window.setTimeout(() => setCourtListOpen(false), 120);
+                  }}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setCourtQuery(next);
+                    setCourtListOpen(true);
+                    if (legacyFallbackSelected) {
+                      setForumSelection((prev) => ({
+                        ...prev,
+                        court_name: next.trim() || null,
+                      }));
+                    } else if (
+                      forumSelection.court_name &&
+                      next.trim() !== forumSelection.court_name.trim()
+                    ) {
+                      setForumSelection(EMPTY_FORUM_SELECTION);
+                    }
+                  }}
+                  onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+                    if (event.key === "Escape") {
+                      setCourtListOpen(false);
+                    } else if (event.key === "Enter" && courtListOpen) {
+                      event.preventDefault();
+                      if (matchingCourts.length > 0) {
+                        selectCatalogCourt(matchingCourts[0]);
+                      } else if (courtQuery.trim()) {
+                        selectUncataloguedCourt(courtQuery);
+                      }
+                    }
+                  }}
+                />
+                {courtListOpen ? (
+                  <div
+                    id={courtListId}
+                    role="listbox"
+                    aria-label="Courts"
+                    data-testid="new-matter-court-listbox"
+                    className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-md border border-[var(--color-line)] bg-white p-1 shadow-[var(--shadow-raised)]"
+                  >
+                    {matchingCourts.map((entry) => {
+                      const isSelected = forumSelection.forum_catalog_entry_id === entry.id;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => selectCatalogCourt(entry)}
+                          className="flex w-full items-start justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-[var(--color-ink)] hover:bg-[var(--color-bg-2)]"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">
+                              {entry.name}
+                            </span>
+                            {entry.lineage ? (
+                              <span className="block truncate text-xs text-[var(--color-mute)]">
+                                {entry.lineage}
+                              </span>
+                            ) : null}
+                          </span>
+                          {isSelected ? (
+                            <Check
+                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brand-700)]"
+                              aria-hidden
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={legacyFallbackSelected}
+                      data-testid="new-matter-court-uncatalogued-option"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => selectUncataloguedCourt(courtQuery)}
+                      className="flex w-full items-center gap-2 rounded-sm border-t border-[var(--color-line-2)] px-2 py-1.5 text-left text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-bg-2)]"
+                    >
+                      {courtQuery.trim()
+                        ? `Use “${courtQuery.trim()}” as uncatalogued court`
+                        : "Other / uncatalogued court…"}
+                    </button>
+                  </div>
+                ) : null}
+                {legacyFallbackSelected ? (
+                  <div className="mt-1 grid gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-2.5 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <Label
+                        htmlFor={`new-matter-legacy-level-${baseId}`}
+                        className="text-xs"
+                      >
+                        Forum level
+                      </Label>
+                      <select
+                        id={`new-matter-legacy-level-${baseId}`}
+                        data-testid="new-matter-forum-legacy-level"
+                        value={forumSelection.forum_level}
+                        onChange={(event) =>
+                          setForumSelection((prev) => ({
+                            ...prev,
+                            forum_level: event.target.value,
+                          }))
+                        }
+                        className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm text-[var(--color-ink)]"
+                      >
+                        {LEGACY_FORUM_LEVELS.map((item) => (
+                          <option key={item.value} value={item.value}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label
+                        htmlFor={`new-matter-legacy-court-${baseId}`}
+                        className="text-xs"
+                      >
+                        Court / forum name
+                      </Label>
+                      <Input
+                        id={`new-matter-legacy-court-${baseId}`}
+                        data-testid="new-matter-forum-legacy-court"
+                        value={forumSelection.court_name ?? ""}
+                        placeholder="e.g. SIAC"
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          setCourtQuery(next);
+                          setForumSelection((prev) => ({
+                            ...prev,
+                            court_name: next || null,
+                          }));
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
             )}
           </Field>
-          {canLinkClients ? (
-            <ClientPicker
-              className="md:col-span-2"
-              id="new-matter-client-link"
-              label="Or link an existing client"
-              emptyOptionLabel="None — use the typed client name"
-              value={linkClientId}
-              enabled={open}
-              requireVerifiedKyc
-              onChange={(clientId, client) => {
-                setLinkClientId(clientId);
-                setLinkClientName(client ? client.name : "");
-                setLinkClientKycStatus(client ? client.kyc_status : null);
-                form.setValue("client_name", client ? client.name : "");
-              }}
-            />
-          ) : null}
-          {unverifiedLinkedClient ? (
-            <p
-              role="alert"
-              className="text-xs text-[var(--color-danger-500)] md:col-span-2"
-              data-testid="new-matter-client-kyc-error"
-            >
-              {CLIENT_KYC_LINK_REQUIRED_MESSAGE}
-            </p>
-          ) : linkClientId ? (
-            <p
-              className="break-words text-xs text-[var(--color-mute)] md:col-span-2"
-              data-testid="new-matter-client-link-caption"
-            >
-              {linkClientName} becomes the new matter&apos;s primary client; its name is used
-              as the client name.
-            </p>
-          ) : null}
-          <div className="md:col-span-2">
-            <ForumSelector
-              entries={forumCatalogEntries}
-              value={forumSelection}
-              onChange={setForumSelection}
-              disabled={forumCatalogQuery.isPending}
-              idPrefix="new-matter-forum"
-              statusMessage={forumCatalogStatusMessage}
-              statusTone={forumCatalogStatusTone}
-              showCourtSearch={false}
-              columns={3}
-            />
-          </div>
-          {/* The fields above are the ones every matter needs. The rest are
-              optional and can be added from the matter later, so they stay
-              out of the way until asked for. They are still part of the form:
-              what is typed there is saved, and a mistake there opens them. */}
+
+          {/* Optional fields kept cleanly behind "More details". */}
           <div className="md:col-span-2">
             <button
               type="button"
@@ -829,12 +1189,16 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
             >
               <ChevronDown
                 aria-hidden
-                className={cn("h-4 w-4 transition-transform", detailsOpen ? "" : "-rotate-90")}
+                className={cn(
+                  "h-4 w-4 transition-transform",
+                  detailsOpen ? "" : "-rotate-90",
+                )}
               />
               More details
             </button>
             <p className="text-xs text-[var(--color-mute)]">
-              Case numbers, next hearing date, claim, status, tags and description. All optional.
+              Opposing party, case numbers, next hearing date, claim, status, tags and
+              description. All optional.
             </p>
           </div>
           <div
@@ -843,6 +1207,21 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
             data-testid="new-matter-details"
             className="grid gap-4 md:col-span-2 md:grid-cols-2"
           >
+            <Field
+              label="Opposing party"
+              error={form.formState.errors.opposing_party?.message}
+              className="md:col-span-2"
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Input
+                  id={fieldId}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
+                  placeholder="State of Karnataka"
+                  {...form.register("opposing_party")}
+                />
+              )}
+            </Field>
             <Field
               label="Temporary E-Case number"
               error={form.formState.errors.temporary_e_case_number?.message}
@@ -889,7 +1268,8 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
             </Field>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 md:col-span-2">
               <p className="text-xs text-[var(--color-ink-2)]">
-                Enter a CNR number or Case number to auto-populate judge, parties, court/item number, filing date, and next hearing from eCourts India.
+                Enter a CNR number or Case number to auto-populate judge, parties,
+                court/item number, filing date, and next hearing from eCourts India.
               </p>
               <Button
                 type="button"
@@ -897,7 +1277,8 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 variant="outline"
                 disabled={
                   ecourtsLookupMutation.isPending ||
-                  (!form.watch("cnr_number")?.trim() && !form.watch("case_number")?.trim())
+                  (!form.watch("cnr_number")?.trim() &&
+                    !form.watch("case_number")?.trim())
                 }
                 onClick={() => ecourtsLookupMutation.mutate()}
                 data-testid="new-matter-fetch-ecourts"
@@ -1009,7 +1390,10 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 />
               )}
             </Field>
-            <Field label="Claim amount (optional)" error={form.formState.errors.claim_amount?.message}>
+            <Field
+              label="Claim amount (optional)"
+              error={form.formState.errors.claim_amount?.message}
+            >
               {({ fieldId, errorId, invalid }) => (
                 <Input
                   id={fieldId}
@@ -1065,7 +1449,6 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 </div>
               )}
             </Field>
-            {/* BUG-010: Multi-select Tags field positioned directly beside Status */}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="new-matter-tags-trigger">Tags</Label>
               <DropdownMenu>
@@ -1136,7 +1519,10 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 </DropdownMenuContent>
               </DropdownMenu>
               {otherTagChecked ? (
-                <div className="mt-1 flex flex-col gap-1.5" data-testid="new-matter-custom-tag-row">
+                <div
+                  className="mt-1 flex flex-col gap-1.5"
+                  data-testid="new-matter-custom-tag-row"
+                >
                   <div className="flex items-center gap-1.5">
                     <Input
                       aria-label="Custom tag name"
@@ -1174,7 +1560,10 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 </div>
               ) : null}
               {totalSelectedTags > 0 ? (
-                <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Selected matter tags">
+                <ul
+                  className="mt-1 flex flex-wrap gap-1.5"
+                  aria-label="Selected matter tags"
+                >
                   {selectedTagIds.map((tagId) => {
                     const tag = availableTags.find((item) => item.id === tagId);
                     if (!tag) return null;
@@ -1191,7 +1580,9 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                             aria-label={`Remove ${tag.name}`}
                             className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
                             onClick={() =>
-                              setSelectedTagIds((prev) => prev.filter((id) => id !== tag.id))
+                              setSelectedTagIds((prev) =>
+                                prev.filter((id) => id !== tag.id),
+                              )
                             }
                           >
                             <X className="h-3 w-3" aria-hidden />
@@ -1203,7 +1594,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                   {customTags.map((tagName) => (
                     <li
                       key={`custom:${tagName}`}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--color-brand-300,#93c5fd)] bg-[var(--color-bg-2)] py-0.5 pl-2 pr-1 text-xs"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--color-brand-300)] bg-[var(--color-bg-2)] py-0.5 pl-2 pr-1 text-xs"
                       data-testid="new-matter-selected-tag"
                     >
                       {tagName}
@@ -1213,7 +1604,9 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                           aria-label={`Remove ${tagName}`}
                           className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
                           onClick={() =>
-                            setCustomTags((prev) => prev.filter((name) => name !== tagName))
+                            setCustomTags((prev) =>
+                              prev.filter((name) => name !== tagName),
+                            )
                           }
                         >
                           <X className="h-3 w-3" aria-hidden />
@@ -1241,7 +1634,13 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               )}
             </Field>
           </div>
-          <DialogFooter className="border-t border-[var(--color-line)] pt-3 md:col-span-2">
+
+          <DialogFooter className="flex-col items-stretch gap-2 border-t border-[var(--color-line)] pt-3 sm:flex-row sm:items-center sm:justify-end md:col-span-2">
+            {createDisabledReason && !mutation.isPending ? (
+              <DisabledReason id={createReasonId} className="mr-auto">
+                {createDisabledReason}
+              </DisabledReason>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -1255,10 +1654,13 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
             <Button
               type="submit"
               disabled={mutation.isPending || forumSubmissionBlocked}
+              aria-describedby={
+                createDisabledReason && !mutation.isPending ? createReasonId : undefined
+              }
             >
               {mutation.isPending ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Creating…
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Creating…
                 </>
               ) : (
                 "Create matter"
@@ -1273,11 +1675,13 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
 
 function Field({
   label,
+  required,
   error,
   children,
   className,
 }: {
   label: string;
+  required?: boolean;
   error?: string;
   children: (state: {
     fieldId: string;
@@ -1291,12 +1695,19 @@ function Field({
   const errorId = error ? `${fieldId}-error` : undefined;
   return (
     <div className={`flex flex-col gap-1.5 ${className ?? ""}`}>
-      <Label htmlFor={fieldId}>{label}</Label>
+      <div className="flex items-baseline gap-1">
+        <Label htmlFor={fieldId}>{label}</Label>
+        {required ? (
+          <span aria-hidden="true" className="text-[var(--color-danger)]">
+            *
+          </span>
+        ) : null}
+      </div>
       {children({ fieldId, errorId, invalid: Boolean(error) })}
       {error ? (
         <p
           id={errorId}
-          className="text-xs text-[var(--color-danger-500,#c53030)]"
+          className="text-xs text-[var(--color-danger-500)]"
           role="alert"
         >
           {error}

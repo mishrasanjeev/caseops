@@ -129,7 +129,7 @@ async function seedLocalPortfolio(request: APIRequestContext, rt: Runtime) {
 }
 
 async function visibleCodes(table: Locator): Promise<string[]> {
-  return table.locator("tbody tr td:first-child").allInnerTexts();
+  return table.locator('tbody tr td[data-label="Code"]').allInnerTexts();
 }
 
 async function openWorkspace(page: Page, rt: Runtime, path: string) {
@@ -351,7 +351,7 @@ for (const field of ["title", "code", "client"] as const) {
     const table = page.getByRole("table");
     await expect(page.getByTestId("data-table-range")).toContainText(`1-${PAGE} of`);
     expect(await visibleCodes(table)).not.toContain(deep.matter_code);
-    await page.getByRole("searchbox", { name: "Search all rows" }).fill(needle);
+    await page.getByRole("searchbox", { name: "Search matters" }).fill(needle);
     const count = expected.total_count ?? 0;
     await expect(page.getByTestId("data-table-range")).toHaveText(`1-${Math.min(count, PAGE)} of ${count}`);
     expect(await visibleCodes(table)).toEqual(expected.matters.map((m) => m.matter_code));

@@ -537,7 +537,7 @@ async function mattersTabsMailboxAndCaseTracking({ page, request }) {
     await expect(disposedTab).toHaveAttribute("aria-selected", "false");
 
     // Search for the unique stamp on Active tab -> sees active matter, NOT disposed matter.
-    const tableSearch = page.getByRole("searchbox", { name: "Search all rows" });
+    const tableSearch = page.getByRole("searchbox", { name: "Search matters" });
     await tableSearch.fill(stamp);
     await expect(page.getByText(activeTitle)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(disposedTitle)).toHaveCount(0);

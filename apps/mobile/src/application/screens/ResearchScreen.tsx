@@ -45,6 +45,7 @@ import {
   type StatuteSectionSummary,
 } from "../../domain/ai-research";
 import { mutationFailureMessage, readFailure } from "../../domain/repository";
+import { detectResearchQueryMode } from "../../domain/research-query-mode";
 import { safeHttpsUrl } from "../../domain/safe-url";
 import { useResource } from "../useResource";
 
@@ -159,6 +160,8 @@ export function ResearchScreen({
   const [submittedQuery, setSubmittedQuery] = useState("");
   const lastSearchKeyRef = useRef<string | null>(null);
   const [searchMode, setSearchMode] = useState<SearchMode>("keyword");
+  const [modePinned, setModePinned] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [forumFilter, setForumFilter] = useState<string>("all");
   const [docTypeFilter, setDocTypeFilter] = useState<string>("all");
   const [languageFilter, setLanguageFilter] = useState<string>("en");
@@ -401,6 +404,11 @@ export function ResearchScreen({
     [repo],
   );
 
+  const detectedQueryMode = detectResearchQueryMode(searchQuery);
+  const effectiveSearchMode: SearchMode = modePinned
+    ? searchMode
+    : detectedQueryMode.mode;
+
   // Live 250ms debounced query updates for corpus search
   useEffect(() => {
     const trimmed = debouncedSearchQuery.trim();
@@ -413,28 +421,34 @@ export function ResearchScreen({
   const runSearch = () => {
     const q = searchQuery.trim();
     if (!q) return;
-    const key = `${q}|${searchMode}|${forumFilter}|${docTypeFilter}|${languageFilter}`;
+    const modeForRun: SearchMode = modePinned
+      ? searchMode
+      : detectResearchQueryMode(q).mode;
+    const key = `${q}|${modeForRun}|${forumFilter}|${docTypeFilter}|${languageFilter}`;
     lastSearchKeyRef.current = key;
     setSubmittedQuery(q);
-    void executeSearch(q, searchMode, forumFilter, docTypeFilter, languageFilter, 0, false);
+    void executeSearch(q, modeForRun, forumFilter, docTypeFilter, languageFilter, 0, false);
   };
 
   // Auto-rerun when submitted query, mode, or filter chips change while a query is active
   useEffect(() => {
     if (!submittedQuery) return;
-    const key = `${submittedQuery}|${searchMode}|${forumFilter}|${docTypeFilter}|${languageFilter}`;
+    const modeForQuery: SearchMode = modePinned
+      ? searchMode
+      : detectResearchQueryMode(submittedQuery).mode;
+    const key = `${submittedQuery}|${modeForQuery}|${forumFilter}|${docTypeFilter}|${languageFilter}`;
     if (lastSearchKeyRef.current === key) return;
     lastSearchKeyRef.current = key;
     void executeSearch(
       submittedQuery,
-      searchMode,
+      modeForQuery,
       forumFilter,
       docTypeFilter,
       languageFilter,
       0,
       false,
     );
-  }, [submittedQuery, searchMode, forumFilter, docTypeFilter, languageFilter, executeSearch]);
+  }, [submittedQuery, searchMode, modePinned, forumFilter, docTypeFilter, languageFilter, executeSearch]);
 
   const submitAnswer = async () => {
     const q = answerQuery.trim();
@@ -1270,18 +1284,17 @@ export function ResearchScreen({
     <View style={{ gap: 14 }}>
       <RegisterHeader
         testID="screen-research"
-        eyebrow="Legal Reference"
         title="Research"
-        subtitle="CaseOps legal corpus, 9-signal citator, grounded AI memos, bare acts, and Indian courts."
+        subtitle="Judgments, answers, bare acts, and Indian courts."
       />
 
       <HorizontalTabStrip
         value={tab}
         onChange={setTab}
         tabs={[
-          { value: "search", label: "Corpus Search", testID: "research-tab-search" },
-          { value: "answers", label: "AI Answers", testID: "research-tab-answers" },
-          { value: "statutes", label: "Bare Acts", testID: "research-tab-statutes" },
+          { value: "search", label: "Authorities", testID: "research-tab-search" },
+          { value: "answers", label: "Answers", testID: "research-tab-answers" },
+          { value: "statutes", label: "Bare acts", testID: "research-tab-statutes" },
           { value: "courts", label: "Courts", testID: "research-tab-courts" },
         ]}
       />
@@ -1289,6 +1302,12 @@ export function ResearchScreen({
   );
 
   if (tab === "search") {
+    const activeFilterCount =
+      (modePinned && searchMode !== "keyword" ? 1 : 0) +
+      (forumFilter !== "all" ? 1 : 0) +
+      (docTypeFilter !== "all" ? 1 : 0) +
+      (languageFilter !== "en" ? 1 : 0);
+
     const searchHeader = (
       <View style={{ gap: 12 }}>
         {researchHeaderAndTabs}
@@ -1306,46 +1325,101 @@ export function ResearchScreen({
             setSearchResults(null);
             setSearchError(null);
           }}
-          placeholder="Search case law, propositions, citations, parties, judges, or sections..."
+          placeholder="Search case law, citations (AIR 1973 SC 1461), parties (X v. Y), or sections..."
         />
-        <FilterChipRow<SearchMode>
-          value={searchMode}
-          onChange={setSearchMode}
-          options={[
-            { value: "keyword", label: "Keyword" },
-            { value: "contextual", label: "Contextual" },
-            { value: "exact_citation", label: "Citation" },
-            { value: "act_section", label: "Act / Section" },
-            { value: "party", label: "Party" },
-            { value: "court", label: "Court" },
-            { value: "judge", label: "Judge" },
-          ]}
-        />
-        <FilterChipRow
-          value={forumFilter}
-          onChange={setForumFilter}
-          options={[
-            { value: "all", label: "All courts" },
-            { value: "supreme_court", label: "Supreme Court" },
-            { value: "high_court", label: "High Courts" },
-            { value: "tribunal", label: "Tribunals" },
-            { value: "lower_court", label: "District" },
-          ]}
-        />
-        <FilterChipRow
-          value={docTypeFilter}
-          onChange={setDocTypeFilter}
-          options={[
-            { value: "all", label: "All types" },
-            { value: "judgment", label: "Judgments" },
-            { value: "order", label: "Orders" },
-          ]}
-        />
-        <FilterChipRow
-          value={languageFilter}
-          onChange={setLanguageFilter}
-          options={CORPUS_LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
-        />
+        {!modePinned && detectedQueryMode.detected ? (
+          <View
+            testID="research-auto-mode-hint"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              flexWrap: "wrap",
+            }}
+          >
+            <Text style={styles.muted}>
+              Recognised as {detectedQueryMode.label}
+            </Text>
+            <ActionChip
+              testID="research-auto-mode-use-keyword"
+              label="Search as keyword"
+              variant="outline"
+              onPress={() => {
+                setSearchMode("keyword");
+                setModePinned(true);
+              }}
+            />
+          </View>
+        ) : null}
+        <View style={styles.row}>
+          <ActionChip
+            testID="research-filters-toggle"
+            label={activeFilterCount > 0 ? `Filters (${activeFilterCount})` : "Filters"}
+            icon="options-outline"
+            variant={filtersOpen || activeFilterCount > 0 ? "secondary" : "outline"}
+            onPress={() => setFiltersOpen((prev) => !prev)}
+          />
+          {activeFilterCount > 0 ? (
+            <ActionChip
+              testID="research-filters-reset"
+              label="Reset"
+              variant="outline"
+              onPress={() => {
+                setSearchMode("keyword");
+                setModePinned(false);
+                setForumFilter("all");
+                setDocTypeFilter("all");
+                setLanguageFilter("en");
+              }}
+            />
+          ) : null}
+        </View>
+        {filtersOpen ? (
+          <View testID="research-filters-drawer" style={{ gap: 10 }}>
+            <FilterChipRow<SearchMode>
+              value={effectiveSearchMode}
+              onChange={(nextMode) => {
+                setSearchMode(nextMode);
+                setModePinned(true);
+              }}
+              options={[
+                { value: "keyword", label: "Keyword" },
+                { value: "contextual", label: "Contextual" },
+                { value: "exact_citation", label: "Citation" },
+                { value: "act_section", label: "Act / Section" },
+                { value: "party", label: "Party" },
+                { value: "court", label: "Court" },
+                { value: "judge", label: "Judge" },
+              ]}
+            />
+            <FilterChipRow
+              value={forumFilter}
+              onChange={setForumFilter}
+              options={[
+                { value: "all", label: "All courts" },
+                { value: "supreme_court", label: "Supreme Court" },
+                { value: "high_court", label: "High Courts" },
+                { value: "tribunal", label: "Tribunals" },
+                { value: "lower_court", label: "District" },
+              ]}
+            />
+            <FilterChipRow
+              value={docTypeFilter}
+              onChange={setDocTypeFilter}
+              options={[
+                { value: "all", label: "All types" },
+                { value: "judgment", label: "Judgments" },
+                { value: "order", label: "Orders" },
+              ]}
+            />
+            <FilterChipRow
+              value={languageFilter}
+              onChange={setLanguageFilter}
+              options={CORPUS_LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
+            />
+          </View>
+        ) : null}
         {searchError ? (
           <InlineBanner
             tone="danger"
@@ -1405,7 +1479,7 @@ export function ResearchScreen({
               onPress={() =>
                 void executeSearch(
                   submittedQuery,
-                  searchMode,
+                  modePinned ? searchMode : detectResearchQueryMode(submittedQuery).mode,
                   forumFilter,
                   docTypeFilter,
                   languageFilter,

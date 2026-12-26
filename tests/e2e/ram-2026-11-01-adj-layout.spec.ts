@@ -169,10 +169,13 @@ async function createQaMatter(page: Page, rt: TesterRuntime): Promise<string> {
   await page.goto(`${rt.web.origin}/app/matters`);
   await page.locator("main").getByTestId("new-matter-trigger").first().click();
   const dialog = page.getByRole("dialog", { name: "New matter" });
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
   await dialog.getByLabel("Title").fill(stamp("ADJ13 QA billing matter"));
   await dialog.getByLabel("Matter code").fill(code("QAADJ13"));
   await dialog.getByLabel("Practice area").fill("Banking");
-  await dialog.getByLabel("Client name").fill("Synthetic QA client");
+  await dialog.getByLabel("Client", { exact: true }).fill("Synthetic QA client");
+  const moreToggle = dialog.getByTestId("new-matter-more-details");
+  if ((await moreToggle.getAttribute("aria-expanded")) !== "true") await moreToggle.click();
   await dialog.getByLabel("Opposing party").fill("Synthetic QA respondent");
   const createdMatter = page.waitForResponse(r => new URL(r.url()).pathname === "/api/matters/" && r.request().method() === "POST");
   await dialog.getByRole("button", { name: "Create matter" }).click();
@@ -637,8 +640,11 @@ for (const viewport of [DESKTOP, MOBILE]) {
         practice_area: "Civil", forum_level: "high_court", status: "intake" },
     }), "Create the local QA Matter");
     await page.goto(`${rt.web.origin}/app/matters`);
-    const status = page.getByRole("combobox", { name: `Status for ${matterCode}` });
-    await expectReachable(status, "Status select on the matters row");
+    const selectCheckbox = page.getByLabel(`Select ${matterCode}`);
+    await expectReachable(selectCheckbox, "Row selection checkbox on the matters row");
+    await selectCheckbox.check();
+    const bulkStatus = page.getByTestId("matters-bulk-status-trigger");
+    await expectReachable(bulkStatus, "Bulk Change status trigger on the matters list");
     let geometry: unknown;
     if (viewport === MOBILE) {
       // On a phone the list stacks into labelled rows, so nothing covers the Matter name.
@@ -649,14 +655,14 @@ for (const viewport of [DESKTOP, MOBILE]) {
         const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
         return { covered: !(hit && cell.contains(hit)), width: box.width };
       });
-      expect(geometry, "the Matter name is not covered by the Status column").toMatchObject({ covered: false });
+      expect(geometry, "the Matter name is not covered by another column").toMatchObject({ covered: false });
       await expectNoPageOverflow(page);
     } else {
-      const scroller = page.locator("main table").filter({ has: status }).locator("xpath=..");
+      const scroller = page.locator("main table").filter({ has: selectCheckbox }).locator("xpath=..");
       geometry = await scrollTable(scroller, 0);
       for (const fraction of [0.5, 1]) {
         await scrollTable(scroller, fraction);
-        await expectReachable(status, `Status select with the columns scrolled (${fraction})`, { sideways: true });
+        await expectReachable(bulkStatus, `Bulk Change status trigger with the columns scrolled (${fraction})`);
       }
     }
     await markPositive(info, viewport === MOBILE ? "adj13-matters-list-mobile" : "adj13-matters-list",

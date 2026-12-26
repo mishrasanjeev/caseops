@@ -169,10 +169,11 @@ for (const phone of [false, true]) {
       await page.goto(`${web.origin}/app/matters`);
       await page.getByTestId("new-matter-trigger").first().click();
       const dialog = page.getByRole("dialog", { name: "New matter" });
+      await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
       await dialog.getByLabel("Title", { exact: true }).fill(`Communications QA ${nonce}`);
       await dialog.getByLabel("Matter code", { exact: true }).fill(matterCode);
       await dialog.getByLabel("Practice area", { exact: true }).fill("Civil");
-      await dialog.getByLabel("Client name", { exact: true }).fill("QA Client");
+      await dialog.getByLabel("Client", { exact: true }).fill("QA Client");
       await release();
       const matterSaved = responseFor("/api/matters/");
       await dialog.getByRole("button", { name: "Create matter", exact: true }).click();
@@ -460,6 +461,7 @@ for (const phone of [false, true]) {
       await dialog.getByLabel("Title", { exact: true }).fill(title);
       await dialog.getByLabel("Matter code", { exact: true }).fill(matterCode);
       await dialog.getByLabel("Practice area", { exact: true }).fill("Civil");
+      await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
       await expect(dialog.getByRole("alert")).toHaveCount(0);
       await release();
       const researchCreated = responseFor("/api/matters/");

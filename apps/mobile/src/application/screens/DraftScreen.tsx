@@ -117,7 +117,6 @@ export function DraftScreen({
           return (
             <>
               <RegisterHeader
-                eyebrow="Draft Workspace"
                 title={value.title}
                 editorial
                 subtitle={

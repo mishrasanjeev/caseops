@@ -96,46 +96,45 @@ test.describe("Hari 2026-06-24 bugs", () => {
     const { ownerEmail } = await bootstrap(api, slug);
     await signIn(page, slug, ownerEmail);
 
+    const catalogPromise = page.waitForResponse(
+      (resp) =>
+        new URL(resp.url()).pathname === "/api/courts/forum-catalog" &&
+        resp.request().method() === "GET" &&
+        resp.status() === 200,
+    );
     await page.goto("/app/matters");
     await page.getByTestId("new-matter-trigger").first().click();
-    await expect(page.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
-    await page
-      .getByTestId("new-matter-forum-category")
-      .selectOption("district_court");
+    const courtBox = page.getByTestId("new-matter-court-combobox");
+    await expect(courtBox).toHaveValue("Delhi High Court", { timeout: 15_000 });
+    const catalogJson = (await (await catalogPromise).json()) as {
+      entries: Array<{ forum_type: string; state: string | null }>;
+    };
+    const districtStates = Array.from(
+      new Set(
+        catalogJson.entries
+          .filter((entry) => entry.forum_type === "district_court" && entry.state)
+          .map((entry) => entry.state as string),
+      ),
+    ).sort((left, right) => left.localeCompare(right));
+    expect(districtStates).toEqual(DISTRICT_STATE_JURISDICTIONS);
 
-    const stateSelect = page.getByTestId("new-matter-forum-district-state");
-    await expect
-      .poll(async () =>
-        stateSelect.locator("option").evaluateAll((options) =>
-          options.map((option) => option.textContent?.trim() ?? ""),
-        ),
-      )
-      .toEqual(DISTRICT_STATE_JURISDICTIONS);
+    // Confirm district courts from across India (including Assam) are indexed
+    // and searchable via the single Court combobox.
+    await courtBox.fill("Assam district");
+    const listbox = page.getByTestId("new-matter-court-listbox");
+    await expect(listbox).toBeVisible();
+    await expect(
+      listbox.getByRole("option", { name: /Bajali District Judiciary/ }),
+    ).toBeVisible();
+    await expect(
+      listbox.getByRole("option", { name: /Kamrup Metro District Judiciary/ }),
+    ).toBeVisible();
 
-    await stateSelect.selectOption("Assam");
-    await expect(stateSelect).toHaveValue("Assam");
-
-    const districtSelect = page.getByTestId("new-matter-forum-district");
-    await expect(districtSelect).toHaveValue("district:india-gov:assam:bajali");
-    await expect
-      .poll(async () =>
-        districtSelect.locator("option").evaluateAll((options) =>
-          options.map((option) => option.textContent?.trim() ?? ""),
-        ),
-      )
-      .toEqual(
-        expect.arrayContaining([
-          "Bajali District Judiciary (Bajali)",
-          "Kamrup Metro District Judiciary (Kamrup)",
-          "Other district court in Assam",
-        ]),
-      );
-    await expect
-      .poll(async () => districtSelect.locator("option").count())
-      .toBe(35);
-
-    await districtSelect.selectOption("__uncatalogued_district_court__");
-    await expect(districtSelect).toHaveValue("__uncatalogued_district_court__");
+    // Verify uncatalogued court fallback requires an explicit court name.
+    await courtBox.fill("");
+    await courtBox.click();
+    await page.getByTestId("new-matter-court-uncatalogued-option").click();
+    await page.getByTestId("new-matter-forum-legacy-level").selectOption("lower_court");
 
     await page.getByLabel("Title").fill("Assam district matter");
     const matterCode = `ASM-${slug.slice(-6).toUpperCase()}`;
@@ -143,11 +142,8 @@ test.describe("Hari 2026-06-24 bugs", () => {
     await page.getByLabel("Practice area").fill("Commercial");
     await expect(page.getByRole("button", { name: /Create matter/i })).toBeDisabled();
 
-    await page.getByTestId("new-matter-forum-district-name").fill("Kamrup Metro");
-    await expect(page.getByRole("button", { name: /Create matter/i })).toBeDisabled();
-
     await page
-      .getByTestId("new-matter-forum-district-court")
+      .getByTestId("new-matter-forum-legacy-court")
       .fill("Kamrup Metro District Court");
     await expect(page.getByRole("button", { name: /Create matter/i })).toBeEnabled();
     await page.getByRole("button", { name: /Create matter/i }).click();

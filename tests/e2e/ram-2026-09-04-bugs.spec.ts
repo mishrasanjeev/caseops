@@ -321,15 +321,13 @@ test.describe.serial("Ram 2026-09-04 automatic next-hearing sync", () => {
     // response arrives, and each list render replaces the row's cell nodes.
     // Act on the hearing cell only after the filtered result has settled.
     const searchByCode = async (label: string) => {
-      await showListFilters(page, "matter");
-      await page.locator("#matter-filter-q").fill(matterCode);
       const filtered = page.waitForResponse((response) => {
         const url = new URL(response.url());
         return url.pathname.replace(/\/$/, "") === "/api/matters" &&
           url.searchParams.get("q") === matterCode &&
           response.request().method() === "GET";
       });
-      await page.getByRole("button", { name: /Apply/i }).click();
+      await page.locator("#matter-filter-q").fill(matterCode);
       await expectStatus(await filtered, 200, label);
       await expect(page.getByTestId("data-table-range")).toHaveText("1-1 of 1");
       await expect(matterRow).toHaveCount(1);

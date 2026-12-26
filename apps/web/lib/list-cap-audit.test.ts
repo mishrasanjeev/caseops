@@ -122,6 +122,12 @@ const REVIEWED: Array<{ file: string; code: string; reason: string }> = [
     reason: "Overview summary: states 'Showing N of M upcoming hearings' and links to the Hearings tab.",
   },
   {
+    file: "app/app/drafting/page.tsx",
+    code: "() => recentMatters.slice(0, RECENT_DRAFT_MATTER_CAP).map((m) => m.id),",
+    reason:
+      "Bounded fan-out query key for the recent-drafts summary card (never rendered directly; the card renders through CappedList and discloses when older matters are browsed in the full list below).",
+  },
+  {
     file: "app/app/platform-admin/forum-aliases/page.tsx",
     code: "const catalogOptions = catalogMatches.slice(0, FORUM_OPTION_CAP);",
     reason: "Search-bounded option window: states 'Showing N of M matching forums' and search reaches every forum.",

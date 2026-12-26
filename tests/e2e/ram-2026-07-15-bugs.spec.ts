@@ -3,6 +3,7 @@ import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
 import { apiBaseUrl } from "./support/env";
+import { showListFilters } from "./support/list-filters";
 import { openMatterLifecycle } from "./support/matter-menu";
 import { makeUploadFixture } from "./support/helpers";
 import { openNewMatterDetails } from "./support/new-matter";
@@ -166,9 +167,11 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
     await dialog.getByLabel("Title").fill("Ram default Active matter");
     await dialog.getByLabel("Matter code").fill(code);
     await dialog.getByLabel("Practice area").fill("Commercial Litigation");
-    await dialog.getByLabel("Client name").fill("Ram Regression Client");
+    await dialog.getByLabel("Client", { exact: true }).fill("Ram Regression Client");
     await dialog.getByLabel("Opposing party").fill("Meridian Adverse Party");
-    await expect(page.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
+    await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue("Delhi High Court", {
+      timeout: 15_000,
+    });
 
     const createResponse = page.waitForResponse(
       (response) =>
@@ -245,6 +248,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
     expect((await statusUpdate).status()).toBe(200);
 
     await page.locator("#notice-search").fill("Standalone regulator");
+    await showListFilters(page, "notice");
     await page.getByLabel("Filter by status").fill("Under Review");
     await expect(receivedRow).toBeVisible();
     await page.getByRole("button", { name: "Reset" }).click();
@@ -345,6 +349,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
     await page.goto("/app/notices");
     await page.getByTestId("notices-sent-tab").click();
     await page.locator("#notice-search").fill("Multi-matter response");
+    await showListFilters(page, "notice");
     await page.getByLabel("Filter by matter").selectOption(firstMatter.id);
     await expect(page.getByTestId(`notice-row-${sentNotice.id}`)).toBeVisible();
   });

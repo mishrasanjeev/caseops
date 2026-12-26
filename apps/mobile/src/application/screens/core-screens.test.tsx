@@ -106,7 +106,7 @@ test("TodayScreen, WorkRow, WorkScreen, and MattersScreen render and handle inte
   }
   workTree.unmount();
 
-  // MattersScreen
+  // MattersScreen (R6: two-line rows, single search box, filter sheet)
   const mattersTree = renderTree(
     wrap(
       <MattersScreen
@@ -120,6 +120,23 @@ test("TodayScreen, WorkRow, WorkScreen, and MattersScreen render and handle inte
   );
   await mattersTree.flush(8);
   assert.match(mattersTree.textContent(), /Sharma v\. Acme|MAT-2026-001/);
+  assert.doesNotMatch(mattersTree.textContent(), /Next hearing not recorded/);
+  await mattersTree.press(mattersTree.findByTestId("matters-filter-open"));
+  await mattersTree.flush(4);
+  const activeOption = mattersTree.findAllByType("Pressable").find(
+    (n) => n.props.accessibilityLabel === "Active" || n.props.testID === "chip-active",
+  );
+  if (activeOption) {
+    await mattersTree.press(activeOption);
+    await mattersTree.flush(4);
+  }
+  const closeBackdrop = mattersTree.findAllByType("Pressable").find(
+    (n) => n.props.accessibilityLabel === "Close filters",
+  );
+  if (closeBackdrop) {
+    await mattersTree.press(closeBackdrop);
+    await mattersTree.flush(2);
+  }
   const searchInput = mattersTree.findAllByType("TextInput")[0];
   if (searchInput) await mattersTree.changeText(searchInput, "Sharma");
   mattersTree.unmount();
@@ -822,6 +839,12 @@ test("CalendarScreen day cells expose full date, item count, and selection state
       />,
     ),
   );
+  await calTree.flush(8);
+
+  // R7: Calendar opens on Agenda by default; switching to Week reveals the 7-day strip.
+  const weekBtn = calTree.findPressableByLabel(/^\s*Week\s*$/i);
+  assert.ok(weekBtn, "Expected Week view button");
+  await calTree.press(weekBtn);
   await calTree.flush(8);
 
   const weekCells = calTree.findAll(
