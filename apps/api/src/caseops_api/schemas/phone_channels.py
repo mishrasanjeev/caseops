@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 PhoneChannelLiteral = Literal["sms", "whatsapp"]
+PhoneVerificationModeLiteral = Literal["outbound_code", "inbound_whatsapp"]
 PhoneTemplateLiteral = Literal["hearing_reminder", "alert", "otp"]
 PhoneSendOutcomeLiteral = Literal[
     # The provider accepted the message (not the same as handset delivery).
@@ -66,7 +67,11 @@ class PhoneContactStatusResponse(BaseModel):
     verified_at: datetime | None = None
     verification_pending: bool = False
     verification_channel: PhoneChannelLiteral | None = None
+    verification_mode: PhoneVerificationModeLiteral | None = None
     verification_expires_at: datetime | None = None
+    verification_inbound_code: str | None = None
+    verification_whatsapp_url: str | None = None
+    verification_whatsapp_display_number: str | None = None
     consent_text_version: str = PHONE_CONSENT_TEXT_VERSION
     channels: dict[PhoneChannelLiteral, PhoneChannelConsentRecord]
 

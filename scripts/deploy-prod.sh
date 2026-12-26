@@ -69,6 +69,10 @@ SARVAM_API_KEY_SECRET=caseops-sarvam-api-key
 SENDGRID_API_KEY_SECRET=caseops-sendgrid-api-key
 WHATSAPP_ACCESS_TOKEN_SECRET=caseops-whatsapp-access-token
 WHATSAPP_APP_SECRET_NAME=caseops-whatsapp-app-secret
+WHATSAPP_WEBHOOK_VERIFY_TOKEN_SECRET=caseops-whatsapp-webhook-verify-token
+WHATSAPP_PHONE_NUMBER_ID_SECRET=caseops-whatsapp-phone-number-id
+WHATSAPP_BUSINESS_PHONE_SECRET=caseops-whatsapp-business-phone
+WHATSAPP_OTP_TEMPLATE_NAME_SECRET=caseops-whatsapp-otp-template-name
 MSG91_AUTH_KEY_SECRET=caseops-msg91-auth-key
 GOOGLE_TRANSLATION_LOCATION=us-central1
 API_CPU=2
@@ -906,6 +910,67 @@ gcloud run jobs execute "${INDIAN_KANOON_COST_SEED_JOB}" \
   --region "${REGION}" --project "${PROJECT}" --wait --quiet
 echo "  verified Indian Kanoon prices seeded from ${API_IMMUTABLE_IMAGE}."
 
+# Auto-detect optional Meta WhatsApp Cloud API secrets before reconciling
+# recurring jobs so both the four scheduled alert delivery jobs and caseops-api
+# activate automatically once all five secrets exist in Secret Manager, while
+# staying safely fail-closed (no broken mounts) until provisioned.
+WA_DELIVERY_ENABLED="false"
+WA_OTP_TEMPLATE_ENABLED="false"
+WA_TOKEN_STATE=$(gcloud secrets versions describe latest \
+  --secret "${WHATSAPP_ACCESS_TOKEN_SECRET}" \
+  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || WA_TOKEN_STATE=""
+WA_APP_STATE=$(gcloud secrets versions describe latest \
+  --secret "${WHATSAPP_APP_SECRET_NAME}" \
+  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || WA_APP_STATE=""
+WA_VERIFY_STATE=$(gcloud secrets versions describe latest \
+  --secret "${WHATSAPP_WEBHOOK_VERIFY_TOKEN_SECRET}" \
+  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || WA_VERIFY_STATE=""
+WA_PHONE_ID_STATE=$(gcloud secrets versions describe latest \
+  --secret "${WHATSAPP_PHONE_NUMBER_ID_SECRET}" \
+  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || WA_PHONE_ID_STATE=""
+WA_BIZ_PHONE_STATE=$(gcloud secrets versions describe latest \
+  --secret "${WHATSAPP_BUSINESS_PHONE_SECRET}" \
+  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || WA_BIZ_PHONE_STATE=""
+WA_OTP_TPL_STATE=$(gcloud secrets versions describe latest \
+  --secret "${WHATSAPP_OTP_TEMPLATE_NAME_SECRET}" \
+  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || WA_OTP_TPL_STATE=""
+if [[ "${WA_TOKEN_STATE}" == "ENABLED" && "${WA_APP_STATE}" == "ENABLED" && \
+      "${WA_VERIFY_STATE}" == "ENABLED" && "${WA_PHONE_ID_STATE}" == "ENABLED" && \
+      "${WA_BIZ_PHONE_STATE}" == "ENABLED" ]]; then
+  WA_DELIVERY_ENABLED="true"
+  if [[ "${WA_OTP_TPL_STATE}" == "ENABLED" ]]; then
+    WA_OTP_TEMPLATE_ENABLED="true"
+  fi
+  echo "--- verified Meta WhatsApp India INR rate schedule seed (exact candidate image) ---"
+  WHATSAPP_COST_SEED_JOB=caseops-seed-whatsapp-costs
+  WHATSAPP_COST_SEED_ACTION=update
+  if ! gcloud run jobs describe "${WHATSAPP_COST_SEED_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1; then
+    WHATSAPP_COST_SEED_ACTION=create
+  fi
+  gcloud run jobs "${WHATSAPP_COST_SEED_ACTION}" "${WHATSAPP_COST_SEED_JOB}" \
+    --image "${API_IMMUTABLE_IMAGE}" \
+    --command python \
+    --args "^|^-m|caseops_api.scripts.seed_whatsapp_costs" \
+    --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
+    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false" \
+    --set-secrets "CASEOPS_DATABASE_URL=caseops-database-url:latest,CASEOPS_AUTH_SECRET=caseops-auth-secret:latest" \
+    --set-cloudsql-instances "${PROJECT}:${REGION}:caseops-db" \
+    --task-timeout 10m \
+    --max-retries 0 \
+    --region "${REGION}" --project "${PROJECT}" --quiet
+  WHATSAPP_COST_SEED_IMAGE=$(gcloud run jobs describe "${WHATSAPP_COST_SEED_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  if [[ "${WHATSAPP_COST_SEED_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+    echo "ERROR: ${WHATSAPP_COST_SEED_JOB} is not pinned to the candidate API digest."
+    exit 1
+  fi
+  gcloud run jobs execute "${WHATSAPP_COST_SEED_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" --wait --quiet
+  echo "  verified Meta WhatsApp India INR price seeded from ${API_IMMUTABLE_IMAGE}."
+fi
+
 # Step 3 - converge the complete recurring-job inventory. This repairs image,
 # target, cadence, time-zone, desired scheduler state, inventory-owned task
 # timeout, OAuth identity, and per-job invoker IAM drift from one checked-in
@@ -916,6 +981,13 @@ SCHEDULER_HOLD_ARGS=(--hold-scheduler-paused caseops-case-tracking-poll-1800-ist
   --hold-scheduler-paused caseops-document-processing-cadence
   --hold-scheduler-paused caseops-court-sync-cadence
   --hold-scheduler-paused caseops-ai-jobs-cadence)
+if [[ "${WA_DELIVERY_ENABLED}" == "true" ]]; then
+  SCHEDULER_HOLD_ARGS+=(--enable-whatsapp-delivery)
+  if [[ "${WA_OTP_TEMPLATE_ENABLED}" == "true" ]]; then
+    SCHEDULER_HOLD_ARGS+=(--whatsapp-otp-template)
+  fi
+  echo "  WhatsApp alerts: overlaying Meta Cloud API secrets onto recurring alert delivery jobs."
+fi
 if [[ "${PRIVATE_PROJECTION_SCHEDULER_HOLD}" == "true" ]]; then
   SCHEDULER_HOLD_ARGS+=(
     --hold-scheduler-paused
@@ -1248,23 +1320,19 @@ else
   echo "  drafting LLM: ${LLM_PROVIDER}/${LLM_MODEL} (${GEMINI_API_KEY_SECRET} not yet provisioned)"
 fi
 
-# Auto-detect optional WhatsApp (Meta Cloud API) and SMS (MSG91 DLT) secrets so
-# production activates phone channels automatically once provisioned in Secret
-# Manager, while staying safely fail-closed (no broken secret mounts) until then.
+# Mount optional WhatsApp (Meta Cloud API) and SMS (MSG91 DLT) secrets onto
+# caseops-api when provisioned in Secret Manager, staying fail-closed until then.
 PHONE_CHANNEL_SECRETS=""
 PHONE_CHANNEL_ENV=""
 PHONE_CHANNEL_ANY_ENABLED="false"
-WA_TOKEN_STATE=$(gcloud secrets versions describe latest \
-  --secret "${WHATSAPP_ACCESS_TOKEN_SECRET}" \
-  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || WA_TOKEN_STATE=""
-WA_APP_STATE=$(gcloud secrets versions describe latest \
-  --secret "${WHATSAPP_APP_SECRET_NAME}" \
-  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || WA_APP_STATE=""
-if [[ "${WA_TOKEN_STATE}" == "ENABLED" && "${WA_APP_STATE}" == "ENABLED" ]]; then
-  PHONE_CHANNEL_SECRETS="${PHONE_CHANNEL_SECRETS},CASEOPS_WHATSAPP_ACCESS_TOKEN=${WHATSAPP_ACCESS_TOKEN_SECRET}:latest,CASEOPS_WHATSAPP_APP_SECRET=${WHATSAPP_APP_SECRET_NAME}:latest"
-  PHONE_CHANNEL_ENV="${PHONE_CHANNEL_ENV}|CASEOPS_WHATSAPP_ENABLED=true"
+if [[ "${WA_DELIVERY_ENABLED}" == "true" ]]; then
+  PHONE_CHANNEL_SECRETS="${PHONE_CHANNEL_SECRETS},CASEOPS_WHATSAPP_ACCESS_TOKEN=${WHATSAPP_ACCESS_TOKEN_SECRET}:latest,CASEOPS_WHATSAPP_APP_SECRET=${WHATSAPP_APP_SECRET_NAME}:latest,CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN=${WHATSAPP_WEBHOOK_VERIFY_TOKEN_SECRET}:latest,CASEOPS_WHATSAPP_PHONE_NUMBER_ID=${WHATSAPP_PHONE_NUMBER_ID_SECRET}:latest,CASEOPS_WHATSAPP_BUSINESS_PHONE_E164=${WHATSAPP_BUSINESS_PHONE_SECRET}:latest"
+  PHONE_CHANNEL_ENV="${PHONE_CHANNEL_ENV}|CASEOPS_WHATSAPP_ENABLED=true|CASEOPS_WHATSAPP_TEMPLATE_LANGUAGE=en|CASEOPS_WHATSAPP_HEARING_TEMPLATE_NAME=caseops_hearing_reminder|CASEOPS_WHATSAPP_ALERT_TEMPLATE_NAME=caseops_alert"
+  if [[ "${WA_OTP_TEMPLATE_ENABLED}" == "true" ]]; then
+    PHONE_CHANNEL_ENV="${PHONE_CHANNEL_ENV}|CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=caseops_otp"
+  fi
   PHONE_CHANNEL_ANY_ENABLED="true"
-  echo "  WhatsApp alerts: Meta Cloud API secrets detected and mounted"
+  echo "  WhatsApp alerts: Meta Cloud API secrets and templates mounted on caseops-api"
 fi
 MSG91_STATE=$(gcloud secrets versions describe latest \
   --secret "${MSG91_AUTH_KEY_SECRET}" \
