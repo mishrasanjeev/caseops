@@ -66,6 +66,7 @@ export function OfficialCauseListDialog({
   const [benchName, setBenchName] = useState("");
   const [listingDate, setListingDate] = useState(defaultDate);
   const [listType, setListType] = useState<ListType>("daily");
+  const [includeSupplementary, setIncludeSupplementary] = useState(true);
 
   // Structured official entry form (manual/parsed official cause-list ingest).
   const [cnrNumber, setCnrNumber] = useState("");
@@ -97,6 +98,7 @@ export function OfficialCauseListDialog({
       autoSyncOfficialCauseLists({
         listing_date: listingDate || null,
         list_type: listType,
+        include_supplementary: includeSupplementary,
         include_ecourtsindia_batch: true,
         include_public_feeds: true,
         notify_portal_clients: false,
@@ -228,20 +230,28 @@ export function OfficialCauseListDialog({
 
         {providers.length > 0 ? (
           <div
-            className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg-2)]/40 px-3 py-2 text-xs"
+            className="flex flex-col gap-1.5 rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg-2)]/40 px-3 py-2 text-xs"
             data-testid="ocl-providers-strip"
           >
-            <span className="font-medium text-[var(--color-ink-2)]">Lawful feeds:</span>
-            {providers.map((p) => (
-              <span key={p.provider_key} title={p.reason ?? p.cost_note}>
-                <Badge
-                  tone={p.enabled ? "success" : p.requires_captcha ? "warning" : "neutral"}
-                >
-                  {p.display_name.split("—")[0].split("(")[0].trim()}
-                  {p.enabled ? " · Live" : p.requires_captcha ? " · CAPTCHA (manual)" : " · Standby"}
-                </Badge>
-              </span>
-            ))}
+            {providersQuery.data?.peak_schedule_ist ? (
+              <p className="text-xs text-[var(--color-ink-2)]">
+                <span className="font-medium">Automated cadence:</span>{" "}
+                {providersQuery.data.peak_schedule_ist}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-[var(--color-ink-2)]">Lawful feeds:</span>
+              {providers.map((p) => (
+                <span key={p.provider_key} title={p.reason ?? p.cost_note}>
+                  <Badge
+                    tone={p.enabled ? "success" : p.requires_captcha ? "warning" : "neutral"}
+                  >
+                    {p.display_name.split("—")[0].split("(")[0].trim()}
+                    {p.enabled ? " · Live" : p.requires_captcha ? " · CAPTCHA (manual)" : " · Standby"}
+                  </Badge>
+                </span>
+              ))}
+            </div>
           </div>
         ) : null}
 
@@ -293,6 +303,16 @@ export function OfficialCauseListDialog({
             </select>
           </div>
         </div>
+
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--color-ink-2)]">
+          <input
+            type="checkbox"
+            checked={includeSupplementary}
+            onChange={(e) => setIncludeSupplementary(e.target.checked)}
+            data-testid="ocl-include-supplementary"
+          />
+          Also sweep supplementary, revised &amp; urgent cause lists automatically
+        </label>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button

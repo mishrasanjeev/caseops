@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.schemas.cause_lists import (
+    CauseListDigestPreviewResponse,
     CauseListDownloadResponse,
     CauseListPreviewRequest,
     CauseListPreviewResponse,
     CauseListRowNoteUpdateRequest,
     CauseListRowNoteUpdateResponse,
+    CauseListWatchlistResponse,
+    CauseListWatchlistUpdateRequest,
+    LiveDisplayBoardResponse,
     OfficialCauseListAutoSyncRequest,
     OfficialCauseListAutoSyncResponse,
     OfficialCauseListEntryOverrideRequest,
@@ -23,17 +27,23 @@ from caseops_api.schemas.cause_lists import (
     OfficialCauseListSnapshotRecord,
     OfficialCauseListSyncRequest,
 )
+from caseops_api.services.cause_list_digest import build_firm_causelist_digest
 from caseops_api.services.cause_lists import (
     preview_cause_list,
     render_cause_list_pdf,
     update_cause_list_row_notes,
 )
+from caseops_api.services.display_board_fetchers import (
+    get_live_display_boards_for_workspace,
+)
 from caseops_api.services.official_cause_lists import (
     auto_sync_official_cause_lists,
     ingest_official_cause_list,
+    list_cause_list_watchlist,
     list_official_cause_list_providers,
     list_official_cause_list_snapshots,
     override_official_cause_list_entry,
+    replace_cause_list_watchlist,
     sync_official_cause_list,
 )
 from caseops_api.services.session_context import SessionContext
@@ -196,4 +206,87 @@ def patch_official_cause_list_entry(
         context=context,
         entry_id=entry_id,
         payload=payload,
+    )
+
+
+@router.get(
+    "/official/watchlist",
+    response_model=CauseListWatchlistResponse,
+    summary="List Advocate/Firm/Party cause-list watchlist terms for unlinked discovery",
+)
+def get_cause_list_watchlist(
+    context: CauseListViewer,
+    session: DbSession,
+) -> CauseListWatchlistResponse:
+    return list_cause_list_watchlist(session, context=context)
+
+
+@router.put(
+    "/official/watchlist",
+    response_model=CauseListWatchlistResponse,
+    summary="Replace Advocate/Firm/Party cause-list watchlist terms",
+)
+def put_cause_list_watchlist(
+    payload: CauseListWatchlistUpdateRequest,
+    context: CauseListEditor,
+    session: DbSession,
+) -> CauseListWatchlistResponse:
+    return replace_cause_list_watchlist(session, context=context, payload=payload)
+
+
+@router.get(
+    "/official/digest-preview",
+    response_model=CauseListDigestPreviewResponse,
+    summary="Preview the consolidated Morning/Evening Firm Cause-List Board email digest",
+)
+def get_cause_list_digest_preview(
+    context: CauseListViewer,
+    session: DbSession,
+    listing_date: date | None = None,
+    slot: Literal["auto", "morning", "evening"] = Query(default="auto"),
+) -> CauseListDigestPreviewResponse:
+    return build_firm_causelist_digest(
+        session,
+        context=context,
+        listing_date=listing_date,
+        slot=slot,
+    )
+
+
+@router.get(
+    "/display-boards",
+    response_model=LiveDisplayBoardResponse,
+    summary="Read live courtroom display boards matched against today's workspace matters",
+)
+def get_live_display_boards(
+    context: CauseListViewer,
+    session: DbSession,
+    listing_date: date | None = None,
+    refresh: bool = Query(default=False),
+) -> LiveDisplayBoardResponse:
+    return get_live_display_boards_for_workspace(
+        session,
+        context=context,
+        listing_date=listing_date,
+        force_refresh=refresh,
+        trigger_alerts=False,
+    )
+
+
+@router.post(
+    "/display-boards/poll",
+    response_model=LiveDisplayBoardResponse,
+    summary="Poll live courtroom display boards and dispatch approaching/on-board alerts",
+)
+def post_live_display_boards_poll(
+    context: CauseListEditor,
+    session: DbSession,
+    listing_date: date | None = None,
+) -> LiveDisplayBoardResponse:
+    return get_live_display_boards_for_workspace(
+        session,
+        context=context,
+        listing_date=listing_date,
+        force_refresh=True,
+        trigger_alerts=True,
     )

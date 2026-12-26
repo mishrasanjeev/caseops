@@ -78,6 +78,12 @@ _PHONE_CHANNELS = frozenset(
     {NotificationDeliveryChannel.SMS, NotificationDeliveryChannel.WHATSAPP}
 )
 _PHONE_PROVIDER_KEYS = {"sms": "msg91", "whatsapp": "meta-whatsapp"}
+# Source types whose title/body carry ONLY public court-published listing coordinates
+# (court, courtroom, item #, list type, date, case ref, matter code) and zero
+# privileged client prose. Private/generic matter reminders keep strict generic text.
+_PUBLIC_COURT_COORDINATE_SOURCE_TYPES = frozenset(
+    {"official_cause_list", "display_board_alert", "cause_list_digest"}
+)
 NotificationDispatchClaimState = Literal[
     "none",
     "live",
@@ -830,8 +836,17 @@ def enqueue_notification_delivery_intent(
     # This preserves the fail-closed privacy contract while allowing a provider
     # that is explicitly enabled to dispatch from the durable queue.
     retain_content = is_in_app or external_ready
-    safe_title = title if is_in_app else "CaseOps notification"
-    safe_body = body if is_in_app else "Open CaseOps to review this notification securely."
+    is_public_court_notice = source_type in _PUBLIC_COURT_COORDINATE_SOURCE_TYPES
+    safe_title = (
+        title
+        if (is_in_app or (is_public_court_notice and retain_content))
+        else "CaseOps notification"
+    )
+    safe_body = (
+        body
+        if (is_in_app or (is_public_court_notice and retain_content))
+        else "Open CaseOps to review this notification securely."
+    )
     snapshot = dict(destination_snapshot or {})
     if recipient_membership is not None:
         snapshot.update(
@@ -1639,6 +1654,18 @@ def process_notification_delivery_intent(
             provider="sendgrid",
             metadata={"claim_lease_seconds": int(_NOTIFICATION_PROVIDER_LEASE.total_seconds())},
         )
+        if intent.source_type in _PUBLIC_COURT_COORDINATE_SOURCE_TYPES:
+            email_subject = (intent.title or "CaseOps cause-list alert").strip()[:200]
+            body_detail = (intent.body or "").strip()
+            email_body_text = (
+                f"{body_detail}\n\n"
+                "Open CaseOps (https://caseops.ai/app/cause-list) to view the full board."
+                if body_detail
+                else "Open CaseOps to review this cause-list update."
+            )
+        else:
+            email_subject = "CaseOps notification"
+            email_body_text = "Open CaseOps to review this notification securely."
         # This commit is the winner point against deactivation/access revoke.
         # A writer that commits first blocks the claim; a claim that commits
         # first is an authorized disclosure and cannot later be cancelled as
@@ -1648,8 +1675,8 @@ def process_notification_delivery_intent(
             success, provider_event_id, error = _send_via_sendgrid(
                 to_email=recipient_email,
                 recipient_name=recipient_name,
-                subject="CaseOps notification",
-                body_text="Open CaseOps to review this notification securely.",
+                subject=email_subject,
+                body_text=email_body_text,
                 custom_args={
                     "notification_intent_id": intent.id,
                 },

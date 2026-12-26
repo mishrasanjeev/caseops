@@ -285,6 +285,7 @@ class OfficialCauseListAutoSyncRequest(BaseModel):
     listing_date: date_type | None = None
     court_name: str | None = Field(default=None, max_length=255)
     list_type: OfficialCauseListTypeLiteral = "daily"
+    include_supplementary: bool = False
     include_ecourtsindia_batch: bool = True
     include_public_feeds: bool = True
     notify_portal_clients: bool = False
@@ -313,4 +314,105 @@ class OfficialCauseListAutoSyncResponse(BaseModel):
         default_factory=OfficialCauseListNotificationSummaryRecord
     )
     checked_at: datetime
+
+
+CauseListWatchKindLiteral = Literal["advocate", "firm", "party"]
+
+
+class CauseListWatchlistItemInput(BaseModel):
+    watch_kind: CauseListWatchKindLiteral = "advocate"
+    term: str = Field(..., min_length=3, max_length=120)
+
+    @field_validator("term")
+    @classmethod
+    def _clean_term(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 3:
+            raise ValueError("Watchlist term must be at least 3 characters.")
+        return cleaned
+
+
+class CauseListWatchlistItemRecord(BaseModel):
+    id: str
+    watch_kind: CauseListWatchKindLiteral
+    term: str
+    created_at: datetime
+
+
+class CauseListWatchlistUpdateRequest(BaseModel):
+    items: list[CauseListWatchlistItemInput] = Field(default_factory=list, max_length=50)
+
+
+class CauseListWatchlistResponse(BaseModel):
+    items: list[CauseListWatchlistItemRecord] = Field(default_factory=list)
+
+
+class CauseListDigestEntryRecord(BaseModel):
+    matter_id: str | None = None
+    matter_code: str
+    case_number: str
+    case_title: str
+    court_number: str | None = None
+    item_number: str | None = None
+    judge_name: str | None = None
+    list_type: str = "daily"
+    source: str = "official_cause_list"
+
+
+class CauseListDigestCourtGroup(BaseModel):
+    court_name: str
+    entries: list[CauseListDigestEntryRecord] = Field(default_factory=list)
+
+
+class CauseListDigestPreviewResponse(BaseModel):
+    listing_date: date_type
+    slot: Literal["morning", "evening"]
+    company_name: str
+    total_matters: int
+    subject: str
+    plain_text_body: str
+    groups: list[CauseListDigestCourtGroup] = Field(default_factory=list)
+
+
+DisplayBoardProximityLiteral = Literal["on_board", "approaching", "waiting", "passed", "unknown"]
+
+
+class LiveDisplayBoardCourtItem(BaseModel):
+    portal_key: str
+    court_name: str
+    bench_name: str | None = None
+    court_number: str
+    running_item_number: str | None = None
+    running_case_number: str | None = None
+    running_case_title: str | None = None
+    session_status: str = "in_session"
+    source_url: str
+    updated_at: datetime
+
+
+class LiveDisplayBoardMatterMatch(BaseModel):
+    matter_id: str
+    matter_code: str
+    matter_title: str
+    court_name: str
+    court_number: str
+    listed_item_number: str
+    running_item_number: str | None = None
+    items_away: int | None = None
+    proximity_status: DisplayBoardProximityLiteral = "unknown"
+    source_url: str
+
+
+class LiveDisplayBoardResponse(BaseModel):
+    listing_date: date_type
+    checked_at: datetime
+    from_cache: bool = False
+    portals_checked: list[str] = Field(default_factory=list)
+    portals_unavailable: dict[str, str] = Field(default_factory=dict)
+    courtrooms: list[LiveDisplayBoardCourtItem] = Field(default_factory=list)
+    matched_matters: list[LiveDisplayBoardMatterMatch] = Field(default_factory=list)
+    notifications: OfficialCauseListNotificationSummaryRecord = Field(
+        default_factory=OfficialCauseListNotificationSummaryRecord
+    )
+
 

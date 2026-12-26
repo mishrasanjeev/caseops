@@ -3936,6 +3936,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cause-lists/display-boards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read live courtroom display boards matched against today's workspace matters */
+        get: operations["get_live_display_boards_api_cause_lists_display_boards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cause-lists/display-boards/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll live courtroom display boards and dispatch approaching/on-board alerts */
+        post: operations["post_live_display_boards_poll_api_cause_lists_display_boards_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cause-lists/download": {
         parameters: {
             query?: never;
@@ -3981,6 +4015,23 @@ export interface paths {
         put?: never;
         /** Auto-sync official cause lists and dispatch instant change alerts */
         post: operations["post_official_cause_list_auto_sync_api_cause_lists_official_auto_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cause-lists/official/digest-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview the consolidated Morning/Evening Firm Cause-List Board email digest */
+        get: operations["get_cause_list_digest_preview_api_cause_lists_official_digest_preview_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4049,6 +4100,24 @@ export interface paths {
         put?: never;
         /** Check official court cause-list connector status for a court and date (ENH-004) */
         post: operations["post_official_cause_list_sync_api_cause_lists_official_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cause-lists/official/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Advocate/Firm/Party cause-list watchlist terms for unlinked discovery */
+        get: operations["get_cause_list_watchlist_api_cause_lists_official_watchlist_get"];
+        /** Replace Advocate/Firm/Party cause-list watchlist terms */
+        put: operations["put_cause_list_watchlist_api_cause_lists_official_watchlist_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -25917,6 +25986,63 @@ export interface components {
             /** Percentage */
             percentage: number;
         };
+        /** CauseListDigestCourtGroup */
+        CauseListDigestCourtGroup: {
+            /** Court Name */
+            court_name: string;
+            /** Entries */
+            entries?: components["schemas"]["CauseListDigestEntryRecord"][];
+        };
+        /** CauseListDigestEntryRecord */
+        CauseListDigestEntryRecord: {
+            /** Case Number */
+            case_number: string;
+            /** Case Title */
+            case_title: string;
+            /** Court Number */
+            court_number?: string | null;
+            /** Item Number */
+            item_number?: string | null;
+            /** Judge Name */
+            judge_name?: string | null;
+            /**
+             * List Type
+             * @default daily
+             */
+            list_type: string;
+            /** Matter Code */
+            matter_code: string;
+            /** Matter Id */
+            matter_id?: string | null;
+            /**
+             * Source
+             * @default official_cause_list
+             */
+            source: string;
+        };
+        /** CauseListDigestPreviewResponse */
+        CauseListDigestPreviewResponse: {
+            /** Company Name */
+            company_name: string;
+            /** Groups */
+            groups?: components["schemas"]["CauseListDigestCourtGroup"][];
+            /**
+             * Listing Date
+             * Format: date
+             */
+            listing_date: string;
+            /** Plain Text Body */
+            plain_text_body: string;
+            /**
+             * Slot
+             * @enum {string}
+             */
+            slot: "morning" | "evening";
+            /** Subject */
+            subject: string;
+            /** Total Matters */
+            total_matters: number;
+        };
         /** CauseListPreviewRequest */
         CauseListPreviewRequest: {
             /** Court */
@@ -26112,6 +26238,44 @@ export interface components {
             source: "hearings" | "cause_list_entries";
             /** Source Ref */
             source_ref: string;
+        };
+        /** CauseListWatchlistItemInput */
+        CauseListWatchlistItemInput: {
+            /** Term */
+            term: string;
+            /**
+             * Watch Kind
+             * @default advocate
+             * @enum {string}
+             */
+            watch_kind: "advocate" | "firm" | "party";
+        };
+        /** CauseListWatchlistItemRecord */
+        CauseListWatchlistItemRecord: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Term */
+            term: string;
+            /**
+             * Watch Kind
+             * @enum {string}
+             */
+            watch_kind: "advocate" | "firm" | "party";
+        };
+        /** CauseListWatchlistResponse */
+        CauseListWatchlistResponse: {
+            /** Items */
+            items?: components["schemas"]["CauseListWatchlistItemRecord"][];
+        };
+        /** CauseListWatchlistUpdateRequest */
+        CauseListWatchlistUpdateRequest: {
+            /** Items */
+            items?: components["schemas"]["CauseListWatchlistItemInput"][];
         };
         /** CircularSupersessionChainResponse */
         CircularSupersessionChainResponse: {
@@ -48538,6 +48702,91 @@ export interface components {
             /** Risks */
             risks?: components["schemas"]["StrategyRisk"][];
         };
+        /** LiveDisplayBoardCourtItem */
+        LiveDisplayBoardCourtItem: {
+            /** Bench Name */
+            bench_name?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Court Number */
+            court_number: string;
+            /** Portal Key */
+            portal_key: string;
+            /** Running Case Number */
+            running_case_number?: string | null;
+            /** Running Case Title */
+            running_case_title?: string | null;
+            /** Running Item Number */
+            running_item_number?: string | null;
+            /**
+             * Session Status
+             * @default in_session
+             */
+            session_status: string;
+            /** Source Url */
+            source_url: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** LiveDisplayBoardMatterMatch */
+        LiveDisplayBoardMatterMatch: {
+            /** Court Name */
+            court_name: string;
+            /** Court Number */
+            court_number: string;
+            /** Items Away */
+            items_away?: number | null;
+            /** Listed Item Number */
+            listed_item_number: string;
+            /** Matter Code */
+            matter_code: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title: string;
+            /**
+             * Proximity Status
+             * @default unknown
+             * @enum {string}
+             */
+            proximity_status: "on_board" | "approaching" | "waiting" | "passed" | "unknown";
+            /** Running Item Number */
+            running_item_number?: string | null;
+            /** Source Url */
+            source_url: string;
+        };
+        /** LiveDisplayBoardResponse */
+        LiveDisplayBoardResponse: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Courtrooms */
+            courtrooms?: components["schemas"]["LiveDisplayBoardCourtItem"][];
+            /**
+             * From Cache
+             * @default false
+             */
+            from_cache: boolean;
+            /**
+             * Listing Date
+             * Format: date
+             */
+            listing_date: string;
+            /** Matched Matters */
+            matched_matters?: components["schemas"]["LiveDisplayBoardMatterMatch"][];
+            notifications?: components["schemas"]["OfficialCauseListNotificationSummaryRecord"];
+            /** Portals Checked */
+            portals_checked?: string[];
+            /** Portals Unavailable */
+            portals_unavailable?: {
+                [key: string]: string;
+            };
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Company Slug */
@@ -54506,6 +54755,11 @@ export interface components {
              * @default true
              */
             include_public_feeds: boolean;
+            /**
+             * Include Supplementary
+             * @default false
+             */
+            include_supplementary: boolean;
             /**
              * List Type
              * @default daily
@@ -74963,6 +75217,69 @@ export interface operations {
             };
         };
     };
+    get_live_display_boards_api_cause_lists_display_boards_get: {
+        parameters: {
+            query?: {
+                listing_date?: string | null;
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveDisplayBoardResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_live_display_boards_poll_api_cause_lists_display_boards_poll_post: {
+        parameters: {
+            query?: {
+                listing_date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveDisplayBoardResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_cause_list_download_api_cause_lists_download_post: {
         parameters: {
             query?: never;
@@ -75052,6 +75369,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfficialCauseListAutoSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cause_list_digest_preview_api_cause_lists_official_digest_preview_get: {
+        parameters: {
+            query?: {
+                listing_date?: string | null;
+                slot?: "auto" | "morning" | "evening";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CauseListDigestPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -75173,6 +75522,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfficialCauseListSnapshotRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cause_list_watchlist_api_cause_lists_official_watchlist_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CauseListWatchlistResponse"];
+                };
+            };
+        };
+    };
+    put_cause_list_watchlist_api_cause_lists_official_watchlist_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CauseListWatchlistUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CauseListWatchlistResponse"];
                 };
             };
             /** @description Validation Error */

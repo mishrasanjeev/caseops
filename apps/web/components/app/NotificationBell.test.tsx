@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, NetworkError } from "@/lib/api/config";
 
-const { apiRequestMock, sessionContext } = vi.hoisted(() => ({
+const { apiRequestMock, toastInfoMock, sessionContext } = vi.hoisted(() => ({
   apiRequestMock: vi.fn(),
+  toastInfoMock: vi.fn(),
   sessionContext: {
     current: {
       company: { id: "co-1", name: "Aster Legal" },
@@ -24,7 +25,15 @@ vi.mock("@/lib/use-session", () => ({
   useSession: () => ({ context: sessionContext.current }),
 }));
 
-import { NOTIFICATION_BELL_IDLE_MS, NotificationBell } from "./NotificationBell";
+vi.mock("sonner", () => ({
+  toast: { info: toastInfoMock, success: vi.fn(), error: vi.fn() },
+}));
+
+import {
+  NOTIFICATION_BELL_IDLE_MS,
+  NOTIFICATION_BELL_POLL_INTERVAL_MS,
+  NotificationBell,
+} from "./NotificationBell";
 
 const SAMPLE_INBOX = {
   items: [
@@ -67,6 +76,7 @@ function renderWithQuery(ui: React.ReactElement) {
 describe("NotificationBell", () => {
   beforeEach(() => {
     apiRequestMock.mockReset();
+    toastInfoMock.mockReset();
     apiRequestMock.mockResolvedValue(SAMPLE_INBOX);
     sessionContext.current = {
       company: { id: "co-1", name: "Aster Legal" },
@@ -212,5 +222,47 @@ describe("NotificationBell", () => {
       "href",
       "/app/notification-preferences",
     );
+  });
+
+  it("polls every 30s and surfaces a live toast when a new cause-list alert arrives", async () => {
+    vi.useFakeTimers();
+    apiRequestMock
+      .mockResolvedValueOnce(SAMPLE_INBOX)
+      .mockResolvedValueOnce({
+        ...SAMPLE_INBOX,
+        items: [
+          {
+            id: "notif-cl-live",
+            title: "Listed on cause list (2026-12-28): MTR-2026-041",
+            body: "High Court of Delhi (daily v1): Item 14 · Court 3",
+            status: "unread",
+            created_at: "2026-12-28T05:30:00Z",
+            read_at: null,
+            target: { kind: "matter", id: "matter-41" },
+            target_label: "MTR-2026-041 · Horizon Infra",
+          },
+          ...SAMPLE_INBOX.items,
+        ],
+      });
+
+    renderWithQuery(<NotificationBell />);
+
+    // Initial idle fetch seeds seen unread IDs silently (no startup toast).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOTIFICATION_BELL_IDLE_MS + 100);
+    });
+    expect(apiRequestMock).toHaveBeenCalledTimes(1);
+    expect(toastInfoMock).not.toHaveBeenCalled();
+
+    // After 30s background poll interval, new cause-list alert triggers live toast + badge increment.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOTIFICATION_BELL_POLL_INTERVAL_MS + 100);
+    });
+    expect(apiRequestMock).toHaveBeenCalledTimes(2);
+    expect(toastInfoMock).toHaveBeenCalledWith(
+      "Listed on cause list (2026-12-28): MTR-2026-041",
+      { description: "High Court of Delhi (daily v1): Item 14 · Court 3" },
+    );
+    expect(screen.getByTestId("notification-bell-badge")).toHaveTextContent("2");
   });
 });
