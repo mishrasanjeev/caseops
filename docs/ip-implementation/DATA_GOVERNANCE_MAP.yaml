@@ -1064,7 +1064,7 @@
     {
       "id": "phone-reminder-provider-delivery",
       "kind": "provider_held_object",
-      "purpose": "Opt-in SMS (MSG91 Flow API, DLT) and WhatsApp (Meta Cloud API) reminder, cause-list, live display-board, and verification messages. Each provider receives the recipient's verified E.164 number, an approved template id and at most four variables of 30 characters or fewer: Matter code, hearing date, hearing time or session (or public courtroom/item coordinates for official_cause_list and display_board_alert intents), and court name for a hearing reminder; the Matter code for a generic alert; or a six-digit one-time code. No Matter title, party name, purpose, order text, document or free-text body is sent. Provider message ids and delivery statuses are stored on the existing tenant-scoped notification intent and event rows.",
+      "purpose": "Opt-in SMS (MSG91 Flow API, DLT) and WhatsApp (Meta Cloud API) reminder, cause-list, live display-board, and verification messages. Each provider receives the recipient's verified E.164 number, an approved template id and at most four variables of 30 characters or fewer: Matter code, hearing date, hearing time or session (or public courtroom/item coordinates for official_cause_list and display_board_alert intents), and court name for a hearing reminder; the Matter code for a generic alert; or a six-digit one-time code. When CASEOPS_WHATSAPP_BUSINESS_PHONE_E164 and the webhook verify token are configured without an outbound Authentication OTP template, phone ownership is verified at zero provider cost via a user-initiated inbound WhatsApp VERIFY <code> message checked against a tenant- and membership-scoped domain-separated HMAC over the signed Meta webhook (raw codes are never persisted or re-exposed on GET). No Matter title, party name, purpose, order text, document or free-text body is sent. Provider message ids and delivery statuses are stored on the existing tenant-scoped notification intent and event rows.",
       "legal_policy_basis": "Recipient's own timestamped, versioned opt-in per channel inside one workspace, after verifying the number, plus the workspace admin's enablement; withdrawn by the recipient or by a WhatsApp STOP reply. This records product consent, not an approved platform-wide privacy/legal basis, subprocessor approval or retention policy.",
       "sensitivity": "confidential_personal_data_and_minimal_matter_reference",
       "default_retention": "No approved provider-side retention or deletion duration. Messages and delivery logs are held by MSG91, Meta and the recipient's handset under their terms; CaseOps does not delete them and asserts no retention guarantee.",
@@ -1081,6 +1081,7 @@
         "apps/api/src/caseops_api/services/phone_providers.py",
         "apps/api/src/caseops_api/services/phone_notifications.py",
         "apps/api/src/caseops_api/services/notification_delivery.py",
+        "apps/api/src/caseops_api/scripts/seed_whatsapp_costs.py",
         "apps/api/src/caseops_api/api/routes/notifications.py",
         "apps/api/src/caseops_api/core/settings.py",
         "apps/api/alembic/versions/20261122_0003_notification_phone_contacts.py",

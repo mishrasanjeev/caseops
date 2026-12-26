@@ -22,6 +22,7 @@ import {
   startPhoneVerification,
 } from "@/lib/api/endpoints";
 import type { PhoneChannel, PhoneContactStatusResponse } from "@/lib/api/schemas";
+import { externalHref } from "@/lib/safe-href";
 
 const CHANNEL_LABEL: Record<PhoneChannel, string> = {
   sms: "Text message (SMS)",
@@ -298,14 +299,14 @@ export function PhoneChannelPreferences(): React.JSX.Element {
               )}
             </p>
             {inboundChallenge ? (
-              <div className="inline-flex w-fit items-center rounded border border-[var(--color-line)] bg-white px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-[var(--color-ink)]">
+              <div className="inline-flex w-fit items-center rounded border border-[var(--color-line)] bg-white px-3 py-1.5 text-sm font-semibold tabular-nums text-[var(--color-ink)]">
                 VERIFY {inboundChallenge.code}
               </div>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              {inboundChallenge?.url ? (
+              {externalHref(inboundChallenge?.url) ? (
                 <a
-                  href={inboundChallenge.url}
+                  href={externalHref(inboundChallenge?.url) ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex h-9 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--button-primary-bg)] px-3.5 text-sm font-medium text-[var(--button-primary-text)] shadow-[var(--shadow-soft)] transition-all hover:bg-[var(--button-primary-bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]"
