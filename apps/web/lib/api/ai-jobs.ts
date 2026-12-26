@@ -190,14 +190,20 @@ export function enqueueMatterFileQaJob(input: {
 
 export function enqueueContractClausesJob(input: {
   contractId: string;
-  partyName?: string | null;
+  partyRequest?: {
+    first_party_name: string;
+    second_party_name: string;
+    first_party_aliases?: string[];
+    second_party_aliases?: string[];
+    represented_party: "first" | "second";
+  } | null;
 }): Promise<AsyncAiJobRecord> {
   return apiRequest<AsyncAiJobRecord>(
     `/api/ai/contracts/${encodeURIComponent(input.contractId)}/clauses/extract/async`,
     {
       method: "POST",
       timeoutMs: JOB_ENQUEUE_TIMEOUT_MS,
-      body: input.partyName ? { party_name: input.partyName } : undefined,
+      body: input.partyRequest ?? undefined,
     },
   );
 }

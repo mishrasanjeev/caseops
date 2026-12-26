@@ -164,4 +164,138 @@ describe("Async AI job error classification and useAsyncAiJob hook", () => {
     );
     expect(screen.queryByTestId("async-job-error")).not.toBeInTheDocument();
   });
+
+  it("auto-resumes an active job on mount, formats elapsed time, and supports cancel", async () => {
+    const twoMinsAgo = new Date(Date.now() - 125_000).toISOString();
+    const active = makeJob({
+      id: "job-resume",
+      status: "running",
+      progress_pct: 45,
+      stage_label: "",
+      created_at: twoMinsAgo,
+    });
+    const cancelled = makeJob({ id: "job-resume", status: "cancelled" });
+    listMock.mockResolvedValueOnce({ jobs: [active] });
+    getMock.mockResolvedValue(active);
+    cancelMock.mockResolvedValueOnce(cancelled);
+
+    const onCancelled = vi.fn();
+    function ResumeHarness() {
+      const job = useAsyncAiJob({
+        kind: "recommendation_generate",
+        matterId: "m-1",
+        pollIntervalMs: 500,
+        onCancelled,
+      });
+      return (
+        <div>
+          <button type="button" data-testid="reset-btn" onClick={job.reset}>
+            Reset
+          </button>
+          <AsyncJobStatusBanner
+            actionLabel="Forum generation"
+            job={job.job}
+            isActive={job.isActive}
+            isCancelling={job.isCancelling}
+            elapsedSeconds={job.elapsedSeconds}
+            pollErrorCount={job.pollErrorCount}
+            error={job.lastError}
+            onCancel={() => void job.cancel()}
+            onDismiss={job.clearError}
+          />
+        </div>
+      );
+    }
+
+    render(<ResumeHarness />);
+    await waitFor(() => expect(screen.getByTestId("async-job-progress")).toBeInTheDocument());
+    expect(screen.getByText(/2m \d+s elapsed/)).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("async-job-cancel"));
+    });
+    await waitFor(() => expect(onCancelled).toHaveBeenCalledWith(cancelled));
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("reset-btn"));
+    });
+    expect(screen.queryByTestId("async-job-progress")).not.toBeInTheDocument();
+  });
+
+  it("handles enqueue failure, cancel failure, 5 consecutive poll failures, and all error banner variants", async () => {
+    // 1. All asyncErrorHeadline variants + Refresh saved results + Dismiss
+    expect(asyncErrorHeadline("Forum generation", { kind: "quota", problemType: null })).toBe(
+      "Forum generation is temporarily unavailable",
+    );
+    expect(asyncErrorHeadline("Forum generation", { kind: "provider", problemType: null })).toBe(
+      "Forum generation could not reach the AI service",
+    );
+    expect(asyncErrorHeadline("Forum generation", { kind: "conflict", problemType: null })).toBe(
+      "Forum generation cannot run right now",
+    );
+    expect(asyncErrorHeadline("Forum generation", { kind: "cancelled", problemType: null })).toBe(
+      "Forum generation was cancelled",
+    );
+    expect(asyncErrorHeadline("Forum generation", { kind: "unknown", problemType: null })).toBe(
+      "Forum generation could not be completed",
+    );
+
+    const onRefresh = vi.fn();
+    const onDismiss = vi.fn();
+    const { unmount } = render(
+      <AsyncJobStatusBanner
+        actionLabel="Forum generation"
+        job={null}
+        isActive={false}
+        error={{
+          kind: "timeout",
+          httpStatus: 504,
+          problemType: "timed_out",
+          message: "Timed out waiting for worker.",
+          jobId: "j-to",
+          resourceId: "m-1:forum",
+        }}
+        onRefresh={onRefresh}
+        onDismiss={onDismiss}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("async-job-refresh-results"));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("async-job-dismiss"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // 2. Enqueue failure surfaces error and allows dismiss
+    const failingEnqueue = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(503, "Service busy", {}, "provider_unavailable"));
+    render(<Harness enqueue={failingEnqueue} pollIntervalMs={10} />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("start-btn"));
+    });
+    await waitFor(() => expect(screen.getByTestId("async-job-error")).toBeInTheDocument());
+    expect(screen.getByText(/could not reach the AI service/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("async-job-dismiss"));
+    expect(screen.queryByTestId("async-job-error")).not.toBeInTheDocument();
+
+    // 3. Cancel failure + 5 consecutive poll failures
+    const queued = makeJob({ id: "job-fail-poll", status: "queued", created_at: "not-a-date" });
+    const enqueue2 = vi.fn().mockResolvedValue(queued);
+    cancelMock.mockRejectedValueOnce(new Error("cancel denied"));
+    getMock.mockRejectedValue(new NetworkError("offline", new Error("net")));
+
+    const { unmount: unmount2 } = render(<Harness enqueue={enqueue2} pollIntervalMs={5} />);
+    await act(async () => {
+      fireEvent.click(screen.getAllByTestId("start-btn")[1]);
+    });
+    await waitFor(() => expect(screen.getByTestId("async-job-cancel")).toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("async-job-cancel"));
+    });
+    await waitFor(() => expect(screen.getByTestId("async-job-error")).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    unmount2();
+  });
 });
+
