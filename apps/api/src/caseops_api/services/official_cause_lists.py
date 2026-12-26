@@ -34,9 +34,13 @@ from caseops_api.db.models import (
     MatterHearingStatus,
     OfficialCauseListEntry,
     OfficialCauseListSnapshot,
+    WorkspaceAlertPartyAlias,
     WorkspaceAlertState,
 )
 from caseops_api.schemas.cause_lists import (
+    CauseListWatchlistItemRecord,
+    CauseListWatchlistResponse,
+    CauseListWatchlistUpdateRequest,
     OfficialCauseListEntryOverrideRequest,
     OfficialCauseListEntryRecord,
     OfficialCauseListIngestRequest,
@@ -49,6 +53,7 @@ from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.session_context import SessionContext
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+CAUSELIST_WATCHLIST_RULE_KIND = "causelist_watchlist"
 
 # Official Indian court cause-list portals and access posture (never bypasses CAPTCHA).
 _OFFICIAL_PORTAL_CATALOG: tuple[dict[str, str | bool], ...] = (
@@ -781,6 +786,7 @@ def ingest_official_cause_list(
         status_detail=f"Ingested {len(payload.entries)} official cause-list item(s).",
     )
 
+    watchlist_terms = _load_watchlist_terms(session, company_id=context.company.id)
     entries: list[OfficialCauseListEntry] = []
     for raw in payload.entries:
         matched_matter, match_status, match_reason = _match_entry_to_matter(
@@ -792,6 +798,11 @@ def ingest_official_cause_list(
             case_year=raw.case_year,
             case_title=raw.case_title,
         )
+        if matched_matter is None and match_status == "no_match" and watchlist_terms:
+            hit = _match_watchlist_term(raw.case_title, raw.judge_name, watchlist_terms)
+            if hit is not None:
+                match_status = "needs_review"
+                match_reason = f"Watchlist match ('{hit}') — confirm & link to a Matter."
         matched_hearing = (
             hearing_by_matter_id.get(matched_matter.id) if matched_matter is not None else None
         )
@@ -849,10 +860,15 @@ def ingest_official_cause_list(
         CauseListNotificationSummary,
         dispatch_queued_cause_list_intents,
         enqueue_instant_cause_list_notifications,
+        enqueue_watchlist_hit_notifications,
     )
 
     notify_summary = CauseListNotificationSummary()
-    if get_settings().cause_list_instant_notify_enabled and matched_cnt > 0:
+    should_notify = bool(
+        get_settings().cause_list_instant_notify_enabled
+        and (matched_cnt > 0 or review_cnt > 0 or (snapshot.version_number > 1 and entries))
+    )
+    if should_notify:
         try:
             with session.begin_nested():
                 notify_summary = enqueue_instant_cause_list_notifications(
@@ -862,6 +878,14 @@ def ingest_official_cause_list(
                     entries=entries,
                     notify_portal_clients=False,
                 )
+                if review_cnt > 0:
+                    wl_summary = enqueue_watchlist_hit_notifications(
+                        session,
+                        context=context,
+                        snapshot=snapshot,
+                        entries=entries,
+                    )
+                    _merge_notification_summaries(notify_summary, wl_summary)
         except Exception:
             notify_summary = CauseListNotificationSummary()
 
@@ -1140,6 +1164,137 @@ def default_ist_listing_date(now: datetime | None = None) -> date:
     return local_now.date()
 
 
+def _merge_notification_summaries(target, part) -> None:
+    target.changes_detected += part.changes_detected
+    target.intents_enqueued += part.intents_enqueued
+    target.portal_intents_enqueued += part.portal_intents_enqueued
+    for k, v in part.change_kinds.items():
+        target.change_kinds[k] = target.change_kinds.get(k, 0) + v
+    for k, v in part.channel_counts.items():
+        target.channel_counts[k] = target.channel_counts.get(k, 0) + v
+    for iid in part.queued_intent_ids:
+        if iid not in target.queued_intent_ids:
+            target.queued_intent_ids.append(iid)
+
+
+def _load_watchlist_terms(session: Session, *, company_id: str) -> list[str]:
+    rows = list(
+        session.scalars(
+            select(WorkspaceAlertPartyAlias)
+            .where(
+                WorkspaceAlertPartyAlias.company_id == company_id,
+                WorkspaceAlertPartyAlias.rule_kind == CAUSELIST_WATCHLIST_RULE_KIND,
+            )
+            .order_by(WorkspaceAlertPartyAlias.created_at.asc())
+        ).all()
+    )
+    return [row.alias_name for row in rows if (row.alias_name or "").strip()]
+
+
+def _match_watchlist_term(
+    case_title: str | None,
+    judge_name: str | None,
+    watchlist_terms: list[str],
+) -> str | None:
+    haystack = f" {_norm_court(case_title)} {_norm_court(judge_name)} "
+    if len(haystack.strip()) < 3:
+        return None
+    for term in watchlist_terms:
+        norm = _norm_court(term)
+        if len(norm) < 3:
+            continue
+        if f" {norm} " in haystack or norm in haystack:
+            return term
+    return None
+
+
+def list_cause_list_watchlist(
+    session: Session,
+    *,
+    context: SessionContext,
+) -> CauseListWatchlistResponse:
+    rows = list(
+        session.scalars(
+            select(WorkspaceAlertPartyAlias)
+            .where(
+                WorkspaceAlertPartyAlias.company_id == context.company.id,
+                WorkspaceAlertPartyAlias.rule_kind == CAUSELIST_WATCHLIST_RULE_KIND,
+            )
+            .order_by(WorkspaceAlertPartyAlias.created_at.desc())
+        ).all()
+    )
+    items: list[CauseListWatchlistItemRecord] = []
+    for row in rows:
+        kind = (
+            row.canonical_party
+            if row.canonical_party in {"advocate", "firm", "party"}
+            else "advocate"
+        )
+        created = (
+            row.created_at
+            if row.created_at.tzinfo is not None
+            else row.created_at.replace(tzinfo=UTC)
+        )
+        items.append(
+            CauseListWatchlistItemRecord(
+                id=row.id,
+                watch_kind=kind,
+                term=row.alias_name,
+                created_at=created,
+            )
+        )
+    return CauseListWatchlistResponse(items=items)
+
+
+def replace_cause_list_watchlist(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: CauseListWatchlistUpdateRequest,
+) -> CauseListWatchlistResponse:
+    existing = list(
+        session.scalars(
+            select(WorkspaceAlertPartyAlias).where(
+                WorkspaceAlertPartyAlias.company_id == context.company.id,
+                WorkspaceAlertPartyAlias.rule_kind == CAUSELIST_WATCHLIST_RULE_KIND,
+            )
+        ).all()
+    )
+    for row in existing:
+        session.delete(row)
+    session.flush()
+
+    seen_norm: set[str] = set()
+    created_terms: list[str] = []
+    for item in payload.items:
+        norm = _norm_token(item.term)[:255]
+        if not norm or norm in seen_norm:
+            continue
+        seen_norm.add(norm)
+        created_terms.append(item.term)
+        session.add(
+            WorkspaceAlertPartyAlias(
+                company_id=context.company.id,
+                matter_id=None,
+                rule_kind=CAUSELIST_WATCHLIST_RULE_KIND,
+                canonical_party=item.watch_kind,
+                alias_name=item.term[:255],
+                normalized_alias=norm,
+                created_by_membership_id=context.membership.id,
+            )
+        )
+    record_from_context(
+        session,
+        context,
+        action="official_cause_list.watchlist_updated",
+        target_type="company",
+        target_id=context.company.id,
+        metadata={"watchlist_count": len(created_terms)},
+    )
+    session.commit()
+    return list_cause_list_watchlist(session, context=context)
+
+
 def list_official_cause_list_providers():
     """Return lawful cause-list connector readiness (never bypasses CAPTCHAs)."""
     from caseops_api.core.settings import get_settings
@@ -1158,7 +1313,10 @@ def list_official_cause_list_providers():
         live_sync_enabled=bool(settings.cause_list_live_sync_enabled),
         instant_notify_enabled=bool(settings.cause_list_instant_notify_enabled),
         default_listing_date=default_ist_listing_date(),
-        peak_schedule_ist="Every 15 min during 07:00-10:59 IST & 17:00-23:59 IST",
+        peak_schedule_ist=(
+            "Every 5 min during 07:00-10:59 & 17:00-23:59 IST; "
+            "every 10 min during 11:00-16:59 IST (Mon-Sat)"
+        ),
         providers=[
             OfficialCauseListProviderRecord(
                 provider_key=p.provider_key,
@@ -1190,11 +1348,13 @@ def _persist_synced_entries(
     source_url: str,
     raw_entries: list[object],
     notify_portal_clients: bool,
+    watchlist_terms: list[str] | None = None,
 ) -> tuple[OfficialCauseListSnapshotRecord, object]:
     from caseops_api.core.settings import get_settings
     from caseops_api.services.cause_list_notifications import (
         CauseListNotificationSummary,
         enqueue_instant_cause_list_notifications,
+        enqueue_watchlist_hit_notifications,
     )
 
     default_title = (
@@ -1214,6 +1374,11 @@ def _persist_synced_entries(
         connector_status="matched" if raw_entries else "no_match",
         status_detail=f"Synced {len(raw_entries)} official cause-list item(s).",
     )
+    active_watchlist = (
+        watchlist_terms
+        if watchlist_terms is not None
+        else _load_watchlist_terms(session, company_id=context.company.id)
+    )
     entries: list[OfficialCauseListEntry] = []
     for raw in raw_entries:
         matched_matter, match_status, match_reason = _match_entry_to_matter(
@@ -1225,6 +1390,15 @@ def _persist_synced_entries(
             case_year=getattr(raw, "case_year", None),
             case_title=getattr(raw, "case_title", None),
         )
+        if matched_matter is None and match_status == "no_match" and active_watchlist:
+            hit = _match_watchlist_term(
+                getattr(raw, "case_title", None),
+                getattr(raw, "judge_name", None),
+                active_watchlist,
+            )
+            if hit is not None:
+                match_status = "needs_review"
+                match_reason = f"Watchlist match ('{hit}') — confirm & link to a Matter."
         matched_hearing = (
             hearing_by_matter_id.get(matched_matter.id) if matched_matter is not None else None
         )
@@ -1249,6 +1423,15 @@ def _persist_synced_entries(
         session.flush()
         entries.append(entry)
         if matched_matter is not None and match_status == "matched":
+            _sync_official_values_to_matter_and_hearing(
+                session,
+                matter=matched_matter,
+                hearing=matched_hearing,
+                listing_date=listing_date,
+                item_number=entry.item_number,
+                court_number=entry.court_number,
+                judge_name=entry.judge_name,
+            )
             _emit_cause_list_alert(
                 session,
                 company_id=context.company.id,
@@ -1268,7 +1451,11 @@ def _persist_synced_entries(
     session.add(snapshot)
 
     notify_summary = CauseListNotificationSummary()
-    if get_settings().cause_list_instant_notify_enabled and matched_cnt > 0:
+    should_notify = bool(
+        get_settings().cause_list_instant_notify_enabled
+        and (matched_cnt > 0 or review_cnt > 0 or (snapshot.version_number > 1 and entries))
+    )
+    if should_notify:
         try:
             with session.begin_nested():
                 notify_summary = enqueue_instant_cause_list_notifications(
@@ -1278,6 +1465,14 @@ def _persist_synced_entries(
                     entries=entries,
                     notify_portal_clients=notify_portal_clients,
                 )
+                if review_cnt > 0:
+                    wl_summary = enqueue_watchlist_hit_notifications(
+                        session,
+                        context=context,
+                        snapshot=snapshot,
+                        entries=entries,
+                    )
+                    _merge_notification_summaries(notify_summary, wl_summary)
         except Exception:
             notify_summary = CauseListNotificationSummary()
 
@@ -1292,8 +1487,9 @@ def auto_sync_official_cause_lists(
     ecourts_transport=None,
     public_transport=None,
     dispatch_now: bool = True,
+    wall_budget_seconds: float | None = None,
 ):
-    """Run lawful automated cause-list sync (eCourtsIndia CNR batch + free SCI/NCLT/NCLAT)."""
+    """Run lawful automated cause-list sync (concurrent public portals + eCourtsIndia batch)."""
     from caseops_api.schemas.cause_lists import (
         OfficialCauseListAutoSyncResponse,
         OfficialCauseListIngestEntryInput,
@@ -1304,15 +1500,16 @@ def auto_sync_official_cause_lists(
         dispatch_queued_cause_list_intents,
     )
     from caseops_api.services.causelist_official_fetchers import (
-        CauseListSourceError,
-        CauseListSourceRefused,
-        fetch_public_official_causelist,
+        PORTAL_WALL_BUDGET_SECONDS,
+        PUBLIC_CAUSELIST_PORTALS,
+        fetch_public_portals_concurrently,
         resolve_public_portal,
     )
     from caseops_api.services.causelist_providers import (
         CauseListBatchCheckResult,
         CauseListProviderError,
         batch_check_causelist_by_cnrs,
+        fetch_causelist_available_dates,
     )
 
     listing_date = payload.listing_date or default_ist_listing_date()
@@ -1325,6 +1522,7 @@ def auto_sync_official_cause_lists(
             )
         ).all()
     )
+    watchlist_terms = _load_watchlist_terms(session, company_id=context.company.id)
     visible_ids = [m.id for m in visible_matters]
     hearing_by_matter_id: dict[str, MatterHearing] = {}
     if visible_ids:
@@ -1344,20 +1542,13 @@ def auto_sync_official_cause_lists(
     merged_notify = CauseListNotificationSummary()
     snapshots_out: list[OfficialCauseListSnapshotRecord] = []
 
-    def _merge_notify(part: CauseListNotificationSummary) -> None:
-        merged_notify.changes_detected += part.changes_detected
-        merged_notify.intents_enqueued += part.intents_enqueued
-        merged_notify.portal_intents_enqueued += part.portal_intents_enqueued
-        for k, v in part.change_kinds.items():
-            merged_notify.change_kinds[k] = merged_notify.change_kinds.get(k, 0) + v
-        for k, v in part.channel_counts.items():
-            merged_notify.channel_counts[k] = merged_notify.channel_counts.get(k, 0) + v
-        for iid in part.queued_intent_ids:
-            if iid not in merged_notify.queued_intent_ids:
-                merged_notify.queued_intent_ids.append(iid)
+    list_types: list[str] = [payload.list_type]
+    if getattr(payload, "include_supplementary", False):
+        for extra_lt in ("supplementary", "revised", "urgent"):
+            if extra_lt not in list_types:
+                list_types.append(extra_lt)
 
-    # 1. Direct-First: free polite CAPTCHA-free public official cause-list feeds
-    # (12 verified Indian courts & tribunals: SCI, 6 HCs, NCLT, NCLAT, NGT, TDSAT, CESTAT).
+    # 1. Direct-First: concurrent polite CAPTCHA-free public official cause-list feeds.
     public_checked: list[str] = []
     public_refused: dict[str, str] = {}
     covered_portal_keys: set[str] = set()
@@ -1376,54 +1567,77 @@ def auto_sync_official_cause_lists(
                 if portal is not None and portal.portal_key not in seen_portal_keys:
                     target_portals.append(portal)
                     seen_portal_keys.add(portal.portal_key)
+            if not target_portals and watchlist_terms:
+                # Watchlist-only firms still sweep high-reliability national portals.
+                default_keys = {
+                    "sci_public_pdf",
+                    "delhi_hc_public_pdf",
+                    "nclt_public_pdf",
+                    "nclat_public_pdf",
+                    "ngt_public_pdf",
+                    "tdsat_public_pdf",
+                }
+                for portal in PUBLIC_CAUSELIST_PORTALS:
+                    if portal.portal_key in default_keys:
+                        target_portals.append(portal)
+                        seen_portal_keys.add(portal.portal_key)
 
+        effective_budget = (
+            wall_budget_seconds
+            if wall_budget_seconds is not None
+            else PORTAL_WALL_BUDGET_SECONDS
+        )
         for portal in target_portals:
             public_checked.append(portal.portal_key)
-            try:
-                fetched = fetch_public_official_causelist(
-                    session,
-                    portal=portal,
-                    listing_date=listing_date,
-                    list_type=payload.list_type,
-                    transport=public_transport,
-                )
-            except CauseListSourceRefused as exc:
-                public_refused[portal.portal_key] = exc.reason_code
-                continue
-            except CauseListSourceError as exc:
-                public_refused[portal.portal_key] = exc.reason_code
-                continue
 
-            if fetched.status == "disabled":
-                public_refused[portal.portal_key] = "live_sync_disabled"
-                continue
-            covered_portal_keys.add(portal.portal_key)
-            if not fetched.entries:
-                continue
-
-            snap_rec, part_notify = _persist_synced_entries(
+        for active_list_type in list_types:
+            fetched_map, refused_map = fetch_public_portals_concurrently(
                 session,
-                context=context,
-                visible_matters=visible_matters,
-                hearing_by_matter_id=hearing_by_matter_id,
-                court_name=fetched.court_name,
-                bench_name=None,
+                portals=target_portals,
                 listing_date=listing_date,
-                list_type=payload.list_type,
-                source_name=fetched.source_name,
-                source_url=fetched.source_url,
-                raw_entries=fetched.entries,
-                notify_portal_clients=payload.notify_portal_clients,
+                list_type=active_list_type,
+                transport=public_transport,
+                wall_budget_seconds=effective_budget,
             )
-            snapshots_out.append(snap_rec)
-            _merge_notify(part_notify)
-            for entry_rec in snap_rec.entries:
-                if entry_rec.matter_id:
-                    matched_matter_ids.add(entry_rec.matter_id)
+            for pkey, reason in refused_map.items():
+                if pkey not in covered_portal_keys:
+                    public_refused[pkey] = reason
+
+            for portal in target_portals:
+                fetched = fetched_map.get(portal.portal_key)
+                if fetched is None:
+                    continue
+                if fetched.status == "disabled":
+                    public_refused[portal.portal_key] = "live_sync_disabled"
+                    continue
+                covered_portal_keys.add(portal.portal_key)
+                public_refused.pop(portal.portal_key, None)
+                if not fetched.entries:
+                    continue
+
+                snap_rec, part_notify = _persist_synced_entries(
+                    session,
+                    context=context,
+                    visible_matters=visible_matters,
+                    hearing_by_matter_id=hearing_by_matter_id,
+                    court_name=fetched.court_name,
+                    bench_name=None,
+                    listing_date=listing_date,
+                    list_type=active_list_type,
+                    source_name=fetched.source_name,
+                    source_url=fetched.source_url,
+                    raw_entries=fetched.entries,
+                    notify_portal_clients=payload.notify_portal_clients,
+                    watchlist_terms=watchlist_terms,
+                )
+                snapshots_out.append(snap_rec)
+                _merge_notification_summaries(merged_notify, part_notify)
+                for entry_rec in snap_rec.entries:
+                    if entry_rec.matter_id:
+                        matched_matter_ids.add(entry_rec.matter_id)
 
     # 2. Optional paid fallback: eCourtsIndia Cause-List Batch API ONLY for CNRs NOT already
-    # covered by CaseOps's own direct official public crawlers (e.g. District/Taluka courts
-    # and CAPTCHA-gated High Courts, or if a direct public portal failed/was refused).
+    # covered by CaseOps's own direct official public crawlers.
     batch_result = CauseListBatchCheckResult()
     direct_covered_cnrs = 0
     if payload.include_ecourtsindia_batch:
@@ -1446,16 +1660,29 @@ def auto_sync_official_cause_lists(
         if all_cnr_matters and not uncovered_cnrs:
             batch_result.skipped_reason = "covered_by_direct_official_feeds"
         else:
-            try:
-                batch_result = batch_check_causelist_by_cnrs(
-                    session,
-                    cnrs=uncovered_cnrs,
-                    listing_date=listing_date,
-                    company_slug=context.company.slug,
-                    transport=ecourts_transport,
-                )
-            except CauseListProviderError as exc:
-                batch_result.skipped_reason = f"provider_error:{exc}"[:160]
+            date_published = True
+            if uncovered_cnrs:
+                try:
+                    avail = fetch_causelist_available_dates(
+                        session, transport=ecourts_transport
+                    )
+                    if avail.dates and listing_date not in avail.dates:
+                        date_published = False
+                        batch_result.skipped_reason = "date_not_in_available_dates"
+                except CauseListProviderError:
+                    date_published = True
+
+            if date_published:
+                try:
+                    batch_result = batch_check_causelist_by_cnrs(
+                        session,
+                        cnrs=uncovered_cnrs,
+                        listing_date=listing_date,
+                        company_slug=context.company.slug,
+                        transport=ecourts_transport,
+                    )
+                except CauseListProviderError as exc:
+                    batch_result.skipped_reason = f"provider_error:{exc}"[:160]
 
         grouped: dict[tuple[str, str], list[OfficialCauseListIngestEntryInput]] = {}
         source_urls: dict[tuple[str, str], str] = {}
@@ -1493,9 +1720,10 @@ def auto_sync_official_cause_lists(
                 ),
                 raw_entries=raw_entries,
                 notify_portal_clients=payload.notify_portal_clients,
+                watchlist_terms=watchlist_terms,
             )
             snapshots_out.append(snap_rec)
-            _merge_notify(part_notify)
+            _merge_notification_summaries(merged_notify, part_notify)
 
     record_from_context(
         session,
@@ -1505,6 +1733,7 @@ def auto_sync_official_cause_lists(
         target_id=context.company.id,
         metadata={
             "listing_date": listing_date.isoformat(),
+            "list_types": list_types,
             "snapshots_created": len(snapshots_out),
             "direct_official_covered_cnrs": direct_covered_cnrs,
             "ecourtsindia_cnrs_checked": len(batch_result.checked_cnrs),
@@ -1544,4 +1773,5 @@ def auto_sync_official_cause_lists(
         ),
         checked_at=_now(),
     )
+
 

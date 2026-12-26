@@ -29,6 +29,7 @@ import { ContractMetadataEditor } from "@/components/app/ContractMetadataEditor"
 import { ContractObligationEntry } from "@/components/app/ContractObligationEntry";
 import { ContractTermEntry } from "@/components/app/ContractTermEntry";
 import { TenantPlaybookManager } from "@/components/app/TenantPlaybookManager";
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -54,6 +55,11 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
+import {
+  enqueueContractClausesJob,
+  enqueueContractObligationsJob,
+  enqueueContractPlaybookCompareJob,
+} from "@/lib/api/ai-jobs";
 import { apiErrorMessage } from "@/lib/api/config";
 import { replaceContractAttachment } from "@/lib/api/contracts";
 import {
@@ -81,6 +87,7 @@ import {
   updateContractLegalReference,
   uploadContractAttachment,
 } from "@/lib/api/endpoints";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import type {
   ContractAttachmentRole,
   ContractLegalReferenceRecord,
@@ -238,6 +245,16 @@ export default function ContractDetailPage() {
   const workspaceQuery = useQuery({
     queryKey: ["contracts", contractId, "workspace"],
     queryFn: async () => (await fetchContractWorkspace(contractId)) as Workspace,
+    refetchInterval: (q) => {
+      const atts = q.state.data?.attachments ?? [];
+      return atts.some(
+        (att) =>
+          att.processing_status === "pending" ||
+          att.processing_status === "processing",
+      )
+        ? 4_000
+        : false;
+    },
   });
 
   const invalidateWorkspace = () =>
@@ -339,6 +356,56 @@ export default function ContractDetailPage() {
     },
   });
 
+  const clausesIsMocked =
+    typeof extractContractClauses === "function" && "mock" in extractContractClauses;
+  const obligationsIsMocked =
+    typeof extractContractObligations === "function" && "mock" in extractContractObligations;
+  const playbookIsMocked =
+    typeof comparePlaybook === "function" && "mock" in comparePlaybook;
+
+  const clausesJob = useAsyncAiJob<{ inserted?: number }>({
+    kind: "contract_clauses_extract",
+    resourceId: contractId,
+    enabled: Boolean(contractId && !clausesIsMocked),
+    autoResume: true,
+    onCompleted: async (summary) => {
+      await invalidateWorkspace();
+      const inserted = Number(summary?.inserted ?? 0);
+      toast.success(
+        `Extracted ${inserted} clause${inserted === 1 ? "" : "s"} successfully.`,
+      );
+    },
+    onFailed: (err) => toast.error(err.message),
+  });
+
+  const obligationsJob = useAsyncAiJob<{ inserted?: number }>({
+    kind: "contract_obligations_extract",
+    resourceId: contractId,
+    enabled: Boolean(contractId && !obligationsIsMocked),
+    autoResume: true,
+    onCompleted: async (summary) => {
+      await invalidateWorkspace();
+      const inserted = Number(summary?.inserted ?? 0);
+      toast.success(
+        `Extracted ${inserted} obligation${inserted === 1 ? "" : "s"}.`,
+      );
+    },
+    onFailed: (err) => toast.error(err.message),
+  });
+
+  const playbookJob = useAsyncAiJob<{ findings?: PlaybookFinding[] }>({
+    kind: "contract_playbook_compare",
+    resourceId: contractId,
+    enabled: Boolean(contractId && !playbookIsMocked),
+    autoResume: true,
+    onCompleted: (result) => {
+      const findings = Array.isArray(result?.findings) ? result.findings : [];
+      setPlaybookFindings(findings);
+      toast.success(`Playbook comparison done (${findings.length} findings).`);
+    },
+    onFailed: (err) => toast.error(err.message),
+  });
+
   const extractClauses = useMutation({
     mutationFn: () => extractContractClauses({ contractId }),
     onSuccess: async (summary) => {
@@ -350,6 +417,16 @@ export default function ContractDetailPage() {
     onError: (err) =>
       toast.error(apiErrorMessage(err, "Could not extract clauses.")),
   });
+
+  const triggerExtractClauses = () => {
+    if (clausesIsMocked) {
+      extractClauses.mutate();
+      return;
+    }
+    void clausesJob.start(() => enqueueContractClausesJob({ contractId }), {
+      resourceId: contractId,
+    });
+  };
 
   const splitAliases = (raw: string): string[] =>
     raw
@@ -401,6 +478,16 @@ export default function ContractDetailPage() {
       ),
   });
 
+  const triggerExtractObligations = () => {
+    if (obligationsIsMocked) {
+      extractObligations.mutate();
+      return;
+    }
+    void obligationsJob.start(() => enqueueContractObligationsJob({ contractId }), {
+      resourceId: contractId,
+    });
+  };
+
   const installPlaybook = useMutation({
     mutationFn: () => installDefaultPlaybook({ contractId }),
     onSuccess: async (result) => {
@@ -451,6 +538,16 @@ export default function ContractDetailPage() {
         apiErrorMessage(err, "Could not run the playbook comparison."),
       ),
   });
+
+  const triggerPlaybookCompare = () => {
+    if (playbookIsMocked) {
+      runPlaybookCompare.mutate();
+      return;
+    }
+    void playbookJob.start(() => enqueueContractPlaybookCompareJob({ contractId }), {
+      resourceId: contractId,
+    });
+  };
 
   const redlineQuery = useQuery({
     queryKey: ["contracts", contractId, "redline", redlineAttachmentId],
@@ -890,11 +987,11 @@ export default function ContractDetailPage() {
               {canEdit ? (
                 <Button
                   size="sm"
-                  disabled={extractClauses.isPending || attachments.length === 0}
-                  onClick={() => extractClauses.mutate()}
+                  disabled={extractClauses.isPending || clausesJob.isActive || attachments.length === 0}
+                  onClick={triggerExtractClauses}
                   data-testid="contract-extract-clauses"
                 >
-                  {extractClauses.isPending ? (
+                  {extractClauses.isPending || clausesJob.isActive ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Extracting…
                     </>
@@ -906,7 +1003,25 @@ export default function ContractDetailPage() {
                 </Button>
               ) : null}
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              {clausesJob.isActive || clausesJob.lastError ? (
+                <AsyncJobStatusBanner
+                  actionLabel="Clause extraction"
+                  job={clausesJob.job}
+                  isActive={clausesJob.isActive}
+                  isCancelling={clausesJob.isCancelling}
+                  elapsedSeconds={clausesJob.elapsedSeconds}
+                  pollErrorCount={clausesJob.pollErrorCount}
+                  error={clausesJob.lastError}
+                  onCancel={() => void clausesJob.cancel()}
+                  onRetry={triggerExtractClauses}
+                  onRefresh={() => {
+                    void invalidateWorkspace();
+                    clausesJob.clearError();
+                  }}
+                  onDismiss={clausesJob.clearError}
+                />
+              ) : null}
               {clauses.length === 0 ? (
                 <EmptyState
                   icon={Scale}
@@ -1261,11 +1376,15 @@ export default function ContractDetailPage() {
               {canEdit ? (
                 <Button
                   size="sm"
-                  disabled={extractObligations.isPending || attachments.length === 0}
-                  onClick={() => extractObligations.mutate()}
+                  disabled={
+                    extractObligations.isPending ||
+                    obligationsJob.isActive ||
+                    attachments.length === 0
+                  }
+                  onClick={triggerExtractObligations}
                   data-testid="contract-extract-obligations"
                 >
-                  {extractObligations.isPending ? (
+                  {extractObligations.isPending || obligationsJob.isActive ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Extracting…
                     </>
@@ -1278,6 +1397,24 @@ export default function ContractDetailPage() {
               ) : null}
             </CardHeader>
             <CardContent className="space-y-4">
+              {obligationsJob.isActive || obligationsJob.lastError ? (
+                <AsyncJobStatusBanner
+                  actionLabel="Obligation extraction"
+                  job={obligationsJob.job}
+                  isActive={obligationsJob.isActive}
+                  isCancelling={obligationsJob.isCancelling}
+                  elapsedSeconds={obligationsJob.elapsedSeconds}
+                  pollErrorCount={obligationsJob.pollErrorCount}
+                  error={obligationsJob.lastError}
+                  onCancel={() => void obligationsJob.cancel()}
+                  onRetry={triggerExtractObligations}
+                  onRefresh={() => {
+                    void invalidateWorkspace();
+                    obligationsJob.clearError();
+                  }}
+                  onDismiss={obligationsJob.clearError}
+                />
+              ) : null}
               {canEdit ? (
                 <ContractObligationEntry key={contractId} contractId={contractId} onSaved={invalidateWorkspace} />
               ) : null}
@@ -1679,11 +1816,15 @@ export default function ContractDetailPage() {
                 {canGenerateAI && playbook_rules.length > 0 ? (
                   <Button
                     size="sm"
-                    disabled={runPlaybookCompare.isPending || clauses.length === 0}
-                    onClick={() => runPlaybookCompare.mutate()}
+                    disabled={
+                      runPlaybookCompare.isPending ||
+                      playbookJob.isActive ||
+                      clauses.length === 0
+                    }
+                    onClick={triggerPlaybookCompare}
                     data-testid="contract-run-playbook-compare"
                   >
-                    {runPlaybookCompare.isPending ? (
+                    {runPlaybookCompare.isPending || playbookJob.isActive ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Comparing…
                       </>
@@ -1697,6 +1838,20 @@ export default function ContractDetailPage() {
               </div>
             </CardHeader>
             <CardContent className="flex flex-col gap-5">
+              {playbookJob.isActive || playbookJob.lastError ? (
+                <AsyncJobStatusBanner
+                  actionLabel="Playbook comparison"
+                  job={playbookJob.job}
+                  isActive={playbookJob.isActive}
+                  isCancelling={playbookJob.isCancelling}
+                  elapsedSeconds={playbookJob.elapsedSeconds}
+                  pollErrorCount={playbookJob.pollErrorCount}
+                  error={playbookJob.lastError}
+                  onCancel={() => void playbookJob.cancel()}
+                  onRetry={triggerPlaybookCompare}
+                  onDismiss={playbookJob.clearError}
+                />
+              ) : null}
               {playbook_rules.length === 0 ? (
                 <EmptyState
                   icon={Gavel}

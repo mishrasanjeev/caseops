@@ -325,6 +325,9 @@ def export_portfolio_report(
     tenant_today = company_today(context.company)
     today_str = tenant_today.isoformat()
     fmt = payload.format
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
 
     if fmt == "csv":
         buf = io.StringIO()

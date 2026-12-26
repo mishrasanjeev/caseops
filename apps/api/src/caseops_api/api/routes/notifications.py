@@ -561,9 +561,10 @@ async def whatsapp_webhook(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Expected a JSON object."
         )
     counts = await run_in_threadpool(apply_whatsapp_webhook_events, session, payload)
+    total = counts["opt_outs"] + counts["statuses"] + counts.get("verifications", 0)
     return WebhookAckResponse(
-        accepted=counts["opt_outs"] + counts["statuses"],
-        matched=counts["opt_outs"] + counts["statuses"],
+        accepted=total,
+        matched=total,
     )
 
 

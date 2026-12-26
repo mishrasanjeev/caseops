@@ -7,11 +7,11 @@ import anyio
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.sql import visitors
 from sqlalchemy.sql.dml import UpdateBase
 from sqlalchemy.sql.elements import ColumnClause, TextClause
 from sqlalchemy.sql.functions import FunctionElement
-from sqlalchemy.sql.selectable import SelectBase
+from sqlalchemy.sql.selectable import SelectBase, TextualSelect
+from sqlalchemy.sql.visitors import Visitable
 from starlette.concurrency import run_in_threadpool
 
 from caseops_api.core.settings import get_settings
@@ -148,6 +148,60 @@ def _remember_flushed_writes(session, _flush_context, _instances) -> None:
         session.info[_WRITTEN_TRANSACTION_KEY] = session.get_transaction()
 
 
+_MAX_STATEMENT_UNIQUE_NODES = 20_000
+_MAX_STATEMENT_RAW_EDGES = 100_000
+
+
+class _StatementTraversalError(Exception):
+    """Raised when a statement AST is opaque, cyclic, or exceeds DAG traversal bounds."""
+
+
+def _statement_children(node: object):
+    if not isinstance(node, Visitable) or not callable(getattr(node, "get_children", None)):
+        raise _StatementTraversalError("Statement graph contains a non-Visitable node")
+    return iter(node.get_children())
+
+
+def _iter_statement_dag(statement: object):
+    """Yield each unique Visitable node in a SQLAlchemy statement DAG once.
+
+    Multi-stage CTE pipelines share CTE and subquery objects across many column
+    references; ``visitors.iterate`` expands shared nodes as a tree and grows
+    exponentially with CTE depth. Retain strong references to visited nodes so
+    lazily constructed children cannot reuse object identities, charge raw edges
+    before deduplication, and fail closed on cycles, opaque nodes, or over-bound
+    graphs.
+    """
+    seen: dict[int, object] = {id(statement): statement}
+    active: set[int] = {id(statement)}
+    frontier: list[tuple[int, object]] = [(id(statement), _statement_children(statement))]
+    edges = 0
+    yield statement
+    while frontier:
+        parent_id, iterator = frontier[-1]
+        try:
+            node = next(iterator)
+        except StopIteration:
+            active.remove(parent_id)
+            frontier.pop()
+            continue
+        edges += 1
+        if edges > _MAX_STATEMENT_RAW_EDGES:
+            raise _StatementTraversalError("Statement graph exceeded raw-edge limit")
+        node_id = id(node)
+        if node_id in active:
+            raise _StatementTraversalError("Statement graph encountered a cycle")
+        if node_id in seen:
+            continue
+        if len(seen) >= _MAX_STATEMENT_UNIQUE_NODES:
+            raise _StatementTraversalError("Statement graph exceeded unique-node limit")
+        child_iter = _statement_children(node)
+        seen[node_id] = node
+        yield node
+        active.add(node_id)
+        frontier.append((node_id, child_iter))
+
+
 def _proven_read_statement(statement) -> bool:
     # Exact existing forms only: observe state or bound this transaction's
     # statements. Neither mutates data; arbitrary SQL/configuration stays denied.
@@ -159,36 +213,44 @@ def _proven_read_statement(statement) -> bool:
         }
     if not isinstance(statement, SelectBase):
         return False
-    for node in visitors.iterate(statement):
-        if isinstance(node, (UpdateBase, TextClause)):
-            return False
-        if isinstance(node, ColumnClause) and node.is_literal and node.name not in {
-            "1", "*", "NULL", "true", "false",
-        }:
-            return False
-        if isinstance(node, StatementUtc) and type(node._deannotate()) is StatementUtc:
-            if len(node.clauses) != 0:
+    try:
+        for node in _iter_statement_dag(statement):
+            if isinstance(node, (UpdateBase, TextClause, TextualSelect)) or getattr(
+                node, "is_dml", False
+            ):
                 return False
-            continue
-        if isinstance(node, FunctionElement) and (
-            str(getattr(node, "name", "")).lower() not in _READ_FUNCTIONS
-            or getattr(node, "packagenames", ())
-            or (
-                str(getattr(node, "name", "")).lower() == "row_number"
-                and len(node.clauses) != 0
-            )
-        ):
-            return False
+            if isinstance(node, ColumnClause) and node.is_literal and node.name not in {
+                "1", "*", "NULL", "true", "false",
+            }:
+                return False
+            if isinstance(node, StatementUtc) and type(node._deannotate()) is StatementUtc:
+                if len(node.clauses) != 0:
+                    return False
+                continue
+            if isinstance(node, FunctionElement) and (
+                str(getattr(node, "name", "")).lower() not in _READ_FUNCTIONS
+                or getattr(node, "packagenames", ())
+                or (
+                    str(getattr(node, "name", "")).lower() == "row_number"
+                    and len(node.clauses) != 0
+                )
+            ):
+                return False
+    except _StatementTraversalError:
+        return False
     return True
 
 
 def _statement_acquires_row_lock(statement) -> bool:
     if not isinstance(statement, SelectBase):
         return False
-    return any(
-        getattr(node, "_for_update_arg", None) is not None
-        for node in visitors.iterate(statement)
-    )
+    try:
+        return any(
+            getattr(node, "_for_update_arg", None) is not None
+            for node in _iter_statement_dag(statement)
+        )
+    except _StatementTraversalError:
+        return True
 
 
 @event.listens_for(Engine, "before_execute")
@@ -199,7 +261,10 @@ def _remember_connection_writes(connection, statement, _multiparams, _params, _o
     session, transaction = owner
     if session.get_transaction() is not transaction:
         return
-    if _statement_acquires_row_lock(statement):
+    if (
+        session.info.get(_LOCKED_TRANSACTION_KEY) is not transaction
+        and _statement_acquires_row_lock(statement)
+    ):
         session.info[_LOCKED_TRANSACTION_KEY] = transaction
     if session.info.get(_WRITTEN_TRANSACTION_KEY) is transaction:
         return

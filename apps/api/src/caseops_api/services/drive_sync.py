@@ -490,6 +490,9 @@ def _drive_call_with_refresh(
 ) -> tuple[dict[str, Any], Any]:
     token_payload = _decrypt_token_payload(connection.encrypted_token_ref)
     provider = _drive_provider(session, context=context)
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
     try:
         return token_payload, operation(provider, token_payload)
     except GoogleDriveProviderError as exc:

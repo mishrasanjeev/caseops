@@ -548,7 +548,7 @@ def test_session_read_functions_and_orm_hygiene_invariants() -> None:
         configure_mappers()
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
-    assert len(sorted_tables) == 416
+    assert len(sorted_tables) == 417
     assert orm_schema_fingerprint() == compiled.ORM_SCHEMA_FINGERPRINT
 
 

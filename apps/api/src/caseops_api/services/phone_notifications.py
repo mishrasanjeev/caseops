@@ -21,7 +21,7 @@ import hmac
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 
 from fastapi import HTTPException, status
@@ -70,6 +70,7 @@ from caseops_api.services.phone_providers import (
     phone_transport_is_injected,
     send_phone_template,
     template_reference,
+    whatsapp_verification_mode,
 )
 from caseops_api.services.provider_costs import verified_actual_cost_minor
 from caseops_api.services.session_context import SessionContext
@@ -81,6 +82,10 @@ VERIFICATION_MAX_ATTEMPTS = 5
 TEMPLATE_VARIABLE_MAX_LENGTH = 30
 _COST_CATEGORY = {"sms": ProviderCostCategory.SMS, "whatsapp": ProviderCostCategory.WHATSAPP}
 _STOP_WORDS = frozenset({"stop", "stop all", "unsubscribe", "opt out", "optout", "cancel"})
+_INBOUND_VERIFY_PATTERN = re.compile(
+    r"^\s*(?:caseops\s+)?verify\s*[:#-]?\s*([0-9]{6})\s*$",
+    re.IGNORECASE,
+)
 
 
 def _now() -> datetime:
@@ -224,7 +229,10 @@ def _channel_record(
 
 
 def phone_contact_status(
-    session: Session, *, context: SessionContext
+    session: Session,
+    *,
+    context: SessionContext,
+    inbound_code: str | None = None,
 ) -> PhoneContactStatusResponse:
     company_id, membership_id = context.company.id, context.membership.id
     contact = _contact(session, company_id=company_id, membership_id=membership_id)
@@ -235,6 +243,27 @@ def phone_contact_status(
         and expires_at is not None
         and expires_at > _now()
     )
+    verification_mode: str | None = None
+    verification_inbound_code: str | None = None
+    verification_whatsapp_url: str | None = None
+    verification_whatsapp_display_number: str | None = None
+    if pending and contact is not None:
+        if (
+            contact.verification_channel == "whatsapp"
+            and whatsapp_verification_mode() == "inbound_message"
+        ):
+            verification_mode = "inbound_whatsapp"
+            business_phone = str(get_settings().whatsapp_business_phone_e164 or "").strip() or None
+            verification_whatsapp_display_number = business_phone
+            if inbound_code:
+                verification_inbound_code = inbound_code
+                digits = re.sub(r"\D", "", business_phone or "")
+                if digits:
+                    verification_whatsapp_url = (
+                        f"https://wa.me/{digits}?text=VERIFY%20{inbound_code}"
+                    )
+        else:
+            verification_mode = "outbound_code"
     return PhoneContactStatusResponse(
         phone_masked=mask_phone_number(contact.phone_number if contact else None),
         verified=bool(contact and contact.verified_at),
@@ -243,7 +272,11 @@ def phone_contact_status(
         verification_channel=(
             contact.verification_channel if pending else None  # type: ignore[arg-type]
         ),
+        verification_mode=verification_mode,  # type: ignore[arg-type]
         verification_expires_at=expires_at if pending else None,
+        verification_inbound_code=verification_inbound_code,
+        verification_whatsapp_url=verification_whatsapp_url,
+        verification_whatsapp_display_number=verification_whatsapp_display_number,
         channels={
             channel: _channel_record(
                 session,
@@ -349,9 +382,15 @@ def _record_phone_usage(
 # ------------------------------------------------------- verification flow
 
 
-def _code_hash(contact: NotificationPhoneContact, code: str) -> str:
+def _code_hash(
+    contact: NotificationPhoneContact, code: str, *, mode: str = "outbound"
+) -> str:
     secret = get_settings().auth_secret.encode("utf-8")
-    message = f"{contact.company_id}|{contact.membership_id}|{contact.phone_number}|{code}"
+    prefix = "inbound|" if mode == "inbound" else ""
+    message = (
+        f"{prefix}{contact.company_id}|{contact.membership_id}|"
+        f"{contact.phone_number}|{code}"
+    )
     return hmac.new(secret, message.encode("utf-8"), sha256).hexdigest()
 
 
@@ -410,7 +449,8 @@ def start_phone_verification(
             "sms_requires_indian_number",
             "Text messages are sent only to Indian (+91) mobile numbers.",
         )
-    if readiness.live:
+    inbound_whatsapp = channel == "whatsapp" and whatsapp_verification_mode() == "inbound_message"
+    if readiness.live and not inbound_whatsapp:
         assert_paid_provider_call_allowed(
             context=context,
             provider=readiness.provider_key,
@@ -448,6 +488,29 @@ def start_phone_verification(
             "verification_resend_cooldown",
             "Wait a minute before requesting another code.",
         )
+
+    if inbound_whatsapp:
+        # Zero-cost 1-tap inbound verification: the user sends `VERIFY <code>`
+        # from their WhatsApp handset to our business number. Domain-separated
+        # HMAC prevents browser self-confirmation via /verification/confirm.
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        contact.verification_code_hash = _code_hash(contact, code, mode="inbound")
+        contact.verification_channel = channel
+        contact.verification_expires_at = now + VERIFICATION_CODE_TTL
+        contact.verification_attempts = 0
+        contact.verification_sent_at = now
+        session.add(contact)
+        _audit_user(
+            session,
+            context,
+            action="notification_phone.verification_sent",
+            contact=contact,
+            channel=channel,
+            mode="inbound_message",
+            provider=readiness.provider_key,
+        )
+        session.commit()
+        return phone_contact_status(session, context=context, inbound_code=code)
 
     reservation_id: str | None = None
     cost_minor: int | None = None
@@ -713,6 +776,76 @@ def _short(value: object, fallback: str) -> str:
     return text
 
 
+def _parse_public_court_template_vars(
+    *,
+    reference: str,
+    title: str | None,
+    body: str | None,
+    source_type: str,
+) -> tuple[str, tuple[str, str, str, str]]:
+    """Extract 4 bounded DLT/WhatsApp variables from public court-published alert text."""
+    title_text = " ".join(str(title or "").split())
+    body_text = " ".join(str(body or "").split())
+
+    # Extract ISO date if present in title (e.g. "Listed on cause list (2026-12-28): MTR-1").
+    date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", title_text)
+    if date_match:
+        try:
+            parsed_dt = date.fromisoformat(date_match.group(1))
+            var2 = format_display_date(parsed_dt)
+        except ValueError:
+            var2 = _short(date_match.group(1), "Today")
+    elif source_type == "display_board_alert":
+        var2 = "ON BOARD" if "on board" in title_text.lower() else "APPROACHING"
+    else:
+        var2 = "Cause List"
+
+    # Extract courtroom + item coordinates (public court record only; <= 30 chars each).
+    item_match = re.search(r"\bItem\s+[A-Za-z0-9./-]{1,12}", body_text, re.IGNORECASE)
+    court_room_match = re.search(
+        r"\bCourt(?:\s+No\.?)?\s+(?:\d{1,3}|[IVXL]{1,5})\b", body_text, re.IGNORECASE
+    )
+    away_match = re.search(r"\b(\d+)\s+items?\s+away\b", body_text, re.IGNORECASE)
+
+    if source_type == "display_board_alert":
+        if "on board" in f"{title_text} {body_text}".lower():
+            var3 = _short(
+                f"{item_match.group(0)} NOW" if item_match else "On Board Now",
+                "On Board Now",
+            )
+        elif away_match and item_match:
+            var3 = _short(f"{item_match.group(0)} ({away_match.group(1)} away)", "Approaching")
+        else:
+            var3 = _short(item_match.group(0) if item_match else "Approaching", "Approaching")
+    else:
+        if "supplementary" in f"{title_text} {body_text}".lower():
+            list_tag = "Supp"
+        elif "revised" in f"{title_text} {body_text}".lower():
+            list_tag = "Revised"
+        elif "removed" in f"{title_text} {body_text}".lower():
+            list_tag = "Removed"
+        else:
+            list_tag = "Daily"
+        var3 = _short(
+            f"{item_match.group(0)} ({list_tag})" if item_match else f"{list_tag} list",
+            "Cause list",
+        )
+
+    court_prefix = body_text.split("(", 1)[0].split(":", 1)[0].strip(" -·")
+    room_suffix = court_room_match.group(0) if court_room_match else ""
+    if court_prefix and room_suffix and room_suffix.lower() not in court_prefix.lower():
+        var4 = _short(f"{court_prefix[:18]} {room_suffix}", "Court")
+    else:
+        var4 = _short(court_prefix or room_suffix or "Court", "Court")
+
+    return "hearing_reminder", (
+        _short(reference, "CaseOps"),
+        _short(var2, "Cause List"),
+        var3,
+        var4,
+    )
+
+
 def template_for_intent(
     session: Session, *, intent: NotificationDeliveryIntent
 ) -> tuple[str, tuple[str, ...]]:
@@ -740,6 +873,13 @@ def template_for_intent(
                 _short(when, "time not fixed"),
                 _short(hearing.forum_name, "court"),
             )
+    if intent.source_type in {"official_cause_list", "display_board_alert"}:
+        return _parse_public_court_template_vars(
+            reference=reference,
+            title=intent.title,
+            body=intent.body,
+            source_type=intent.source_type,
+        )
     return "alert", (_short(reference, "CaseOps"),)
 
 
@@ -1068,16 +1208,18 @@ def _whatsapp_status_map() -> dict[str, str]:
 
 
 def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]:
-    """Apply STOP-style replies and delivery statuses from a verified webhook.
+    """Apply STOP-style replies, inbound verifications, and delivery statuses.
 
     A STOP reply to the shared CaseOps sender withdraws WhatsApp consent for
     that number in every workspace: the person asked this sender to stop.
-    Each workspace's own audit trail records only its own withdrawal.
+    An inbound ``VERIFY <code>`` message verifies only the pending contact
+    whose tenant/membership-scoped inbound HMAC matches both the sender number
+    and the one-time code.
     """
 
     from caseops_api.services.notification_delivery import _record_delivery_event
 
-    counts = {"opt_outs": 0, "statuses": 0}
+    counts = {"opt_outs": 0, "statuses": 0, "verifications": 0}
     entries = payload.get("entry") if isinstance(payload, dict) else None
     for entry in entries if isinstance(entries, list) else []:
         changes = entry.get("changes") if isinstance(entry, dict) else None
@@ -1093,38 +1235,97 @@ def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]
                     text = str(message["text"].get("body") or "")
                 elif isinstance(message.get("button"), dict):
                     text = str(message["button"].get("text") or "")
-                if " ".join(text.lower().split()) not in _STOP_WORDS:
-                    continue
+                normalized = " ".join(text.lower().split())
                 sender = "+" + re.sub(r"\D", "", str(message.get("from") or ""))
                 if not re.fullmatch(E164_PATTERN, sender):
                     continue
-                contacts = session.scalars(
+                if normalized in _STOP_WORDS:
+                    contacts = session.scalars(
+                        select(NotificationPhoneContact)
+                        .where(
+                            NotificationPhoneContact.phone_number == sender,
+                            NotificationPhoneContact.whatsapp_opted_out_at.is_(None),
+                        )
+                        .with_for_update()
+                    ).all()
+                    for contact in contacts:
+                        contact.whatsapp_opted_out_at = _now()
+                        contact.opt_out_source = "whatsapp_stop_reply"
+                        session.add(contact)
+                        record_audit(
+                            session,
+                            company_id=contact.company_id,
+                            actor_type=AuditActorType.SYSTEM,
+                            actor_label="whatsapp-webhook",
+                            action="notification_phone.consent_withdrawn",
+                            target_type="notification_phone_contact",
+                            target_id=contact.id,
+                            metadata={
+                                "channel": "whatsapp",
+                                "source": "whatsapp_stop_reply",
+                                "phone_ref": phone_fingerprint(contact.phone_number),
+                            },
+                        )
+                        counts["opt_outs"] += 1
+                    continue
+                verify_match = _INBOUND_VERIFY_PATTERN.fullmatch(text)
+                if not verify_match:
+                    continue
+                code = verify_match.group(1)
+                now = _now()
+                pending_contacts = session.scalars(
                     select(NotificationPhoneContact)
                     .where(
                         NotificationPhoneContact.phone_number == sender,
-                        NotificationPhoneContact.whatsapp_opted_out_at.is_(None),
+                        NotificationPhoneContact.verification_channel == "whatsapp",
+                        NotificationPhoneContact.verification_code_hash.is_not(None),
                     )
                     .with_for_update()
                 ).all()
-                for contact in contacts:
-                    contact.whatsapp_opted_out_at = _now()
-                    contact.opt_out_source = "whatsapp_stop_reply"
-                    session.add(contact)
-                    record_audit(
-                        session,
-                        company_id=contact.company_id,
-                        actor_type=AuditActorType.SYSTEM,
-                        actor_label="whatsapp-webhook",
-                        action="notification_phone.consent_withdrawn",
-                        target_type="notification_phone_contact",
-                        target_id=contact.id,
-                        metadata={
-                            "channel": "whatsapp",
-                            "source": "whatsapp_stop_reply",
-                            "phone_ref": phone_fingerprint(contact.phone_number),
-                        },
+                eligible = [
+                    contact
+                    for contact in pending_contacts
+                    if (
+                        contact.verification_code_hash
+                        and contact.verification_attempts < VERIFICATION_MAX_ATTEMPTS
+                        and (exp := _as_utc(contact.verification_expires_at)) is not None
+                        and exp > now
                     )
-                    counts["opt_outs"] += 1
+                ]
+                matched = [
+                    contact
+                    for contact in eligible
+                    if hmac.compare_digest(
+                        contact.verification_code_hash or "",
+                        _code_hash(contact, code, mode="inbound"),
+                    )
+                ]
+                if matched:
+                    for contact in matched:
+                        contact.verified_at = now
+                        contact.verification_code_hash = None
+                        contact.verification_expires_at = None
+                        contact.verification_attempts = 0
+                        session.add(contact)
+                        record_audit(
+                            session,
+                            company_id=contact.company_id,
+                            actor_type=AuditActorType.SYSTEM,
+                            actor_label="whatsapp-webhook",
+                            action="notification_phone.verified",
+                            target_type="notification_phone_contact",
+                            target_id=contact.id,
+                            metadata={
+                                "channel": "whatsapp",
+                                "mode": "inbound_message",
+                                "phone_ref": phone_fingerprint(contact.phone_number),
+                            },
+                        )
+                        counts["verifications"] += 1
+                else:
+                    for contact in eligible:
+                        contact.verification_attempts += 1
+                        session.add(contact)
             for status_row in value.get("statuses") or []:
                 if not isinstance(status_row, dict):
                     continue

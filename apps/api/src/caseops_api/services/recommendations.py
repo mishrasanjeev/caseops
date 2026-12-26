@@ -293,10 +293,14 @@ class RetrievedAuthority:
 
 
 def _authority_grounding_state(
-    session: Session, authorities: list[RetrievedAuthority], *, lock_sources: bool = False
+    session: Session,
+    authorities: list[RetrievedAuthority],
+    *,
+    lock_sources: bool = False,
+    max_sources: int = 6,
 ) -> str:
     ids = sorted({item.authority_document_id for item in authorities if item.authority_document_id})
-    if len(ids) > 6 or any(not item.authority_document_id for item in authorities):
+    if len(ids) > max_sources or any(not item.authority_document_id for item in authorities):
         raise HTTPException(409, "Authority source identities cannot be revalidated.")
     if not ids:
         return hashlib.sha256(b"[]").hexdigest()
@@ -1490,7 +1494,11 @@ def _build_prompt(
         "2. Do not provide success probability, win/loss odds, guaranteed outcomes, "
         "judge-shopping guidance, best-judge/best-bench recommendations, judge "
         "reputation scores, or emotion/biometric/psychological/voice analysis.\n"
-        "3. Do not tell the lawyer or client exactly what to do. Use possible "
+        "3. Do not tell the lawyer or client exactly what to do. Use neutral "
+        "decision-support phrasing (for example, 'Option 1: Consider filing "
+        "before...', 'Potential forum route for lawyer review') and never write "
+        "'you should file', 'you should appeal', 'you should sue', 'you should "
+        "settle', 'I advise you to', or 'legal advice:'. Present possible "
         "actions for lawyer review, source-backed observations, missing information, "
         "and risks or uncertainties.\n\n"
         "LAWYER-THINKING ANALYSIS RULES:\n"
@@ -1740,6 +1748,7 @@ def generate_recommendation(
     custom_goal: str | None = None,
     lawyer_thinking: str | None = None,
     provider: LLMProvider | None = None,
+    progress_callback=None,
 ) -> Recommendation:
     # BUG-015 (Ram 2026-04-26 Critical reopen) deep dive: prior fix
     # attempts (per-purpose timeout, fallback constructors) did NOT
@@ -1747,8 +1756,15 @@ def generate_recommendation(
     # Cloud Run's 300s. Add per-stage timing logs so the next failure
     # reproduction reveals where the time actually goes (retrieval?
     # LLM call? citation verification? DB persist?).
+    from caseops_api.core.request_context import request_fallback_deadline
+
     _t0 = time.perf_counter()
     _t = _t0
+
+    def _progress(stage: str, pct: int, label: str) -> None:
+        if progress_callback is not None:
+            progress_callback(stage, pct, label)
+
     timing_stages = {
         "validate_type",
         "load_matter",
@@ -1787,7 +1803,9 @@ def generate_recommendation(
             context=context,
             matter_id=matter_id,
             provider=provider,
+            progress_callback=progress_callback,
         )
+    _progress("validating", 15, "Checking matter posture and permissions…")
     matter = _load_matter(session, context=context, matter_id=matter_id)
     from caseops_api.services.matter_operational_guard import (
         require_operational_matter,
@@ -1797,6 +1815,7 @@ def generate_recommendation(
         session,
         matter=matter,
         operation="generate a recommendation",
+        lock_for_write=False,
     )
     source_lifecycle_version = matter.lifecycle_version
     _stage("load_matter")
@@ -1810,19 +1829,22 @@ def generate_recommendation(
         lawyer_thinking=lawyer_thinking,
     )
     _stage("resolve_objective")
-    # BUG-015 deep dive: prior reproductions showed _gather_authorities
-    # hangs for 5+ minutes under heavy concurrent corpus INSERT load
-    # (citation extraction + EN sweep TITLES both writing
-    # authority_document_chunks rows, contending with the HNSW vector
-    # query). Apply a per-statement timeout so retrieval fails fast
-    # with an actionable 503 instead of consuming Cloud Run's 300s
-    # request budget. Postgres SET LOCAL only affects this transaction.
+    # Release clean read transaction before external embeddings + HNSW + CPU
+    # reranking so no Matter row lock or open idle transaction is held during
+    # retrieval; final persistence re-acquires Matter FOR UPDATE and verifies
+    # lifecycle_version + source_grounding_state.
     from sqlalchemy import text as _sa_text
+
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+        matter = _load_matter(session, context=context, matter_id=matter_id)
     try:
         session.execute(_sa_text("SET LOCAL statement_timeout = '60000'"))
     except Exception:
         # SQLite tests etc. — no-op
         pass
+    _progress("gathering_sources", 35, "Retrieving verified authorities and matter context…")
     retrieved, bench_rerank_trace = _gather_authorities_with_trace(
         session,
         query=_build_retrieval_query(matter, rec_type, objective=objective),
@@ -1915,6 +1937,7 @@ def generate_recommendation(
         current = _load_matter(session, context=context, matter_id=matter_id)
         current = require_operational_matter(
             session, matter=current, operation="generate a recommendation",
+            lock_for_write=False,
         )
         current_messages = _build_prompt(
             rec_type=rec_type,
@@ -1987,16 +2010,26 @@ def generate_recommendation(
             return fallback_plan.run(active_messages, _invoke_one)
         return _invoke_one(active, active_messages)
 
+    def _has_retry_budget(min_seconds: float = 15.0) -> bool:
+        deadline = request_fallback_deadline()
+        return deadline is None or (deadline - time.perf_counter()) >= min_seconds
+
     # Preserve October's existing same-model format/safety repair. A refusal or
     # invalid answer cannot switch models; once the availability fallback has
     # answered, no further provider call is made for this request.
     provider_retry_used = False
     safety_repair_category: str | None = None
     safety_repair_error: str | None = None
+    _progress("generating", 60, "Synthesizing grounded legal options for lawyer review…")
     try:
         parsed, completion = _invoke(llm, messages)
         _stage("llm_primary")
-    except LLMResponseFormatError:
+    except LLMResponseFormatError as fmt_exc:
+        if not _has_retry_budget():
+            raise provider_failure_http_exception(
+                noun="recommendation",
+                exc=fmt_exc,
+            ) from fmt_exc
         logger.warning(
             "recommendation generation: primary LLM returned malformed JSON; retrying once"
         )
@@ -2022,7 +2055,7 @@ def generate_recommendation(
         ) from exc
 
     unsafe_output_category = _classify_unsafe_response(parsed)
-    if unsafe_output_category is not None and not provider_retry_used:
+    if unsafe_output_category is not None and not provider_retry_used and _has_retry_budget():
         safety_repair_category = unsafe_output_category
         # A schema-valid rejected response has already incurred a billable
         # provider call.  Commit only that debit before the bounded repair so
@@ -2038,6 +2071,7 @@ def generate_recommendation(
             "with safety repair",
             unsafe_output_category,
         )
+        _progress("verifying", 75, "Rewriting output to satisfy legal safety guardrails…")
         try:
             parsed, completion = _invoke(llm, repair_messages)
             prompt_hash = _prompt_hash(repair_messages)
@@ -2049,6 +2083,8 @@ def generate_recommendation(
                 "recommendation generation: safety repair failed error_type=%s",
                 safety_repair_error,
             )
+
+    _progress("verifying", 85, "Verifying every authority citation against the corpus…")
 
     # The optional bench-rerank audit above commits its own ModelRun, which
     # necessarily releases the Matter row lock acquired at request entry.

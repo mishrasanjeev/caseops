@@ -1415,10 +1415,33 @@ def prefilter_private_projection_ids(
         PrivateIndexProjection.updated_at.desc(),
         PrivateIndexProjection.id,
     )
-    if terms and effective_require_lexical:
+
+    def _lexical_candidates(cap: int) -> tuple[str, ...]:
         lowered = func.lower(PrivateIndexProjection.content_text)
-        statement = statement.where(or_(*(lowered.contains(term) for term in terms)))
-        return tuple(session.scalars(statement.order_by(*order_by).limit(bounded)).all())
+        all_term_ids: tuple[str, ...] = ()
+        if len(terms) > 1:
+            all_term_ids = tuple(
+                session.scalars(
+                    statement.where(and_(*(lowered.contains(term) for term in terms)))
+                    .order_by(*order_by)
+                    .limit(cap)
+                ).all()
+            )
+            if len(all_term_ids) >= cap:
+                return all_term_ids[:cap]
+        any_term_ids = tuple(
+            session.scalars(
+                statement.where(or_(*(lowered.contains(term) for term in terms)))
+                .order_by(*order_by)
+                .limit(cap)
+            ).all()
+        )
+        if not all_term_ids:
+            return any_term_ids
+        return tuple(dict.fromkeys((*all_term_ids, *any_term_ids)))[:cap]
+
+    if terms and effective_require_lexical:
+        return _lexical_candidates(bounded)
 
     vector_ids: tuple[str, ...] = ()
     if (
@@ -1449,15 +1472,8 @@ def prefilter_private_projection_ids(
         # semantic recall, prevents older lexically matching rows beyond the
         # newest 200 projections from becoming invisible, and retains recency
         # slots for legacy/SQLite rows without pgvector embeddings.
-        lowered = func.lower(PrivateIndexProjection.content_text)
         lexical_cap = max(1, bounded // 3) if vector_ids else max(1, bounded // 2)
-        lexical_ids = tuple(
-            session.scalars(
-                statement.where(or_(*(lowered.contains(term) for term in terms)))
-                .order_by(*order_by)
-                .limit(lexical_cap)
-            ).all()
-        )
+        lexical_ids = _lexical_candidates(lexical_cap)
         recent_ids = tuple(
             session.scalars(statement.order_by(*order_by).limit(bounded)).all()
         )

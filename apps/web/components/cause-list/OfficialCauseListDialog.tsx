@@ -5,6 +5,7 @@ import { BellRing, Building2, ExternalLink, Loader2, Plus, RefreshCw, Upload } f
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -17,17 +18,20 @@ import {
 } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import {
+  enqueueOfficialCauseListAutoSyncJob,
+  enqueueOfficialCauseListSyncJob,
+} from "@/lib/api/ai-jobs";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
-  autoSyncOfficialCauseLists,
   fetchOfficialCauseListProviders,
   fetchOfficialCauseLists,
   ingestOfficialCauseList,
   overrideOfficialCauseListEntry,
-  syncOfficialCauseList,
 } from "@/lib/api/dec22-enhancements";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 type ListType = "daily" | "supplementary" | "advance" | "urgent" | "revised" | "civil" | "criminal";
@@ -66,6 +70,8 @@ export function OfficialCauseListDialog({
   const [benchName, setBenchName] = useState("");
   const [listingDate, setListingDate] = useState(defaultDate);
   const [listType, setListType] = useState<ListType>("daily");
+  const [includeSupplementary, setIncludeSupplementary] = useState(true);
+  const [lastSyncMode, setLastSyncMode] = useState<"auto" | "single">("auto");
 
   // Structured official entry form (manual/parsed official cause-list ingest).
   const [cnrNumber, setCnrNumber] = useState("");
@@ -92,55 +98,68 @@ export function OfficialCauseListDialog({
     enabled: open,
   });
 
-  const autoSyncMutation = useMutation({
-    mutationFn: () =>
-      autoSyncOfficialCauseLists({
+  const causeListJob = useAsyncAiJob<Record<string, unknown>>({
+    kind: "official_cause_list_sync",
+    enabled: open,
+    autoResume: true,
+    onCompleted: async (res) => {
+      await queryClient.invalidateQueries({ queryKey: ["official-cause-lists"] });
+      if (res && typeof res.court_name === "string" && typeof res.version_number === "number") {
+        toast.success(
+          `Checked ${res.court_name} (${codeLabel(String(res.list_type ?? "daily"))} v${res.version_number}).`,
+        );
+      } else {
+        const notifications = (res?.notifications ?? {}) as {
+          intents_enqueued?: number;
+          changes_detected?: number;
+        };
+        const feeds = Array.isArray(res?.public_feeds_checked)
+          ? res.public_feeds_checked.length
+          : 0;
+        const directCovered = Number(res?.direct_official_covered_cnrs ?? 0);
+        const fallbackChecked = Number(res?.ecourtsindia_cnrs_checked ?? 0);
+        const alertSummary =
+          (notifications.intents_enqueued ?? 0) > 0
+            ? ` ${notifications.changes_detected ?? 0} change(s), ${notifications.intents_enqueued ?? 0} alert(s) queued.`
+            : " No new listing changes detected.";
+        const fallbackSuffix =
+          fallbackChecked > 0 ? ` + ${fallbackChecked} fallback CNR(s)` : "";
+        toast.success(
+          `Auto-synced ${feeds} direct official feed(s) (${directCovered} CNR(s) covered directly${fallbackSuffix}).${alertSummary}`,
+        );
+      }
+      onSynced?.();
+    },
+    onFailed: (err) => {
+      toast.error(err.message);
+    },
+  });
+
+  const triggerAutoSync = () => {
+    setLastSyncMode("auto");
+    void causeListJob.start(() =>
+      enqueueOfficialCauseListAutoSyncJob({
         listing_date: listingDate || null,
         list_type: listType,
+        include_supplementary: includeSupplementary,
         include_ecourtsindia_batch: true,
         include_public_feeds: true,
         notify_portal_clients: false,
       }),
-    onSuccess: async (res) => {
-      await queryClient.invalidateQueries({ queryKey: ["official-cause-lists"] });
-      const alertSummary =
-        res.notifications.intents_enqueued > 0
-          ? ` ${res.notifications.changes_detected} change(s), ${res.notifications.intents_enqueued} alert(s) queued.`
-          : " No new listing changes detected.";
-      const directCovered = res.direct_official_covered_cnrs ?? 0;
-      const fallbackSuffix =
-        res.ecourtsindia_cnrs_checked > 0
-          ? ` + ${res.ecourtsindia_cnrs_checked} fallback CNR(s)`
-          : "";
-      toast.success(
-        `Auto-synced ${res.public_feeds_checked.length} direct official feed(s) (${directCovered} CNR(s) covered directly${fallbackSuffix}).${alertSummary}`,
-      );
-      onSynced?.();
-    },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not run automated cause-list sync."));
-    },
-  });
+    );
+  };
 
-  const syncMutation = useMutation({
-    mutationFn: () =>
-      syncOfficialCauseList({
+  const triggerSingleSync = () => {
+    setLastSyncMode("single");
+    void causeListJob.start(() =>
+      enqueueOfficialCauseListSyncJob({
         court_name: courtName.trim(),
         bench_name: benchName.trim() || null,
         listing_date: listingDate,
         list_type: listType,
       }),
-    onSuccess: async (snapshot) => {
-      await queryClient.invalidateQueries({ queryKey: ["official-cause-lists"] });
-      toast.success(
-        `Checked ${snapshot.court_name} (${codeLabel(snapshot.list_type)} v${snapshot.version_number}).`,
-      );
-      onSynced?.();
-    },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not check official court cause list."));
-    },
-  });
+    );
+  };
 
   const ingestMutation = useMutation({
     mutationFn: () =>
@@ -228,20 +247,28 @@ export function OfficialCauseListDialog({
 
         {providers.length > 0 ? (
           <div
-            className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg-2)]/40 px-3 py-2 text-xs"
+            className="flex flex-col gap-1.5 rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg-2)]/40 px-3 py-2 text-xs"
             data-testid="ocl-providers-strip"
           >
-            <span className="font-medium text-[var(--color-ink-2)]">Lawful feeds:</span>
-            {providers.map((p) => (
-              <span key={p.provider_key} title={p.reason ?? p.cost_note}>
-                <Badge
-                  tone={p.enabled ? "success" : p.requires_captcha ? "warning" : "neutral"}
-                >
-                  {p.display_name.split("—")[0].split("(")[0].trim()}
-                  {p.enabled ? " · Live" : p.requires_captcha ? " · CAPTCHA (manual)" : " · Standby"}
-                </Badge>
-              </span>
-            ))}
+            {providersQuery.data?.peak_schedule_ist ? (
+              <p className="text-xs text-[var(--color-ink-2)]">
+                <span className="font-medium">Automated cadence:</span>{" "}
+                {providersQuery.data.peak_schedule_ist}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-[var(--color-ink-2)]">Lawful feeds:</span>
+              {providers.map((p) => (
+                <span key={p.provider_key} title={p.reason ?? p.cost_note}>
+                  <Badge
+                    tone={p.enabled ? "success" : p.requires_captcha ? "warning" : "neutral"}
+                  >
+                    {p.display_name.split("—")[0].split("(")[0].trim()}
+                    {p.enabled ? " · Live" : p.requires_captcha ? " · CAPTCHA (manual)" : " · Standby"}
+                  </Badge>
+                </span>
+              ))}
+            </div>
           </div>
         ) : null}
 
@@ -294,15 +321,25 @@ export function OfficialCauseListDialog({
           </div>
         </div>
 
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--color-ink-2)]">
+          <input
+            type="checkbox"
+            checked={includeSupplementary}
+            onChange={(e) => setIncludeSupplementary(e.target.checked)}
+            data-testid="ocl-include-supplementary"
+          />
+          Also sweep supplementary, revised &amp; urgent cause lists automatically
+        </label>
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
-            disabled={!listingDate || autoSyncMutation.isPending}
-            onClick={() => autoSyncMutation.mutate()}
+            disabled={!listingDate || causeListJob.isActive}
+            onClick={triggerAutoSync}
             data-testid="ocl-auto-sync-btn"
           >
-            {autoSyncMutation.isPending ? (
+            {causeListJob.isActive && lastSyncMode === "auto" ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             ) : (
               <BellRing className="h-4 w-4" aria-hidden />
@@ -313,11 +350,11 @@ export function OfficialCauseListDialog({
             type="button"
             variant="outline"
             size="sm"
-            disabled={!courtName.trim() || !listingDate || syncMutation.isPending}
-            onClick={() => syncMutation.mutate()}
+            disabled={!courtName.trim() || !listingDate || causeListJob.isActive}
+            onClick={triggerSingleSync}
             data-testid="ocl-check-portal-btn"
           >
-            {syncMutation.isPending ? (
+            {causeListJob.isActive && lastSyncMode === "single" ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             ) : (
               <RefreshCw className="h-4 w-4" aria-hidden />
@@ -325,6 +362,25 @@ export function OfficialCauseListDialog({
             Check official portal status
           </Button>
         </div>
+
+        {causeListJob.isActive || causeListJob.lastError ? (
+          <AsyncJobStatusBanner
+            actionLabel="Official cause-list sync"
+            job={causeListJob.job}
+            isActive={causeListJob.isActive}
+            isCancelling={causeListJob.isCancelling}
+            elapsedSeconds={causeListJob.elapsedSeconds}
+            pollErrorCount={causeListJob.pollErrorCount}
+            error={causeListJob.lastError}
+            onCancel={() => void causeListJob.cancel()}
+            onRetry={lastSyncMode === "single" ? triggerSingleSync : triggerAutoSync}
+            onRefresh={() => {
+              void snapshotsQuery.refetch();
+              causeListJob.clearError();
+            }}
+            onDismiss={causeListJob.clearError}
+          />
+        ) : null}
 
         <form
           className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)]/60 p-3"

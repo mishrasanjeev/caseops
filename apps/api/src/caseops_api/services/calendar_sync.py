@@ -7680,7 +7680,14 @@ def sync_outlook_bulk(
                 )
             )
 
+        from time import monotonic as _monotonic
+
+        from caseops_api.services.llm import request_fallback_deadline
+
+        bulk_deadline = request_fallback_deadline()
         for hearing, matter in rows:
+            if examined > 0 and bulk_deadline is not None and _monotonic() >= bulk_deadline - 6.0:
+                break
             examined += 1
             was_existing = hearing.id in existing_sync_source_ids
             try:
@@ -7887,7 +7894,15 @@ def sync_google_calendar_bulk(
     examined = 0
     remaining = payload.limit
 
+    from time import monotonic as _monotonic
+
+    from caseops_api.services.llm import request_fallback_deadline
+
+    bulk_deadline = request_fallback_deadline()
+    deadline_reached = False
     for source in requested_sources:
+        if deadline_reached:
+            break
         if source in seen_sources:
             continue
         seen_sources.add(source)
@@ -7916,6 +7931,9 @@ def sync_google_calendar_bulk(
             limit=remaining,
         )
         for item, was_existing in source_rows:
+            if examined > 0 and bulk_deadline is not None and _monotonic() >= bulk_deadline - 6.0:
+                deadline_reached = True
+                break
             examined += 1
             remaining -= 1
             try:

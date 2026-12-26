@@ -33,11 +33,13 @@ import { DraftCompareView } from "@/components/drafting/DraftCompareView";
 import { FilingChecklistCard } from "@/components/drafting/FilingChecklistCard";
 import { DraftPdfPreview, downloadDraftPdf, useDraftPdfArtifact } from "@/components/drafting/DraftPdfPreview";
 import { DraftFindings, parseDraftSummary } from "@/components/app/DraftFindings";
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { enqueueDraftGenerateJob } from "@/lib/api/ai-jobs";
 import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import {
   fetchDraftCourtProfileState,
@@ -62,6 +64,7 @@ import type { Draft, DraftStatus } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel, DRAFT_TYPE_LABELS } from "@/lib/display-labels";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import {
   buildDraftEntitySeeds,
   formatDraftEntitySyncNotice,
@@ -201,12 +204,58 @@ export default function MatterDraftDetailPage() {
     toast.success(label);
   };
 
+  const lastGenerateFocusRef = useRef<string | undefined>(undefined);
+  const pendingDraftSuccessCbRef = useRef<(() => void) | null>(null);
+  const draftGenerateIsMocked =
+    typeof generateDraftVersion === "function" && "mock" in generateDraftVersion;
+
+  const draftJob = useAsyncAiJob<Draft>({
+    kind: "draft_generate",
+    matterId,
+    resourceId: draftId,
+    enabled: Boolean(matterId && draftId && !draftGenerateIsMocked),
+    autoResume: true,
+    onCompleted: async () => {
+      await refreshCaches();
+      pendingDraftSuccessCbRef.current?.();
+      pendingDraftSuccessCbRef.current = null;
+      toast.success("New version drafted");
+    },
+    onFailed: (err) => {
+      pendingDraftSuccessCbRef.current = null;
+      toast.error(err.message);
+    },
+    onCancelled: () => {
+      pendingDraftSuccessCbRef.current = null;
+      toast.info("Draft generation cancelled.");
+    },
+  });
+
   const generate = useMutation({
     mutationFn: (focusNote: string | undefined) =>
       generateDraftVersion({ matterId, draftId, focusNote }),
     onSuccess: makeSuccess("New version drafted"),
     onError: makeError("Could not generate a new version."),
   });
+
+  const isGenerating = generate.isPending || draftJob.isActive;
+  const triggerDraftGenerate = (focusNote?: string, onSuccess?: () => void) => {
+    lastGenerateFocusRef.current = focusNote;
+    if (draftGenerateIsMocked) {
+      generate.mutate(focusNote, { onSuccess: () => onSuccess?.() });
+      return;
+    }
+    pendingDraftSuccessCbRef.current = onSuccess ?? null;
+    void draftJob.start(
+      () =>
+        enqueueDraftGenerateJob({
+          matterId,
+          draftId,
+          focusNote: focusNote ?? null,
+        }),
+      { resourceId: draftId },
+    );
+  };
   const submit = useMutation({
     mutationFn: () => submitDraft(matterId, draftId),
     onSuccess: makeSuccess("Submitted for review"),
@@ -259,6 +308,26 @@ export default function MatterDraftDetailPage() {
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back to drafts
       </Link>
 
+      {draftJob.isActive || draftJob.lastError ? (
+        <AsyncJobStatusBanner
+          actionLabel="Draft generation"
+          job={draftJob.job}
+          isActive={draftJob.isActive}
+          isCancelling={draftJob.isCancelling}
+          elapsedSeconds={draftJob.elapsedSeconds}
+          pollErrorCount={draftJob.pollErrorCount}
+          error={draftJob.lastError}
+          onCancel={() => void draftJob.cancel()}
+          onRetry={() => triggerDraftGenerate(lastGenerateFocusRef.current)}
+          onRefresh={() => {
+            void refreshCaches();
+            draftJob.clearError();
+          }}
+          onDismiss={draftJob.clearError}
+          progressTestId="draft-generate-progress"
+        />
+      ) : null}
+
       {query.isPending ? (
         <div className="flex flex-col gap-3">
           <Skeleton className="h-8 w-72" />
@@ -284,9 +353,7 @@ export default function MatterDraftDetailPage() {
           workspacePending={workspacePending}
           onRefreshAll={refreshCaches}
           onGenerate={(focusNote, onSuccess) =>
-            generate.mutate(focusNote, {
-              onSuccess: () => onSuccess?.(),
-            })
+            triggerDraftGenerate(focusNote, onSuccess)
           }
           onSubmit={() => submit.mutate()}
           onRequestChanges={() => requestChanges.mutate()}
@@ -295,10 +362,10 @@ export default function MatterDraftDetailPage() {
           onSaveEdit={(body, syncNotice) =>
             saveEdit.mutateAsync({ body, syncNotice })
           }
-          generating={generate.isPending}
+          generating={isGenerating}
           savingEdit={saveEdit.isPending}
           transitioning={
-            generate.isPending ||
+            isGenerating ||
             submit.isPending ||
             requestChanges.isPending ||
             approve.isPending ||

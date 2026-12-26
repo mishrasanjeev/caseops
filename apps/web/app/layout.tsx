@@ -122,6 +122,9 @@ export const metadata: Metadata = {
   publisher: siteConfig.publisher,
   verification: {
     google: "PMGfTyh9A92sieEPcMzxE1pEAjez7zyvTiP1UorJ9T8",
+    other: {
+      "facebook-domain-verification": "ui07dgl5gcqjbgbwl42jlskl8stty6",
+    },
   },
   other: {
     "product-owner": siteConfig.ownership.legalOwner,

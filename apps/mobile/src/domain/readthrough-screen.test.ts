@@ -496,6 +496,8 @@ function readerHarness(loadReader: () => unknown) {
         return { createRepository: () => ({}) };
       case "../domain/workspace-parity":
         return { createWorkspaceParityRepository: () => ({}) };
+      case "../domain/ai-jobs":
+        return { createAsyncAiJobsRepository: () => ({}) };
       case "../domain/ai-research":
         return { createAiResearchRepository: () => ({}) };
       case "../domain/contracts-ip-ops":
