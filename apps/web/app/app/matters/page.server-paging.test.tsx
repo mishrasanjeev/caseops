@@ -96,7 +96,7 @@ function visibleCodes(): string[] {
 // only the server answer and render (CI under coverage measured 1.3s for both).
 const SEARCH_DEBOUNCE_MS = 300;
 async function searchFor(value: string) {
-  fireEvent.change(screen.getByRole("searchbox", { name: "Search all rows" }), {
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search matters" }), {
     target: { value },
   });
   await waitFor(
@@ -179,7 +179,7 @@ describe("Matters list pages and searches on the server", () => {
     await screen.findByText("MAT-001");
     await searchFor("no such matter");
     await screen.findByText("No matters match this search or these filters.");
-    expect(screen.getByRole("searchbox", { name: "Search all rows" })).toHaveValue(
+    expect(screen.getByRole("searchbox", { name: "Search matters" })).toHaveValue(
       "no such matter",
     );
     fireEvent.click(screen.getByRole("button", { name: /reset filters/i }));
@@ -229,7 +229,7 @@ describe("Matters list pages and searches on the server", () => {
     await screen.findByText("MAT-001");
     await searchFor("boom");
     const reset = await screen.findByRole("button", { name: /reset filters/i });
-    expect(screen.getByLabelText("Search")).toHaveValue("boom");
+    expect(screen.getByRole("searchbox", { name: "Search matters" })).toHaveValue("boom");
     fireEvent.click(reset);
     await screen.findByText("MAT-001");
   });
@@ -237,6 +237,6 @@ describe("Matters list pages and searches on the server", () => {
   it("caps the search at the server's limit", async () => {
     renderPage();
     await screen.findByText("MAT-001");
-    expect(screen.getByRole("searchbox", { name: "Search all rows" })).toHaveAttribute("maxLength", "255");
+    expect(screen.getByRole("searchbox", { name: "Search matters" })).toHaveAttribute("maxLength", "255");
   });
 });

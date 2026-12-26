@@ -119,15 +119,15 @@ test.describe("Accessibility (axe-core)", () => {
     await page.goto("/app");
     await expectNoSeriousViolations(page, "/app");
 
-    // A22: Matter rows open through a link in their first cell, never a
-    // button-role row around their Next hearing link, status select and
-    // lifecycle button. Checked at phone and desktop widths.
+    // A22 + R6: Matter rows open through a link on the matter code cell (never a
+    // button-role row and never nesting the leading selection checkbox inside a
+    // link). Checked at phone and desktop widths.
     for (const width of [393, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/app/matters");
-      // Both rows rendered with their controls, then axe analyses them.
+      // Both rows rendered with their selection checkboxes, then axe analyses them.
       for (const code of codes) {
-        await expect(page.locator("tbody tr").filter({ hasText: code }).getByLabel(`Status for ${code}`)).toBeVisible();
+        await expect(page.locator("tbody tr").filter({ hasText: code }).getByLabel(`Select ${code}`)).toBeVisible();
       }
       await expectNoSeriousViolations(page, `/app/matters at ${width}px`);
       await page.screenshot({ path: testInfo.outputPath(`matters-rows-${width}.png`), fullPage: true });
@@ -138,7 +138,7 @@ test.describe("Accessibility (axe-core)", () => {
       await expect(row).toHaveCount(1);
       await expect(row).not.toHaveAttribute("role", "button");
       await expect(row).not.toHaveAttribute("tabindex", /.*/);
-      await expect(row.getByRole("link", { name: /hearing sync/ })).toBeVisible();
+      await expect(row.getByRole("link", { name: /hearing sync/ })).toHaveCount(0);
       await expect(page.locator("tbody [role='button']")).toHaveCount(0);
 
       // A click on a non-control cell opens the row.
@@ -153,13 +153,14 @@ test.describe("Accessibility (axe-core)", () => {
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`/app/matters/${ids[0]}$`));
 
-      // A row control and the dialog it opens (portalled out of the row) do
-      // not open the row.
+      // Checking a row checkbox and opening Dispose from the bulk bar do not open the row.
       await page.goto("/app/matters");
       const disposeRow = page.locator("tbody tr").filter({
         has: page.getByRole("link", { name: codes[0], exact: true }),
       });
-      await disposeRow.getByTestId("matter-dispose-trigger").click();
+      await disposeRow.getByLabel(`Select ${codes[0]}`).check();
+      await expect(page).toHaveURL(/\/app\/matters$/);
+      await page.getByTestId("matters-bulk-bar").getByTestId("matter-dispose-trigger").click();
       const dialog = page.getByRole("dialog", { name: "Dispose matter" });
       await expect(dialog).toBeVisible();
       await dialog.getByRole("heading", { name: "Dispose matter" }).click();

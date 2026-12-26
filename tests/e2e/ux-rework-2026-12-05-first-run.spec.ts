@@ -146,7 +146,7 @@ test("[local-only] a new workspace lands on three first steps and reaches its fi
   const dialog = page.getByRole("dialog", { name: "New matter" });
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(/\/app\/matters$/);
-  await expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue("Delhi High Court");
   await dialog.getByLabel("Title", { exact: true }).fill("First matter");
   await dialog.getByLabel("Matter code", { exact: true }).fill(`UXP5-${randomUUID().slice(0, 8)}`);
   await dialog.getByLabel("Practice area", { exact: true }).fill("Commercial");
@@ -262,7 +262,7 @@ test("[local-only] the surfaces this rework changed have no serious accessibilit
   // The form, short and with More details open.
   await page.getByTestId("home-first-steps-create").click();
   const dialog = page.getByRole("dialog", { name: "New matter" });
-  await expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue("Delhi High Court");
   await expectAccessible(page, "New matter, short form");
   await openNewMatterDetails(dialog);
   await expectAccessible(page, "New matter with More details open");

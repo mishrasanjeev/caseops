@@ -12,7 +12,7 @@ import {
   Search,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -71,11 +71,19 @@ function hasUnsafePayload(raw: string): boolean {
  */
 export function RelatedMattersSearchPanel({
   initialQuery = "",
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  hideTrigger = false,
 }: {
   initialQuery?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = controlledOnOpenChange ?? setUncontrolledOpen;
   const [query, setQuery] = useState(initialQuery);
   const [forumHierarchy, setForumHierarchy] = useState("");
   const [selectedState, setSelectedState] = useState("");
@@ -372,15 +380,31 @@ export function RelatedMattersSearchPanel({
     }
   };
 
+  const wasOpenRef = useRef(open);
+  useEffect(() => {
+    const prev = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!prev && open && initialQuery.trim().length >= 2 && !query.trim()) {
+      const seed = initialQuery.trim();
+      setQuery(seed);
+      const checked = validateSearchInputs(seed);
+      if (checked.params) {
+        searchMutation.mutate(checked.params);
+      }
+    }
+  }, [open, initialQuery, query]);
+
   const portalHref = externalHref(safeExternalHttpsUrl(result?.official_portal_url));
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline" data-testid="related-matters-search-open">
-          <Globe2 className="h-4 w-4" aria-hidden /> Related matters across India
-        </Button>
-      </DialogTrigger>
+      {hideTrigger ? null : (
+        <DialogTrigger asChild>
+          <Button type="button" variant="outline" data-testid="related-matters-search-open">
+            <Globe2 className="h-4 w-4" aria-hidden /> Related matters across India
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent
         className="max-h-[90vh] max-w-4xl overflow-y-auto"
         data-testid="related-matters-search-dialog"

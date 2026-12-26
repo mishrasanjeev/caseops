@@ -3,18 +3,26 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { capability, transitionMatterStatusMock, toastSuccess, toastError } = vi.hoisted(() => ({
-  capability: { archive: true },
-  transitionMatterStatusMock: vi.fn(),
-  toastSuccess: vi.fn(),
-  toastError: vi.fn(),
-}));
+const { capability, transitionMatterStatusMock, updateMatterMock, toastSuccess, toastError } =
+  vi.hoisted(() => ({
+    capability: { archive: true, edit: true },
+    transitionMatterStatusMock: vi.fn(),
+    updateMatterMock: vi.fn(),
+    toastSuccess: vi.fn(),
+    toastError: vi.fn(),
+  }));
 
 vi.mock("@/lib/api/endpoints", () => ({
   transitionMatterStatus: transitionMatterStatusMock,
+  updateMatter: updateMatterMock,
 }));
 vi.mock("@/lib/capabilities", () => ({
-  useCapability: (name: string) => (name === "matters:archive" ? capability.archive : true),
+  useCapability: (name: string) =>
+    name === "matters:archive"
+      ? capability.archive
+      : name === "matters:edit"
+        ? capability.edit
+        : true,
 }));
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 
@@ -38,12 +46,14 @@ function renderMenu(matter: Parameters<typeof MatterActionsMenu>[0]["matter"]) {
 describe("MatterActionsMenu", () => {
   beforeEach(() => {
     capability.archive = true;
+    capability.edit = true;
     transitionMatterStatusMock.mockReset();
+    updateMatterMock.mockReset();
     toastSuccess.mockReset();
     toastError.mockReset();
   });
 
-  it("keeps Dispose matter one deliberate step away: nothing but the menu button until it is opened", async () => {
+  it("keeps status changes and Dispose matter one deliberate step away in the menu", async () => {
     const user = userEvent.setup();
     renderMenu(ACTIVE);
 
@@ -53,6 +63,8 @@ describe("MatterActionsMenu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
 
     await user.click(menu);
+    expect(screen.getByTestId("matter-menu-status-active")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("matter-menu-status-on_hold")).not.toHaveAttribute("aria-disabled", "true");
     const item = await screen.findByRole("menuitem", { name: "Dispose matter" });
     expect(item).toHaveAttribute("data-testid", "matter-dispose-trigger");
     expect(screen.queryByRole("menuitem", { name: "Reopen matter" })).toBeNull();
@@ -62,6 +74,28 @@ describe("MatterActionsMenu", () => {
     expect(await screen.findByRole("dialog", { name: "Dispose matter" })).toBeVisible();
     expect(screen.getByTestId("matter-lifecycle-confirm")).toBeDisabled();
     expect(transitionMatterStatusMock).not.toHaveBeenCalled();
+  });
+
+  it("lets editors change an active matter's status from the matter menu", async () => {
+    const user = userEvent.setup();
+    capability.archive = false;
+    capability.edit = true;
+    updateMatterMock.mockResolvedValue({ ...ACTIVE, status: "on_hold" });
+    const { invalidate } = renderMenu(ACTIVE);
+
+    await user.click(screen.getByRole("button", { name: "Matter actions" }));
+    expect(screen.queryByTestId("matter-dispose-trigger")).toBeNull();
+    await user.click(screen.getByTestId("matter-menu-status-on_hold"));
+
+    await waitFor(() =>
+      expect(updateMatterMock).toHaveBeenCalledExactlyOnceWith({
+        matterId: "m-1",
+        status: "on_hold",
+        expected_updated_at: "2026-07-15T08:30:00Z",
+      }),
+    );
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: ["matters"] });
+    expect(toastSuccess).toHaveBeenCalledWith("Status updated to On hold.");
   });
 
   it("disposes with a reason, refreshes the matter everywhere, and hands focus back to the menu", async () => {
@@ -97,12 +131,14 @@ describe("MatterActionsMenu", () => {
     const item = await screen.findByRole("menuitem", { name: "Reopen matter" });
     expect(item).toHaveAttribute("data-testid", "matter-reopen-trigger");
     expect(screen.queryByRole("menuitem", { name: "Dispose matter" })).toBeNull();
+    expect(screen.queryByTestId("matter-menu-status-active")).toBeNull();
     await user.click(item);
     expect(await screen.findByRole("dialog", { name: "Reopen matter" })).toBeVisible();
   });
 
-  it("shows no menu to a person who may not dispose or reopen a matter", () => {
+  it("shows no menu to a person who may neither edit nor dispose a matter", () => {
     capability.archive = false;
+    capability.edit = false;
     const { container } = renderMenu(ACTIVE);
     expect(container).toBeEmptyDOMElement();
     expect(screen.queryByRole("button", { name: "Matter actions" })).toBeNull();

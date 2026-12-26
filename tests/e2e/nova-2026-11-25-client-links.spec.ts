@@ -194,12 +194,15 @@ async function createMatterThroughUi(
   await dialog.getByLabel("Matter code").fill(code);
   await dialog.getByLabel("Practice area").fill("Commercial Litigation");
   if (linkClient) {
-    await dialog.getByLabel("Search clients").fill(linkClient.name);
-    const picker = dialog.getByLabel("Or link an existing client");
-    await expect(picker.locator(`option[value="${linkClient.id}"]`)).toHaveCount(1);
-    await picker.selectOption(linkClient.id);
-    await expect(dialog.getByTestId("new-matter-client-name")).toBeDisabled();
-    await expect(dialog.getByTestId("new-matter-client-name")).toHaveValue(linkClient.name);
+    const clientBox = dialog.getByTestId("new-matter-client-name");
+    await clientBox.click();
+    await clientBox.fill(linkClient.name);
+    const listbox = dialog.getByTestId("new-matter-client-listbox");
+    const option = listbox.getByRole("option", { name: new RegExp(`^${linkClient.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
+    await expect(option).toBeVisible({ timeout: 15_000 });
+    await option.click();
+    await expect(clientBox).toHaveValue(linkClient.name);
+    await expect(dialog.getByTestId("new-matter-client-link-caption")).toContainText(linkClient.name);
   }
   const create = dialog.getByRole("button", { name: "Create matter" });
   await expect(create).toBeEnabled();

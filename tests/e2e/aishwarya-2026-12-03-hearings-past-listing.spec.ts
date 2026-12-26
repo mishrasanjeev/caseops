@@ -48,13 +48,14 @@ async function createMatter(page: Page, rt: TesterRuntime, label: string, prefix
   await page.locator("main").getByTestId("new-matter-trigger").first().click();
   const dialog = page.getByRole("dialog", { name: "New matter" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
   await dialog.getByLabel("Title").fill(title);
   await dialog.getByLabel("Matter code").fill(code);
   await dialog.getByLabel("Practice area").fill("Commercial");
-  await dialog.getByLabel("Client name").fill("Synthetic QA client");
-  await dialog.getByLabel("Opposing party").fill("Synthetic QA respondent");
-  // Next hearing date and Status are under More details.
+  await dialog.getByLabel("Client", { exact: true }).fill("Synthetic QA client");
+  // Opposing party, Next hearing date and Status are under More details.
   await openNewMatterDetails(dialog);
+  await dialog.getByLabel("Opposing party").fill("Synthetic QA respondent");
   await dialog.getByTestId("new-matter-next-hearing-on").fill(hearingOn);
   if (status !== "Active") {
     await dialog.getByTestId("new-matter-status").click();

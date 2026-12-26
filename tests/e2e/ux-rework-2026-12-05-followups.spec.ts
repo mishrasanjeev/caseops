@@ -448,14 +448,14 @@ test("[local-only] on a tablet the Matters and Notices filters open from a Filte
   await page.setViewportSize(TABLET);
   await signIn(page, tenant);
 
-  // Matters: the list and its search box come first; the filters are one press away.
+  // R6 Matters: single search box and Filters button come first; filters apply immediately with chips.
   await page.goto("/app/matters");
   await expect(page.getByRole("link", { name: matter.code, exact: true })).toBeVisible();
   const toggle = page.getByTestId("matter-filters-toggle");
   await expect(toggle).toHaveText("Filters");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("matter-filter-grid")).toBeHidden();
-  await expect(page.getByRole("searchbox", { name: "Search all rows" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Search matters" })).toBeVisible();
   const tableTop = (await page.locator("table").first().boundingBox())!.y;
   expect(tableTop, "the list starts on the first screen").toBeLessThan(TABLET.height);
 
@@ -468,22 +468,25 @@ test("[local-only] on a tablet the Matters and Notices filters open from a Filte
   await expectNothingOffScreenSideways(page.locator("#matter-filters"), "Matters filters on a tablet");
   await expectAccessible(page, "Matters with the filters open on a tablet");
 
-  // A refused range keeps the filters open on its message.
+  // A refused range keeps the filters open on its message immediately.
   await page.getByLabel("Min claim").fill("500");
   await page.getByLabel("Max claim").fill("100");
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByTestId("matter-claim-filter-error")).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
-  // A good one is sent, counted on the button, and makes room for the list.
+  // A valid range applies immediately, updates the badge + removable chips, and Done closes the panel.
   const filtered = page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return url.pathname === "/api/matters/" && url.searchParams.get("min_claim_amount_minor") === "50000";
+    return (
+      url.pathname === "/api/matters/" &&
+      url.searchParams.get("min_claim_amount_minor") === "50000" &&
+      url.searchParams.get("max_claim_amount_minor") === "100000"
+    );
   });
-  await page.getByLabel("Max claim").fill("");
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByLabel("Max claim").fill("1000");
   expect((await filtered).status()).toBe(200);
-  await expect(toggle).toHaveText("Filters (1)");
+  await expect(toggle).toHaveText("Filters (2)");
+  await page.getByTestId("matter-filters-done").click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(grid).toBeHidden();
   await expect(page.getByText("No matters match this search or these filters.")).toBeVisible();
@@ -512,7 +515,7 @@ test("[local-only] on a tablet the Matters and Notices filters open from a Filte
   await expect(page.locator("#notice-status-filter")).toBeHidden();
   await expect(noticeToggle).toHaveText("Filters (2)");
 
-  // A laptop is as it was: no button, every filter on screen.
+  // On a laptop Notices stays unchanged until R7; Matters uses the on-demand Filters toggle at all widths.
   await page.setViewportSize(LAPTOP);
   await expect(noticeToggle).toBeHidden();
   await expect(page.locator("#notice-status-filter")).toBeVisible();
@@ -539,8 +542,8 @@ test("[mobile][local-only] on a phone the matter list comes first and Filters op
   await showListFilters(page, "matter");
   await expectNothingOffScreenSideways(page.locator("#matter-filters"), "Matters filters on a phone");
   await page.getByLabel("Min claim").fill("500");
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(toggle).toHaveText("Filters (1)");
+  await page.getByTestId("matter-filters-done").click();
   await expect(page.getByTestId("matter-filter-grid")).toBeHidden();
   await expectAccessible(page, "Matters on a phone with a filter in force");
 });
@@ -599,12 +602,15 @@ test("[local-only] Dispose matter and Reopen matter are in Matter actions on eve
   await expect(menu).toHaveText("Matter actions");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 
-  // By keyboard: open the menu, choose the one item.
+  // By keyboard: open the menu, verify R6 Set status options + Dispose matter.
   await menu.focus();
   await page.keyboard.press("Enter");
   const item = page.getByRole("menuitem", { name: "Dispose matter", exact: true });
   await expect(item).toBeVisible();
-  await expect(page.getByRole("menuitem")).toHaveCount(1);
+  await expect(page.getByRole("menuitem")).toHaveCount(4);
+  for (const statusName of ["Intake", "Active", "On hold"]) {
+    await expect(page.getByRole("menuitem", { name: statusName, exact: true })).toBeVisible();
+  }
   await expectAccessible(page, "A matter with Matter actions open");
   await page.keyboard.press("Escape");
   await expect(item).toBeHidden();

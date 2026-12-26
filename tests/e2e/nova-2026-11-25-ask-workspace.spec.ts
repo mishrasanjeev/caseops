@@ -120,10 +120,13 @@ async function createMatterThroughUi(page: Page, rt: Runtime, matter: {
   await page.goto(`${rt.web.origin}/app/matters`);
   await page.getByTestId("new-matter-trigger").first().click();
   const dialog = page.getByRole("dialog", { name: "New matter" });
+  await expect(dialog.getByTestId("new-matter-court-combobox")).toHaveValue(/.+/, { timeout: 15_000 });
   await dialog.getByLabel("Title", { exact: true }).fill(matter.title);
   await dialog.getByLabel("Matter code", { exact: true }).fill(matter.code);
   await dialog.getByLabel("Practice area", { exact: true }).fill("Family Law");
-  await dialog.getByLabel("Client name", { exact: true }).fill(matter.client);
+  await dialog.getByLabel("Client", { exact: true }).fill(matter.client);
+  const moreToggle = dialog.getByTestId("new-matter-more-details");
+  if ((await moreToggle.getAttribute("aria-expanded")) !== "true") await moreToggle.click();
   await dialog.getByLabel("Opposing party", { exact: true }).fill(matter.opposing);
   const created = page.waitForResponse((r) => r.request().method() === "POST"
     && new URL(r.url()).pathname === "/api/matters/");
