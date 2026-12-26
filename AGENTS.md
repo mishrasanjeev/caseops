@@ -5210,4 +5210,12 @@ requirements when using the fallback.
   `has_read_only_unlocked_transaction()` before releasing), and never mislabel
   network/504 timeouts or 503 provider failures as legal-grounding (`422`)
   refusals or offline errors on Web or Mobile.
+- Production `CaseOpsSession` statement hooks (`_proven_read_statement`,
+  `_statement_acquires_row_lock`) must traverse SQLAlchemy ASTs as a bounded
+  DAG with strong-referenced node deduplication and fail-closed cycle/opaque/
+  edge/node bounds—never via `visitors.iterate`, which expands shared CTEs
+  exponentially and burns seconds of Python CPU even on 0-row queries. Profile
+  local benchmarks through `CaseOpsSession` (not bare `Session`) with `jit=off`
+  matching production, and materialize boolean match predicates over unanalyzed
+  CTE fact columns on both portfolio families and renewal-tracker reads.
 
