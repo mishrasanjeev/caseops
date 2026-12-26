@@ -1057,7 +1057,7 @@ export function WorkspaceAssistant() {
       const askIsMockedOnly =
         "mock" in askWorkspaceAssistant &&
         (streamMockCandidate.mock === undefined || streamHasUnconfiguredMock);
-      if (askIsMockedOnly) {
+      if (!askOptions || askIsMockedOnly) {
         response = askOptions
           ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
           : await askWorkspaceAssistant(active.id, active.version, normalized);

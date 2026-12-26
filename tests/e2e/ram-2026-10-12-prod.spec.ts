@@ -1,6 +1,6 @@
 /** J10/M09/FT-051/052: all four contract AI actions, at zero external cost. */
 import { randomUUID } from "node:crypto";
-import type { APIRequestContext, Locator, Page, Response } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./support/prod-diagnostic-test";
 import { noPaidProviderHeaders } from "./support/cost-controls";
@@ -160,7 +160,7 @@ for (const width of [1280, 393]) {
         }
         expect(indexed, "bounded real worker completion, not a skip").toBe(true);
         await page.reload();
-        async function action(button: Locator, suffix: string): Promise<Response> {
+        async function action(button: Locator, suffix: string): Promise<Record<string, unknown>> {
           await release(request);
           await expect(button).toBeVisible();
           await expect(button).toBeEnabled();
@@ -169,19 +169,42 @@ for (const width of [1280, 393]) {
           expect(bounds!.width).toBeGreaterThan(24);
           expect(bounds!.x).toBeGreaterThanOrEqual(0);
           expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
-          const result = page.waitForResponse(response => new URL(response.url()).pathname === `/api/ai/contracts/${contractId}/${suffix}`
-            && response.request().method() === "POST");
+          const syncPath = `/api/ai/contracts/${contractId}/${suffix}`;
+          const asyncPath = `${syncPath}/async`;
+          const result = page.waitForResponse(response => {
+            const p = new URL(response.url()).pathname;
+            return (p === syncPath || p === asyncPath) && response.request().method() === "POST";
+          });
           await button.click();
           const response = await result;
           expect(await response.request().headerValue("X-CaseOps-Automated-Test")).toBe("no-paid-providers");
+          const matchedPath = new URL(response.url()).pathname;
+          if (matchedPath === asyncPath) {
+            expect(response.status(), `first ${suffix}/async response, without browser retry`).toBe(202);
+            const queued = (await response.json()) as { id: string; status: string; result?: Record<string, unknown> | null };
+            const jobDeadline = Date.now() + 90_000;
+            let finished = queued;
+            while (finished.status === "queued" || finished.status === "running") {
+              if (Date.now() > jobDeadline) throw new Error(`Async contract job ${finished.id} (${suffix}) timed out.`);
+              await page.waitForTimeout(500);
+              const polled = await request.get(`${api.origin}/api/ai-jobs/${encodeURIComponent(finished.id)}`, { headers });
+              expect(polled.status(), `poll async ${suffix} job`).toBe(200);
+              finished = (await polled.json()) as typeof finished;
+            }
+            expect(finished.status, `async ${suffix} job completed cleanly`).toBe("completed");
+            const payload = (finished.result ?? {}) as Record<string, unknown>;
+            expect(payload.provider, "offline result is not paid-model accuracy evidence").toBe("mock");
+            return payload;
+          }
           expect(response.status(), `first ${suffix} response, without browser retry`).toBe(200);
-          expect((await response.json()).provider, "offline result is not paid-model accuracy evidence").toBe("mock");
-          return response;
+          const payload = (await response.json()) as Record<string, unknown>;
+          expect(payload.provider, "offline result is not paid-model accuracy evidence").toBe("mock");
+          return payload;
         }
         await page.getByRole("tab", { name: /^Clauses/ }).click();
         for (let iteration = 0; iteration < 2; iteration++) {
-          const response = await action(page.getByTestId("contract-extract-clauses"), "clauses/extract");
-          expect(await response.json()).toMatchObject({ inserted: 1, removed: iteration, contract_id: contractId });
+          const payload = await action(page.getByTestId("contract-extract-clauses"), "clauses/extract");
+          expect(payload).toMatchObject({ inserted: 1, removed: iteration, contract_id: contractId });
           await expect(page.getByRole("heading", { name: "Offline source excerpt", exact: true })).toBeVisible();
           await page.reload();
           await page.getByRole("tab", { name: /^Clauses/ }).click();
@@ -190,8 +213,10 @@ for (const width of [1280, 393]) {
         const party = page.getByTestId("party-perspective-panel");
         await party.getByTestId("party-first-name").fill("Acme India");
         await party.getByTestId("party-second-name").fill("Supplier India");
-        const extractedParty = await action(party.getByTestId("party-extract-button"), "clauses/extract-by-party");
-        const partyBody = await extractedParty.json();
+        const partyBody = (await action(party.getByTestId("party-extract-button"), "clauses/extract-by-party")) as {
+          dropped_source_unverified_count: number;
+          ambiguous_items: Array<{ source: Record<string, unknown> }>;
+        };
         expect(partyBody.dropped_source_unverified_count).toBe(0);
         expect(partyBody.ambiguous_items).toHaveLength(1);
         expect(partyBody.ambiguous_items[0].source).toMatchObject({ attachment_id: attachmentId, snippet: SOURCE });
@@ -199,12 +224,12 @@ for (const width of [1280, 393]) {
         await expect(party.getByText(SOURCE, { exact: false })).toBeVisible();
         await page.getByRole("tab", { name: /^Obligations/ }).click();
         const obligations = await action(page.getByTestId("contract-extract-obligations"), "obligations/extract");
-        expect(await obligations.json()).toMatchObject({ contract_id: contractId, inserted: 1, removed: 0 });
+        expect(obligations).toMatchObject({ contract_id: contractId, inserted: 1, removed: 0 });
         await expect(page.getByText("Offline source duty", { exact: true })).toBeVisible();
         await assertContractTabsReachable(page);
         await page.getByRole("tab", { name: /^Playbook/ }).click();
         const compared = await action(page.getByTestId("contract-run-playbook-compare"), "playbook/compare");
-        expect((await compared.json()).findings).toEqual([expect.objectContaining({ rule_id: rule.id, status: "missing" })]);
+        expect(compared.findings).toEqual([expect.objectContaining({ rule_id: rule.id, status: "missing" })]);
         await expect(page.getByText("Findings (1)", { exact: true })).toBeVisible();
         await assertContractTabsReachable(page);
         const workspace = await request.get(`${api.origin}${path}/workspace`, { headers });
