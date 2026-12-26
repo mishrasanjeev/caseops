@@ -182,6 +182,14 @@ def generate_step_preview(
                 policy, purpose=PURPOSE, model=llm.fallback_model
             )
 
+    checker = (
+        getattr(session, "has_read_only_unlocked_transaction", None)
+        if session is not None
+        else None
+    )
+    if callable(checker) and checker():
+        session.rollback()
+
     try:
         with availability_fallback_policy(fallback_allowed):
             completion = _invoke_with_cutover(llm, messages)

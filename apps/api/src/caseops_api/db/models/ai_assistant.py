@@ -2985,6 +2985,150 @@ class AudioTranscriptRecord(Base):
     )
 
 
+class AsyncAiJob(Base):
+    """Durable tenant-scoped async job ledger for long-running AI and sync work.
+
+    Queued in PostgreSQL by the API (<500 ms HTTP 202 response) and executed
+    outside the 120 s Cloud Run request envelope by ``caseops-ai-jobs`` (600 s
+    task timeout) with atomic compare-and-set claim, heartbeat/lease recovery,
+    in-flight deduplication, real progress stages, and safe cancellation.
+    """
+
+    __tablename__ = "ai_async_jobs"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_ai_async_jobs_id_company"),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_ai_async_jobs_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ai_async_jobs_creator_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint(
+            "status in ('queued', 'running', 'completed', 'failed', 'cancelled')",
+            name="ck_ai_async_jobs_status",
+        ),
+        CheckConstraint(
+            "kind in ("
+            "'recommendation_generate', 'draft_generate', 'hearing_pack_generate', "
+            "'matter_file_qa', 'contract_clauses_extract', 'contract_obligations_extract', "
+            "'contract_playbook_compare', 'brief_analysis', 'matter_summary_regenerate', "
+            "'official_cause_list_sync', 'ip_official_feeds_sync', "
+            "'legal_update_source_sync', 'bulk_order_import'"
+            ")",
+            name="ck_ai_async_jobs_kind",
+        ),
+        CheckConstraint(
+            "progress_pct >= 0 AND progress_pct <= 100",
+            name="ck_ai_async_jobs_progress_pct",
+        ),
+        Index("ix_ai_async_jobs_status_created", "status", "created_at"),
+        Index(
+            "ix_ai_async_jobs_company_dedupe_status",
+            "company_id",
+            "dedupe_key",
+            "status",
+        ),
+        Index("ix_ai_async_jobs_company_kind_created", "company_id", "kind", "created_at"),
+        Index("ix_fk_ai_async_jobs_matter_company", "matter_id", "company_id"),
+        Index("ix_fk_ai_async_jobs_creator_company", "created_by_membership_id", "company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default="queued",
+        server_default="queued",
+    )
+    progress_stage: Mapped[str] = mapped_column(
+        String(48),
+        nullable=False,
+        default="queued",
+        server_default="queued",
+    )
+    progress_pct: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    stage_label: Mapped[str] = mapped_column(
+        String(240),
+        nullable=False,
+        default="Queued for background processing",
+        server_default="Queued for background processing",
+    )
+    request_payload_json: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="{}",
+        server_default="{}",
+    )
+    no_paid_providers: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    result_resource_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    result_resource_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_problem_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempt_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
 __all__ = [
     "AIFeedbackItem",
     "AIGovernanceApproval",
@@ -2998,6 +3142,7 @@ __all__ = [
     "AssistantSession",
     "AssistantSessionScope",
     "AssistantTurn",
+    "AsyncAiJob",
     "AudioTranscriptRecord",
     "Draft",
     "DraftReview",

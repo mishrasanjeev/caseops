@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -13,16 +13,16 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { apiErrorMessage } from "@/lib/api/config";
+import { enqueueBulkOrderImportJob } from "@/lib/api/ai-jobs";
 import {
   fetchBulkOrderImportPreview,
-  retryFailedBulkOrderImport,
-  startBulkOrderImport,
   type BulkOrderImportJobRecord,
 } from "@/lib/api/dec22-enhancements";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { formatLegalDate } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
 
@@ -38,11 +38,13 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [activeJob, setActiveJob] = useState<BulkOrderImportJobRecord | null>(null);
+  const [lastRetryJobId, setLastRetryJobId] = useState<string | null>(null);
 
   // Reset active job display whenever the user switches to a different bookmark.
   useEffect(() => {
     setActiveJob(null);
     setConfirmOpen(false);
+    setLastRetryJobId(null);
   }, [bookmarkId]);
 
   const previewQuery = useQuery({
@@ -51,50 +53,53 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
     enabled: Boolean(bookmarkId),
   });
 
-  const importMutation = useMutation({
-    mutationFn: () => startBulkOrderImport(bookmarkId),
-    onSuccess: async (job) => {
-      setActiveJob(job);
+  const asyncImport = useAsyncAiJob<BulkOrderImportJobRecord>({
+    kind: "bulk_order_import",
+    resourceId: bookmarkId,
+    enabled: Boolean(bookmarkId),
+    autoResume: true,
+    onCompleted: async (job) => {
+      if (job && job.id) {
+        setActiveJob(job);
+      }
       setConfirmOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["case-tracking", "bulk-order-import-preview", bookmarkId],
         }),
-        queryClient.invalidateQueries({ queryKey: ["matters", job.matter_id] }),
+        job?.matter_id
+          ? queryClient.invalidateQueries({ queryKey: ["matters", job.matter_id] })
+          : Promise.resolve(),
       ]);
-      if (job.failed_files > 0) {
+      if (job?.failed_files > 0) {
         toast.warning(
           `Imported ${job.imported_files} file(s); ${job.failed_files} failed and can be retried.`,
         );
-      } else {
+      } else if (job) {
         toast.success(
           `Imported ${job.imported_files} file(s) into Matter ${job.matter_code ?? ""} (${job.duplicate_files} duplicate skipped).`,
         );
       }
     },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not start bulk order import."));
+    onFailed: (err) => {
+      toast.error(err.message);
     },
   });
 
-  const retryMutation = useMutation({
-    mutationFn: (jobId: string) => retryFailedBulkOrderImport(bookmarkId, jobId),
-    onSuccess: async (job) => {
-      setActiveJob(job);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["case-tracking", "bulk-order-import-preview", bookmarkId],
-        }),
-        queryClient.invalidateQueries({ queryKey: ["matters", job.matter_id] }),
-      ]);
-      toast.success(
-        `Retry finished: ${job.imported_files} imported, ${job.failed_files} remaining failed.`,
-      );
-    },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not retry failed order imports."));
-    },
-  });
+  const triggerImport = async (retryJobId: string | null = null) => {
+    setLastRetryJobId(retryJobId);
+    const created = await asyncImport.start(
+      () =>
+        enqueueBulkOrderImportJob(
+          bookmarkId,
+          retryJobId ? { retryJobId } : undefined,
+        ),
+      { resourceId: bookmarkId },
+    );
+    if (created) {
+      setConfirmOpen(false);
+    }
+  };
 
   if (previewQuery.isPending) {
     return (
@@ -123,7 +128,7 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
     disabledReason = "No order or judgment files are currently available for bulk import.";
   }
 
-  const isBusy = importMutation.isPending || retryMutation.isPending;
+  const isBusy = asyncImport.isActive;
 
   return (
     <div
@@ -169,11 +174,30 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
         </Button>
       </div>
 
+      {asyncImport.isActive || asyncImport.lastError ? (
+        <AsyncJobStatusBanner
+          actionLabel="Bulk order import"
+          job={asyncImport.job}
+          isActive={asyncImport.isActive}
+          isCancelling={asyncImport.isCancelling}
+          elapsedSeconds={asyncImport.elapsedSeconds}
+          pollErrorCount={asyncImport.pollErrorCount}
+          error={asyncImport.lastError}
+          onCancel={() => void asyncImport.cancel()}
+          onRetry={() => void triggerImport(lastRetryJobId)}
+          onRefresh={() => {
+            void previewQuery.refetch();
+            asyncImport.clearError();
+          }}
+          onDismiss={asyncImport.clearError}
+        />
+      ) : null}
+
       {confirmOpen ? (
         <ConfirmDialog
           open
           onOpenChange={(open) => {
-            if (!open && !importMutation.isPending) setConfirmOpen(false);
+            if (!open && !asyncImport.isStarting) setConfirmOpen(false);
           }}
           title={`Import ${totalCount} order/judgment ${totalCount === 1 ? "file" : "files"} into Matter ${matterLabel || preview.matter_id}?`}
           description={
@@ -182,8 +206,8 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
               : "All files will be fetched server-side and saved into the Matter's Documents section under Orders & Judgments. Nothing is downloaded to your device."
           }
           confirmLabel="Continue"
-          pendingLabel="Importing…"
-          onConfirm={() => importMutation.mutateAsync()}
+          pendingLabel="Starting import…"
+          onConfirm={() => triggerImport(null)}
           errorFallback="Could not complete bulk order import."
           testId="bulk-order-import-confirm-dialog"
         />
@@ -224,8 +248,8 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={retryMutation.isPending}
-                  onClick={() => retryMutation.mutate(activeJob.id)}
+                  disabled={isBusy}
+                  onClick={() => void triggerImport(activeJob.id)}
                   data-testid="bulk-order-import-retry-btn"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Retry failed

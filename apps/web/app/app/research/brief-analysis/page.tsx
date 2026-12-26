@@ -27,6 +27,7 @@ import {
   SourceVerificationDrawer,
   type SourceVerificationTarget,
 } from "@/components/research/SourceVerificationDrawer";
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -42,6 +43,7 @@ import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
+import { enqueueBriefAnalysisJob } from "@/lib/api/ai-jobs";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchMatterAttachmentBlob,
@@ -54,7 +56,6 @@ import {
   QUOTE_VERIFICATION_STATUS_LABELS,
   STATUTE_LEGAL_STATUS_LABELS,
   VIRUS_SCAN_STATUS_LABELS,
-  analyzeOpposingBrief,
   extractOpposingBriefFile,
   type AuthorityForumLevel,
   type BriefAnalysisResponse,
@@ -72,6 +73,7 @@ import {
   savePersistedBriefRun,
   type PersistedBriefRun,
 } from "@/lib/brief-analysis-runs";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { CITATION_SIGNAL_SPECS, type CitationSignalColor } from "@/lib/citation-treatment";
 import { cn } from "@/lib/cn";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
@@ -266,9 +268,12 @@ export default function OpposingBriefAnalysisPage() {
     },
   });
 
-  const analyzeMutation = useMutation({
-    mutationFn: analyzeOpposingBrief,
-    onSuccess: (data) => {
+  const briefJob = useAsyncAiJob<BriefAnalysisResponse>({
+    kind: "brief_analysis",
+    matterId: matterId.trim() || null,
+    autoResume: true,
+    onCompleted: (data) => {
+      if (!data || !data.title) return;
       setAnalysisResult(data);
       const saved = savePersistedBriefRun({
         title: title.trim() || data.title,
@@ -283,16 +288,24 @@ export default function OpposingBriefAnalysisPage() {
         run: saved.id,
         ...(matterId.trim() ? { matter: matterId.trim() } : {}),
       });
+      toast.success("Opposing brief analysis ready");
     },
-    onError: (err) => {
-      toast.error(
-        apiErrorMessage(
-          err,
-          "Could not complete brief analysis. Check the brief text and try again.",
-        ),
-      );
+    onFailed: (err) => {
+      toast.error(err.message);
     },
   });
+
+  const triggerBriefAnalysis = () => {
+    void briefJob.start(() =>
+      enqueueBriefAnalysisJob({
+        title: title.trim() || undefined,
+        brief_text: briefText.trim(),
+        forum_level: forumLevel || undefined,
+        court_name: courtName.trim() || undefined,
+        matter_id: matterId.trim() || undefined,
+      }),
+    );
+  };
 
   const handleFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -315,11 +328,10 @@ export default function OpposingBriefAnalysisPage() {
   const canAnalyze =
     trimmedLength >= 20 &&
     trimmedLength <= 250_000 &&
-    !analyzeMutation.isPending &&
+    !briefJob.isActive &&
     !isBusyExtracting;
 
-  const analysis: BriefAnalysisResponse | null =
-    analysisResult ?? analyzeMutation.data ?? null;
+  const analysis: BriefAnalysisResponse | null = analysisResult;
 
   return (
     <div className="flex flex-col gap-6" data-testid="brief-analysis-page">
@@ -592,17 +604,20 @@ export default function OpposingBriefAnalysisPage() {
             />
           </div>
 
-          {analyzeMutation.isError ? (
-            <p
-              role="alert"
-              className="text-sm text-[var(--color-danger-500)]"
-              data-testid="brief-analyze-error"
-            >
-              {apiErrorMessage(
-                analyzeMutation.error,
-                "Could not complete brief analysis. Check the brief text and try again.",
-              )}
-            </p>
+          {briefJob.isActive || briefJob.lastError ? (
+            <AsyncJobStatusBanner
+              actionLabel="Brief analysis"
+              job={briefJob.job}
+              isActive={briefJob.isActive}
+              isCancelling={briefJob.isCancelling}
+              elapsedSeconds={briefJob.elapsedSeconds}
+              pollErrorCount={briefJob.pollErrorCount}
+              error={briefJob.lastError}
+              onCancel={() => void briefJob.cancel()}
+              onRetry={triggerBriefAnalysis}
+              onDismiss={briefJob.clearError}
+              errorTestId="brief-analyze-error"
+            />
           ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -629,18 +644,10 @@ export default function OpposingBriefAnalysisPage() {
                 variant="primary"
                 disabled={!canAnalyze}
                 data-testid="analyze-brief-submit"
-                onClick={() =>
-                  analyzeMutation.mutate({
-                    title: title.trim() || undefined,
-                    brief_text: briefText.trim(),
-                    forum_level: forumLevel || undefined,
-                    court_name: courtName.trim() || undefined,
-                    matter_id: matterId.trim() || undefined,
-                  })
-                }
+                onClick={triggerBriefAnalysis}
               >
                 <Scale className="h-4 w-4" aria-hidden />
-                {analyzeMutation.isPending
+                {briefJob.isActive
                   ? "Analyzing opposing brief…"
                   : "Analyze opposing brief"}
               </Button>

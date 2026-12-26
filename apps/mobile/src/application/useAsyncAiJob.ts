@@ -1,0 +1,300 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  asyncJobToMobileError,
+  isActiveAsyncAiJob,
+  type AsyncAiJobKind,
+  type AsyncAiJobRecord,
+  type AsyncAiJobsRepository,
+} from "../domain/ai-jobs";
+
+export type UseMobileAsyncAiJobOptions = {
+  repo?: AsyncAiJobsRepository;
+  autoResume?: {
+    matterId?: string;
+    kind?: AsyncAiJobKind;
+    resourceId?: string;
+    enabled?: boolean;
+  };
+  pollIntervalMs?: number;
+  maxConsecutivePollErrors?: number;
+  onCompleted?: (job: AsyncAiJobRecord) => void | Promise<void>;
+  onFailed?: (job: AsyncAiJobRecord) => void | Promise<void>;
+};
+
+export type UseMobileAsyncAiJobState = {
+  job: AsyncAiJobRecord | null;
+  submitting: boolean;
+  cancelling: boolean;
+  isActive: boolean;
+  elapsedSeconds: number;
+  error: unknown;
+  pollWarning: string | null;
+  start: (
+    enqueue: (repo: AsyncAiJobsRepository) => Promise<AsyncAiJobRecord>,
+  ) => Promise<AsyncAiJobRecord | null>;
+  cancel: () => Promise<void>;
+  refresh: () => Promise<void>;
+  reset: () => void;
+};
+
+function computeElapsedSeconds(job: AsyncAiJobRecord | null): number {
+  if (!job) return 0;
+  const anchor = job.started_at || job.created_at;
+  const parsed = Date.parse(anchor);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.max(0, Math.floor((Date.now() - parsed) / 1000));
+}
+
+export function useMobileAsyncAiJob(
+  options: UseMobileAsyncAiJobOptions = {},
+): UseMobileAsyncAiJobState {
+  const {
+    repo,
+    autoResume,
+    pollIntervalMs = 2500,
+    maxConsecutivePollErrors = 5,
+    onCompleted,
+    onFailed,
+  } = options;
+
+  const [job, setJob] = useState<AsyncAiJobRecord | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [pollWarning, setPollWarning] = useState<string | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  const repoRef = useRef(repo);
+  repoRef.current = repo;
+  const onCompletedRef = useRef(onCompleted);
+  onCompletedRef.current = onCompleted;
+  const onFailedRef = useRef(onFailed);
+  onFailedRef.current = onFailed;
+  const notifiedTerminalIdRef = useRef<string | null>(null);
+  const consecutivePollErrorsRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handleTerminal = useCallback((next: AsyncAiJobRecord) => {
+    if (notifiedTerminalIdRef.current === next.id) return;
+    notifiedTerminalIdRef.current = next.id;
+    if (next.status === "completed") {
+      setError(null);
+      setPollWarning(null);
+      void Promise.resolve(onCompletedRef.current?.(next)).catch(() => {});
+    } else if (next.status === "failed") {
+      setError(asyncJobToMobileError(next));
+      setPollWarning(null);
+      void Promise.resolve(onFailedRef.current?.(next)).catch(() => {});
+    } else if (next.status === "cancelled") {
+      setError(asyncJobToMobileError(next));
+      setPollWarning(null);
+    }
+  }, []);
+
+  // Auto-resume any active job on mount/scope change
+  const resumeEnabled = Boolean(repo && autoResume && autoResume.enabled !== false);
+  const resumeMatterId = autoResume?.matterId;
+  const resumeKind = autoResume?.kind;
+  const resumeResourceId = autoResume?.resourceId;
+
+  useEffect(() => {
+    if (!resumeEnabled || !repoRef.current) return;
+    const ctrl = new AbortController();
+    void repoRef.current
+      .listJobs(
+        {
+          matterId: resumeMatterId,
+          kind: resumeKind,
+          resourceId: resumeResourceId,
+          activeOnly: true,
+          limit: 5,
+        },
+        ctrl.signal,
+      )
+      .then((res) => {
+        if (!mountedRef.current || ctrl.signal.aborted) return;
+        const firstActive = res.jobs.find((row) => isActiveAsyncAiJob(row));
+        if (firstActive) {
+          setJob((prev) => (prev && isActiveAsyncAiJob(prev) ? prev : firstActive));
+        }
+      })
+      .catch(() => {
+        // Best-effort resume; never interrupt primary screen load.
+      });
+    return () => ctrl.abort();
+  }, [resumeEnabled, resumeMatterId, resumeKind, resumeResourceId]);
+
+  const active = isActiveAsyncAiJob(job);
+  const activeJobId = active && job ? job.id : null;
+
+  // Server-anchored elapsed timer while active
+  useEffect(() => {
+    if (!active || !job) {
+      setElapsedSeconds(0);
+      return;
+    }
+    setElapsedSeconds(computeElapsedSeconds(job));
+    const timer = setInterval(() => {
+      if (mountedRef.current) {
+        setElapsedSeconds(computeElapsedSeconds(job));
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [active, job]);
+
+  // Resilient polling while queued or running
+  useEffect(() => {
+    if (!activeJobId || !repoRef.current) return;
+    let alive = true;
+    const ctrl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const tick = async () => {
+      if (!alive || !repoRef.current) return;
+      try {
+        const fresh = await repoRef.current.getJob(activeJobId, ctrl.signal);
+        if (!alive || ctrl.signal.aborted) return;
+        consecutivePollErrorsRef.current = 0;
+        setPollWarning(null);
+        setJob(fresh);
+        if (!isActiveAsyncAiJob(fresh)) {
+          handleTerminal(fresh);
+          return;
+        }
+      } catch {
+        if (!alive || ctrl.signal.aborted) return;
+        consecutivePollErrorsRef.current += 1;
+        if (consecutivePollErrorsRef.current >= maxConsecutivePollErrors) {
+          setPollWarning(
+            "Temporary connection hiccup while checking progress. The job is still running on the server — tap Check status to refresh.",
+          );
+          return;
+        }
+      }
+      if (alive && !ctrl.signal.aborted) {
+        timer = setTimeout(() => {
+          void tick();
+        }, pollIntervalMs);
+      }
+    };
+
+    timer = setTimeout(() => {
+      void tick();
+    }, pollIntervalMs);
+
+    return () => {
+      alive = false;
+      ctrl.abort();
+      if (timer) clearTimeout(timer);
+    };
+  }, [activeJobId, pollIntervalMs, maxConsecutivePollErrors, handleTerminal]);
+
+  const start = useCallback(
+    async (
+      enqueue: (r: AsyncAiJobsRepository) => Promise<AsyncAiJobRecord>,
+    ): Promise<AsyncAiJobRecord | null> => {
+      if (!repoRef.current) return null;
+      setSubmitting(true);
+      setError(null);
+      setPollWarning(null);
+      consecutivePollErrorsRef.current = 0;
+      try {
+        const created = await enqueue(repoRef.current);
+        if (!mountedRef.current) return created;
+        notifiedTerminalIdRef.current = null;
+        setJob(created);
+        if (!isActiveAsyncAiJob(created)) {
+          handleTerminal(created);
+        }
+        return created;
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err);
+        }
+        return null;
+      } finally {
+        if (mountedRef.current) {
+          setSubmitting(false);
+        }
+      }
+    },
+    [handleTerminal],
+  );
+
+  const cancel = useCallback(async () => {
+    if (!repoRef.current || !job || !isActiveAsyncAiJob(job) || cancelling) {
+      return;
+    }
+    setCancelling(true);
+    try {
+      const updated = await repoRef.current.cancelJob(job.id);
+      if (!mountedRef.current) return;
+      setJob(updated);
+      handleTerminal(updated);
+    } catch (err) {
+      if (mountedRef.current) {
+        setPollWarning(
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not cancel job right now. Tap Check status to verify.",
+        );
+      }
+    } finally {
+      if (mountedRef.current) {
+        setCancelling(false);
+      }
+    }
+  }, [job, cancelling, handleTerminal]);
+
+  const refresh = useCallback(async () => {
+    if (!repoRef.current || !job) return;
+    try {
+      const fresh = await repoRef.current.getJob(job.id);
+      if (!mountedRef.current) return;
+      consecutivePollErrorsRef.current = 0;
+      setPollWarning(null);
+      setJob(fresh);
+      if (!isActiveAsyncAiJob(fresh)) {
+        handleTerminal(fresh);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setPollWarning(
+          err instanceof Error && err.message
+            ? err.message
+            : "Still unable to reach the server. Try again shortly.",
+        );
+      }
+    }
+  }, [job, handleTerminal]);
+
+  const reset = useCallback(() => {
+    setJob(null);
+    setError(null);
+    setPollWarning(null);
+    setElapsedSeconds(0);
+    consecutivePollErrorsRef.current = 0;
+    notifiedTerminalIdRef.current = null;
+  }, []);
+
+  return {
+    job,
+    submitting,
+    cancelling,
+    isActive: active,
+    elapsedSeconds,
+    error,
+    pollWarning,
+    start,
+    cancel,
+    refresh,
+    reset,
+  };
+}

@@ -4,13 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   fetchHearingPackMock,
-  generateHearingPackMock,
+  enqueueHearingPackJobMock,
+  listAsyncAiJobsMock,
   reviewHearingPackMock,
   toastSuccessMock,
   toastErrorMock,
 } = vi.hoisted(() => ({
   fetchHearingPackMock: vi.fn(),
-  generateHearingPackMock: vi.fn(),
+  enqueueHearingPackJobMock: vi.fn(),
+  listAsyncAiJobsMock: vi.fn(),
   reviewHearingPackMock: vi.fn(),
   toastSuccessMock: vi.fn(),
   toastErrorMock: vi.fn(),
@@ -25,8 +27,13 @@ vi.mock("sonner", () => ({
 
 vi.mock("@/lib/api/endpoints", () => ({
   fetchHearingPack: fetchHearingPackMock,
-  generateHearingPack: generateHearingPackMock,
   reviewHearingPack: reviewHearingPackMock,
+}));
+
+vi.mock("@/lib/api/ai-jobs", async (load) => ({
+  ...(await load<typeof import("@/lib/api/ai-jobs")>()),
+  enqueueHearingPackJob: enqueueHearingPackJobMock,
+  listAsyncAiJobs: listAsyncAiJobsMock,
 }));
 
 import { HearingPackDialog } from "./HearingPackDialog";
@@ -70,7 +77,9 @@ const draftPack = {
 describe("HearingPackDialog", () => {
   beforeEach(() => {
     fetchHearingPackMock.mockReset();
-    generateHearingPackMock.mockReset();
+    enqueueHearingPackJobMock.mockReset();
+    listAsyncAiJobsMock.mockReset();
+    listAsyncAiJobsMock.mockResolvedValue({ jobs: [] });
     reviewHearingPackMock.mockReset();
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
@@ -78,7 +87,31 @@ describe("HearingPackDialog", () => {
 
   it("handles empty state, generating a pack, reviewing it, regenerating, and closing", async () => {
     fetchHearingPackMock.mockResolvedValueOnce(null);
-    generateHearingPackMock.mockResolvedValueOnce(draftPack);
+    enqueueHearingPackJobMock.mockResolvedValueOnce({
+      id: "job-hp-1",
+      company_id: "comp-1",
+      matter_id: "m-1",
+      created_by_membership_id: "mem-1",
+      kind: "hearing_pack_generate",
+      resource_id: "h-1",
+      status: "completed",
+      progress_stage: "completed",
+      progress_pct: 100,
+      stage_label: "Completed",
+      result_resource_type: "hearing_pack",
+      result_resource_id: draftPack.id,
+      result: draftPack,
+      error_http_status: null,
+      error_code: null,
+      error_problem_type: null,
+      error_detail: null,
+      attempt_count: 1,
+      deduplicated: false,
+      created_at: "2026-12-10T09:00:00Z",
+      started_at: "2026-12-10T09:00:00Z",
+      updated_at: "2026-12-10T09:00:05Z",
+      completed_at: "2026-12-10T09:00:05Z",
+    });
     reviewHearingPackMock.mockResolvedValueOnce({ ...draftPack, status: "reviewed" });
 
     renderDialog("Prepare brief");
@@ -99,7 +132,7 @@ describe("HearingPackDialog", () => {
     expect(screen.queryByTestId("mark-pack-reviewed")).not.toBeInTheDocument();
     expect(toastSuccessMock).toHaveBeenCalledWith("Pack marked reviewed.");
 
-    generateHearingPackMock.mockRejectedValueOnce(new Error("AI timeout"));
+    enqueueHearingPackJobMock.mockRejectedValueOnce(new Error("AI timeout"));
     fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalled();

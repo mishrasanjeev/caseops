@@ -332,3 +332,171 @@ test("ai-research repository covers all 18 assistant, authority, answer, statute
   assert.equal(profile.recent_authorities[0].id, "auth-1");
   assert.ok(calls.length >= 19);
 });
+
+test("ai-research decoders handle sparse/null payloads, reject malformed contracts, and pass 90s timeoutMs on askAssistant", async () => {
+  const seenInits: Array<{ path: string; timeoutMs?: number }> = [];
+  const sparseRequest = async <T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> => {
+    seenInits.push({ path, timeoutMs: init?.timeoutMs });
+    if (path.startsWith("/api/workspace-assistant/scope-options?")) {
+      return { items: [{ scope_id: "m-sparse" }] } as T;
+    }
+    if (path.startsWith("/api/workspace-assistant/sessions?")) {
+      return { items: [{ id: "s-sparse", scopes: [{}] }] } as T;
+    }
+    if (path.startsWith("/api/workspace-assistant/sessions/s-sparse/turns?")) {
+      return {
+        items: [
+          {
+            id: "t-sparse",
+            citations: [{}, { source_label: "Alt Label", authority_document_id: "ad-1" }],
+            proposed_actions: [{}, { id: "p-alt", label: "Alt Action" }],
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/workspace-assistant/sessions/s-sparse/ask") {
+      return {
+        session: { id: "s-sparse" },
+        user_turn: { id: "tu-1", role: "user" },
+        assistant_turn: { id: "ta-1" },
+      } as T;
+    }
+    if (path === "/api/authorities/search") {
+      return {
+        results: [
+          { authority_document_id: "a-red", adverse_count: 1, total_incoming_citations: 2 },
+          { authority_document_id: "a-blue", adverse_count: 0, total_incoming_citations: 3 },
+          { authority_document_id: "a-grey" },
+        ],
+      } as T;
+    }
+    if (path === "/api/authorities/documents/a-sparse") {
+      return { id: "a-sparse", pages: [{}] } as T;
+    }
+    if (path === "/api/authorities/a-sparse/treatments") {
+      return {
+        total_incoming: 2,
+        adverse_count: 0,
+        counts_by_treatment: { __proto__: 1, constructor: 2, prototype: 3, bad: "x", followed: 2 },
+        buckets: [{ samples: [{}] }],
+        proposition_treatments: [{}],
+        statutory_treatments: [{}],
+      } as T;
+    }
+    if (path === "/api/authorities/a-zero/treatments") {
+      return { total_incoming: 0, adverse_count: 0 } as T;
+    }
+    if (path === "/api/authorities/a-adv/treatments") {
+      return { total_incoming: 2, adverse_count: 1 } as T;
+    }
+    if (path === "/api/research/answers") {
+      if (init?.method === "POST") {
+        return {
+          id: "ans-sparse",
+          sources: [null, { number: 1, kind: "other" }, { number: 2 }],
+          answer: {
+            short_answer: { summary: "Summary fallback", citations: ["1", "bad"] },
+            key_points: [{ content: "Content fallback" }, { text: "" }, 42],
+            sections: [
+              { paragraphs: [{ text: "Para" }], timeline: [null, { detail: { text: "Step" } }] },
+              { content: "Only content" },
+              {},
+            ],
+            authorities: [
+              { source: 1, summary: "Fallback rel" },
+              { case_name: "Fallback Case", neutral_citation: "2025 SC 1", disposition: "context" },
+              { source: 99 },
+              {},
+            ],
+          },
+        } as T;
+      }
+      return { items: [{ id: "ans-s1" }] } as T;
+    }
+    if (path === "/api/research/answers/ans-empty") {
+      return { id: "ans-empty", sources: [{ number: 1 }], answer: null } as T;
+    }
+    if (path === "/api/statutes/") {
+      return { statutes: [{ id: "st-s" }] } as T;
+    }
+    if (path === "/api/statutes/st-s/sections") {
+      return { sections: [{ id: "sec-s" }] } as T;
+    }
+    if (path === "/api/statutes/st-s/sections/1") {
+      return { section: {} } as T;
+    }
+    if (path === "/api/courts/") {
+      return { courts: [{ id: "ct-s" }] } as T;
+    }
+    if (path === "/api/courts/ct-s") {
+      return {
+        court: { id: "ct-s" },
+        judges: [{ id: "j-s" }, { id: "j-s2", name: "Alt Judge" }],
+        recent_authorities: [{ id: "ra-1" }],
+      } as T;
+    }
+    if (path === "/api/courts/bad") {
+      return "not-an-object" as T;
+    }
+    throw new Error(`Unexpected sparse path: ${path}`);
+  };
+
+  const repo = createAiResearchRepository(sparseRequest);
+
+  const scopes = await repo.searchScopeOptions("test");
+  assert.equal(scopes[0].label, "Record");
+  const sessions = await repo.listAssistantSessions();
+  assert.equal(sessions.items[0].title, "Workspace conversation");
+  assert.equal(sessions.items[0].scopes[0].scope_type, "tenant");
+  const turns = await repo.listAssistantTurns("s-sparse", { latest: false });
+  assert.equal(turns.items[0].citations[0].label, "Cited record");
+  assert.equal(turns.items[0].citations[1].authority_id, "ad-1");
+  assert.equal(turns.items[0].proposed_actions[0].title, "Suggested action");
+
+  await repo.askAssistant("s-sparse", 1, "Question?");
+  assert.equal(
+    seenInits.find((x) => x.path.endsWith("/ask"))?.timeoutMs,
+    90_000,
+  );
+
+  const search = await repo.searchAuthorities({ query: "q" });
+  assert.equal(search.results[0].signal_color, "red");
+  assert.equal(search.results[1].signal_color, "blue_i");
+  assert.equal(search.results[2].signal_color, "grey");
+  assert.equal(search.scope_summary, null);
+
+  const doc = await repo.authorityDocument("a-sparse");
+  assert.equal(doc.title, "Judgment");
+
+  const tr = await repo.authorityTreatments("a-sparse");
+  assert.equal(tr.signal_color, "blue_i");
+  assert.equal(Object.prototype.hasOwnProperty.call(tr.counts_by_treatment, "constructor"), false);
+  assert.equal((await repo.authorityTreatments("a-zero")).signal_color, "grey");
+  assert.equal((await repo.authorityTreatments("a-adv")).signal_color, "red");
+
+  const listAns = await repo.listResearchAnswers();
+  assert.equal(listAns[0].status, "queued");
+  const ans = await repo.createResearchAnswer("query");
+  assert.equal(ans.short_answer?.text, "Summary fallback");
+  assert.equal(ans.authorities[1].title, "Fallback Case");
+  assert.equal(ans.authorities[2].title, "Authority [99]");
+  assert.equal(ans.authorities[3].title, "Authority");
+  const ansEmpty = await repo.getResearchAnswer("ans-empty");
+  assert.equal(ansEmpty.authorities[0].title, "Source [1]");
+
+  const st = await repo.listStatutes();
+  assert.equal(st.statutes[0].short_name, "Statute");
+  const secs = await repo.statuteSections("st-s");
+  assert.equal(secs.sections[0].section_number, "");
+  const secDet = await repo.statuteSectionDetail("st-s", "1");
+  assert.equal(secDet.section_number, "1");
+
+  const cts = await repo.listCourts();
+  assert.equal(cts[0].name, "Court");
+  const prof = await repo.courtProfile("ct-s");
+  assert.equal(prof.judges[0].display_name, "Judge");
+  assert.equal(prof.judges[1].display_name, "Alt Judge");
+
+  await assert.rejects(repo.courtProfile("bad"), /court profile/i);
+});
+

@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
@@ -195,6 +196,14 @@ def _structured_with_retry(
     except LLMProviderError as exc:
         if phase is not None:
             phase.reject_pending_runs()
+        from caseops_api.core.request_context import request_fallback_deadline
+
+        deadline = request_fallback_deadline()
+        if deadline is not None and (deadline - time.perf_counter()) < 15.0:
+            raise provider_failure_http_exception(
+                noun="contract intelligence result",
+                exc=exc,
+            ) from exc
         logger.warning(
             "%s: provider failed (%s: %s); retrying once",
             feature, type(exc).__name__, exc,

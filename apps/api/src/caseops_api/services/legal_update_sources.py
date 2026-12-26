@@ -323,6 +323,7 @@ def summarize_source_record(
             context=LLMCallContext(purpose="legal_update:summary"),
             temperature=settings.llm_temperature,
             max_tokens=1200,
+            release_session_before_provider=True,
         )
     except LLMProviderError as exc:
         logger.warning("legal update summary failed for %s: %s", parsed.source_record_key, exc)
@@ -365,12 +366,24 @@ def upsert_source_records(
     *,
     provider: LLMProvider | None = None,
 ) -> tuple[int, int, list[str], list[str]]:
+    from time import monotonic as _monotonic
+
+    from caseops_api.services.llm import request_fallback_deadline
+
     created_count = 0
     changed_count = 0
     created_ids: list[str] = []
     changed_ids: list[str] = []
     now = _now()
-    for parsed in records:
+    req_deadline = request_fallback_deadline()
+    for idx, parsed in enumerate(records):
+        if idx > 0 and req_deadline is not None and _monotonic() >= req_deadline - 8.0:
+            logger.warning(
+                "Legal update source sync reached request deadline after %s/%s records",
+                idx,
+                len(records),
+            )
+            break
         existing = session.scalar(
             select(LegalUpdateSourceRecord).where(
                 LegalUpdateSourceRecord.source_key == parsed.source_key,
@@ -415,6 +428,16 @@ def upsert_source_records(
         else:
             existing.last_seen_at = now
             if existing.content_hash != parsed.content_hash:
+                existing_id = existing.id
+                session.commit()
+                summary, summary_status, model_run_id = summarize_source_record(
+                    session,
+                    parsed,
+                    provider=provider,
+                )
+                existing = session.get(LegalUpdateSourceRecord, existing_id)
+                assert existing is not None
+                existing.last_seen_at = now
                 existing.content_hash = parsed.content_hash
                 existing.title = parsed.title
                 existing.normalized_title = parsed.normalized_title
@@ -425,11 +448,6 @@ def upsert_source_records(
                 existing.act_year = parsed.act_year
                 existing.statute_id = statute_id
                 existing.raw_metadata_json = parsed.raw_metadata
-                summary, summary_status, model_run_id = summarize_source_record(
-                    session,
-                    parsed,
-                    provider=provider,
-                )
                 existing.summary_json = summary
                 existing.summary_status = summary_status
                 existing.model_run_id = model_run_id
@@ -464,6 +482,7 @@ def upsert_source_records(
                         source_url=existing.source_url,
                     )
                 )
+        session.commit()
     return created_count, changed_count, created_ids, changed_ids
 
 
@@ -633,6 +652,8 @@ def sync_source(
                 "frequency": settings.legal_update_sync_frequency,
             },
         )
+    run_id = run.id
+    session.commit()
     try:
         if source_key != PRS_ACTS_SOURCE_KEY:
             raise ValueError("Unsupported legal update source.")
@@ -643,6 +664,7 @@ def sync_source(
             records,
             provider=provider,
         )
+        run = session.get(LegalUpdateSourceRun, run_id) or run
         run.fetched_count = len(records)
         run.created_count = created_count
         run.changed_count = changed_count
@@ -673,6 +695,8 @@ def sync_source(
             run_active_watchlists_for_context(session, context=context)
         return run
     except Exception as exc:
+        session.rollback()
+        run = session.get(LegalUpdateSourceRun, run_id) or run
         run.status = "failed"
         run.error_message = redact_provider_error(exc)
         run.completed_at = _now()

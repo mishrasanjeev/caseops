@@ -2,6 +2,7 @@ import type { SessionIdentity } from "../src/auth/types.ts";
 import type { AuthorizedRequest } from "../src/domain/repository.ts";
 import { createRepository } from "../src/domain/repository.ts";
 import { createWorkspaceParityRepository } from "../src/domain/workspace-parity.ts";
+import { createAsyncAiJobsRepository } from "../src/domain/ai-jobs.ts";
 import { createAiResearchRepository } from "../src/domain/ai-research.ts";
 import { createContractsIpOpsRepository } from "../src/domain/contracts-ip-ops.ts";
 import { createLegalIntelVaultsRepository } from "../src/domain/legal-intel-vaults.ts";
@@ -2295,6 +2296,122 @@ export function createMockMobileApi() {
       return { policy_version: "2026-10", accepted: true, accepted_at: "2026-12-19T00:00:00Z", summary: ["Use workspace professionally"], policy_url: "https://caseops.ai/workspace-use", report_id: "rep-1" } as T;
     }
 
+    if (basePath === "/api/ai-jobs") {
+      return { jobs: [] } as T;
+    }
+    if (basePath.startsWith("/api/ai-jobs/")) {
+      const id = basePath.split("/")[3] || "job-1";
+      const nowIso = "2026-12-26T00:00:00Z";
+      if (basePath.endsWith("/cancel")) {
+        return {
+          id,
+          kind: "recommendation_generate",
+          status: "cancelled",
+          matter_id: TEST_MATTER_ID,
+          resource_id: `${TEST_MATTER_ID}:forum`,
+          progress_stage: "cancelled",
+          progress_pct: 100,
+          stage_label: "Cancelled by user",
+          attempt_count: 1,
+          deduplicated: false,
+          result_resource_type: null,
+          result_resource_id: null,
+          result: null,
+          error_http_status: null,
+          error_code: "cancelled",
+          error_problem_type: null,
+          error_detail: "Cancelled before completion.",
+          created_at: nowIso,
+          started_at: nowIso,
+          updated_at: nowIso,
+          completed_at: nowIso,
+        } as T;
+      }
+      return {
+        id,
+        kind: "recommendation_generate",
+        status: "completed",
+        matter_id: TEST_MATTER_ID,
+        resource_id: `${TEST_MATTER_ID}:forum`,
+        progress_stage: "completed",
+        progress_pct: 100,
+        stage_label: "Completed",
+        attempt_count: 1,
+        deduplicated: false,
+        result_resource_type: "recommendation",
+        result_resource_id: "rec-1",
+        result: { id: "rec-1", type: "forum", title: "Forum Recommendation" },
+        error_http_status: null,
+        error_code: null,
+        error_problem_type: null,
+        error_detail: null,
+        created_at: nowIso,
+        started_at: nowIso,
+        updated_at: nowIso,
+        completed_at: nowIso,
+      } as T;
+    }
+    if (method === "POST" && basePath.endsWith("/async")) {
+      const nowIso = "2026-12-26T00:00:00Z";
+      const kind = basePath.includes("/recommendations/async")
+        ? "recommendation_generate"
+        : basePath.includes("/drafts/")
+          ? "draft_generate"
+          : basePath.includes("/brief-analysis/")
+            ? "brief_analysis"
+            : basePath.includes("/clauses/extract/async")
+              ? "contract_clauses_extract"
+              : basePath.includes("/obligations/extract/async")
+                ? "contract_obligations_extract"
+                : basePath.includes("/playbook/compare/async")
+                  ? "contract_playbook_compare"
+                  : basePath.includes("/cause-lists/")
+                    ? "official_cause_list_sync"
+                    : basePath.includes("/bulk-order-import/async")
+                      ? "bulk_order_import"
+                      : "recommendation_generate";
+      return {
+        id: `job-${kind}`,
+        kind,
+        status: "completed",
+        matter_id: TEST_MATTER_ID,
+        resource_id: TEST_MATTER_ID,
+        progress_stage: "completed",
+        progress_pct: 100,
+        stage_label: "Completed",
+        attempt_count: 1,
+        deduplicated: false,
+        result_resource_type: kind,
+        result_resource_id: "res-1",
+        result:
+          kind === "contract_playbook_compare"
+            ? { contract_id: "con-1", findings: [] }
+            : kind === "official_cause_list_sync"
+              ? { status_detail: "Checked Delhi High Court." }
+              : kind === "bulk_order_import"
+                ? {
+                    id: "bulk-1",
+                    status: "completed",
+                    total_files: 1,
+                    processed_files: 1,
+                    imported_files: 1,
+                    duplicate_files: 0,
+                    failed_files: 0,
+                    review_required_files: 0,
+                    items: [],
+                  }
+                : { id: "res-1" },
+        error_http_status: null,
+        error_code: null,
+        error_problem_type: null,
+        error_detail: null,
+        created_at: nowIso,
+        started_at: nowIso,
+        updated_at: nowIso,
+        completed_at: nowIso,
+      } as T;
+    }
+
     // Safe fallback for any additive GET/POST endpoint
     return {} as T;
   };
@@ -2307,6 +2424,7 @@ export function createMockMobileApi() {
     request,
     repository: createRepository(request),
     parity: createWorkspaceParityRepository(request),
+    asyncJobs: createAsyncAiJobsRepository(request),
     aiResearch: createAiResearchRepository(request),
     contractsIp: createContractsIpOpsRepository(request),
     legalIntel: createLegalIntelVaultsRepository(request),

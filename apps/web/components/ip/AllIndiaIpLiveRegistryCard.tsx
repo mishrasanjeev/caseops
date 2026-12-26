@@ -6,21 +6,23 @@ import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { toast } from "sonner";
 
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { enqueueIpOfficialFeedsSyncJob } from "@/lib/api/ai-jobs";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchAllIndiaIpRegistryProviders,
   liveSearchAllIndiaIpRegistry,
-  syncOfficialIpIndiaFeeds,
   type IpLiveAssetType,
   type IpLiveRegistrySearchResponse,
 } from "@/lib/api/ip-official-search";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 const ASSET_OPTIONS: Array<{ value: IpLiveAssetType; label: string }> = [
@@ -53,25 +55,33 @@ export function AllIndiaIpLiveRegistryCard() {
     queryFn: () => fetchAllIndiaIpRegistryProviders(),
   });
 
-  const syncMutation = useMutation({
-    mutationFn: () =>
-      syncOfficialIpIndiaFeeds({
+  const syncJob = useAsyncAiJob<{ results?: Array<{ records_stored?: number }> }>({
+    kind: "ip_official_feeds_sync",
+    enabled: canSyncFeeds,
+    autoResume: true,
+    onCompleted: (res) => {
+      const results = Array.isArray(res?.results) ? res.results : [];
+      const totalStored = results.reduce((sum, item) => sum + (item.records_stored ?? 0), 0);
+      toast.success(
+        `Synced ${results.length} official IP India feed(s) (${totalStored} record(s) indexed).`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["all-india-ip-registry-providers"] });
+    },
+    onFailed: (err) => {
+      toast.error(err.message);
+    },
+  });
+
+  const triggerSyncFeeds = () => {
+    void syncJob.start(() =>
+      enqueueIpOfficialFeedsSyncJob({
         include_well_known_tm: true,
         include_gi_register: true,
         include_gi_journal: false,
         force: false,
       }),
-    onSuccess: (res) => {
-      const totalStored = res.results.reduce((sum, item) => sum + (item.records_stored ?? 0), 0);
-      toast.success(
-        `Synced ${res.results.length} official IP India feed(s) (${totalStored} record(s) indexed).`,
-      );
-      void queryClient.invalidateQueries({ queryKey: ["all-india-ip-registry-providers"] });
-    },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not sync official IP India feeds."));
-    },
-  });
+    );
+  };
 
   const searchMutation = useMutation({
     mutationFn: () =>
@@ -120,11 +130,11 @@ export function AllIndiaIpLiveRegistryCard() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={syncMutation.isPending}
-            onClick={() => syncMutation.mutate()}
+            disabled={syncJob.isActive}
+            onClick={triggerSyncFeeds}
             data-testid="ip-live-sync-official-feeds"
           >
-            {syncMutation.isPending ? (
+            {syncJob.isActive ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" aria-hidden />
@@ -134,6 +144,20 @@ export function AllIndiaIpLiveRegistryCard() {
         ) : null}
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-4">
+        {syncJob.isActive || syncJob.lastError ? (
+          <AsyncJobStatusBanner
+            actionLabel="Official IP feed sync"
+            job={syncJob.job}
+            isActive={syncJob.isActive}
+            isCancelling={syncJob.isCancelling}
+            elapsedSeconds={syncJob.elapsedSeconds}
+            pollErrorCount={syncJob.pollErrorCount}
+            error={syncJob.lastError}
+            onCancel={() => void syncJob.cancel()}
+            onRetry={triggerSyncFeeds}
+            onDismiss={syncJob.clearError}
+          />
+        ) : null}
         <p className="max-w-[75ch] text-sm text-[var(--color-ink-2)]">
           Direct-first search across free official IP India journals, Well-Known Trade Marks,
           Geographical Indications, and EPO Open Patent Services (IN patents &amp; INPADOC).

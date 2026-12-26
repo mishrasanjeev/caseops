@@ -5200,3 +5200,14 @@ requirements when using the fallback.
   Actions (rejecting numeric-only, symbol-only, and bare-number/non-hostname
   URLs while preserving legitimately numeric `ir_number` values) on both client
   and server without placing write-only validators on response schemas.
+- Long-running AI generations and external court/IP/mail syncs (>20s) must run
+  through durable `ai_async_jobs` (`202 Accepted` + `dispatch_ai_job` waking
+  `caseops-ai-jobs` with `dedupe_key`, progress heartbeats, stale-lease
+  recovery, and cancellation), never by blocking inside a 90s client / 120s
+  Cloud Run sync request or inflating client timeouts. Never hold `Matter FOR
+  UPDATE` or an open read-only DB transaction across authority retrieval, LLM
+  calls, virus scanning, external HTTP calls, or export rendering (use
+  `has_read_only_unlocked_transaction()` before releasing), and never mislabel
+  network/504 timeouts or 503 provider failures as legal-grounding (`422`)
+  refusals or offline errors on Web or Mobile.
+

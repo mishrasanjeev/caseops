@@ -3675,20 +3675,45 @@ def download_current_company_matter_attachments_bulk(
 
     archive_name = sanitize_filename(f"{matter.matter_code or matter.id}-documents.zip")
     items = [
-        (by_id[attachment_id].storage_key, by_id[attachment_id].original_filename or "document")
+        (
+            by_id[attachment_id].storage_key,
+            by_id[attachment_id].original_filename or "document",
+            by_id[attachment_id].size_bytes or 0,
+        )
         for attachment_id in ordered_ids
     ]
+    max_bulk_download_bytes = 100 * 1024 * 1024
+    declared_total_bytes = sum(max(0, int(size_bytes)) for _, _, size_bytes in items)
+    if declared_total_bytes > max_bulk_download_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=(
+                "Selected attachments exceed the 100 MB bulk ZIP download limit. "
+                "Select fewer files or download large attachments individually."
+            ),
+        )
     _release_read_only_tx_before_io(session)
 
     archive = io.BytesIO()
     used_names: dict[str, int] = {}
+    actual_total_bytes = 0
     with zipfile.ZipFile(archive, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for index, (storage_key, original_filename) in enumerate(items, start=1):
+        for index, (storage_key, original_filename, _declared_size) in enumerate(items, start=1):
             storage_path = resolve_storage_path(storage_key)
             if not storage_path.exists():
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="One or more selected attachment files are no longer available.",
+                )
+            file_size = storage_path.stat().st_size
+            actual_total_bytes += file_size
+            if actual_total_bytes > max_bulk_download_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=(
+                        "Selected attachments exceed the 100 MB bulk ZIP download limit. "
+                        "Select fewer files or download large attachments individually."
+                    ),
                 )
             base_name = sanitize_filename(original_filename)
             name_count = used_names.get(base_name, 0)

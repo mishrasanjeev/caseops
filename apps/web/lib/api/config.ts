@@ -281,5 +281,89 @@ export class NetworkError extends Error {
 }
 
 export function isNetworkError(err: unknown): err is NetworkError {
-  return err instanceof NetworkError;
+  return err instanceof NetworkError || (
+    Boolean(err) &&
+    typeof err === "object" &&
+    (err as Record<string, unknown>).name === "NetworkError"
+  );
 }
+
+export function isTimeoutError(err: unknown): boolean {
+  if (isApiErrorShape(err)) {
+    return (
+      err.status === 504 ||
+      err.status === 408 ||
+      err.problemType === "timed_out" ||
+      err.problemType === "gateway_timeout"
+    );
+  }
+  if (isNetworkError(err)) {
+    const cause = (err as { cause?: unknown }).cause;
+    if (
+      cause &&
+      typeof cause === "object" &&
+      (cause as { name?: unknown }).name === "TimeoutError"
+    ) {
+      return true;
+    }
+    const msg = (err.message || "").toLowerCase();
+    return msg.includes("did not respond within") || msg.includes("timed out");
+  }
+  if (err instanceof DOMException && err.name === "TimeoutError") {
+    return true;
+  }
+  return false;
+}
+
+export type AsyncErrorKind =
+  | "grounding"
+  | "quota"
+  | "timeout"
+  | "conflict"
+  | "provider"
+  | "cancelled"
+  | "unknown";
+
+export function classifyAsyncError(
+  err: unknown,
+  fallbackMessage = "The operation could not be completed.",
+): {
+  kind: AsyncErrorKind;
+  httpStatus: number | null;
+  problemType: string | null;
+  message: string;
+} {
+  const message = apiErrorMessage(err, fallbackMessage);
+  if (isTimeoutError(err)) {
+    return {
+      kind: "timeout",
+      httpStatus: isApiErrorShape(err) ? err.status : 504,
+      problemType: isApiErrorShape(err) ? err.problemType : "timed_out",
+      message,
+    };
+  }
+  if (isApiErrorShape(err)) {
+    const pt = err.problemType ?? null;
+    if (pt === "llm_quota_exhausted" || pt === "quota_exhausted" || err.status === 429) {
+      return { kind: "quota", httpStatus: err.status, problemType: pt, message };
+    }
+    if (pt === "cancelled") {
+      return { kind: "cancelled", httpStatus: err.status, problemType: pt, message };
+    }
+    if (err.status === 422 || pt === "needs_grounding") {
+      return { kind: "grounding", httpStatus: err.status, problemType: pt, message };
+    }
+    if (err.status === 409 || pt === "conflict") {
+      return { kind: "conflict", httpStatus: err.status, problemType: pt, message };
+    }
+    if (err.status === 502 || err.status === 503 || pt === "provider_unavailable") {
+      return { kind: "provider", httpStatus: err.status, problemType: pt, message };
+    }
+    return { kind: "unknown", httpStatus: err.status, problemType: pt, message };
+  }
+  if (isNetworkError(err)) {
+    return { kind: "provider", httpStatus: null, problemType: "network_error", message };
+  }
+  return { kind: "unknown", httpStatus: null, problemType: null, message };
+}
+

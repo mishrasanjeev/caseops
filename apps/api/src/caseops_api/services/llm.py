@@ -2509,6 +2509,8 @@ def _build_inner_provider(
     # measured budgets.
     per_purpose_timeout: dict[str, float] = {
         "case_tracking:update_summary": 45.0,
+        "matter_file_qa": 60.0,
+        "legal_update:summary": 30.0,
         PURPOSE_ASSISTANT: 60.0,
         PURPOSE_RECOMMENDATIONS: 100.0,
         PURPOSE_HEARING_PACK: 90.0,
@@ -2523,6 +2525,8 @@ def _build_inner_provider(
     }
     per_purpose_retries: dict[str, int] = {
         "case_tracking:update_summary": 0,
+        "matter_file_qa": 0,
+        "legal_update:summary": 0,
         PURPOSE_ASSISTANT: 1,
         PURPOSE_RECOMMENDATIONS: 0,
         PURPOSE_HEARING_PACK: 1,
@@ -2553,7 +2557,7 @@ def _build_inner_provider(
             else (
                 45.0
                 if purpose == "case_tracking:update_summary"
-                else (timeout_for_purpose if purpose == PURPOSE_DRAFTING else None)
+                else timeout_for_purpose
             ),
         }
         if use_managed_project:

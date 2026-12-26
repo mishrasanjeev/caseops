@@ -345,23 +345,44 @@ export function ResearchScreen({
     }
   }, [authorityId, loadAuthority]);
 
-  // Poll queued/running research answer safely
+  // Poll queued/running research answer safely with 5-blip transient resilience
   useEffect(() => {
     if (!activeAnswer || !["queued", "running"].includes(activeAnswer.status)) return;
+    const answerId = activeAnswer.id;
+    let alive = true;
+    let consecutiveErrors = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const ctrl = new AbortController();
-    const timer = setTimeout(async () => {
+
+    const pollOnce = async () => {
+      if (!alive || ctrl.signal.aborted) return;
       try {
-        const next = await repo.getResearchAnswer(activeAnswer.id, ctrl.signal);
-        if (!ctrl.signal.aborted) setActiveAnswer(next);
+        const next = await repo.getResearchAnswer(answerId, ctrl.signal);
+        if (!alive || ctrl.signal.aborted) return;
+        consecutiveErrors = 0;
+        setActiveAnswer(next);
+        if (!["queued", "running"].includes(next.status)) return;
       } catch {
-        // Keep current status; user can tap Refresh status
+        if (!alive || ctrl.signal.aborted) return;
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= 5) return;
       }
+      if (alive && !ctrl.signal.aborted) {
+        timer = setTimeout(() => {
+          void pollOnce();
+        }, 2500);
+      }
+    };
+
+    timer = setTimeout(() => {
+      void pollOnce();
     }, 2500);
     return () => {
-      clearTimeout(timer);
+      alive = false;
+      clearTimeout(timer ?? undefined);
       ctrl.abort();
     };
-  }, [activeAnswer, repo]);
+  }, [activeAnswer?.id, activeAnswer?.status, repo]);
 
   const executeSearch = useCallback(
     async (

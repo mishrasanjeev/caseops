@@ -1,0 +1,587 @@
+"""Durable async AI & sync job architecture and timeout/lock resilience regressions (2026-12-26).
+
+Covers:
+- 202 Accepted enqueue + immediate Cloud Run Job wake (`caseops-ai-jobs`) with zero
+  in-process execution in `cloud_run_job` mode (`--cpu-throttling` safety).
+- In-flight deduplication (repeat clicks return the same job ID, distinct payloads create
+  distinct jobs, terminal jobs allow fresh submission).
+- Worker execution through `ai_jobs.process_pending_ai_jobs` & `run_async_ai_job` with
+  live progress stages, atomic CAS claim, `no_paid_providers` restoration, cancellation,
+  tenant isolation, and stale lease recovery (`recover_stale_ai_jobs` + settle-on-read).
+- Exact error classification (`needs_grounding` 422, `quota_exhausted` 429, `conflict` 409,
+  `provider_unavailable` 503, `timed_out` 504) so timeouts are never mislabeled as grounding.
+- Sync backend hardening: 100 MB bulk attachment ZIP cap (413), zero-retry LLM budgets for
+  `matter_file_qa` and `legal_update:summary`, stale bulk order import settlement on read,
+  and static check that `api/routes/ai_jobs.py` dispatches exclusively via `dispatch_ai_job`.
+"""
+
+from __future__ import annotations
+
+import ast
+import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
+from caseops_api.db.models import (
+    AsyncAiJob,
+    MatterAttachment,
+    TrackedCase,
+    TrackedCaseBookmark,
+    TrackedCaseBulkImportItem,
+    TrackedCaseBulkImportJob,
+)
+from caseops_api.db.session import get_session_factory
+from caseops_api.services import ai_jobs, async_ai_jobs, document_dispatch
+from caseops_api.services.llm import OpenAIProvider, build_provider
+from tests.test_auth_company import auth_headers, bootstrap_company
+
+NO_PAID = {"X-CaseOps-Automated-Test": "no-paid-providers"}
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _cloud_dispatch(monkeypatch: pytest.MonkeyPatch, *, accepted: bool = True) -> list[dict]:
+    real = document_dispatch.get_settings()
+    settings = SimpleNamespace(
+        env=real.env,
+        gcp_project_id="perfect-period-305406",
+        ai_job_dispatch_mode="cloud_run_job",
+        ai_job_run_region="asia-south1",
+        ai_job_run_job="caseops-ai-jobs",
+    )
+    monkeypatch.setattr(document_dispatch, "get_settings", lambda: settings)
+    wakes: list[dict] = []
+
+    async def wake(**kwargs):
+        wakes.append(kwargs)
+        return accepted
+
+    monkeypatch.setattr(document_dispatch, "_wake_cloud_run_queue", wake)
+    return wakes
+
+
+def _bootstrap_tenant(client: TestClient, *, slug: str, email: str) -> dict:
+    client.cookies.clear()
+    res = client.post(
+        "/api/bootstrap/company",
+        json={
+            "company_name": f"{slug.title()} Legal LLP",
+            "company_slug": slug,
+            "company_type": "law_firm",
+            "owner_full_name": "Workspace Owner",
+            "owner_email": email,
+            "owner_password": "FoundersPass123!",
+        },
+    )
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def _create_matter(client: TestClient, token: str, *, code: str = "ASYNC-2026-01") -> str:
+    res = client.post(
+        "/api/matters/",
+        headers=auth_headers(token),
+        json={
+            "matter_code": code,
+            "title": "Consumer matter - Async Forum Resilience",
+            "client_name": "Trident Claimant",
+            "opposing_party": "Trident Builders Pvt Ltd",
+            "court_name": "NCDRC",
+            "forum_level": "tribunal",
+            "practice_area": "Consumer",
+            "description": "Builder delayed possession by 3 years; claim Rs 2.2 crore.",
+        },
+    )
+    assert res.status_code in {200, 201}, res.text
+    return str(res.json()["id"])
+
+
+def _age_job(job_id: str, *, minutes: int, status_value: str | None = None) -> None:
+    with get_session_factory()() as session:
+        row = session.get(AsyncAiJob, job_id)
+        assert row is not None
+        cutoff = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=minutes)
+        row.created_at = cutoff
+        row.updated_at = cutoff
+        if status_value is not None:
+            row.status = status_value
+            if status_value == "running":
+                row.started_at = cutoff
+        session.commit()
+
+
+# --------------------------------------------------------------------------- #
+# 1. Static guard: dispatch exclusively via dispatch_ai_job
+# --------------------------------------------------------------------------- #
+
+
+def test_ai_jobs_routes_never_call_raw_background_tasks_add_task() -> None:
+    route_file = REPO_ROOT / "apps/api/src/caseops_api/api/routes/ai_jobs.py"
+    tree = ast.parse(route_file.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "add_task":
+            pytest.fail(f"Raw add_task forbidden in {route_file}: line {node.lineno}")
+
+
+# --------------------------------------------------------------------------- #
+# 2. Cloud Run Job dispatch + idempotent deduplication
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_forum_recommendation_async_wakes_cloud_run_job_and_deduplicates(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    accepted: bool,
+) -> None:
+    wakes = _cloud_dispatch(monkeypatch, accepted=accepted)
+    token = bootstrap_company(client)["access_token"]
+    matter_id = _create_matter(client, token, code="ASYNC-FORUM-1")
+
+    first = client.post(
+        f"/api/matters/{matter_id}/recommendations/async",
+        headers=auth_headers(token),
+        json={"type": "forum", "lawyer_thinking": "Check NCDRC vs State Commission"},
+    )
+    assert first.status_code == 202, first.text
+    first_body = first.json()
+    assert first_body["kind"] == "recommendation_generate"
+    assert first_body["status"] == "queued"
+    assert first_body["deduplicated"] is False
+    assert first_body["matter_id"] == matter_id
+    assert first_body["resource_id"] == f"{matter_id}:forum"
+    assert wakes == [
+        {"project": "perfect-period-305406", "region": "asia-south1", "job": "caseops-ai-jobs"}
+    ]
+
+    # Clicking "Forum" a second time while queued returns the exact same job without a second wake.
+    second = client.post(
+        f"/api/matters/{matter_id}/recommendations/async",
+        headers=auth_headers(token),
+        json={"type": "forum", "lawyer_thinking": "Check NCDRC vs State Commission"},
+    )
+    assert second.status_code == 202, second.text
+    second_body = second.json()
+    assert second_body["id"] == first_body["id"]
+    assert second_body["deduplicated"] is True
+    assert len(wakes) == 1
+
+    # Different recommendation type creates a distinct job and wakes the queue again.
+    authority = client.post(
+        f"/api/matters/{matter_id}/recommendations/async",
+        headers=auth_headers(token),
+        json={"type": "authority"},
+    )
+    assert authority.status_code == 202, authority.text
+    assert authority.json()["id"] != first_body["id"]
+    assert len(wakes) == 2
+
+    # Active-only list returns both queued jobs for this matter.
+    listed = client.get(
+        f"/api/ai-jobs?matter_id={matter_id}&active_only=true",
+        headers=auth_headers(token),
+    )
+    assert listed.status_code == 200, listed.text
+    ids = {row["id"] for row in listed.json()["jobs"]}
+    assert ids == {first_body["id"], authority.json()["id"]}
+
+
+# --------------------------------------------------------------------------- #
+# 3. End-to-end execution via worker, progress stages, and no_paid_providers
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize("marked_no_paid", [True, False])
+def test_worker_runs_forum_job_restores_no_paid_marker_and_stores_result(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    marked_no_paid: bool,
+) -> None:
+    _cloud_dispatch(monkeypatch, accepted=True)
+    token = bootstrap_company(client)["access_token"]
+    matter_id = _create_matter(client, token, code=f"ASYNC-EXEC-{int(marked_no_paid)}")
+
+    observed_no_paid: list[bool] = []
+    observed_stages: list[tuple[str, int, str]] = []
+
+    def fake_execute(session, *, context, job, payload, report):
+        del session, context, job
+        observed_no_paid.append(paid_providers_blocked_for_request())
+        report("gathering_sources", 35, "Retrieving verified authorities…")
+        observed_stages.append(("gathering_sources", 35, "Retrieving verified authorities…"))
+        report("generating", 68, "Generating grounded forum recommendation…")
+        observed_stages.append(("generating", 68, "Generating grounded forum recommendation…"))
+        assert payload["type"] == "forum"
+        return (
+            "recommendation",
+            "rec-forum-123",
+            {
+                "id": "rec-forum-123",
+                "type": "forum",
+                "title": "Forum selection for Consumer matter",
+                "summary": "File before State Commission / NCDRC depending on consideration paid.",
+            },
+        )
+
+    monkeypatch.setattr(async_ai_jobs, "_execute_kind", fake_execute)
+
+    headers = {**auth_headers(token), **(NO_PAID if marked_no_paid else {})}
+    queued = client.post(
+        f"/api/matters/{matter_id}/recommendations/async",
+        headers=headers,
+        json={"type": "forum"},
+    )
+    assert queued.status_code == 202, queued.text
+    job_id = queued.json()["id"]
+
+    # Process through the shared caseops-ai-jobs batch runner.
+    outcomes: dict[str, int] = {}
+    attempted = ai_jobs.drain_ai_jobs(limit=5, outcomes=outcomes)
+    assert attempted >= 1
+    assert outcomes.get("completed", 0) >= 1
+    assert observed_no_paid == [marked_no_paid]
+    assert len(observed_stages) == 2
+
+    done = client.get(f"/api/ai-jobs/{job_id}", headers=auth_headers(token))
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["status"] == "completed"
+    assert body["progress_pct"] == 100
+    assert body["result_resource_type"] == "recommendation"
+    assert body["result_resource_id"] == "rec-forum-123"
+    assert body["result"]["type"] == "forum"
+    assert body["attempt_count"] == 1
+
+    # Re-running the same completed job is a no-op (atomic CAS claim refuses).
+    async_ai_jobs.run_async_ai_job(job_id)
+    assert len(observed_no_paid) == 1
+
+
+# --------------------------------------------------------------------------- #
+# 4. Exact error classification (never mislabeling timeout/503 as grounding)
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("exc_factory", "expected_http", "expected_code"),
+    [
+        (
+            lambda: HTTPException(
+                status_code=422,
+                detail="No verified authorities matched the matter facts.",
+            ),
+            422,
+            "needs_grounding",
+        ),
+        (
+            lambda: HTTPException(
+                status_code=429,
+                detail={
+                    "detail": "AI provider monthly quota reached.",
+                    "type": "llm_quota_exhausted",
+                },
+            ),
+            429,
+            "quota_exhausted",
+        ),
+        (
+            lambda: HTTPException(status_code=409, detail="Matter is disposed."),
+            409,
+            "conflict",
+        ),
+        (
+            lambda: HTTPException(
+                status_code=503, detail="Upstream LLM provider temporarily unavailable."
+            ),
+            503,
+            "provider_unavailable",
+        ),
+    ],
+)
+def test_worker_classifies_http_errors_accurately(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    exc_factory,
+    expected_http: int,
+    expected_code: str,
+) -> None:
+    _cloud_dispatch(monkeypatch, accepted=True)
+    token = bootstrap_company(client)["access_token"]
+    matter_id = _create_matter(client, token, code=f"ASYNC-ERR-{expected_http}")
+
+    def failing_execute(*args, **kwargs):
+        del args, kwargs
+        raise exc_factory()
+
+    monkeypatch.setattr(async_ai_jobs, "_execute_kind", failing_execute)
+
+    queued = client.post(
+        f"/api/matters/{matter_id}/recommendations/async",
+        headers=auth_headers(token),
+        json={"type": "forum"},
+    )
+    assert queued.status_code == 202
+    job_id = queued.json()["id"]
+
+    async_ai_jobs.run_async_ai_job(job_id)
+
+    read = client.get(f"/api/ai-jobs/{job_id}", headers=auth_headers(token))
+    assert read.status_code == 200
+    body = read.json()
+    assert body["status"] == "failed"
+    assert body["error_http_status"] == expected_http
+    assert body["error_code"] == expected_code
+    assert body["error_detail"]
+
+
+# --------------------------------------------------------------------------- #
+# 5. Cancellation, tenant isolation, and stale lease recovery
+# --------------------------------------------------------------------------- #
+
+
+def test_cancel_tenant_isolation_and_stale_lease_recovery(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _cloud_dispatch(monkeypatch, accepted=True)
+    token_a = _bootstrap_tenant(client, slug="async-firm-a", email="a@firma.in")["access_token"]
+    token_b = _bootstrap_tenant(client, slug="async-firm-b", email="b@firmb.in")["access_token"]
+    matter_id = _create_matter(client, token_a, code="ASYNC-ISO-1")
+
+    queued = client.post(
+        f"/api/matters/{matter_id}/recommendations/async",
+        headers=auth_headers(token_a),
+        json={"type": "remedy"},
+    )
+    assert queued.status_code == 202
+    job_id = queued.json()["id"]
+
+    # Firm B cannot read or cancel Firm A's job.
+    assert client.get(f"/api/ai-jobs/{job_id}", headers=auth_headers(token_b)).status_code == 404
+    assert (
+        client.post(f"/api/ai-jobs/{job_id}/cancel", headers=auth_headers(token_b)).status_code
+        == 404
+    )
+
+    # Firm A cancels the queued job cleanly; subsequent worker run skips it.
+    cancelled = client.post(f"/api/ai-jobs/{job_id}/cancel", headers=auth_headers(token_a))
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+
+    called: list[str] = []
+    monkeypatch.setattr(async_ai_jobs, "_execute_kind", lambda *a, **kw: called.append("ran"))
+    async_ai_jobs.run_async_ai_job(job_id)
+    assert called == []
+
+    # After cancellation, a fresh identical request creates a new job.
+    requeued = client.post(
+        f"/api/matters/{matter_id}/recommendations/async",
+        headers=auth_headers(token_a),
+        json={"type": "remedy"},
+    )
+    assert requeued.status_code == 202
+    stale_job_id = requeued.json()["id"]
+    assert stale_job_id != job_id
+
+    # Simulate a crashed worker whose running lease is > 15 minutes old -> settle on read.
+    _age_job(stale_job_id, minutes=20, status_value="running")
+    settled = client.get(f"/api/ai-jobs/{stale_job_id}", headers=auth_headers(token_a))
+    assert settled.status_code == 200
+    assert settled.json()["status"] == "failed"
+    assert settled.json()["error_code"] == "timed_out"
+    assert settled.json()["error_http_status"] == 504
+
+    # Also verify shared recover_stale_ai_jobs catches expired queued jobs.
+    queued2 = client.post(
+        f"/api/matters/{matter_id}/recommendations/async",
+        headers=auth_headers(token_a),
+        json={"type": "next_best_action"},
+    )
+    stale_queued_id = queued2.json()["id"]
+    _age_job(stale_queued_id, minutes=25, status_value="queued")
+    recovered = ai_jobs.recover_stale_ai_jobs(limit=10)
+    assert recovered >= 1
+    with get_session_factory()() as session:
+        row = session.get(AsyncAiJob, stale_queued_id)
+        assert row is not None and row.status == "failed" and row.error_code == "timed_out"
+
+
+# --------------------------------------------------------------------------- #
+# 6. Additional async enqueue endpoints smoke (202 Accepted)
+# --------------------------------------------------------------------------- #
+
+
+def test_additional_async_endpoints_enqueue_cleanly(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _cloud_dispatch(monkeypatch, accepted=True)
+    token = bootstrap_company(client)["access_token"]
+    matter_id = _create_matter(client, token, code="ASYNC-ENDPOINTS-1")
+
+    brief_res = client.post(
+        "/api/research/brief-analysis/analyze/async",
+        headers=auth_headers(token),
+        json={
+            "title": "Sample Appeal Brief",
+            "brief_text": (
+                "The appellant challenges the order of the State Consumer Commission "
+                "under Section 51 of the Consumer Protection Act, 2019 seeking refund "
+                "with interest for delayed handover of residential flat."
+            ),
+        },
+    )
+    assert brief_res.status_code == 202, brief_res.text
+    assert brief_res.json()["kind"] == "brief_analysis"
+
+    summary_res = client.post(
+        f"/api/matters/{matter_id}/summary/regenerate/async",
+        headers=auth_headers(token),
+    )
+    assert summary_res.status_code == 202, summary_res.text
+    assert summary_res.json()["kind"] == "matter_summary_regenerate"
+
+    cause_res = client.post(
+        "/api/cause-lists/official/auto-sync/async",
+        headers=auth_headers(token),
+        json={"listing_date": "2026-12-26"},
+    )
+    assert cause_res.status_code == 202, cause_res.text
+    assert cause_res.json()["kind"] == "official_cause_list_sync"
+
+    ip_res = client.post(
+        "/api/ip/registry/sync-official-feeds/async",
+        headers=auth_headers(token),
+        json={"feeds": ["well_known_tm"]},
+    )
+    assert ip_res.status_code == 202, ip_res.text
+    assert ip_res.json()["kind"] == "ip_official_feeds_sync"
+
+    lu_res = client.post(
+        "/api/statutes/legal-updates/sources/prs_acts_parliament/sync/async?limit=10",
+        headers=auth_headers(token),
+    )
+    assert lu_res.status_code == 202, lu_res.text
+    assert lu_res.json()["kind"] == "legal_update_source_sync"
+
+
+# --------------------------------------------------------------------------- #
+# 7. Sync backend hardening regressions
+# --------------------------------------------------------------------------- #
+
+
+def test_llm_purpose_budgets_and_bulk_download_oom_cap_and_stale_bulk_import(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Explicit bounded budgets with zero retries on latency-sensitive purposes.
+    monkeypatch.setenv("CASEOPS_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("CASEOPS_LLM_API_KEY", "unit-test-placeholder-key")
+    from caseops_api.core.settings import get_settings
+
+    get_settings.cache_clear()
+    try:
+        qa_provider = build_provider(purpose="matter_file_qa", availability_fallback=False)
+        lu_provider = build_provider(purpose="legal_update:summary", availability_fallback=False)
+        assert isinstance(qa_provider, OpenAIProvider)
+        assert qa_provider.timeout_seconds == 60.0
+        assert qa_provider._budget_retry_count == 0
+        assert isinstance(lu_provider, OpenAIProvider)
+        assert lu_provider.timeout_seconds == 30.0
+        assert lu_provider._budget_retry_count == 0
+    finally:
+        monkeypatch.delenv("CASEOPS_LLM_PROVIDER", raising=False)
+        monkeypatch.delenv("CASEOPS_LLM_API_KEY", raising=False)
+        get_settings.cache_clear()
+
+    boot = bootstrap_company(client)
+    token = boot["access_token"]
+    company_id = boot["company"]["id"]
+    membership_id = boot["membership"]["id"]
+    matter_id = _create_matter(client, token, code="ASYNC-SYNC-CAP")
+
+    # Insert an oversized attachment metadata row (> 100 MB) and verify bulk ZIP returns 413.
+    with get_session_factory()() as session:
+        att = MatterAttachment(
+            matter_id=matter_id,
+            uploaded_by_membership_id=membership_id,
+            original_filename="huge-record.pdf",
+            content_type="application/pdf",
+            size_bytes=105 * 1024 * 1024,
+            sha256_hex="0" * 64,
+            storage_key="fake/huge-record.pdf",
+            processing_status="ready",
+        )
+        session.add(att)
+        session.flush()
+        att_id = att.id
+
+        # Also seed a stale running bulk order import job (> 15 min old) to prove settle-on-read.
+        tc = TrackedCase(
+            company_id=company_id,
+            provider="ecourtsindia",
+            identity_key="cnr:DLHC010009992026",
+            cnr_number="DLHC010009992026",
+            court_name="Delhi High Court",
+            case_title="Stale Import Case",
+        )
+        session.add(tc)
+        session.flush()
+        bm = TrackedCaseBookmark(
+            company_id=company_id,
+            tracked_case_id=tc.id,
+            matter_id=matter_id,
+            created_by_membership_id=membership_id,
+            scope_key=f"matter:{matter_id}",
+            active_scope_key=f"matter:{matter_id}",
+        )
+        session.add(bm)
+        session.flush()
+        old_ts = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=20)
+        bulk_job = TrackedCaseBulkImportJob(
+            company_id=company_id,
+            bookmark_id=bm.id,
+            tracked_case_id=tc.id,
+            matter_id=matter_id,
+            initiated_by_membership_id=membership_id,
+            status="running",
+            total_files=1,
+            started_at=old_ts,
+            updated_at=old_ts,
+        )
+        session.add(bulk_job)
+        session.flush()
+        bulk_item = TrackedCaseBulkImportItem(
+            company_id=company_id,
+            job_id=bulk_job.id,
+            matter_id=matter_id,
+            source_record_key="ord-1",
+            dedup_key="dedup-1",
+            provider_name="ecourtsindia",
+            source_order_id="ord-1",
+            source_title="Interim Order",
+            status="pending",
+        )
+        session.add(bulk_item)
+        session.commit()
+        bm_id = bm.id
+        bulk_job_id = bulk_job.id
+
+    cap_res = client.get(
+        f"/api/matters/{matter_id}/attachments/bulk-download?attachment_ids={att_id}",
+        headers=auth_headers(token),
+    )
+    assert cap_res.status_code == 413, cap_res.text
+    assert "100 MB" in cap_res.text
+
+    settled_bulk = client.get(
+        f"/api/case-tracking/bookmarks/{bm_id}/bulk-order-import/{bulk_job_id}",
+        headers=auth_headers(token),
+    )
+    assert settled_bulk.status_code == 200, settled_bulk.text
+    assert settled_bulk.json()["status"] == "failed"
+    assert settled_bulk.json()["failed_files"] == 1

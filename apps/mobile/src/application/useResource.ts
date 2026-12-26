@@ -41,6 +41,14 @@ function rawErrorStatus(error: unknown): number | null {
   return null;
 }
 
+function rawErrorTimedOut(error: unknown): boolean {
+  if (error && typeof error === "object") {
+    const row = error as Record<string, unknown>;
+    if (row.timedOut === true || row.code === "request_timeout") return true;
+  }
+  return error instanceof Error && error.name === "TimeoutError";
+}
+
 function isRetryableReadFailure(error: unknown, failure: ReadFailure): boolean {
   const failureRetryable = (failure as { retryable?: unknown }).retryable;
   if (failureRetryable === false) return false;
@@ -55,7 +63,7 @@ function isRetryableReadFailure(error: unknown, failure: ReadFailure): boolean {
   if (failure.kind === "restricted" || failure.kind === "contract") {
     return false;
   }
-  if (failure.kind === "offline") return true;
+  if (failure.kind === "offline" || rawErrorTimedOut(error)) return true;
   const status = rawErrorStatus(error);
   return status !== null && (status >= 500 || status === 408 || status === 429);
 }

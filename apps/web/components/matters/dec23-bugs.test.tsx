@@ -49,6 +49,13 @@ vi.mock("@/lib/api/client", () => ({
   fetchBlobWithTimeout: mocks.fetchBlobWithTimeout,
 }));
 
+vi.mock("@/lib/api/ai-jobs", async (load) => ({
+  ...(await load<typeof import("@/lib/api/ai-jobs")>()),
+  listAsyncAiJobs: vi.fn().mockResolvedValue({ jobs: [] }),
+  enqueueOfficialCauseListAutoSyncJob: mocks.syncOfficialCauseList,
+  enqueueOfficialCauseListSyncJob: mocks.syncOfficialCauseList,
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     success: mocks.toastSuccess,

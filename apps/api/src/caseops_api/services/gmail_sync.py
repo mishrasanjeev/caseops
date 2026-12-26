@@ -446,7 +446,24 @@ class GoogleGmailProvider:
             )
             ids = [str(item.get("id") or "") for item in listed.json().get("messages", [])]
             messages: list[GmailMessageMetadata] = []
+            from time import monotonic as _monotonic
+
+            from caseops_api.services.llm import request_fallback_deadline
+
+            req_deadline = request_fallback_deadline()
+            loop_deadline = (
+                min(req_deadline - 8.0, _monotonic() + 50.0)
+                if req_deadline is not None
+                else _monotonic() + 50.0
+            )
             for message_id in [value for value in ids if value]:
+                if messages and _monotonic() >= loop_deadline:
+                    logger.warning(
+                        "Gmail message metadata batch stopped early at deadline (%s/%s fetched)",
+                        len(messages),
+                        len(ids),
+                    )
+                    break
                 fetched = request_with_retries(
                     "GET",
                     f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
@@ -592,6 +609,9 @@ def _gmail_call_with_refresh(
 ) -> tuple[dict[str, Any], Any]:
     token_payload = _decrypt_token_payload(connection.encrypted_token_ref)
     provider = _gmail_provider(session, context=context)
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
     try:
         return token_payload, operation(provider, token_payload)
     except GmailProviderError as exc:

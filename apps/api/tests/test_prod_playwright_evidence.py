@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 927, "app-mobile": 98}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 929, "app-mobile": 98}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 910, "app-mobile": 88}
+APP_COUNTS = {"app-chromium": 912, "app-mobile": 88}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3806,6 +3806,7 @@ AISHWARYA_DEC21_FILE = "aishwarya-2026-12-21-bugs.spec.ts"
 AISHWARYA_DEC22_FILE = "aishwarya-2026-12-22-bugs.spec.ts"
 AISHWARYA_DEC23_FILE = "aishwarya-2026-12-23-bugs.spec.ts"
 AISHWARYA_DEC24_FILE = "aishwarya-2026-12-24-bugs.spec.ts"
+ASYNC_AI_JOBS_DEC26_FILE = "async-ai-jobs-timeout-resilience.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4772,6 +4773,16 @@ APP_REQUIRED_NATIVE_CASES = (
         "IP Client Portal strict Client Name validation and Madrid Portfolio Intake full "
         "field-level validation",
     )),
+    ("app-chromium", ASYNC_AI_JOBS_DEC26_FILE, (
+        ASYNC_AI_JOBS_DEC26_FILE,
+        "Forum and Strategy async recommendations return 202 immediately, survive page reload, "
+        "and accurately classify timeouts without grounding mislabeling",
+    )),
+    ("app-chromium", ASYNC_AI_JOBS_DEC26_FILE, (
+        ASYNC_AI_JOBS_DEC26_FILE,
+        "Draft generation and Opposing Brief Analysis async endpoints enqueue immediately and "
+        "track durable job status",
+    )),
 )
 
 
@@ -5093,7 +5104,7 @@ def test_app_capture_and_union_bind_all942_native_json_xml_progress_and_preserve
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 998
+    assert sum(APP_COUNTS.values()) == 1000
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

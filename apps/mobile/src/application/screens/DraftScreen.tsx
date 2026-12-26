@@ -13,10 +13,13 @@ import {
   SurfaceCard,
   useToast,
 } from "../../components/BoundRegister";
+import { AsyncJobBanner } from "../../components/AsyncJobBanner";
 import { colors, styles } from "../../components/theme";
+import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import { meaningfulTextError } from "../../domain/dec22-parity";
 import { mutationFailureMessage, type Repository } from "../../domain/repository";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
+import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
 
 const LOCKED_STATUSES = new Set(["finalized", "filed", "served"]);
@@ -29,6 +32,7 @@ function hasCap(capabilities: string[] | undefined, cap: string, fallback: boole
 export function DraftScreen({
   repository,
   parity,
+  asyncJobs,
   canWrite,
   capabilities,
   matterId,
@@ -38,6 +42,7 @@ export function DraftScreen({
 }: {
   repository: Repository;
   parity?: WorkspaceParityRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   canWrite?: boolean;
   capabilities?: string[];
   matterId: string;
@@ -74,6 +79,43 @@ export function DraftScreen({
   const draft = useResource(`draft:${matterId}:${draftId}`, (signal) =>
     repository.draft(matterId, draftId, signal),
   );
+
+  const draftJob = useMobileAsyncAiJob({
+    repo: asyncJobs,
+    autoResume: asyncJobs
+      ? { matterId, kind: "draft_generate", resourceId: draftId }
+      : undefined,
+    onCompleted: () => {
+      const msg = "Generated a new AI revision for lawyer review.";
+      setFeedback({ tone: "success", text: msg });
+      toast.show(msg, "success");
+      draft.reload();
+    },
+  });
+
+  const triggerGenerate = async () => {
+    if (!parity || busy || draftJob.isActive || draftJob.submitting) return;
+    setFeedback(null);
+    if (asyncJobs) {
+      await draftJob.start((r) => r.enqueueDraftGenerate(matterId, draftId));
+      return;
+    }
+    setBusy("generate");
+    try {
+      await parity.generateDraftVersion(matterId, draftId);
+      const msg = "Generated a new AI revision for lawyer review.";
+      setFeedback({ tone: "success", text: msg });
+      toast.show(msg, "success");
+      draft.reload();
+    } catch (err) {
+      setFeedback({
+        tone: "danger",
+        text: mutationFailureMessage(err),
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const runTransition = async (
     action: "submit" | "request-changes" | "approve" | "finalize",
@@ -113,6 +155,8 @@ export function DraftScreen({
         {(value) => {
           const isLocked = LOCKED_STATUSES.has(value.status.toLowerCase());
           const verifiedCount = value.current?.verified_citation_count ?? 0;
+          const generating =
+            busy === "generate" || draftJob.submitting || draftJob.isActive;
 
           return (
             <>
@@ -134,7 +178,7 @@ export function DraftScreen({
                     label={value.current ? "Edit text" : "Write manually"}
                     icon="create-outline"
                     variant={value.current ? "outline" : "primary"}
-                    disabled={Boolean(busy)}
+                    disabled={Boolean(busy) || generating}
                     onPress={() => {
                       setEditBody(value.current?.body ?? "");
                       setEditErr(null);
@@ -144,31 +188,34 @@ export function DraftScreen({
                 ) : null}
                 {parity && canEditDraft && !isLocked ? (
                   <ActionChip
-                    label={busy === "generate" ? "Generating..." : "AI revision"}
+                    testID="draft-ai-revision-btn"
+                    label={generating ? "Generating..." : "AI revision"}
                     icon="sparkles-outline"
                     variant="secondary"
-                    disabled={Boolean(busy)}
-                    onPress={async () => {
-                      setBusy("generate");
-                      setFeedback(null);
-                      try {
-                        await parity.generateDraftVersion(matterId, draftId);
-                        const msg = "Generated a new AI revision for lawyer review.";
-                        setFeedback({ tone: "success", text: msg });
-                        toast.show(msg, "success");
-                        draft.reload();
-                      } catch (err) {
-                        setFeedback({
-                          tone: "danger",
-                          text: mutationFailureMessage(err),
-                        });
-                      } finally {
-                        setBusy(null);
-                      }
-                    }}
+                    disabled={Boolean(busy) || generating}
+                    onPress={() => void triggerGenerate()}
                   />
                 ) : null}
               </View>
+
+              <AsyncJobBanner
+                testID="draft-async-job-banner"
+                subjectLabel="Draft revision"
+                job={draftJob.job}
+                submitting={draftJob.submitting}
+                cancelling={draftJob.cancelling}
+                elapsedSeconds={draftJob.elapsedSeconds}
+                error={draftJob.error}
+                pollWarning={draftJob.pollWarning}
+                onCancel={() => void draftJob.cancel()}
+                onRefreshStatus={() => void draftJob.refresh()}
+                onRefreshSaved={() => {
+                  draftJob.reset();
+                  draft.reload();
+                }}
+                onRetry={() => void triggerGenerate()}
+                onDismiss={draftJob.reset}
+              />
 
               {isLocked ? (
                 <InlineBanner
