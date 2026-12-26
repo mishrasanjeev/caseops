@@ -80,6 +80,8 @@ type DataTableProps<TData, TValue> = {
   searchAriaLabel?: string;
   /** Optional controls placed beside the single search input (e.g. a Filters button). */
   toolbarSlot?: ReactNode;
+  /** Optional content placed directly beneath the search/Filters bar and above the table (e.g. filter chips and panel). */
+  belowToolbarSlot?: ReactNode;
 } & (
   // Every caller must say which kind of rows it passes. The client search,
   // pager and sorting are only truthful over the complete list; a page of a
@@ -104,6 +106,7 @@ export function DataTable<TData, TValue>({
   searchInputId,
   searchAriaLabel,
   toolbarSlot,
+  belowToolbarSlot,
   server,
 }: DataTableProps<TData, TValue>) {
   const [globalFilter, setGlobalFilter] = useState("");
@@ -180,6 +183,7 @@ export function DataTable<TData, TValue>({
               : `${pageFrom}-${pageTo}${ofTotal}`}
         </div>
       </div>
+      {belowToolbarSlot}
 
       <div className="overflow-x-auto border-b border-[var(--color-line)] @container">
         <table className="w-full text-sm @max-[40rem]:stacked-table @max-[40rem]:px-4">

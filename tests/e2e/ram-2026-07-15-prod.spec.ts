@@ -26,6 +26,7 @@ import {
 } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
+import { showListFilters } from "./support/list-filters";
 import { openNewMatterDetails } from "./support/new-matter";
 import { openMatterLifecycle } from "./support/matter-menu";
 
@@ -582,6 +583,7 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
         !url.searchParams.has("owner_membership_id")
       );
     });
+    await showListFilters(page, "notice");
     await page.getByLabel("Filter by status").fill("Under Review");
     const statusFilterResponse = await statusFilterPromise;
     expect(statusFilterResponse.status(), await statusFilterResponse.text()).toBe(200);
@@ -763,6 +765,7 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
     await page.getByTestId("notices-sent-tab").click();
 
     await page.locator("#notice-search").fill(sentSubject);
+    await showListFilters(page, "notice");
     await page.getByLabel("Filter by matter").selectOption(lifecycleMatter.id);
     const sentFilterPromise = page.waitForResponse(
       (response) => {

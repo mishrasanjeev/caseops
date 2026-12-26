@@ -179,14 +179,16 @@ async function yearJourney(page: Page, request: APIRequestContext, info: TestInf
         `^\\d{1,2} [A-Z][a-z]{2} ${year}: ${n} ${n === 1 ? "event" : "events"} — .+\\. Open in Day view$`));
     }
 
-    // Distinct, defined colours that match the legend.
+    // Distinct, defined colours that match the legend (folded behind Legend toggle in R7).
     const hearingDot = await backgroundOf(page, `[data-testid="calendar-year-day-${hearingOn}"] [data-display-type="hearing"]`);
     const taskDot = await backgroundOf(page, `[data-testid="calendar-year-day-${taskOn}"] [data-display-type="task_date"]`);
     for (const colour of [hearingDot, taskDot]) expect(colour).not.toMatch(TRANSPARENT);
     expect(hearingDot).not.toBe(taskDot);
+    await page.getByTestId("calendar-legend-toggle").click();
     expect(await backgroundOf(page, '[data-legend-dot="hearing"]')).toBe(hearingDot);
     expect(await backgroundOf(page, '[data-legend-dot="task_date"]')).toBe(taskDot);
     await expect(page.getByTestId("calendar-legend").getByRole("listitem")).toHaveCount(8);
+    await page.getByTestId("calendar-legend-toggle").click();
 
     // Phones stack the months in one column; wide screens use four.
     const columns = await page.getByTestId("calendar-year-grid").evaluate((grid) => new Set(

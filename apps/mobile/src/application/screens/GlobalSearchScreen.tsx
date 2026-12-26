@@ -133,7 +133,7 @@ export function GlobalSearchScreen({
     },
     {
       key: "notices",
-      label: "Notices Register",
+      label: "Notices",
       subtitle: "Received & sent notices with reply deadlines",
       icon: "mail-unread-outline",
       accent: colors.warning,

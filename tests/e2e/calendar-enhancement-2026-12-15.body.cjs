@@ -271,7 +271,16 @@ async function desktopCalendarEnhancementJourney({ page, request }) {
     await expect(page.getByTestId(`calendar-event-hearing:${fx.hearingId}`)).toBeVisible();
     await expect(page.getByTestId(`calendar-event-task:${fx.taskId}`)).toBeVisible();
 
-    // CAL-02: Quick views — Overdue & Completed
+    // R7: Show: All / Hearings / Deadlines / Tasks switcher
+    await page.getByTestId("calendar-show-hearings").click();
+    await expect(page.getByTestId(`calendar-event-hearing:${fx.hearingId}`)).toBeVisible();
+    await expect(page.getByTestId(`calendar-event-task:${fx.taskId}`)).toHaveCount(0);
+    await page.getByTestId("calendar-show-all").click();
+    await expect(page.getByTestId(`calendar-event-task:${fx.taskId}`)).toBeVisible();
+
+    // CAL-02: Quick views (inside Filters drawer in R7) — Overdue & Completed
+    await page.getByTestId("calendar-filters-toggle").click();
+    await expect(page.getByTestId("calendar-filters-panel")).toBeVisible();
     await page.getByTestId("calendar-quick-overdue").click();
     await expect(page.getByTestId(`calendar-event-deadline:${fx.deadlineId}`)).toBeVisible();
     await expect(page.getByTestId(`calendar-event-hearing:${fx.hearingId}`)).toHaveCount(0);
@@ -283,8 +292,6 @@ async function desktopCalendarEnhancementJourney({ page, request }) {
     await page.getByTestId("calendar-quick-upcoming_7").click();
     await expect(page.getByTestId(`calendar-event-hearing:${fx.hearingId}`)).toBeVisible();
 
-    await page.getByTestId("calendar-filters-toggle").click();
-    await expect(page.getByTestId("calendar-filters-panel")).toBeVisible();
     await page.getByTestId("calendar-filter-matter").fill(fx.matterCode);
     await page.getByTestId("calendar-filter-type").selectOption("task_date");
     await expect(page.getByTestId(`calendar-event-task:${fx.taskId}`)).toBeVisible();

@@ -144,6 +144,13 @@ export default function SettingsHubPage() {
             show: canAdmin,
           },
           {
+            path: "/app/admin/provider-operations",
+            label: "Provider health & costs",
+            about: "Court sync health, refresh costs, readiness gates and failed job replays.",
+            icon: Wrench,
+            show: canAdmin,
+          },
+          {
             path: "/app/admin/microsoft365",
             label: "Microsoft 365",
             about: "Manage Outlook, calendar and OneDrive connections.",

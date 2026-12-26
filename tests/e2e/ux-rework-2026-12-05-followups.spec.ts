@@ -515,9 +515,11 @@ test("[local-only] on a tablet the Matters and Notices filters open from a Filte
   await expect(page.locator("#notice-status-filter")).toBeHidden();
   await expect(noticeToggle).toHaveText("Filters (2)");
 
-  // On a laptop Notices stays unchanged until R7; Matters uses the on-demand Filters toggle at all widths.
+  // R7: both Matters and Notices use the on-demand Filters toggle at all widths so the list stays first.
   await page.setViewportSize(LAPTOP);
-  await expect(noticeToggle).toBeHidden();
+  await expect(noticeToggle).toBeVisible();
+  await expect(page.locator("#notice-status-filter")).toBeHidden();
+  await showListFilters(page, "notice");
   await expect(page.locator("#notice-status-filter")).toBeVisible();
   await page.goto("/app/matters");
   await showListFilters(page, "matter");

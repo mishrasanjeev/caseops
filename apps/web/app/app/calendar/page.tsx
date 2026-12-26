@@ -16,6 +16,7 @@ import {
   Download,
   ExternalLink,
   Inbox,
+  Info,
   Mail,
   RefreshCw,
 } from "lucide-react";
@@ -84,6 +85,7 @@ import { AvailabilityDialog, DailyBriefingDialog } from "./BriefingAndAvailabili
 import {
   CalendarFilterBar,
   EMPTY_CALENDAR_FILTERS,
+  matchesCalendarShowGroup,
   type CalendarFilterState,
 } from "./CalendarFilterBar";
 import { DateSuggestionsPanel } from "./DateSuggestionsPanel";
@@ -168,6 +170,7 @@ export default function CalendarPage() {
   const [hoursMode, setHoursMode] = useState<CalendarHoursMode>("business");
   const [filters, setFilters] = useState<CalendarFilterState>(EMPTY_CALENDAR_FILTERS);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventRecord | null>(null);
+  const [legendOpen, setLegendOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
   const [pendingRangeSync, setPendingRangeSync] = useState<{
@@ -567,6 +570,9 @@ export default function CalendarPage() {
 
   const filteredEvents = useMemo(() => {
     let items = rawEvents;
+    if (filters.showGroup !== "all") {
+      items = items.filter((e) => matchesCalendarShowGroup(displayTypeForEvent(e), filters.showGroup));
+    }
     if (filters.displayType) {
       items = items.filter((e) => displayTypeForEvent(e) === filters.displayType);
     }
@@ -705,11 +711,11 @@ export default function CalendarPage() {
 
   const icsHref = `${API_BASE_URL}/api/calendar/events.ics?from=${isoDate(rangeFrom)}&to=${isoDate(rangeTo)}`;
   const VIEW_TAB_LABELS: Record<ViewMode, string> = {
-    year: "Year",
-    month: "Month",
-    week: "Week",
-    day: "Day",
     agenda: "Agenda",
+    week: "Week",
+    month: "Month",
+    day: "Day",
+    year: "Year",
   };
 
   return (
@@ -731,13 +737,13 @@ export default function CalendarPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {/* View toggle */}
+          {/* Primary views: Agenda / Week / Month, with Day and Year beside them. */}
           <div
-            className="inline-flex items-center rounded-md border border-[var(--color-line-2)] p-0.5"
+            className="inline-flex items-center rounded-md border border-[var(--color-line-2)] bg-white p-0.5"
             role="tablist"
             aria-label="Calendar view"
           >
-            {(["year", "month", "week", "day", "agenda"] as const).map((v) => (
+            {(["agenda", "week", "month"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
@@ -760,71 +766,122 @@ export default function CalendarPage() {
                 {VIEW_TAB_LABELS[v]}
               </button>
             ))}
+            <span className="mx-1 h-4 w-px bg-[var(--color-line-2)]" aria-hidden />
+            {(["day", "year"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => {
+                  if (filters.quickView) {
+                    setFilters((prev) => ({ ...prev, quickView: null }));
+                  }
+                  setView(v);
+                }}
+                data-testid={`calendar-view-${v}`}
+                className={cn(
+                  "h-7 px-2.5 text-xs font-medium",
+                  view === v
+                    ? "rounded-sm bg-[var(--color-ink)] text-white"
+                    : "text-[var(--color-mute)] hover:text-[var(--color-ink)]",
+                )}
+              >
+                {VIEW_TAB_LABELS[v]}
+              </button>
+            ))}
           </div>
-          <Tooltip label="Previous">
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-line-2)] text-[var(--color-mute)] hover:text-[var(--color-ink)]"
-              data-testid="calendar-prev-month"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden />
-            </button>
-          </Tooltip>
+          {/* Single date navigation control */}
           <div
-            className="min-w-[12rem] text-center text-sm font-medium text-[var(--color-ink)]"
-            data-testid="calendar-month-label"
+            className="inline-flex items-center rounded-md border border-[var(--color-line-2)] bg-white"
+            role="group"
+            aria-label="Date navigation"
+            data-testid="calendar-date-control"
           >
-            {label}
-          </div>
-          <Tooltip label="Next">
+            <Tooltip label="Previous">
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-l-md text-[var(--color-mute)] hover:bg-[var(--color-line-1)] hover:text-[var(--color-ink)]"
+                data-testid="calendar-prev-month"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden />
+              </button>
+            </Tooltip>
+            <div
+              className="min-w-[10.5rem] px-2 text-center text-sm font-medium tabular-nums text-[var(--color-ink)]"
+              data-testid="calendar-month-label"
+            >
+              {label}
+            </div>
+            <Tooltip label="Next">
+              <button
+                type="button"
+                onClick={() => navigate(1)}
+                className="inline-flex h-8 w-8 items-center justify-center text-[var(--color-mute)] hover:bg-[var(--color-line-1)] hover:text-[var(--color-ink)]"
+                data-testid="calendar-next-month"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </button>
+            </Tooltip>
+            <span className="h-5 w-px bg-[var(--color-line-2)]" aria-hidden />
             <button
               type="button"
-              onClick={() => navigate(1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-line-2)] text-[var(--color-mute)] hover:text-[var(--color-ink)]"
-              data-testid="calendar-next-month"
+              onClick={() => {
+                if (filters.quickView) setFilters((prev) => ({ ...prev, quickView: null }));
+                setCursor(new Date());
+              }}
+              className="inline-flex h-8 items-center rounded-r-md px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)]"
+              data-testid="calendar-today"
             >
-              <ChevronRight className="h-4 w-4" aria-hidden />
+              Today
             </button>
-          </Tooltip>
-          <button
-            type="button"
-            onClick={() => {
-              if (filters.quickView) setFilters((prev) => ({ ...prev, quickView: null }));
-              setCursor(new Date());
-            }}
-            className="ml-2 inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)]"
-            data-testid="calendar-today"
-          >
-            Today
-          </button>
+          </div>
           {/* iCal export: authenticated visible-range download. */}
           {isYear ? (
-            <div
-              className="ml-2 inline-flex flex-wrap items-center gap-1"
-              role="group"
-              aria-label={`Export ${label} as .ics, one quarter per file`}
-              aria-describedby="calendar-year-export-note"
-              data-testid="calendar-ics-quarters"
-            >
-              <Download className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
-              {yearQuarters(cursor.getFullYear()).map((quarter) => (
-                <a
-                  key={quarter.label}
-                  href={`${API_BASE_URL}/api/calendar/events.ics?from=${quarter.from}&to=${quarter.to}`}
-                  className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-2.5 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)]"
-                  data-testid={`calendar-ics-${quarter.label.toLowerCase()}`}
-                  download={`caseops-calendar-${cursor.getFullYear()}-${quarter.label.toLowerCase()}.ics`}
-                  aria-label={`Export ${quarter.label} ${cursor.getFullYear()} (${quarter.from} to ${quarter.to}) as .ics`}
-                >
-                  {quarter.label}
-                </a>
-              ))}
-            </div>
+            <>
+              <button
+                type="button"
+                aria-expanded={legendOpen}
+                aria-controls="calendar-legend-panel"
+                onClick={() => setLegendOpen((open) => !open)}
+                data-testid="calendar-legend-toggle"
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium",
+                  legendOpen
+                    ? "border-[var(--color-ink)] bg-[var(--color-line-1)] text-[var(--color-ink)]"
+                    : "border-[var(--color-line-2)] bg-white text-[var(--color-ink-2)] hover:bg-[var(--color-line-1)]",
+                )}
+              >
+                <Info className="h-3.5 w-3.5" aria-hidden />
+                Legend
+              </button>
+              <div
+                className="inline-flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label={`Export ${label} as .ics, one quarter per file`}
+                aria-describedby="calendar-year-export-note"
+                data-testid="calendar-ics-quarters"
+              >
+                <Download className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
+                {yearQuarters(cursor.getFullYear()).map((quarter) => (
+                  <a
+                    key={quarter.label}
+                    href={`${API_BASE_URL}/api/calendar/events.ics?from=${quarter.from}&to=${quarter.to}`}
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-2.5 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)]"
+                    data-testid={`calendar-ics-${quarter.label.toLowerCase()}`}
+                    download={`caseops-calendar-${cursor.getFullYear()}-${quarter.label.toLowerCase()}.ics`}
+                    aria-label={`Export ${quarter.label} ${cursor.getFullYear()} (${quarter.from} to ${quarter.to}) as .ics`}
+                  >
+                    {quarter.label}
+                  </a>
+                ))}
+              </div>
+            </>
           ) : (
             <a
               href={icsHref}
-              className="ml-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)]"
               data-testid="calendar-ics-download"
               download="caseops-calendar.ics"
             >
@@ -844,7 +901,7 @@ export default function CalendarPage() {
         ) : null}
       </header>
 
-      {/* Quick views, filters, daily briefing, and availability controls.
+      {/* Show category switcher, Legend toggle, filters, daily briefing, and availability controls.
           Hidden in Year view so January remains immediately above the fold on 375px phones. */}
       {!isYear ? (
         <CalendarFilterBar
@@ -854,35 +911,40 @@ export default function CalendarPage() {
           onReset={() => setFilters(EMPTY_CALENDAR_FILTERS)}
           assigneeOptions={assigneeOptions}
           courtOptions={courtOptions}
+          legendOpen={legendOpen}
+          onToggleLegend={() => setLegendOpen((open) => !open)}
           onOpenBriefing={() => setBriefingOpen(true)}
           onOpenAvailability={() => setAvailabilityOpen(true)}
         />
       ) : null}
 
-      {/* Legend */}
-      <div
-        className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--color-mute)]"
-        role="list"
-        aria-label="Calendar legend"
-        data-testid="calendar-legend"
-      >
-        {DISPLAY_ORDER.map((displayType) => {
-          const meta = DISPLAY_META[displayType];
-          const Icon = meta.icon;
-          return (
-            <span
-              key={displayType}
-              role="listitem"
-              className="inline-flex items-center gap-1.5"
-              data-testid={`calendar-legend-${displayType}`}
-            >
-              <span className={cn("h-2 w-2 rounded-full", meta.dot)} data-legend-dot={displayType} />
-              <Icon className="h-3.5 w-3.5" aria-hidden />
-              <span>{meta.label}</span>
-            </span>
-          );
-        })}
-      </div>
+      {/* Legend (folded in behind Legend toggle to keep the schedule first) */}
+      {legendOpen ? (
+        <div
+          id="calendar-legend-panel"
+          className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--color-line-2)] bg-white px-3 py-2 text-xs text-[var(--color-mute)]"
+          role="list"
+          aria-label="Calendar legend"
+          data-testid="calendar-legend"
+        >
+          {DISPLAY_ORDER.map((displayType) => {
+            const meta = DISPLAY_META[displayType];
+            const Icon = meta.icon;
+            return (
+              <span
+                key={displayType}
+                role="listitem"
+                className="inline-flex items-center gap-1.5"
+                data-testid={`calendar-legend-${displayType}`}
+              >
+                <span className={cn("h-2 w-2 rounded-full", meta.dot)} data-legend-dot={displayType} />
+                <Icon className="h-3.5 w-3.5" aria-hidden />
+                <span>{meta.label}</span>
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
 
       {activeQuery.isError ? (
         <div data-testid="calendar-load-error">

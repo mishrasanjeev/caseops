@@ -1641,14 +1641,92 @@ describe("CalendarPage", () => {
       );
     });
 
-    it("lists every display type in the legend", async () => {
+    it("folds the legend behind a Legend toggle and lists every display type when opened", async () => {
       honestEvents();
+      const user = userEvent.setup();
       render(withClient(<CalendarPage />));
+      const toggle = await screen.findByTestId("calendar-legend-toggle");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByTestId("calendar-legend")).toBeNull();
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
       const legend = await screen.findByTestId("calendar-legend");
       expect(within(legend).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
         "Legal filing deadline", "Hearing or listing", "Internal target", "Renewal date",
         "Task date", "Client-instruction date", "Reminder time", "Other deadline",
       ]);
+    });
+
+    it("filters visible events with the Show: All / Hearings / Deadlines / Tasks switcher", async () => {
+      const today = isoToday();
+      fetchCalendarEventsMock.mockResolvedValue({
+        range_from: today,
+        range_to: today,
+        events: [
+          {
+            id: "hearing:h-show-1",
+            kind: "hearing",
+            display_type: "hearing",
+            occurs_on: today,
+            title: "Show Hearing Item",
+            matter_id: "m-1",
+            matter_title: "Acme v Beta",
+            matter_code: "SHW-1",
+            status: "scheduled",
+            detail: "Delhi High Court",
+          },
+          {
+            id: "deadline:d-show-1",
+            kind: "deadline",
+            display_type: "filing_deadline",
+            occurs_on: today,
+            title: "Show Filing Deadline Item",
+            matter_id: "m-1",
+            matter_title: "Acme v Beta",
+            matter_code: "SHW-1",
+            status: "open",
+            detail: null,
+          },
+          {
+            id: "task:t-show-1",
+            kind: "task",
+            display_type: "task_date",
+            occurs_on: today,
+            title: "Show Task Item",
+            matter_id: "m-1",
+            matter_title: "Acme v Beta",
+            matter_code: "SHW-1",
+            status: "todo",
+            detail: null,
+          },
+        ],
+      });
+      const user = userEvent.setup();
+      render(withClient(<CalendarPage />));
+      await user.click(await screen.findByTestId("calendar-view-agenda"));
+      expect(await screen.findByText("Show Hearing Item")).toBeInTheDocument();
+      expect(screen.getByText("Show Filing Deadline Item")).toBeInTheDocument();
+      expect(screen.getByText("Show Task Item")).toBeInTheDocument();
+
+      await user.click(screen.getByTestId("calendar-show-hearings"));
+      expect(screen.getByText("Show Hearing Item")).toBeInTheDocument();
+      expect(screen.queryByText("Show Filing Deadline Item")).toBeNull();
+      expect(screen.queryByText("Show Task Item")).toBeNull();
+
+      await user.click(screen.getByTestId("calendar-show-deadlines"));
+      expect(screen.getByText("Show Filing Deadline Item")).toBeInTheDocument();
+      expect(screen.queryByText("Show Hearing Item")).toBeNull();
+      expect(screen.queryByText("Show Task Item")).toBeNull();
+
+      await user.click(screen.getByTestId("calendar-show-tasks"));
+      expect(screen.getByText("Show Task Item")).toBeInTheDocument();
+      expect(screen.queryByText("Show Hearing Item")).toBeNull();
+      expect(screen.queryByText("Show Filing Deadline Item")).toBeNull();
+
+      await user.click(screen.getByTestId("calendar-show-all"));
+      expect(screen.getByText("Show Hearing Item")).toBeInTheDocument();
+      expect(screen.getByText("Show Filing Deadline Item")).toBeInTheDocument();
+      expect(screen.getByText("Show Task Item")).toBeInTheDocument();
     });
   });
 

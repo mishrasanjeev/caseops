@@ -249,7 +249,6 @@ const PENDING_REPLACEMENTS: Record<string, number> = {
   "app/app/admin/judge-aliases/page.tsx": 1,
   "app/app/admin/outlook/page.tsx": 2,
   "app/app/calendar/conflicts/page.tsx": 1,
-  "app/app/case-tracking/page.tsx": 1,
   "app/app/contracts/[id]/page.tsx": 8,
   "app/app/drive/page.tsx": 2,
   "app/app/imports/page.tsx": 1,

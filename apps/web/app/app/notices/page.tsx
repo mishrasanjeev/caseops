@@ -9,7 +9,6 @@ import {
 } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
-  AlertTriangle,
   ChevronDown,
   Download,
   Filter,
@@ -20,6 +19,7 @@ import {
   Plus,
   RotateCcw,
   Send,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -41,13 +41,6 @@ import { toast } from "sonner";
 import { MatterPicker } from "@/components/app/MatterPicker";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import {
   Dialog,
@@ -945,16 +938,6 @@ function NoticeFormDialog({
   );
 }
 
-function SummaryCard({ title, value, description, warning = false, testId }: { title: string; value: number; description: string; warning?: boolean; testId?: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 bg-[var(--color-bg)] px-4 py-3" data-testid={testId ?? `notice-summary-${title.toLowerCase().replace(/\s/g, "-")}`}>
-      <div className="text-sm font-semibold text-[var(--color-ink)]">{title}</div>
-      <div className={warning ? "flex items-center gap-2 tabular-nums text-2xl font-medium text-[var(--color-warn-text)]" : "tabular-nums text-2xl font-medium text-[var(--color-ink)]"}>{value}{warning && value > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}</div>
-      <div className="text-xs text-[var(--color-mute)]">{description}</div>
-    </div>
-  );
-}
-
 function NoticeActionsCell({
   notice,
   canUpload,
@@ -1311,14 +1294,15 @@ export default function NoticesPage() {
     const handle = window.setTimeout(() => setDebouncedQuery(filters.query), 250);
     return () => window.clearTimeout(handle);
   }, [filters.query]);
+  const [pageIndex, setPageIndex] = useState(0);
   const resetFilters = useCallback(() => {
     setFilters(EMPTY_FILTERS);
     setDebouncedQuery(EMPTY_FILTERS.query);
+    setPageIndex(0);
   }, []);
-  // Below 1024 px the search box stays and the other filters open from a
-  // button. At 1024 px and wider they are always shown, whatever this says.
+  // R7: the single search box stays beside the Filters button at every width,
+  // keeping the notice list first on desktop, tablet, and phone.
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const narrowFilter = filtersOpen ? "" : " max-lg:hidden";
   const filtersInForce = [
     filters.status.trim() !== "",
     filters.replyStatus !== EMPTY_FILTERS.replyStatus,
@@ -1659,14 +1643,27 @@ export default function NoticesPage() {
     staleTime: FOUND_FRESH_MS,
   });
 
+  useEffect(() => {
+    setPageIndex(0);
+  }, [registerParams]);
+
+  const loadedPages = useMemo(
+    () => noticesQuery.data?.pages ?? [],
+    [noticesQuery.data?.pages],
+  );
+  const safePageIndex = Math.min(pageIndex, Math.max(0, loadedPages.length - 1));
+  const currentPageNotices = useMemo(
+    () => loadedPages[safePageIndex]?.notices ?? [],
+    [loadedPages, safePageIndex],
+  );
   const notices = useMemo(() => {
     const records = new Map<string, NoticeRecord>();
-    for (const page of noticesQuery.data?.pages ?? []) {
+    for (const page of loadedPages) {
       for (const notice of page.notices) records.set(notice.id, notice);
     }
     return Array.from(records.values());
-  }, [noticesQuery.data]);
-  const matchingTotal = noticesQuery.data?.pages[0]?.total ?? 0;
+  }, [loadedPages]);
+  const matchingTotal = loadedPages[0]?.total ?? 0;
   const receivedTotal =
     receivedTotalQuery.data?.total ??
     (activeDirection === "received" && !hasAppliedFilters ? matchingTotal : 0);
@@ -1710,15 +1707,86 @@ export default function NoticesPage() {
   // The backend is the sole filter authority. Cursor pages are already sorted
   // and filtered; applying the filters again here would make unloaded matches
   // look absent and would turn `total` into a misleading client-page count.
-  // The loaded rows, with a picked notice first. A picked notice that the
-  // search did not return, or that has since left this tab or can no longer
-  // be read, is not invented from an old copy.
+  // The active page's rows, with a picked notice first on page 1. A picked
+  // notice that the search did not return, or that has since left this tab or
+  // can no longer be read, is not invented from an old copy.
   const visibleNotices = useMemo(() => {
-    if (!focusedNoticeId) return notices;
-    const picked = notices.find((notice) => notice.id === focusedNoticeId) ?? (pickedQuery.isError ? undefined : pickedQuery.data);
-    if (!picked || picked.id !== focusedNoticeId || picked.direction !== activeDirection) return notices;
-    return [picked, ...notices.filter((notice) => notice.id !== focusedNoticeId)];
-  }, [activeDirection, notices, focusedNoticeId, pickedQuery.data, pickedQuery.isError]);
+    if (!focusedNoticeId || safePageIndex > 0) return currentPageNotices;
+    const picked =
+      currentPageNotices.find((notice) => notice.id === focusedNoticeId) ??
+      notices.find((notice) => notice.id === focusedNoticeId) ??
+      (pickedQuery.isError ? undefined : pickedQuery.data);
+    if (!picked || picked.id !== focusedNoticeId || picked.direction !== activeDirection) {
+      return currentPageNotices;
+    }
+    return [picked, ...currentPageNotices.filter((notice) => notice.id !== focusedNoticeId)];
+  }, [
+    activeDirection,
+    currentPageNotices,
+    notices,
+    focusedNoticeId,
+    pickedQuery.data,
+    pickedQuery.isError,
+    safePageIndex,
+  ]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ id: string; label: string; dismissLabel: string; onDismiss: () => void }> = [];
+    if (filters.status.trim()) {
+      const value = filters.status.trim();
+      chips.push({
+        id: "status",
+        label: `Status: ${value}`,
+        dismissLabel: `Dismiss status: ${value}`,
+        onDismiss: () => setFilters((current) => ({ ...current, status: "" })),
+      });
+    }
+    if (filters.replyStatus !== "all") {
+      const label =
+        REPLY_STATUS_OPTIONS.find((item) => item.value === filters.replyStatus)?.label ??
+        filters.replyStatus;
+      chips.push({
+        id: "reply",
+        label: `Reply: ${label}`,
+        dismissLabel: `Dismiss reply state: ${label}`,
+        onDismiss: () => setFilters((current) => ({ ...current, replyStatus: "all" })),
+      });
+    }
+    if (filters.matterId !== "all") {
+      chips.push({
+        id: "matter",
+        label: "Matter filtered",
+        dismissLabel: "Dismiss matter filter",
+        onDismiss: () => setFilters((current) => ({ ...current, matterId: "all" })),
+      });
+    }
+    if (filters.ownerId !== "all") {
+      const label = ownerOptions.find((item) => item.id === filters.ownerId)?.label ?? "Owner";
+      chips.push({
+        id: "owner",
+        label: `Owner: ${label}`,
+        dismissLabel: `Dismiss owner: ${label}`,
+        onDismiss: () => setFilters((current) => ({ ...current, ownerId: "all" })),
+      });
+    }
+    if (filters.dueFrom) {
+      chips.push({
+        id: "due-from",
+        label: `Due from ${formatLegalDate(filters.dueFrom)}`,
+        dismissLabel: "Dismiss due start date",
+        onDismiss: () => setFilters((current) => ({ ...current, dueFrom: "" })),
+      });
+    }
+    if (filters.dueTo) {
+      chips.push({
+        id: "due-to",
+        label: `Due to ${formatLegalDate(filters.dueTo)}`,
+        dismissLabel: "Dismiss due end date",
+        onDismiss: () => setFilters((current) => ({ ...current, dueTo: "" })),
+      });
+    }
+    return chips;
+  }, [filters, ownerOptions]);
 
   useEffect(() => {
     // Direction-total reads are intentionally independent so both tab labels
@@ -1854,128 +1922,288 @@ export default function NoticesPage() {
     />
   );
 
+  const filtersToolbarSlot = (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        aria-expanded={filtersOpen}
+        aria-controls="notice-filters"
+        onClick={() => setFiltersOpen((open) => !open)}
+        data-testid="notice-filters-toggle"
+      >
+        <Filter className="h-4 w-4" aria-hidden />
+        {filtersInForce > 0 ? `Filters (${filtersInForce})` : "Filters"}
+      </Button>
+      {hasFilters ? (
+        <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
+          <RotateCcw className="h-4 w-4" aria-hidden /> Reset
+        </Button>
+      ) : null}
+    </div>
+  );
+
+  const belowToolbarSlot = (
+    <>
+      {activeFilterChips.length > 0 ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Active notice filters"
+          data-testid="notice-active-filter-chips"
+        >
+          {activeFilterChips.map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              aria-label={chip.dismissLabel}
+              onClick={chip.onDismiss}
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2.5 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-ink-3)]"
+            >
+              <span>{chip.label}</span>
+              <X className="h-3 w-3 text-[var(--color-mute)]" aria-hidden />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div
+        id="notice-filters"
+        hidden={!filtersOpen}
+        className={cn(
+          "min-w-0 flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3",
+          filtersOpen ? "flex" : "hidden",
+        )}
+        role="group"
+        aria-label="Notice filters"
+        data-testid="notice-filter-grid"
+      >
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="notice-status-filter">Filter by status</Label>
+            <Input
+              id="notice-status-filter"
+              list="notice-status-suggestions"
+              value={filters.status}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, status: event.target.value }))
+              }
+              placeholder="All statuses or enter exact status"
+            />
+            <datalist id="notice-status-suggestions">
+              {statusOptions.map((status) => (
+                <option key={status} value={status} />
+              ))}
+            </datalist>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="notice-reply-filter">Filter by reply state</Label>
+            <select
+              id="notice-reply-filter"
+              className={selectClass}
+              value={filters.replyStatus}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  replyStatus: event.target.value as NoticeFilters["replyStatus"],
+                }))
+              }
+            >
+              <option value="all">All reply states</option>
+              {REPLY_STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <MatterPicker
+            id="notice-matter-filter"
+            className="md:col-span-2 xl:col-span-2"
+            label="Filter by matter"
+            searchLabel="Find a matter to filter by"
+            emptyOptionLabel="All matters"
+            pageSize={MATTER_OPTION_PAGE}
+            enabled={registerSettled}
+            value={filters.matterId === "all" ? "" : filters.matterId}
+            onChange={(matterId) =>
+              setFilters((current) => ({ ...current, matterId: matterId || "all" }))
+            }
+          />
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="notice-owner-filter">Filter by owner</Label>
+            <select
+              id="notice-owner-filter"
+              className={selectClass}
+              value={filters.ownerId}
+              aria-describedby={!canManage ? "notice-owner-filter-scope" : undefined}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, ownerId: event.target.value }))
+              }
+            >
+              <option value="all">All owners</option>
+              {ownerOptions.map((owner) => (
+                <option key={owner.id} value={owner.id}>
+                  {owner.label}
+                </option>
+              ))}
+            </select>
+            {!canManage ? (
+              <p
+                id="notice-owner-filter-scope"
+                data-testid="notice-owner-filter-scope"
+                className="text-xs leading-4 text-[var(--color-mute)]"
+              >
+                Owner choices are limited to you and owners in the loaded results. Document
+                management access is required to browse the full active-member directory.
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="notice-due-from">Due from</Label>
+            <Input
+              id="notice-due-from"
+              type="date"
+              value={filters.dueFrom}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, dueFrom: event.target.value }))
+              }
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="notice-due-to">Due to</Label>
+            <Input
+              id="notice-due-to"
+              type="date"
+              value={filters.dueTo}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, dueTo: event.target.value }))
+              }
+            />
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setFiltersOpen(false)}
+            data-testid="notice-filters-done"
+          >
+            Done
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+
   return (
-    <div className="flex flex-col gap-6" data-testid="notices-page">
+    <div className="flex flex-col gap-5" data-testid="notices-page">
       {/* Reading the address suspends while a page is prepared ahead of time;
           the boundary keeps that to this one reader. */}
       <Suspense fallback={null}>
         <AnswerNoticeLinks onNew={openNewFromLink} onFind={findFromLink} />
       </Suspense>
-      <PageHeader title="Notices" description="Receive, send, assign, track, and search notices across the workspace - with or without a linked matter." actions={canCreate ? <Button type="button" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> New notice</Button> : null} />
+      <PageHeader
+        title="Notices"
+        actions={
+          canCreate ? (
+            <Button
+              type="button"
+              onClick={() => {
+                setMatterSearch("");
+                setCreateOpen(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden /> New notice
+            </Button>
+          ) : null
+        }
+      />
       <NoticesViews current="notices" />
-      {!canCreate ? <div className="rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 text-sm text-[var(--color-mute)]" data-testid="notices-read-only">You have read-only notice access. Ask a workspace administrator for document upload permission to create notices.</div> : null}
-      <>
-        <div className="grid gap-px border-y border-[var(--color-rule)] bg-[var(--color-line)] sm:grid-cols-2 xl:grid-cols-4"><SummaryCard title="Received" value={receivedTotal} description="All received notices visible in this workspace." /><SummaryCard title="Sent" value={sentTotal} description="All sent notices visible in this workspace." /><SummaryCard title="Matching your filters" testId="notice-summary-matching-results" value={matchingTotal} description="Notices that match the search and filters below." /><SummaryCard title="Shown in the list" testId="notice-summary-rows-loaded" value={notices.length} description="Loaded so far. Use Load more at the end of the list for the rest." /></div>
-        <Card><CardHeader><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle>Notice register</CardTitle><CardDescription>Every notice in this workspace, including older ones recorded only on a matter.</CardDescription></div><div className="flex gap-2" role="tablist" aria-label="Notice direction"><Button type="button" size="sm" variant={activeDirection === "received" ? "selected" : "outline"} role="tab" aria-selected={activeDirection === "received"} onClick={() => setActiveDirection("received")} data-testid="notices-received-tab"><Inbox className="h-4 w-4" aria-hidden /> Received ({receivedTotal})</Button><Button type="button" size="sm" variant={activeDirection === "sent" ? "selected" : "outline"} role="tab" aria-selected={activeDirection === "sent"} onClick={() => setActiveDirection("sent")} data-testid="notices-sent-tab"><Send className="h-4 w-4" aria-hidden /> Sent ({sentTotal})</Button></div></div></CardHeader>
-          <CardContent className="flex flex-col gap-5">
-            <div className="lg:hidden">
-              <Button
-                type="button"
-                variant="outline"
-                aria-expanded={filtersOpen}
-                aria-controls="notice-filters"
-                onClick={() => setFiltersOpen((open) => !open)}
-                data-testid="notice-filters-toggle"
-              >
-                <Filter className="h-4 w-4" aria-hidden />
-                {filtersInForce > 0 ? `Filters (${filtersInForce})` : "Filters"}
-              </Button>
-            </div>
-            <div id="notice-filters" className="grid gap-3 md:grid-cols-2 xl:grid-cols-6" role="group" aria-label="Notice filters">
-              <div className={`flex flex-col gap-1.5${narrowFilter}`}>
-                <Label htmlFor="notice-direction-filter">Filter by direction</Label>
-                <select
-                  id="notice-direction-filter"
-                  className={selectClass}
-                  value={activeDirection}
-                  onChange={(event) => setActiveDirection(event.target.value as NoticeDirection)}
-                >
-                  <option value="received">Received</option>
-                  <option value="sent">Sent</option>
-                </select>
-              </div>
-              <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-status-filter">Filter by status</Label><Input id="notice-status-filter" list="notice-status-suggestions" value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))} placeholder="All statuses or enter exact status" /><datalist id="notice-status-suggestions">{statusOptions.map((status) => <option key={status} value={status} />)}</datalist></div>
-              <div className={`flex flex-col gap-1.5${narrowFilter}`}>
-                <Label htmlFor="notice-reply-filter">Filter by reply state</Label>
-                <select
-                  id="notice-reply-filter"
-                  className={selectClass}
-                  value={filters.replyStatus}
-                  onChange={(event) =>
-                    setFilters((current) => ({
-                      ...current,
-                      replyStatus: event.target.value as NoticeFilters["replyStatus"],
-                    }))
-                  }
-                >
-                  <option value="all">All reply states</option>
-                  {REPLY_STATUS_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <MatterPicker id="notice-matter-filter" className={`md:col-span-2 xl:col-span-2${narrowFilter}`} label="Filter by matter" searchLabel="Find a matter to filter by" emptyOptionLabel="All matters" pageSize={MATTER_OPTION_PAGE} enabled={registerSettled} value={filters.matterId === "all" ? "" : filters.matterId} onChange={(matterId) => setFilters((current) => ({ ...current, matterId: matterId || "all" }))} />
-              <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-owner-filter">Filter by owner</Label><select id="notice-owner-filter" className={selectClass} value={filters.ownerId} aria-describedby={!canManage ? "notice-owner-filter-scope" : undefined} onChange={(event) => setFilters((current) => ({ ...current, ownerId: event.target.value }))}><option value="all">All owners</option>{ownerOptions.map((owner) => <option key={owner.id} value={owner.id}>{owner.label}</option>)}</select>{!canManage ? <p id="notice-owner-filter-scope" data-testid="notice-owner-filter-scope" className="text-xs leading-4 text-[var(--color-mute)]">Owner choices are limited to you and owners in the loaded results. Document management access is required to browse the full active-member directory.</p> : null}</div>
-              <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-due-from">Due from</Label><Input id="notice-due-from" type="date" value={filters.dueFrom} onChange={(event) => setFilters((current) => ({ ...current, dueFrom: event.target.value }))} /></div>
-              <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-due-to">Due to</Label><Input id="notice-due-to" type="date" value={filters.dueTo} onChange={(event) => setFilters((current) => ({ ...current, dueTo: event.target.value }))} /></div>
-              <div className="flex items-end gap-2 xl:col-span-2"><span className="inline-flex h-10 items-center gap-2 text-sm text-[var(--color-mute)]"><Filter className="h-4 w-4" aria-hidden /> {notices.length} of {matchingTotal} loaded</span>{hasFilters ? <Button type="button" variant="ghost" size="sm" onClick={resetFilters}><RotateCcw className="h-4 w-4" aria-hidden /> Reset</Button> : null}</div>
-            </div>
-            <NoticeTableRowContext.Provider value={rowContextValue}>
-              <DataTable
-                columns={NOTICE_COLUMNS}
-                data={noticesQuery.isPending || noticesQuery.isError ? [] : visibleNotices}
-                getRowId={(n) => n.id}
-                pinLastColumn
-                searchInputId="notice-search"
-                searchAriaLabel="Search"
-                filterPlaceholder="Subject, authority, owner, matter…"
-                rowTestId={(n) => `notice-row-${n.id}`}
-                rowAriaCurrent={(n) => (focusedNoticeId === n.id ? "true" : undefined)}
-                rowClassName={(n) =>
-                  focusedNoticeId === n.id ? "bg-[var(--color-brand-50)]" : undefined
+      {!canCreate ? (
+        <div
+          className="rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 text-sm text-[var(--color-mute)]"
+          data-testid="notices-read-only"
+        >
+          You have read-only notice access. Ask a workspace administrator for document upload
+          permission to create notices.
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Notice direction">
+        <Button
+          type="button"
+          size="sm"
+          variant={activeDirection === "received" ? "selected" : "outline"}
+          role="tab"
+          aria-selected={activeDirection === "received"}
+          onClick={() => setActiveDirection("received")}
+          data-testid="notices-received-tab"
+        >
+          <Inbox className="h-4 w-4" aria-hidden /> Received ({receivedTotal})
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={activeDirection === "sent" ? "selected" : "outline"}
+          role="tab"
+          aria-selected={activeDirection === "sent"}
+          onClick={() => setActiveDirection("sent")}
+          data-testid="notices-sent-tab"
+        >
+          <Send className="h-4 w-4" aria-hidden /> Sent ({sentTotal})
+        </Button>
+      </div>
+
+      <NoticeTableRowContext.Provider value={rowContextValue}>
+        <DataTable
+          columns={NOTICE_COLUMNS}
+          data={noticesQuery.isPending || noticesQuery.isError ? [] : visibleNotices}
+          getRowId={(n) => n.id}
+          pinLastColumn
+          searchInputId="notice-search"
+          searchAriaLabel="Search"
+          filterPlaceholder="Subject, authority, owner, matter…"
+          toolbarSlot={filtersToolbarSlot}
+          belowToolbarSlot={belowToolbarSlot}
+          rowTestId={(n) => `notice-row-${n.id}`}
+          rowAriaCurrent={(n) => (focusedNoticeId === n.id ? "true" : undefined)}
+          rowClassName={(n) =>
+            focusedNoticeId === n.id ? "bg-[var(--color-brand-50)]" : undefined
+          }
+          emptyState={tableEmptyState}
+          server={{
+            search: filters.query,
+            onSearchChange: (value) =>
+              setFilters((current) => ({ ...current, query: value })),
+            pageIndex: safePageIndex,
+            pageSize: NOTICE_PAGE_SIZE,
+            totalCount: noticesQuery.isPending ? null : matchingTotal,
+            canPreviousPage: safePageIndex > 0,
+            canNextPage:
+              safePageIndex + 1 < loadedPages.length || Boolean(noticesQuery.hasNextPage),
+            busy: noticesQuery.isPending || noticesQuery.isFetchingNextPage,
+            allRowsLoaded:
+              !noticesQuery.isPending &&
+              !noticesQuery.isError &&
+              !noticesQuery.hasNextPage &&
+              loadedPages.length <= 1,
+            onPreviousPage: () => setPageIndex((current) => Math.max(0, current - 1)),
+            onNextPage: () => {
+              const nextIndex = safePageIndex + 1;
+              if (nextIndex < loadedPages.length) {
+                setPageIndex(nextIndex);
+                return;
+              }
+              void noticesQuery.fetchNextPage().then((result) => {
+                if ((result.data?.pages.length ?? 0) > nextIndex) {
+                  setPageIndex(nextIndex);
                 }
-                emptyState={tableEmptyState}
-                server={{
-                  search: filters.query,
-                  onSearchChange: (value) =>
-                    setFilters((current) => ({ ...current, query: value })),
-                  pageIndex: 0,
-                  pageSize: Math.max(NOTICE_PAGE_SIZE, visibleNotices.length),
-                  totalCount: noticesQuery.isPending ? null : matchingTotal,
-                  canPreviousPage: false,
-                  canNextPage: Boolean(noticesQuery.hasNextPage),
-                  busy: noticesQuery.isPending || noticesQuery.isFetchingNextPage,
-                  allRowsLoaded:
-                    !noticesQuery.isPending &&
-                    !noticesQuery.isError &&
-                    !noticesQuery.hasNextPage,
-                  onPreviousPage: () => undefined,
-                  onNextPage: () => {
-                    void noticesQuery.fetchNextPage();
-                  },
-                }}
-              />
-            </NoticeTableRowContext.Provider>
-            {noticesQuery.hasNextPage ? (
-              <div className="flex justify-center">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={noticesQuery.isFetchingNextPage}
-                  onClick={() => noticesQuery.fetchNextPage()}
-                >
-                  {noticesQuery.isFetchingNextPage ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                  ) : null}
-                  {noticesQuery.isFetchingNextPage ? "Loading..." : "Load more notices"}
-                </Button>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-      </>
+              });
+            },
+          }}
+        />
+      </NoticeTableRowContext.Provider>
       {(canCreate || canManage) ? <NoticeFormDialog open={formOpen} onOpenChange={(open) => { if (!open) { setCreateOpen(false); setEditingNotice(null); setMatterSearch(""); setFormError(null); } }} notice={editingNotice} matters={formMatterOptions} linkedMatters={linkedMatterOptions} mattersPending={mattersQuery.isPending && formOpen} mattersError={mattersQuery.isError && !mattersQuery.isFetchNextPageError} mattersHasMore={Boolean(mattersQuery.hasNextPage)} mattersLoadingMore={mattersQuery.isFetchingNextPage} onLoadMoreMatters={() => void mattersQuery.fetchNextPage()} matterSearch={matterSearch} onMatterSearchChange={setMatterSearch} owners={directoryOwners} canAssignOwner={canManage || Boolean(currentContext?.membership.id)} submitting={createMutation.isPending || updateMutation.isPending} filePolicy={uploadPolicyQuery.data ?? null} serverError={formError} onOpenExisting={(noticeId) => { setFormError(null); setCreateOpen(false); void getNotice(noticeId).then(setEditingNotice).catch((error) => toast.error(apiErrorMessage(error, "Could not open the existing notice."))); }} onSubmit={({ payload, file }) => { setFormError(null); if (editingNotice) { updateMutation.mutate({ noticeId: editingNotice.id, input: { ...payload, expected_updated_at: editingNotice.updated_at }, closeDialog: true }); } else { createMutation.mutate({ payload, file }); } }} /> : null}
     </div>
   );
