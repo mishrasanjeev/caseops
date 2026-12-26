@@ -596,6 +596,7 @@ def _execute_kind(
             ClauseExtractionResponse,
             PartyClauseExtractionRequest,
         )
+        from caseops_api.services.contract_ai_phase import run_contract_ai_operation
         from caseops_api.services.contract_intelligence import (
             extract_clauses,
             extract_party_clauses,
@@ -603,19 +604,34 @@ def _execute_kind(
 
         contract_id = str(payload["contract_id"])
         party_request = payload.get("party_request")
+        worker_member_id = context.membership.id
         report("generating", 45, "Extracting and classifying contract clauses…")
         if isinstance(party_request, dict):
             _require_worker_capability(session, context, "ai:generate")
             party_payload = PartyClauseExtractionRequest.model_validate(party_request)
-            party_result = extract_party_clauses(
+            party_result = run_contract_ai_operation(
                 session,
                 context=context,
                 contract_id=contract_id,
-                payload=party_payload,
+                capability="ai:generate",
+                authenticate=lambda auth_session: _load_context_for_worker(
+                    auth_session, worker_member_id
+                ),
+                operation=extract_party_clauses,
+                arguments={"payload": party_payload},
             )
             return ("contract_party_clauses", contract_id, party_result.model_dump(mode="json"))
         _require_worker_capability(session, context, "contracts:edit")
-        result = extract_clauses(session, context=context, contract_id=contract_id)
+        result = run_contract_ai_operation(
+            session,
+            context=context,
+            contract_id=contract_id,
+            capability="contracts:edit",
+            authenticate=lambda auth_session: _load_context_for_worker(
+                auth_session, worker_member_id
+            ),
+            operation=extract_clauses,
+        )
         response = ClauseExtractionResponse(
             contract_id=result.contract_id,
             inserted=result.inserted,
@@ -627,12 +643,23 @@ def _execute_kind(
 
     if kind == "contract_obligations_extract":
         from caseops_api.schemas.contracts import ObligationExtractionResponse
+        from caseops_api.services.contract_ai_phase import run_contract_ai_operation
         from caseops_api.services.contract_intelligence import extract_obligations
 
         _require_worker_capability(session, context, "contracts:edit")
         contract_id = str(payload["contract_id"])
+        worker_member_id = context.membership.id
         report("generating", 45, "Extracting contract obligations and deadlines…")
-        result = extract_obligations(session, context=context, contract_id=contract_id)
+        result = run_contract_ai_operation(
+            session,
+            context=context,
+            contract_id=contract_id,
+            capability="contracts:edit",
+            authenticate=lambda auth_session: _load_context_for_worker(
+                auth_session, worker_member_id
+            ),
+            operation=extract_obligations,
+        )
         response = ObligationExtractionResponse(
             contract_id=result.contract_id,
             inserted=result.inserted,
@@ -647,12 +674,23 @@ def _execute_kind(
             PlaybookComparisonFindingRecord,
             PlaybookComparisonResponse,
         )
+        from caseops_api.services.contract_ai_phase import run_contract_ai_operation
         from caseops_api.services.contract_intelligence import compare_playbook
 
         _require_worker_capability(session, context, "ai:generate")
         contract_id = str(payload["contract_id"])
+        worker_member_id = context.membership.id
         report("generating", 45, "Comparing contract clauses against playbook rules…")
-        result = compare_playbook(session, context=context, contract_id=contract_id)
+        result = run_contract_ai_operation(
+            session,
+            context=context,
+            contract_id=contract_id,
+            capability="ai:generate",
+            authenticate=lambda auth_session: _load_context_for_worker(
+                auth_session, worker_member_id
+            ),
+            operation=compare_playbook,
+        )
         response = PlaybookComparisonResponse(
             contract_id=result.contract_id,
             findings=[
@@ -794,10 +832,14 @@ def run_async_ai_job(job_id: str) -> bool:
         if (claimed.rowcount or 0) != 1:
             return False
 
+    outcome: tuple[str | None, str | None, dict[str, Any]] | None = None
+    failure: tuple[int, str, str | None, str] | None = None
+
     with get_session_factory()() as session:
         job = session.get(AsyncAiJob, job_id)
         if job is None or job.status != "running":
             return False
+        job_kind = job.kind
         membership_id = job.created_by_membership_id
         no_paid_marker = bool(job.no_paid_providers)
         try:
@@ -818,89 +860,80 @@ def run_async_ai_job(job_id: str) -> bool:
                 )
             with restored_no_paid_marker(no_paid_marker):
                 context = _load_context_for_worker(session, membership_id)
-                resource_type, resource_id, result_dict = _execute_kind(
+                outcome = _execute_kind(
                     session,
                     context=context,
                     job=job,
                     payload=payload,
                     report=_report,
                 )
+            session.commit()
         except HTTPException as exc:
             session.rollback()
-            if _is_cancelled(job_id):
-                return True
-            http_status, err_code, problem_type, detail = _classify_http_exception(exc)
-            finished = datetime.now(UTC)
-            with get_session_factory()() as err_session:
-                err_session.execute(
-                    update(AsyncAiJob)
-                    .where(AsyncAiJob.id == job_id, AsyncAiJob.status == "running")
-                    .values(
-                        status="failed",
-                        progress_stage="failed",
-                        stage_label="Background job failed",
-                        error_http_status=http_status,
-                        error_code=err_code,
-                        error_problem_type=problem_type,
-                        error_detail=detail,
-                        updated_at=finished,
-                        completed_at=finished,
-                    )
-                )
-                err_session.commit()
-            return True
+            failure = _classify_http_exception(exc)
         except Exception as exc:  # noqa: BLE001
             session.rollback()
-            logger.exception("async_ai_jobs unexpected error job_id=%s kind=%s", job_id, job.kind)
-            if _is_cancelled(job_id):
-                return True
-            finished = datetime.now(UTC)
+            logger.exception("async_ai_jobs unexpected error job_id=%s kind=%s", job_id, job_kind)
             safe_detail = redact_provider_error(
                 f"Background processing failed unexpectedly ({type(exc).__name__}). Try again."
             )[:2000]
-            with get_session_factory()() as err_session:
-                err_session.execute(
-                    update(AsyncAiJob)
-                    .where(AsyncAiJob.id == job_id, AsyncAiJob.status == "running")
-                    .values(
-                        status="failed",
-                        progress_stage="failed",
-                        stage_label="Background job failed",
-                        error_http_status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                        error_code="internal_error",
-                        error_problem_type="internal_error",
-                        error_detail=safe_detail,
-                        updated_at=finished,
-                        completed_at=finished,
-                    )
-                )
-                err_session.commit()
-            return True
+            failure = (
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "internal_error",
+                "internal_error",
+                safe_detail,
+            )
 
+    if failure is not None:
+        if _is_cancelled(job_id):
+            return True
+        http_status, err_code, problem_type, detail = failure
         finished = datetime.now(UTC)
-        serialized_result = json.dumps(result_dict, default=str)
-        with get_session_factory()() as finish_session:
-            finish_session.execute(
+        with get_session_factory()() as err_session:
+            err_session.execute(
                 update(AsyncAiJob)
                 .where(AsyncAiJob.id == job_id, AsyncAiJob.status == "running")
                 .values(
-                    status="completed",
-                    progress_stage="completed",
-                    progress_pct=100,
-                    stage_label="Completed",
-                    result_resource_type=resource_type,
-                    result_resource_id=resource_id,
-                    result_json=serialized_result,
-                    error_http_status=None,
-                    error_code=None,
-                    error_problem_type=None,
-                    error_detail=None,
+                    status="failed",
+                    progress_stage="failed",
+                    stage_label="Background job failed",
+                    error_http_status=http_status,
+                    error_code=err_code,
+                    error_problem_type=problem_type,
+                    error_detail=detail,
                     updated_at=finished,
                     completed_at=finished,
                 )
             )
-            finish_session.commit()
+            err_session.commit()
         return True
+
+    assert outcome is not None
+    resource_type, resource_id, result_dict = outcome
+    finished = datetime.now(UTC)
+    serialized_result = json.dumps(result_dict, default=str)
+    with get_session_factory()() as finish_session:
+        finish_session.execute(
+            update(AsyncAiJob)
+            .where(AsyncAiJob.id == job_id, AsyncAiJob.status == "running")
+            .values(
+                status="completed",
+                progress_stage="completed",
+                progress_pct=100,
+                stage_label="Completed",
+                result_resource_type=resource_type,
+                result_resource_id=resource_id,
+                result_json=serialized_result,
+                error_http_status=None,
+                error_code=None,
+                error_problem_type=None,
+                error_detail=None,
+                updated_at=finished,
+                completed_at=finished,
+            )
+        )
+        finish_session.commit()
+    return True
 
 
 __all__ = [

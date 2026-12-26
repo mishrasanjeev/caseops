@@ -639,6 +639,97 @@ def test_remaining_async_routes_and_all_executor_lazy_imports(
     assert missing_draft.status_code == 404
 
 
+def test_contract_async_jobs_execute_and_persist_without_deadlock(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Prove real unmocked execution of contract async jobs persists rows cleanly.
+
+    Guards against the nested-session SQLite deadlock and uncommitted flush rollback
+    when `extract_clauses` / `extract_obligations` / `compare_playbook` run inside
+    `run_async_ai_job`.
+    """
+    from caseops_api.db.models import ContractAttachment, ContractPlaybookRule
+
+    _cloud_dispatch(monkeypatch, accepted=True)
+    boot = bootstrap_company(client)
+    token = boot["access_token"]
+    membership_id = boot["membership"]["id"]
+    headers = {**auth_headers(token), **NO_PAID}
+
+    created = client.post(
+        "/api/contracts/",
+        headers=headers,
+        json={
+            "title": "Async Contract Persistence QA",
+            "contract_code": "CTR-PERSIST-01",
+            "contract_type": "agreement",
+            "status": "under_review",
+        },
+    )
+    assert created.status_code == 200, created.text
+    contract_id = created.json()["id"]
+
+    with get_session_factory()() as session:
+        session.add(
+            ContractAttachment(
+                contract_id=contract_id,
+                uploaded_by_membership_id=membership_id,
+                original_filename="contract-source.txt",
+                content_type="text/plain",
+                size_bytes=128,
+                sha256_hex="a" * 64,
+                storage_key="fake/contract-source.txt",
+                processing_status="indexed",
+                extracted_text="Acme India shall pay Supplier India by 20 October 2026.\n" * 4,
+            )
+        )
+        session.add(
+            ContractPlaybookRule(
+                contract_id=contract_id,
+                rule_name="Payment deadline rule",
+                clause_type="payment",
+                expected_position="Acme India shall pay Supplier India by 20 October 2026.",
+                severity="medium",
+            )
+        )
+        session.commit()
+
+    # 1. Clauses extract async -> real unmocked run_async_ai_job -> persisted in workspace.
+    q1 = client.post(f"/api/ai/contracts/{contract_id}/clauses/extract/async", headers=headers)
+    assert q1.status_code == 202, q1.text
+    assert async_ai_jobs.run_async_ai_job(q1.json()["id"]) is True
+    r1 = client.get(f"/api/ai-jobs/{q1.json()['id']}", headers=headers)
+    assert r1.status_code == 200 and r1.json()["status"] == "completed", r1.text
+    assert r1.json()["result"]["provider"] == "mock"
+    assert r1.json()["result"]["inserted"] == 1
+
+    # 2. Obligations extract async -> real unmocked run_async_ai_job -> persisted in workspace.
+    q2 = client.post(f"/api/ai/contracts/{contract_id}/obligations/extract/async", headers=headers)
+    assert q2.status_code == 202, q2.text
+    assert async_ai_jobs.run_async_ai_job(q2.json()["id"]) is True
+    r2 = client.get(f"/api/ai-jobs/{q2.json()['id']}", headers=headers)
+    assert r2.status_code == 200 and r2.json()["status"] == "completed", r2.text
+    assert r2.json()["result"]["provider"] == "mock"
+    assert r2.json()["result"]["inserted"] == 1
+
+    # 3. Playbook compare async -> real unmocked run_async_ai_job -> findings returned.
+    q3 = client.post(f"/api/ai/contracts/{contract_id}/playbook/compare/async", headers=headers)
+    assert q3.status_code == 202, q3.text
+    assert async_ai_jobs.run_async_ai_job(q3.json()["id"]) is True
+    r3 = client.get(f"/api/ai-jobs/{q3.json()['id']}", headers=headers)
+    assert r3.status_code == 200 and r3.json()["status"] == "completed", r3.text
+    assert r3.json()["result"]["provider"] == "mock"
+    assert len(r3.json()["result"]["findings"]) == 1
+
+    # 4. Verify extracted rows actually survived commit in a fresh workspace read.
+    ws = client.get(f"/api/contracts/{contract_id}/workspace", headers=headers)
+    assert ws.status_code == 200, ws.text
+    assert len(ws.json()["clauses"]) == 1
+    assert len(ws.json()["obligations"]) == 1
+
+
+
 # --------------------------------------------------------------------------- #
 # 7. Sync backend hardening regressions
 # --------------------------------------------------------------------------- #
