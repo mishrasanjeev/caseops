@@ -17,13 +17,19 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 
 from caseops_api.db.models import (
+    AsyncAiJob,
     AuditExportJob,
     AuditExportJobStatus,
     Recommendation,
     ResearchAnswer,
 )
 from caseops_api.db.session import get_session_factory
-from caseops_api.services import audit_exports, intelligent_reviews, research_answers
+from caseops_api.services import (
+    async_ai_jobs,
+    audit_exports,
+    intelligent_reviews,
+    research_answers,
+)
 
 MAX_BATCH = 10
 # The job's task timeout is 600 s. New work is claimed only in the first
@@ -37,11 +43,13 @@ _SUCCESS = {
     "research_answer": {"answered", "abstained"},
     "intelligent_review": {"ready", "abstained"},
     "audit_export": {AuditExportJobStatus.COMPLETED},
+    "async_ai_job": {"completed", "cancelled"},
 }
 _FAILED = {
     "research_answer": {"failed"},
     "intelligent_review": {"failed"},
     "audit_export": {AuditExportJobStatus.FAILED},
+    "async_ai_job": {"failed"},
 }
 
 
@@ -59,7 +67,8 @@ def recover_stale_ai_jobs(*, limit: int) -> int:
 
     Research answers use the same 10-minute rule as settle-on-read (failed,
     ``timed_out``). Reviews use the existing terminal-failure path. Exports
-    become failed, which an explicit rerun may claim again.
+    become failed, which an explicit rerun may claim again. Durable async AI
+    jobs settle as failed/``timed_out``.
     """
     _require_batch_limit(limit)
     now = datetime.now(UTC)
@@ -143,6 +152,28 @@ def recover_stale_ai_jobs(*, limit: int) -> int:
             job.completed_at = now
         session.commit()
         recovered += len(exports)
+
+        stale_async = (async_ai_jobs.stale_async_ai_job_filter(now),)
+        async_ids = list(
+            session.scalars(
+                select(AsyncAiJob.id)
+                .where(*stale_async)
+                .order_by(AsyncAiJob.created_at.asc(), AsyncAiJob.id.asc())
+                .limit(limit)
+            )
+        )
+        session.rollback()
+        for async_job_id in async_ids:
+            async_job = session.scalar(
+                select(AsyncAiJob)
+                .where(AsyncAiJob.id == async_job_id, *stale_async)
+                .with_for_update(skip_locked=True)
+            )
+            if async_job is None:
+                session.rollback()
+                continue
+            async_ai_jobs.settle_stale_async_ai_job(session, async_job, now=now)
+            recovered += 1
     return recovered
 
 
@@ -182,6 +213,18 @@ def _candidates(*, limit: int) -> list[tuple[datetime, str, str]]:
                 .limit(limit)
             )
         ]
+        rows += [
+            (_utc(created), "async_ai_job", row_id)
+            for row_id, created in session.execute(
+                select(AsyncAiJob.id, AsyncAiJob.created_at)
+                .where(
+                    AsyncAiJob.status == "queued",
+                    AsyncAiJob.created_at > now - async_ai_jobs.QUEUED_STALE_AFTER,
+                )
+                .order_by(AsyncAiJob.created_at.asc(), AsyncAiJob.id.asc())
+                .limit(limit)
+            )
+        ]
     return sorted(rows)[:limit]
 
 
@@ -193,6 +236,8 @@ def _state(kind: str, row_id: str) -> str | None:
             return session.scalar(
                 select(Recommendation.review_state).where(Recommendation.id == row_id)
             )
+        if kind == "async_ai_job":
+            return session.scalar(select(AsyncAiJob.status).where(AsyncAiJob.id == row_id))
         return session.scalar(select(AuditExportJob.status).where(AuditExportJob.id == row_id))
 
 
@@ -201,6 +246,7 @@ def _runners() -> dict[str, Callable[[str], bool]]:
         "research_answer": research_answers.run_research_answer_job,
         "intelligent_review": intelligent_reviews.run_intelligent_review_job,
         "audit_export": audit_exports.run_export_job,
+        "async_ai_job": async_ai_jobs.run_async_ai_job,
     }
 
 

@@ -2208,6 +2208,13 @@ def ingest_vault_files(
             )
         ).all()
     }
+    vault_id_value = vault.id
+    linked_matter_id_value = vault.linked_matter_id
+    company_id_value = context.company.id
+    membership_id_value = context.membership.id
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
 
     candidate_entries: list[tuple[str, str, bytes]] = []
     rejected: list[VaultUploadSkippedItem] = []
@@ -2237,8 +2244,9 @@ def ingest_vault_files(
                 )
             )
 
-    uploaded_records: list[VaultDocumentRecord] = []
     dedup_skipped: list[VaultUploadSkippedItem] = []
+    staged_docs: list[tuple[str, str, str, int, str, str, list[dict[str, object]], str]] = []
+    staged_digests: set[str] = set()
 
     for entry_folder, entry_filename, entry_bytes in candidate_entries:
         if not entry_bytes:
@@ -2255,7 +2263,7 @@ def ingest_vault_files(
 
         digest = hashlib.sha256(entry_bytes).hexdigest()
         existing_id = existing_sha_map.get(digest)
-        if existing_id is not None:
+        if existing_id is not None or digest in staged_digests:
             dedup_skipped.append(
                 VaultUploadSkippedItem(
                     filename=entry_filename,
@@ -2270,17 +2278,42 @@ def ingest_vault_files(
             entry_filename, entry_bytes
         )
         doc_class = classify_vault_document(entry_filename, extracted_text)
+        staged_digests.add(digest)
+        staged_docs.append(
+            (
+                entry_folder,
+                entry_filename,
+                media_type,
+                len(entry_bytes),
+                digest,
+                extracted_text,
+                pages_json,
+                doc_class,
+            )
+        )
 
+    vault, _ = _load_accessible_vault(session, context, vault_id_value, require_write=True)
+    uploaded_records: list[VaultDocumentRecord] = []
+    for (
+        entry_folder,
+        entry_filename,
+        media_type,
+        byte_size,
+        digest,
+        extracted_text,
+        pages_json,
+        doc_class,
+    ) in staged_docs:
         doc = VaultDocument(
-            company_id=context.company.id,
+            company_id=company_id_value,
             vault_id=vault.id,
-            uploaded_by_membership_id=context.membership.id,
+            uploaded_by_membership_id=membership_id_value,
             folder_path=entry_folder[:512],
             filename=entry_filename[:255],
             content_type=media_type,
-            byte_size=len(entry_bytes),
+            byte_size=byte_size,
             content_sha256=digest,
-            storage_object_key=f"vaults/{context.company.id}/{vault.id}/{digest[:16]}_{entry_filename}",
+            storage_object_key=f"vaults/{company_id_value}/{vault.id}/{digest[:16]}_{entry_filename}",
             page_count=len(pages_json),
             char_count=len(extracted_text),
             extracted_text=extracted_text,
@@ -2302,7 +2335,7 @@ def ingest_vault_files(
         action="vault.documents_ingested",
         target_type="vault",
         target_id=vault.id,
-        matter_id=vault.linked_matter_id,
+        matter_id=linked_matter_id_value,
         metadata={
             "uploaded_count": len(uploaded_records),
             "deduplicated_count": len(dedup_skipped),

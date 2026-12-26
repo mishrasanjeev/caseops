@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 927, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 910, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 929, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 912, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -572,6 +572,14 @@ AISHWARYA_DEC24_DESKTOP_CASES = (
     (AISHWARYA_DEC24_FILE,
      "IP Client Portal strict Client Name validation and Madrid Portfolio Intake full field-level validation"),
 )
+# Durable Async AI Jobs & Timeout Resilience (26 Dec 2026).
+ASYNC_AI_JOBS_DEC26_FILE = "async-ai-jobs-timeout-resilience.spec.ts"
+ASYNC_AI_JOBS_DEC26_DESKTOP_CASES = (
+    (ASYNC_AI_JOBS_DEC26_FILE,
+     "Forum and Strategy async recommendations return 202 immediately, survive page reload, and accurately classify timeouts without grounding mislabeling"),
+    (ASYNC_AI_JOBS_DEC26_FILE,
+     "Draft generation and Opposing Brief Analysis async endpoints enqueue immediately and track durable job status"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -985,6 +993,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC23_DESKTOP_CASES),
     # Aishwarya Bug List Dec24.
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC24_DESKTOP_CASES),
+    # Async AI Jobs & Timeout Resilience Dec26.
+    *(("app-chromium", file, (file, title)) for file, title in ASYNC_AI_JOBS_DEC26_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

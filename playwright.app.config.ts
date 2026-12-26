@@ -132,6 +132,8 @@ export default defineConfig({
     /aishwarya-2026-12-23-bugs\.spec\.ts$/,
     // Aishwarya Bug List (24 Dec 2026): BUG-01..BUG-06 across Cause List dynamic Notes height, global Title Case table headers, IP Client Portal & Madrid Intake validation, Title Case sidebar headers, and single User guide navigation.
     /aishwarya-2026-12-24-bugs\.spec\.ts$/,
+    // Async AI Jobs & Timeout Resilience (26 Dec 2026): Durable 202 Accepted async enqueue, reload auto-resume, cancel, accurate timeout vs grounding classification, and /api/ai-jobs tracking.
+    /async-ai-jobs-timeout-resilience\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

@@ -13,6 +13,7 @@ const {
   liveSearchMock,
   stageMock,
   syncFeedsMock,
+  listAsyncAiJobsMock,
   uploadMock,
 } = vi.hoisted(() => ({
   capabilityMock: vi.fn(),
@@ -23,6 +24,7 @@ const {
   liveSearchMock: vi.fn(),
   stageMock: vi.fn(),
   syncFeedsMock: vi.fn(),
+  listAsyncAiJobsMock: vi.fn(),
   uploadMock: vi.fn(),
 }));
 
@@ -37,8 +39,12 @@ vi.mock("@/lib/api/ip-official-search", () => ({
   listIpOfficialSearchImports: listMock,
   liveSearchAllIndiaIpRegistry: liveSearchMock,
   stageIpOfficialSearchImport: stageMock,
-  syncOfficialIpIndiaFeeds: syncFeedsMock,
   uploadIpOfficialSearchPage: uploadMock,
+}));
+vi.mock("@/lib/api/ai-jobs", async (load) => ({
+  ...(await load<typeof import("@/lib/api/ai-jobs")>()),
+  enqueueIpOfficialFeedsSyncJob: syncFeedsMock,
+  listAsyncAiJobs: listAsyncAiJobsMock,
 }));
 
 import OfficialSearchPage from "@/app/app/ip/official-search/page";
@@ -81,6 +87,7 @@ function renderPage(ui: ReactNode = <OfficialSearchPage />) {
 
 beforeEach(() => {
   capabilityMock.mockReturnValue(true);
+  listAsyncAiJobsMock.mockResolvedValue({ jobs: [] });
   listMock.mockResolvedValue({ records: [RECORD], total: 1, limit: 25, offset: 0 });
   liveProvidersMock.mockResolvedValue({
     journal_watch_schedule_ist: "Every 2 hours at :15 IST",
@@ -401,19 +408,43 @@ describe("IPLF-052D official trade mark search page", () => {
   it("lets IP registry admins trigger on-demand Sync official feeds", async () => {
     const user = userEvent.setup();
     syncFeedsMock.mockResolvedValue({
-      results: [
-        {
-          source_key: "ipindia-well-known-tm",
-          status: "synced",
-          records_stored: 345,
-          unchanged: false,
-          document_url: "https://ipindia.gov.in/storage/uploads/docs-operator/wk.pdf",
-          content_sha256: "a".repeat(64),
-          reason: null,
-          external_requests: 2,
-        },
-      ],
-      synced_at: "2026-12-24T12:00:00Z",
+      id: "job-ip-sync-1",
+      company_id: "comp-1",
+      matter_id: null,
+      created_by_membership_id: "mem-1",
+      kind: "ip_official_feeds_sync",
+      resource_id: null,
+      status: "completed",
+      progress_stage: "completed",
+      progress_pct: 100,
+      stage_label: "Completed",
+      result_resource_type: "ip_official_feeds_sync",
+      result_resource_id: null,
+      result: {
+        results: [
+          {
+            source_key: "ipindia-well-known-tm",
+            status: "synced",
+            records_stored: 345,
+            unchanged: false,
+            document_url: "https://ipindia.gov.in/storage/uploads/docs-operator/wk.pdf",
+            content_sha256: "a".repeat(64),
+            reason: null,
+            external_requests: 2,
+          },
+        ],
+        synced_at: "2026-12-24T12:00:00Z",
+      },
+      error_http_status: null,
+      error_code: null,
+      error_problem_type: null,
+      error_detail: null,
+      attempt_count: 1,
+      deduplicated: false,
+      created_at: "2026-12-24T12:00:00Z",
+      started_at: "2026-12-24T12:00:00Z",
+      updated_at: "2026-12-24T12:00:01Z",
+      completed_at: "2026-12-24T12:00:01Z",
     });
 
     renderPage();

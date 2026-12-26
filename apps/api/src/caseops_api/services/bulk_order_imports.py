@@ -521,11 +521,25 @@ def _process_import_items(
         if sha
     }
 
-    for item_id in item_ids:
+    from time import monotonic as _monotonic
+
+    from caseops_api.services.llm import request_fallback_deadline
+
+    req_deadline = request_fallback_deadline()
+    for idx, item_id in enumerate(item_ids):
         # Ensure clean read-only session state before each item's I/O & upload boundary.
         session.commit()
         item = session.get(TrackedCaseBulkImportItem, item_id)
         if item is None:
+            continue
+        if idx > 0 and req_deadline is not None and _monotonic() >= req_deadline - 8.0:
+            item.status = "failed"
+            item.error_message = (
+                "Import request reached the server time budget before fetching this order. "
+                "Click Retry Failed or run Bulk Order Import in background mode."
+            )
+            session.add(item)
+            session.commit()
             continue
 
         # 1. Deduplicate by (company_id, matter_id, dedup_key).
@@ -830,6 +844,35 @@ def get_bulk_order_import_job(
     )
     if matter is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
+    if job.status == "running":
+        from datetime import timedelta
+
+        anchor = job.updated_at or job.started_at
+        if anchor is not None:
+            anchor_utc = anchor if anchor.tzinfo is not None else anchor.replace(tzinfo=UTC)
+            if _now() - anchor_utc > timedelta(minutes=15):
+                pending_items = list(
+                    session.scalars(
+                        select(TrackedCaseBulkImportItem).where(
+                            TrackedCaseBulkImportItem.company_id == context.company.id,
+                            TrackedCaseBulkImportItem.job_id == job.id,
+                            TrackedCaseBulkImportItem.status == "pending",
+                        )
+                    ).all()
+                )
+                for item in pending_items:
+                    item.status = "failed"
+                    item.error_message = (
+                        "Import worker lease expired before this order was fetched. "
+                        "Click Retry Failed to resume."
+                    )
+                    session.add(item)
+                _recompute_job_counts(session, job)
+                if job.status == "running":
+                    job.status = "failed"
+                    job.completed_at = _now()
+                session.add(job)
+                session.commit()
     return _serialize_job(session, job, matter=matter)
 
 

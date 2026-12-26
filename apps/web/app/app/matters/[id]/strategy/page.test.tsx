@@ -8,7 +8,8 @@ const {
   deleteStrategyEntryMock,
   listStrategyEntriesMock,
   listRecommendationsMock,
-  generateRecommendationMock,
+  enqueueRecommendationJobMock,
+  listAsyncAiJobsMock,
   recordDecisionMock,
   updateStrategyEntryMock,
   useCapabilityMock,
@@ -17,7 +18,8 @@ const {
   deleteStrategyEntryMock: vi.fn(),
   listStrategyEntriesMock: vi.fn(),
   listRecommendationsMock: vi.fn(),
-  generateRecommendationMock: vi.fn(),
+  enqueueRecommendationJobMock: vi.fn(),
+  listAsyncAiJobsMock: vi.fn(),
   recordDecisionMock: vi.fn(),
   updateStrategyEntryMock: vi.fn(),
   useCapabilityMock: vi.fn(),
@@ -28,9 +30,14 @@ vi.mock("@/lib/api/endpoints", () => ({
   deleteStrategyEntry: deleteStrategyEntryMock,
   listStrategyEntries: listStrategyEntriesMock,
   listRecommendations: listRecommendationsMock,
-  generateRecommendation: generateRecommendationMock,
   recordRecommendationDecision: recordDecisionMock,
   updateStrategyEntry: updateStrategyEntryMock,
+}));
+
+vi.mock("@/lib/api/ai-jobs", async (load) => ({
+  ...(await load<typeof import("@/lib/api/ai-jobs")>()),
+  enqueueRecommendationJob: enqueueRecommendationJobMock,
+  listAsyncAiJobs: listAsyncAiJobsMock,
 }));
 
 vi.mock("@/lib/capabilities", () => ({
@@ -42,7 +49,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
 import StrategyPage from "@/app/app/matters/[id]/strategy/page";
@@ -210,7 +217,9 @@ describe("MatterStrategyPage", () => {
     deleteStrategyEntryMock.mockReset();
     listStrategyEntriesMock.mockReset();
     listRecommendationsMock.mockReset();
-    generateRecommendationMock.mockReset();
+    enqueueRecommendationJobMock.mockReset();
+    listAsyncAiJobsMock.mockReset();
+    listAsyncAiJobsMock.mockResolvedValue({ jobs: [] });
     recordDecisionMock.mockReset();
     updateStrategyEntryMock.mockReset();
     listStrategyEntriesMock.mockResolvedValue({
@@ -371,7 +380,7 @@ describe("MatterStrategyPage", () => {
       matter_id: "m-1",
       recommendations: [],
     });
-    generateRecommendationMock.mockRejectedValue(
+    enqueueRecommendationJobMock.mockRejectedValue(
       new Error(
         "No grounding authorities were verified for this strategy.",
       ),
@@ -394,7 +403,7 @@ describe("MatterStrategyPage", () => {
       matter_id: "m-1",
       recommendations: [],
     });
-    generateRecommendationMock.mockRejectedValue({
+    enqueueRecommendationJobMock.mockRejectedValue({
       name: "ApiError",
       status: 503,
       problemType: "llm_quota_exhausted",

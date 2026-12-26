@@ -27,24 +27,28 @@ import {
   useDebouncedValue,
   useToast,
 } from "../../components/BoundRegister";
+import { AsyncJobBanner } from "../../components/AsyncJobBanner";
 import { Empty, ResourceView } from "../../components/Content";
 import { colors, fonts, styles, target } from "../../components/theme";
+import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import type { Matter } from "../../domain/contracts";
 import type { LegalIntelVaultsRepository } from "../../domain/legal-intel-vaults";
 import { mutationFailureMessage, readFailure, type Repository } from "../../domain/repository";
-import type {
-  AccessReviewCampaign,
-  AdminEmployeeRecord,
-  AdminEthicalWallRecord,
-  AdminTeamRecord,
-  BriefAnalysisReport,
-  LegalHoldRecord,
-  ProductGuideSearchResult,
-  WorkflowsSpacesAdminRepository,
+import {
+  decodeBriefAnalysisReport,
+  type AccessReviewCampaign,
+  type AdminEmployeeRecord,
+  type AdminEthicalWallRecord,
+  type AdminTeamRecord,
+  type BriefAnalysisReport,
+  type LegalHoldRecord,
+  type ProductGuideSearchResult,
+  type WorkflowsSpacesAdminRepository,
 } from "../../domain/workflows-spaces-admin";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { pickBoundedDocumentBytes } from "../../files/native";
 import type { RequestBytes } from "../../viewer/contracts";
+import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
 import type { WorkspaceDestination } from "./WorkspaceHubScreen";
 
@@ -123,12 +127,14 @@ export function BriefAnalyzerScreen({
   repo,
   repository,
   parity,
+  asyncJobs,
   onOpenMatter,
   onOpenAuthority,
 }: {
   repo: WorkflowsSpacesAdminRepository;
   repository?: Repository;
   parity?: WorkspaceParityRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   legalIntel?: LegalIntelVaultsRepository;
   requestBytes?: RequestBytes;
   onOpenMatter?: (matterId: string) => void;
@@ -154,8 +160,26 @@ export function BriefAnalyzerScreen({
     "signals" | "quotes" | "crosswalk" | "counters"
   >("signals");
 
+  const briefJob = useMobileAsyncAiJob({
+    repo: asyncJobs,
+    autoResume: asyncJobs ? { kind: "brief_analysis" } : undefined,
+    onCompleted: (done) => {
+      if (done.result) {
+        try {
+          setReport(decodeBriefAnalysisReport(done.result));
+          setResultTab("signals");
+          toast.show("Opposing brief audit completed.", "success");
+        } catch (err) {
+          setError(readFailure(err).message);
+        }
+      }
+    },
+  });
+
+  const auditing = busy || briefJob.submitting || briefJob.isActive;
+
   const handleUploadBrief = async () => {
-    if (uploadingFile || busy) return;
+    if (uploadingFile || auditing) return;
     setUploadingFile(true);
     setError(null);
     try {
@@ -207,16 +231,22 @@ export function BriefAnalyzerScreen({
       setError("Paste at least 20 characters of brief or pleading text.");
       return;
     }
-    setBusy(true);
+    if (auditing) return;
     setError(null);
+    const req = {
+      title: title.trim() || undefined,
+      brief_text: briefText,
+      court_name: courtName.trim() || undefined,
+      matter_id: selectedMatter?.id ?? null,
+      forum_level: forumLevel,
+    };
+    if (asyncJobs) {
+      await briefJob.start((r) => r.enqueueBriefAnalysis(req));
+      return;
+    }
+    setBusy(true);
     try {
-      const res = await repo.analyzeBrief({
-        title: title.trim() || undefined,
-        brief_text: briefText,
-        court_name: courtName.trim() || undefined,
-        matter_id: selectedMatter?.id ?? null,
-        forum_level: forumLevel,
-      });
+      const res = await repo.analyzeBrief(req);
       setReport(res);
       setResultTab("signals");
     } catch (err) {
@@ -236,6 +266,20 @@ export function BriefAnalyzerScreen({
       />
 
       {error ? <InlineBanner tone="danger" message={error} /> : null}
+      <AsyncJobBanner
+        testID="brief-async-job-banner"
+        subjectLabel="Brief audit"
+        job={briefJob.job}
+        submitting={briefJob.submitting}
+        cancelling={briefJob.cancelling}
+        elapsedSeconds={briefJob.elapsedSeconds}
+        error={briefJob.error}
+        pollWarning={briefJob.pollWarning}
+        onCancel={() => void briefJob.cancel()}
+        onRefreshStatus={() => void briefJob.refresh()}
+        onRetry={() => void runAudit()}
+        onDismiss={briefJob.reset}
+      />
 
       <SurfaceCard>
         <FocusedInput
@@ -281,7 +325,7 @@ export function BriefAnalyzerScreen({
             }
             icon="cloud-upload-outline"
             variant="secondary"
-            disabled={uploadingFile || busy}
+            disabled={uploadingFile || auditing}
             onPress={() => void handleUploadBrief()}
           />
           {uploadedBriefName ? (
@@ -299,10 +343,10 @@ export function BriefAnalyzerScreen({
         <View style={styles.row}>
           <ActionChip
             testID="brief-analyze-submit"
-            label={busy ? "Auditing…" : "Audit Opposing Brief"}
+            label={auditing ? "Auditing…" : "Audit Opposing Brief"}
             icon="shield-checkmark-outline"
             variant="primary"
-            disabled={busy || uploadingFile || briefText.trim().length < 20}
+            disabled={auditing || uploadingFile || briefText.trim().length < 20}
             onPress={runAudit}
           />
           {report ? (

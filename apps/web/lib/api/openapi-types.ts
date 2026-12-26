@@ -1513,6 +1513,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List durable async AI and background sync jobs */
+        get: operations["get_ai_jobs_api_ai_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get status and result of a durable async AI job */
+        get: operations["get_ai_job_api_ai_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a queued or running async AI job */
+        post: operations["post_cancel_ai_job_api_ai_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/contracts/{contract_id}/clauses/extract": {
         parameters: {
             query?: never;
@@ -1550,6 +1601,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/contracts/{contract_id}/clauses/extract/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue AI contract clause extraction */
+        post: operations["enqueue_contract_clauses_extract_job_api_ai_contracts__contract_id__clauses_extract_async_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/contracts/{contract_id}/obligations/extract": {
         parameters: {
             query?: never;
@@ -1567,6 +1635,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/contracts/{contract_id}/obligations/extract/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue AI contract obligation extraction */
+        post: operations["enqueue_contract_obligations_extract_job_api_ai_contracts__contract_id__obligations_extract_async_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/contracts/{contract_id}/playbook/compare": {
         parameters: {
             query?: never;
@@ -1578,6 +1663,23 @@ export interface paths {
         put?: never;
         /** Compare extracted clauses against this contract's playbook rules */
         post: operations["compare_contract_playbook_api_ai_contracts__contract_id__playbook_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/contracts/{contract_id}/playbook/compare/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue AI contract playbook comparison */
+        post: operations["enqueue_contract_playbook_compare_job_api_ai_contracts__contract_id__playbook_compare_async_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1680,6 +1782,23 @@ export interface paths {
         put?: never;
         /** Export a saved Matter File Q&A answer to a matter note */
         post: operations["export_current_company_matter_file_qa_note_api_ai_matters__matter_id__file_qa__entry_id__export_note_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/matters/{matter_id}/file-qa/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue matter file Q&A analysis */
+        post: operations["enqueue_matter_file_qa_job_api_ai_matters__matter_id__file_qa_async_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3715,6 +3834,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/case-tracking/bookmarks/{bookmark_id}/bulk-order-import/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue bulk court order PDF import for a tracked case bookmark */
+        post: operations["enqueue_bulk_order_import_job_api_case_tracking_bookmarks__bookmark_id__bulk_order_import_async_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/case-tracking/bookmarks/{bookmark_id}/bulk-order-import/preview": {
         parameters: {
             query?: never;
@@ -4021,6 +4157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cause-lists/official/auto-sync/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue automated official cause list sync across Indian courts */
+        post: operations["enqueue_official_cause_list_auto_sync_job_api_cause_lists_official_auto_sync_async_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cause-lists/official/digest-preview": {
         parameters: {
             query?: never;
@@ -4100,6 +4253,23 @@ export interface paths {
         put?: never;
         /** Check official court cause-list connector status for a court and date (ENH-004) */
         post: operations["post_official_cause_list_sync_api_cause_lists_official_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cause-lists/official/sync/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue single-court official cause list sync */
+        post: operations["enqueue_official_cause_list_sync_job_api_cause_lists_official_sync_async_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10064,6 +10234,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ip/registry/sync-official-feeds/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue official IP India registers and GI journal sync */
+        post: operations["enqueue_ip_official_feeds_sync_job_api_ip_registry_sync_official_feeds_async_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ip/renewals/foundation-contract": {
         parameters: {
             query?: never;
@@ -12841,6 +13028,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/{matter_id}/drafts/{draft_id}/generate/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue grounded AI draft generation */
+        post: operations["enqueue_draft_generate_job_api_matters__matter_id__drafts__draft_id__generate_async_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/matters/{matter_id}/drafts/{draft_id}/request-changes": {
         parameters: {
             query?: never;
@@ -12989,6 +13193,23 @@ export interface paths {
         put?: never;
         /** Generate a hearing pack for this hearing */
         post: operations["post_current_company_matter_hearing_pack_api_matters__matter_id__hearings__hearing_id__pack_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/hearings/{hearing_id}/pack/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue grounded hearing pack generation */
+        post: operations["enqueue_hearing_pack_job_api_matters__matter_id__hearings__hearing_id__pack_async_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13596,6 +13817,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/{matter_id}/recommendations/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a grounded matter recommendation (forum, authority, remedy, next-best action, strategy) */
+        post: operations["enqueue_recommendation_job_api_matters__matter_id__recommendations_async_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/matters/{matter_id}/reminders": {
         parameters: {
             query?: never;
@@ -13766,6 +14004,23 @@ export interface paths {
         put?: never;
         /** Force a fresh OpenAI extraction model pass for the matter summary. Same response shape as GET /summary; used by the cockpit 'Regenerate' button. */
         post: operations["post_current_company_matter_summary_regenerate_api_matters__matter_id__summary_regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/summary/regenerate/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue grounded matter executive summary regeneration */
+        post: operations["enqueue_matter_summary_regenerate_job_api_matters__matter_id__summary_regenerate_async_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17713,6 +17968,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/research/brief-analysis/analyze/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue corpus-grounded opposing brief analysis */
+        post: operations["enqueue_brief_analysis_job_api_research_brief_analysis_analyze_async_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/research/brief-analysis/extract-file": {
         parameters: {
             query?: never;
@@ -18202,6 +18474,23 @@ export interface paths {
         put?: never;
         /** Manually sync a configured legal update source. */
         post: operations["post_legal_update_source_sync_api_statutes_legal_updates_sources__source_key__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/statutes/legal-updates/sources/{source_key}/sync/async": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue legal updates sync for a configured source */
+        post: operations["enqueue_legal_update_source_sync_job_api_statutes_legal_updates_sources__source_key__sync_async_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21030,6 +21319,80 @@ export interface components {
             field: string;
             /** Reason */
             reason: string;
+        };
+        /** AsyncAiJobListResponse */
+        AsyncAiJobListResponse: {
+            /** Jobs */
+            jobs: components["schemas"]["AsyncAiJobRecord"][];
+        };
+        /** AsyncAiJobRecord */
+        AsyncAiJobRecord: {
+            /**
+             * Attempt Count
+             * @default 0
+             */
+            attempt_count: number;
+            /** Company Id */
+            company_id: string;
+            /** Completed At */
+            completed_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id?: string | null;
+            /**
+             * Deduplicated
+             * @default false
+             */
+            deduplicated: boolean;
+            /** Error Code */
+            error_code?: string | null;
+            /** Error Detail */
+            error_detail?: string | null;
+            /** Error Http Status */
+            error_http_status?: number | null;
+            /** Error Problem Type */
+            error_problem_type?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "recommendation_generate" | "draft_generate" | "hearing_pack_generate" | "matter_file_qa" | "contract_clauses_extract" | "contract_obligations_extract" | "contract_playbook_compare" | "brief_analysis" | "matter_summary_regenerate" | "official_cause_list_sync" | "ip_official_feeds_sync" | "legal_update_source_sync" | "bulk_order_import";
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Progress Pct */
+            progress_pct: number;
+            /** Progress Stage */
+            progress_stage: string;
+            /** Resource Id */
+            resource_id?: string | null;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Result Resource Id */
+            result_resource_id?: string | null;
+            /** Result Resource Type */
+            result_resource_type?: string | null;
+            /** Stage Label */
+            stage_label: string;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed" | "cancelled";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** AttachmentRenditionsResponse */
         AttachmentRenditionsResponse: {
@@ -70873,6 +71236,103 @@ export interface operations {
             };
         };
     };
+    get_ai_jobs_api_ai_jobs_get: {
+        parameters: {
+            query?: {
+                active_only?: boolean;
+                kind?: string | null;
+                limit?: number;
+                matter_id?: string | null;
+                resource_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_job_api_ai_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_cancel_ai_job_api_ai_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     extract_current_company_contract_clauses_api_ai_contracts__contract_id__clauses_extract_post: {
         parameters: {
             query?: never;
@@ -70939,6 +71399,41 @@ export interface operations {
             };
         };
     };
+    enqueue_contract_clauses_extract_job_api_ai_contracts__contract_id__clauses_extract_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PartyClauseExtractionRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     extract_current_company_contract_obligations_api_ai_contracts__contract_id__obligations_extract_post: {
         parameters: {
             query?: never;
@@ -70970,6 +71465,37 @@ export interface operations {
             };
         };
     };
+    enqueue_contract_obligations_extract_job_api_ai_contracts__contract_id__obligations_extract_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     compare_contract_playbook_api_ai_contracts__contract_id__playbook_compare_post: {
         parameters: {
             query?: never;
@@ -70988,6 +71514,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlaybookComparisonResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_contract_playbook_compare_job_api_ai_contracts__contract_id__playbook_compare_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
                 };
             };
             /** @description Validation Error */
@@ -71191,6 +71748,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatterFileQAExportNoteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_matter_file_qa_job_api_ai_matters__matter_id__file_qa_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatterFileQARequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
                 };
             };
             /** @description Validation Error */
@@ -74817,6 +75409,43 @@ export interface operations {
             };
         };
     };
+    enqueue_bulk_order_import_job_api_case_tracking_bookmarks__bookmark_id__bulk_order_import_async_post: {
+        parameters: {
+            query?: {
+                retry_job_id?: string | null;
+            };
+            header?: never;
+            path: {
+                bookmark_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderImportStartRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_case_tracking_bulk_order_import_preview_api_case_tracking_bookmarks__bookmark_id__bulk_order_import_preview_get: {
         parameters: {
             query?: never;
@@ -75382,6 +76011,39 @@ export interface operations {
             };
         };
     };
+    enqueue_official_cause_list_auto_sync_job_api_cause_lists_official_auto_sync_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficialCauseListAutoSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_cause_list_digest_preview_api_cause_lists_official_digest_preview_get: {
         parameters: {
             query?: {
@@ -75522,6 +76184,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfficialCauseListSnapshotRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_official_cause_list_sync_job_api_cause_lists_official_sync_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficialCauseListSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
                 };
             };
             /** @description Validation Error */
@@ -88580,6 +89275,39 @@ export interface operations {
             };
         };
     };
+    enqueue_ip_official_feeds_sync_job_api_ip_registry_sync_official_feeds_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IpOfficialFeedsSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ip_renewal_foundation_contract_api_ip_renewals_foundation_contract_get: {
         parameters: {
             query?: never;
@@ -94589,6 +95317,42 @@ export interface operations {
             };
         };
     };
+    enqueue_draft_generate_job_api_matters__matter_id__drafts__draft_id__generate_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftGenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_current_company_matter_draft_request_changes_api_matters__matter_id__drafts__draft_id__request_changes_post: {
         parameters: {
             query?: never;
@@ -94922,6 +95686,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HearingPackRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_hearing_pack_job_api_matters__matter_id__hearings__hearing_id__pack_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hearing_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
                 };
             };
             /** @description Validation Error */
@@ -96199,6 +96995,41 @@ export interface operations {
             };
         };
     };
+    enqueue_recommendation_job_api_matters__matter_id__recommendations_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecommendationGenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_current_company_matter_reminders_api_matters__matter_id__reminders_get: {
         parameters: {
             query?: never;
@@ -96598,6 +97429,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatterExecutiveSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_matter_summary_regenerate_job_api_matters__matter_id__summary_regenerate_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
                 };
             };
             /** @description Validation Error */
@@ -104430,6 +105292,39 @@ export interface operations {
             };
         };
     };
+    enqueue_brief_analysis_job_api_research_brief_analysis_analyze_async_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BriefAnalysisRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_extract_brief_file_api_research_brief_analysis_extract_file_post: {
         parameters: {
             query?: never;
@@ -105415,6 +106310,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LegalUpdateSourceRunRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_legal_update_source_sync_job_api_statutes_legal_updates_sources__source_key__sync_async_post: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                source_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAiJobRecord"];
                 };
             };
             /** @description Validation Error */

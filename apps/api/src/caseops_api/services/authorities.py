@@ -1605,18 +1605,40 @@ def ingest_authority_source(
 ) -> AuthorityIngestionRunRecord:
     _require_admin(session, context)
 
+    source_key = payload.source.strip()
+    max_documents = payload.max_documents
+    requested_by_membership_id = context.membership.id
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+    try:
+        adapter = get_authority_source_adapter(source_key)
+        result = adapter.fetch(max_documents=max_documents)
+    except Exception as exc:
+        run = AuthorityIngestionRun(
+            requested_by_membership_id=requested_by_membership_id,
+            source=source_key,
+            status=AuthorityIngestionStatus.FAILED,
+            summary=redact_provider_error(exc),
+            completed_at=datetime.now(UTC),
+        )
+        session.add(run)
+        session.commit()
+        _invalidate_corpus_metrics_cache()
+        session.refresh(run)
+        return _ingestion_run_record(run)
+
     run = AuthorityIngestionRun(
-        requested_by_membership_id=context.membership.id,
-        source=payload.source.strip(),
+        requested_by_membership_id=requested_by_membership_id,
+        source=source_key,
+        adapter_name=result.adapter_name,
         status=AuthorityIngestionStatus.COMPLETED,
     )
     session.add(run)
     session.flush()
 
     try:
-        adapter = get_authority_source_adapter(payload.source)
-        result = adapter.fetch(max_documents=payload.max_documents)
-        run.adapter_name = result.adapter_name
         imported_document_count = 0
         persisted_documents: list[AuthorityDocument] = []
 

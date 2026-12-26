@@ -263,10 +263,27 @@ export function AssistantScreen({
     }
   };
 
+  const askAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      askAbortRef.current?.abort();
+      askAbortRef.current = null;
+    };
+  }, []);
+
+  const cancelAsk = () => {
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+  };
+
   const handleAsk = async () => {
     if (!activeSession || sending) return;
     const text = question.trim();
     if (text.length < 2) return;
+    askAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    askAbortRef.current = ctrl;
     setSending(true);
     setTurnsError(null);
     setOptimisticPrompt(text);
@@ -277,7 +294,9 @@ export function AssistantScreen({
         activeSession.id,
         activeSession.version,
         text,
+        ctrl.signal,
       );
+      if (ctrl.signal.aborted) return;
       setActiveSession(result.session);
       setTurns((prev) => [...prev, result.user_turn, result.assistant_turn]);
       setOptimisticPrompt(null);
@@ -285,8 +304,15 @@ export function AssistantScreen({
     } catch (err) {
       setOptimisticPrompt(null);
       setQuestion(text);
-      setTurnsError(mutationFailureMessage(err));
+      if (ctrl.signal.aborted) {
+        setTurnsError("Cancelled waiting for assistant response. Pull to refresh if it already saved.");
+      } else {
+        setTurnsError(mutationFailureMessage(err));
+      }
     } finally {
+      if (askAbortRef.current === ctrl) {
+        askAbortRef.current = null;
+      }
       setSending(false);
     }
   };
@@ -673,28 +699,44 @@ export function AssistantScreen({
                 fontSize: 15,
               }}
             />
-            <Pressable
-              testID="assistant-send"
-              accessibilityRole="button"
-              accessibilityLabel="Send question"
-              disabled={sending || question.trim().length < 2}
-              onPress={() => void handleAsk()}
-              style={({ pressed }) => ({
-                minWidth: target,
-                minHeight: target,
-                borderRadius: radii.md,
-                backgroundColor: colors.brand,
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: sending || question.trim().length < 2 ? 0.45 : pressed ? 0.78 : 1,
-              })}
-            >
-              <ChamberIcon
-                name={sending ? "hourglass-outline" : "send"}
-                size={18}
-                color={colors.surface}
-              />
-            </Pressable>
+            {sending ? (
+              <Pressable
+                testID="assistant-cancel"
+                accessibilityRole="button"
+                accessibilityLabel="Cancel waiting for response"
+                onPress={cancelAsk}
+                style={({ pressed }) => ({
+                  minWidth: target,
+                  minHeight: target,
+                  borderRadius: radii.md,
+                  backgroundColor: colors.danger,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  opacity: pressed ? 0.78 : 1,
+                })}
+              >
+                <ChamberIcon name="close-circle-outline" size={18} color={colors.surface} />
+              </Pressable>
+            ) : (
+              <Pressable
+                testID="assistant-send"
+                accessibilityRole="button"
+                accessibilityLabel="Send question"
+                disabled={question.trim().length < 2}
+                onPress={() => void handleAsk()}
+                style={({ pressed }) => ({
+                  minWidth: target,
+                  minHeight: target,
+                  borderRadius: radii.md,
+                  backgroundColor: colors.brand,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  opacity: question.trim().length < 2 ? 0.45 : pressed ? 0.78 : 1,
+                })}
+              >
+                <ChamberIcon name="send" size={18} color={colors.surface} />
+              </Pressable>
+            )}
           </View>
         ) : null}
 

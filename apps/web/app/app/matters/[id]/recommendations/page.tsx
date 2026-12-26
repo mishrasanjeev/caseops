@@ -11,10 +11,11 @@ import {
   XCircle,
 } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { LegalHandoffBar } from "@/components/research/LegalHandoffBar";
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -28,9 +29,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Textarea } from "@/components/ui/Textarea";
-import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
+import { enqueueRecommendationJob } from "@/lib/api/ai-jobs";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
-  generateRecommendation,
   listRecommendations,
   recordRecommendationDecision,
 } from "@/lib/api/endpoints";
@@ -40,6 +41,7 @@ import type {
   RecommendationObjectiveContext,
   RecommendationType,
 } from "@/lib/api/schemas";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { cn } from "@/lib/cn";
 import { formatLegalDateTime } from "@/lib/dates";
 import { enumLabel } from "@/lib/display-labels";
@@ -81,11 +83,22 @@ type GenerateInput = {
   lawyerThinking?: string | null;
 };
 
-const PROGRESS_STAGES = [
-  "Gathering matter facts and retrieving verified authorities…",
-  "Synthesizing grounded legal options for lawyer review…",
-  "Verifying every authority citation against the corpus…",
-] as const;
+function typeFromResourceId(
+  resourceId: string | null | undefined,
+): RecommendationType | null {
+  if (!resourceId) return null;
+  const suffix = resourceId.split(":").pop();
+  if (
+    suffix === "forum" ||
+    suffix === "authority" ||
+    suffix === "remedy" ||
+    suffix === "next_best_action" ||
+    suffix === "litigation_strategy"
+  ) {
+    return suffix;
+  }
+  return null;
+}
 
 function formatDateTime(value: string): string {
   return formatLegalDateTime(value);
@@ -133,36 +146,11 @@ export default function MatterRecommendationsPage() {
   const queryClient = useQueryClient();
   const [selectedType, setSelectedType] =
     useState<RecommendationType>("authority");
-  const [pendingType, setPendingType] = useState<RecommendationType | null>(null);
-  const [progressStage, setProgressStage] = useState(0);
+  const [lastSubmittedType, setLastSubmittedType] =
+    useState<RecommendationType>("authority");
   const [selectedObjective, setSelectedObjective] =
     useState<ObjectiveSelection>("default");
   const [lawyerThinking, setLawyerThinking] = useState("");
-
-  useEffect(() => {
-    if (!pendingType) {
-      setProgressStage(0);
-      return;
-    }
-    setProgressStage(0);
-    const stage1 = window.setTimeout(() => setProgressStage(1), 2500);
-    const stage2 = window.setTimeout(() => setProgressStage(2), 7000);
-    return () => {
-      window.clearTimeout(stage1);
-      window.clearTimeout(stage2);
-    };
-  }, [pendingType]);
-  // BUG-016 (Ram 2026-04-26): the backend returns actionable 422 detail
-  // when citation grounding fails ("Add more detail to the matter
-  // description ... or check corpus coverage before retrying.") but
-  // the prior UI only flashed it as a 5-second toast. Persist the last
-  // failure as a Card on the page so the user can re-read the
-  // guidance and act on it.
-  const [lastError, setLastError] = useState<{
-    type: RecommendationType;
-    message: string;
-    problemType: string | null;
-  } | null>(null);
 
   const query = useQuery({
     queryKey: ["matters", matterId, "recommendations"],
@@ -170,38 +158,32 @@ export default function MatterRecommendationsPage() {
     enabled: Boolean(matterId),
   });
 
-  const generateMutation = useMutation({
-    mutationFn: (input: GenerateInput) =>
-      generateRecommendation({ matterId, ...input }),
-    onMutate: (input) => {
-      setPendingType(input.type);
-      setLastError(null); // clear stale guidance when retrying
-    },
-    onSettled: () => setPendingType(null),
-    onSuccess: async () => {
+  const asyncJob = useAsyncAiJob<Recommendation>({
+    kind: "recommendation_generate",
+    matterId,
+    enabled: Boolean(matterId),
+    autoResume: true,
+    onCompleted: async () => {
       await queryClient.invalidateQueries({
         queryKey: ["matters", matterId, "recommendations"],
       });
-      setLastError(null);
       toast.success("Recommendation ready for review");
     },
-    onError: (err, input) => {
-      // BUG-012 Hari 2026-04-21: previously we hard-coded "Refused on
-      // purpose" for EVERY 422 and discarded the backend's actionable
-      // detail. Surface the backend's actionable text.
-      // BUG-016 Ram 2026-04-26: also persist as a Card (below) so the
-      // guidance doesn't disappear with the toast.
-      const message = apiErrorMessage(
-        err, "Could not generate a recommendation.",
-      );
-      setLastError({
-        type: input.type,
-        message,
-        problemType: isApiErrorShape(err) ? err.problemType : null,
-      });
-      toast.error(message);
+    onFailed: (err) => {
+      toast.error(err.message);
+    },
+    onCancelled: () => {
+      toast.info("Recommendation generation cancelled.");
     },
   });
+
+  const activeType =
+    asyncJob.isActive
+      ? (typeFromResourceId(asyncJob.job?.resource_id) ?? lastSubmittedType)
+      : null;
+
+  const errorType =
+    typeFromResourceId(asyncJob.lastError?.resourceId) ?? lastSubmittedType;
 
   const buildGenerateInput = (type: RecommendationType): GenerateInput => {
     const trimmedThinking = lawyerThinking.trim();
@@ -214,13 +196,29 @@ export default function MatterRecommendationsPage() {
     };
   };
 
+  const triggerAsyncGenerate = (input: GenerateInput) => {
+    setSelectedType(input.type);
+    setLastSubmittedType(input.type);
+    void asyncJob.start(
+      () =>
+        enqueueRecommendationJob({
+          matterId,
+          type: input.type,
+          recommendationContext: input.recommendationContext ?? null,
+          customGoal: input.customGoal ?? null,
+          lawyerThinking: input.lawyerThinking ?? null,
+        }),
+      { resourceId: `${matterId}:${input.type}` },
+    );
+  };
+
   const handleGenerate = (type: RecommendationType) => {
     setSelectedType(type);
     if (selectedObjective === "custom_goal" && lawyerThinking.trim().length === 0) {
       toast.error("Add lawyer thinking before generating.");
       return;
     }
-    generateMutation.mutate(buildGenerateInput(type));
+    triggerAsyncGenerate(buildGenerateInput(type));
   };
 
   const decisionMutation = useMutation({
@@ -245,44 +243,22 @@ export default function MatterRecommendationsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      {lastError ? (
-        <Card
-          className="border-[var(--color-line)]"
-          data-testid="recommendation-last-error"
-        >
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base text-[var(--color-warning-900)]">
-              <XCircle className="h-4 w-4" aria-hidden />
-              {lastError.problemType === "llm_quota_exhausted"
-                ? `${TYPE_LABEL[lastError.type]} generation is temporarily unavailable`
-                : `${TYPE_LABEL[lastError.type]} generation needs more grounding`}
-            </CardTitle>
-            <CardDescription className="text-[var(--color-warning-800)]">
-              {lastError.message}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              data-testid="recommendation-retry-from-banner"
-              onClick={() => {
-                setSelectedType(lastError.type);
-                generateMutation.mutate(buildGenerateInput(lastError.type));
-              }}
-              disabled={generateMutation.isPending}
-            >
-              Try again
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setLastError(null)}
-              data-testid="recommendation-dismiss-banner"
-            >
-              Dismiss
-            </Button>
-          </CardContent>
-        </Card>
+      {!asyncJob.isActive && asyncJob.lastError ? (
+        <AsyncJobStatusBanner
+          actionLabel={`${TYPE_LABEL[errorType]} generation`}
+          job={asyncJob.job}
+          isActive={false}
+          error={asyncJob.lastError}
+          onRetry={() => triggerAsyncGenerate(buildGenerateInput(errorType))}
+          onRefresh={() => {
+            void query.refetch();
+            asyncJob.clearError();
+          }}
+          onDismiss={asyncJob.clearError}
+          errorTestId="recommendation-last-error"
+          retryTestId="recommendation-retry-from-banner"
+          dismissTestId="recommendation-dismiss-banner"
+        />
       ) : null}
       <Card>
         <CardHeader className="flex-row items-start justify-between gap-4">
@@ -325,63 +301,55 @@ export default function MatterRecommendationsPage() {
               </label>
             </div>
             <div className="flex flex-wrap gap-2">
-            <GenerateButton
-              type="authority"
-              label="Authority"
-              isActive={selectedType === "authority"}
-              pendingType={pendingType}
-              disabled={generateMutation.isPending}
-              onClick={() => handleGenerate("authority")}
-              testId="generate-authority-recommendation"
-            />
-            <GenerateButton
-              type="forum"
-              label="Forum"
-              isActive={selectedType === "forum"}
-              pendingType={pendingType}
-              disabled={generateMutation.isPending}
-              onClick={() => handleGenerate("forum")}
-              testId="generate-forum-recommendation"
-            />
-            <GenerateButton
-              type="remedy"
-              label="Remedy"
-              isActive={selectedType === "remedy"}
-              pendingType={pendingType}
-              disabled={generateMutation.isPending}
-              onClick={() => handleGenerate("remedy")}
-              testId="generate-remedy-recommendation"
-            />
-            <GenerateButton
-              type="next_best_action"
-              label="Next-best action"
-              isActive={selectedType === "next_best_action"}
-              pendingType={pendingType}
-              disabled={generateMutation.isPending}
-              onClick={() => handleGenerate("next_best_action")}
-              testId="generate-nba-recommendation"
-            />
+              <GenerateButton
+                type="authority"
+                label="Authority"
+                isActive={selectedType === "authority"}
+                pendingType={activeType}
+                disabled={asyncJob.isActive}
+                onClick={() => handleGenerate("authority")}
+                testId="generate-authority-recommendation"
+              />
+              <GenerateButton
+                type="forum"
+                label="Forum"
+                isActive={selectedType === "forum"}
+                pendingType={activeType}
+                disabled={asyncJob.isActive}
+                onClick={() => handleGenerate("forum")}
+                testId="generate-forum-recommendation"
+              />
+              <GenerateButton
+                type="remedy"
+                label="Remedy"
+                isActive={selectedType === "remedy"}
+                pendingType={activeType}
+                disabled={asyncJob.isActive}
+                onClick={() => handleGenerate("remedy")}
+                testId="generate-remedy-recommendation"
+              />
+              <GenerateButton
+                type="next_best_action"
+                label="Next-best action"
+                isActive={selectedType === "next_best_action"}
+                pendingType={activeType}
+                disabled={asyncJob.isActive}
+                onClick={() => handleGenerate("next_best_action")}
+                testId="generate-nba-recommendation"
+              />
             </div>
-            {generateMutation.isPending && pendingType ? (
-              <div
-                role="status"
-                aria-live="polite"
-                data-testid="recommendation-progress"
-                className="flex flex-col gap-1.5 rounded-md border border-[var(--color-brand-100)] bg-[var(--color-brand-50)] px-3 py-2.5 text-xs text-[var(--color-brand-700)]"
-              >
-                <div className="flex items-center justify-between gap-2 font-medium">
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                    Preparing {TYPE_LABEL[pendingType].toLowerCase()} recommendation
-                  </span>
-                  <span className="tabular-nums">
-                    Step {progressStage + 1} of {PROGRESS_STAGES.length}
-                  </span>
-                </div>
-                <p className="text-[var(--color-ink-2)]">
-                  {PROGRESS_STAGES[progressStage]}
-                </p>
-              </div>
+            {asyncJob.isActive ? (
+              <AsyncJobStatusBanner
+                actionLabel={`${TYPE_LABEL[activeType ?? selectedType]} recommendation`}
+                job={asyncJob.job}
+                isActive
+                isCancelling={asyncJob.isCancelling}
+                elapsedSeconds={asyncJob.elapsedSeconds}
+                pollErrorCount={asyncJob.pollErrorCount}
+                error={null}
+                onCancel={() => void asyncJob.cancel()}
+                progressTestId="recommendation-progress"
+              />
             ) : null}
           </div>
         </CardHeader>

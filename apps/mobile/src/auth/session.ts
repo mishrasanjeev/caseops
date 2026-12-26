@@ -9,6 +9,7 @@ import type {
   BytesResponse,
   DocxPreviewRequestOptions,
   DocxPreviewResponse,
+  MobileRequestInit,
 } from "../network/http.ts";
 import { parseGrant, parseIdentity } from "./types.ts";
 import type {
@@ -289,13 +290,13 @@ export class NativeSession {
     return this.identity!;
   }
 
-  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async request<T>(path: string, init: MobileRequestInit = {}): Promise<T> {
     return this.requestAdmitted<T>(path, init, "business");
   }
 
   private async requestAdmitted<T>(
     path: string,
-    init: RequestInit,
+    init: MobileRequestInit,
     purpose: "business" | "revalidation",
   ): Promise<T> {
     const method = (init.method || "GET").toUpperCase();

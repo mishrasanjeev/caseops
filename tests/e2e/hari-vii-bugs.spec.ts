@@ -112,7 +112,7 @@ test.describe("Hari VII bug regressions", () => {
     await signIn(page, slug, email);
     const matterId = await createMatter(page, `HVII-${Date.now().toString(36)}`);
 
-    await page.route("**/api/matters/**/recommendations", async (route) => {
+    await page.route(/\/api\/matters\/[^/]+\/recommendations(?:\/async)?$/, async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
         return;

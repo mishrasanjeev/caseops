@@ -15,10 +15,11 @@ import {
   string,
 } from "./contracts.ts";
 import type { Matter, Note, Workspace } from "./contracts.ts";
+import type { MobileRequestInit } from "../network/http.ts";
 
 export type AuthorizedRequest = <T>(
   path: string,
-  init?: RequestInit,
+  init?: MobileRequestInit,
 ) => Promise<T>;
 export type ReadFailure = {
   kind: "restricted" | "offline" | "contract" | "unavailable";
@@ -33,6 +34,15 @@ export function errorStatus(error: unknown): number | null {
     : typeof row.statusCode === "number"
       ? row.statusCode
       : null;
+}
+export function isTimeoutError(error: unknown): boolean {
+  const status = errorStatus(error);
+  if (status === 408 || status === 504) return true;
+  if (error && typeof error === "object") {
+    const row = error as Record<string, unknown>;
+    if (row.timedOut === true || row.code === "request_timeout") return true;
+  }
+  return error instanceof Error && error.name === "TimeoutError";
 }
 function unknownOutcome(error: unknown): boolean {
   return (
@@ -55,6 +65,14 @@ export function readFailure(error: unknown): ReadFailure {
       title: "Response could not be verified",
       message: error.message,
     };
+  if (isTimeoutError(error))
+    return {
+      kind: "unavailable",
+      title: "Request timed out",
+      message: unknownOutcome(error)
+        ? "Request timed out — pull to refresh to check if the server saved your update before retrying."
+        : "The server did not finish responding in time. Pull to refresh or try again.",
+    };
   if (
     status === 0 ||
     error instanceof TypeError ||
@@ -76,6 +94,9 @@ export function mutationFailureMessage(
   error: unknown,
   fallback = "Could not complete this action. Try again.",
 ): string {
+  if (isTimeoutError(error)) {
+    return "Request timed out — pull to refresh to check if the server saved your update before retrying.";
+  }
   const status = errorStatus(error);
   if (
     status !== null &&
