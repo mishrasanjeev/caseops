@@ -114,16 +114,40 @@ def category_predicates(
         .exists()
     )
     eligible = _operational_predicate(due, stop_reason=stop_reason)
-    active = and_(eligible, due >= today.isoformat(), due <= active_until.isoformat())
+    has_due = due.is_not(None)
+    has_series = IpPortfolioRenewalSeries.id.is_not(None)
+    active = and_(eligible, has_due, due >= today.isoformat(), due <= active_until.isoformat())
+    latest_failed_intent = latest_intent_column(
+        case(
+            (
+                and_(
+                    NotificationDeliveryIntent.status.in_(
+                        (
+                            "retry_scheduled",
+                            "failed",
+                            "blocked",
+                            NotificationDeliveryStatus.DEAD_LETTER,
+                        )
+                    ),
+                    func.coalesce(NotificationDeliveryIntent.suppression_reason, "")
+                    != "renewal_quiet_hours",
+                ),
+                1,
+            ),
+            else_=0,
+        )
+    )
     return {
         "upcoming": and_(
             eligible,
+            has_due,
             due >= today.isoformat(),
             due <= (today + timedelta(days=horizon_days)).isoformat(),
         ),
         "active": active,
         "due_today": and_(
             active,
+            has_series,
             or_(
                 occurrence_today,
                 and_(
@@ -132,15 +156,12 @@ def category_predicates(
                 ),
             ),
         ),
-        "overdue": and_(eligible, due < today.isoformat()),
+        "overdue": and_(eligible, has_due, due < today.isoformat()),
         "missing": and_(eligible, due.is_(None)),
         "failed": and_(
             eligible,
-            latest_intent_column(NotificationDeliveryIntent.status).in_(
-                ("retry_scheduled", "failed", "blocked", NotificationDeliveryStatus.DEAD_LETTER)
-            ),
-            func.coalesce(latest_intent_column(NotificationDeliveryIntent.suppression_reason), "")
-            != "renewal_quiet_hours",
+            has_series,
+            latest_failed_intent == 1,
         ),
     }
 
@@ -402,7 +423,8 @@ def list_tracker(
         ).encode()
     ).hexdigest()
     after_id = _tracker_cursor_id(cursor, scope=scope) if cursor else None
-    statement, facts = scoped_tracker_query(session, context=context, query=query)
+    candidates = _scoped_tracker_candidates(session, context=context, query=query)
+    facts = tracker_source_facts(candidates, company_id=context.company.id)
     predicates = category_predicates(
         session=session,
         context=context,
@@ -412,30 +434,168 @@ def list_tracker(
         due=facts.c.renewal_due_on,
         stop_reason=facts.c.stop_reason,
     )
+    if category and category not in predicates:
+        raise HTTPException(status_code=422, detail="Unknown tracker category.")
     expressions = {
         "application_date": facts.c.application_on,
         "renewal_due_date": facts.c.renewal_due_on,
     }
+    range_conditions = []
     for field, lower, upper in ranges:
         expression = expressions[field]
         if lower:
-            statement = statement.where(expression >= lower.isoformat())
+            range_conditions.append(expression >= lower.isoformat())
         if upper:
-            statement = statement.where(expression <= upper.isoformat())
+            range_conditions.append(expression <= upper.isoformat())
+
+    # B4-ADJ-42 parity for renewal-tracker: facts columns come from a
+    # materialized CTE with no statistics, so filtering multiple date/IS NULL
+    # predicates directly estimates ~1 row and triggers quadratic Nested Loops
+    # across thousands of dockets. Evaluate range/category predicates as one
+    # materialized boolean column (estimated at 50%) so plans stay linear.
+    if range_conditions:
+        date_matched = (
+            select(
+                facts,
+                and_(*range_conditions).label("date_range_match"),
+            )
+            .select_from(facts)
+            .cte(name="ip_tracker_date_match", nesting=True)
+            .prefix_with("MATERIALIZED", dialect="postgresql")
+        )
+        active_facts = select(date_matched).where(date_matched.c.date_range_match).subquery()
+        predicates = category_predicates(
+            session=session,
+            context=context,
+            horizon_days=horizon_days,
+            now=now,
+            settings=settings,
+            due=active_facts.c.renewal_due_on,
+            stop_reason=active_facts.c.stop_reason,
+        )
+    else:
+        active_facts = facts
+
+    # current_date_facts already inner-joined the current particular version
+    # (carrying version_id), so counts never need to re-read wide version rows.
+    counts_base = (
+        select(IpDocketRecord.id)
+        .select_from(IpDocketRecord)
+        .join(active_facts, active_facts.c.docket_id == IpDocketRecord.id)
+        .outerjoin(
+            IpPortfolioRenewalSeries,
+            and_(
+                IpPortfolioRenewalSeries.company_id == IpDocketRecord.company_id,
+                IpPortfolioRenewalSeries.docket_id == IpDocketRecord.id,
+            ),
+        )
+        .where(IpDocketRecord.company_id == context.company.id)
+    )
     count_columns = [
         func.coalesce(func.sum(case((predicate, 1), else_=0)), 0).label(key)
         for key, predicate in predicates.items()
     ]
     counts = dict(
-        session.execute(statement.with_only_columns(*count_columns).order_by(None)).mappings().one()
+        session.execute(counts_base.with_only_columns(*count_columns).order_by(None))
+        .mappings()
+        .one()
     )
-    if category:
-        if category not in predicates:
-            raise HTTPException(status_code=422, detail="Unknown tracker category.")
-        statement = statement.where(predicates[category])
+
+    page_match_source = (
+        select(
+            IpDocketRecord.id.label("docket_id"),
+            active_facts.c.version_id.label("version_id"),
+            active_facts.c.import_proven.label("import_proven"),
+            active_facts.c.stop_reason.label("stop_reason"),
+            (predicates[category] if category else active_facts.c.docket_id.is_not(None)).label(
+                "page_match"
+            ),
+        )
+        .select_from(IpDocketRecord)
+        .join(active_facts, active_facts.c.docket_id == IpDocketRecord.id)
+        .outerjoin(
+            IpPortfolioRenewalSeries,
+            and_(
+                IpPortfolioRenewalSeries.company_id == IpDocketRecord.company_id,
+                IpPortfolioRenewalSeries.docket_id == IpDocketRecord.id,
+            ),
+        )
+        .where(IpDocketRecord.company_id == context.company.id)
+    )
     if after_id:
-        statement = statement.where(IpDocketRecord.id > after_id)
-    page = list(session.execute(statement.order_by(IpDocketRecord.id).limit(limit + 1)))
+        page_match_source = page_match_source.where(IpDocketRecord.id > after_id)
+    if category:
+        page_matched = (
+            page_match_source.cte(name="ip_tracker_page_match", nesting=True)
+            .prefix_with("MATERIALIZED", dialect="postgresql")
+        )
+        page_keys_stmt = (
+            select(
+                page_matched.c.docket_id,
+                page_matched.c.version_id,
+                page_matched.c.import_proven,
+                page_matched.c.stop_reason,
+            )
+            .select_from(page_matched)
+            .where(page_matched.c.page_match)
+            .order_by(page_matched.c.docket_id)
+            .limit(limit + 1)
+        )
+    else:
+        page_keys_stmt = (
+            select(
+                IpDocketRecord.id.label("docket_id"),
+                active_facts.c.version_id.label("version_id"),
+                active_facts.c.import_proven.label("import_proven"),
+                active_facts.c.stop_reason.label("stop_reason"),
+            )
+            .select_from(IpDocketRecord)
+            .join(active_facts, active_facts.c.docket_id == IpDocketRecord.id)
+            .where(IpDocketRecord.company_id == context.company.id)
+        )
+        if after_id:
+            page_keys_stmt = page_keys_stmt.where(IpDocketRecord.id > after_id)
+        page_keys_stmt = page_keys_stmt.order_by(IpDocketRecord.id).limit(limit + 1)
+
+    page_keys = (
+        page_keys_stmt.cte(name="ip_tracker_page_keys", nesting=True)
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    page_statement = (
+        select(
+            IpDocketRecord,
+            IpTrademarkParticularVersion,
+            IpPortfolioRenewalSeries,
+            page_keys.c.import_proven,
+            page_keys.c.stop_reason,
+        )
+        .select_from(page_keys)
+        .join(
+            IpDocketRecord,
+            and_(
+                IpDocketRecord.id == page_keys.c.docket_id,
+                IpDocketRecord.company_id == context.company.id,
+            ),
+        )
+        .join(
+            IpTrademarkParticularVersion,
+            and_(
+                IpTrademarkParticularVersion.company_id == IpDocketRecord.company_id,
+                IpTrademarkParticularVersion.docket_id == IpDocketRecord.id,
+                IpTrademarkParticularVersion.version == IpDocketRecord.current_version,
+                IpTrademarkParticularVersion.id == page_keys.c.version_id,
+            ),
+        )
+        .outerjoin(
+            IpPortfolioRenewalSeries,
+            and_(
+                IpPortfolioRenewalSeries.company_id == IpDocketRecord.company_id,
+                IpPortfolioRenewalSeries.docket_id == IpDocketRecord.id,
+            ),
+        )
+        .order_by(IpDocketRecord.id)
+    )
+    page = list(session.execute(page_statement))
     rows = _hydrate_page(session, context=context, page=page[:limit], settings=settings, now=now)
     return IpRenewalTrackerResponse(
         rows=rows,

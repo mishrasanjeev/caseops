@@ -253,6 +253,7 @@ def _portfolio_query_hits_cte(*, company_id: str, query: str, matter_readable):
             IpDocketRecord,
             and_(
                 IpDocketRecord.matter_id == Matter.id,
+                IpDocketRecord.matter_id.is_not(None),
                 IpDocketRecord.company_id == company_id,
             ),
         )
@@ -595,6 +596,7 @@ def _scoped_query(
     *,
     context: SessionContext,
     filters: IpPortfolioFilters,
+    tracker_settings: dict | None = None,
 ) -> Select:
     """Company-scoped, access-filtered application rows joined to mark/docket."""
 
@@ -771,11 +773,32 @@ def _scoped_query(
         )
     ):
         from caseops_api.db.models import IpPortfolioRenewalSeries
+        from caseops_api.services import ip_renewal_tracker
+        from caseops_api.services.ip_coverage_read import _TERMINAL_DOCKET_STATUSES
         from caseops_api.services.ip_portfolio_dates import current_date_facts
         from caseops_api.services.ip_renewal_tracker_read import (
             category_predicates,
             tracker_source_facts,
         )
+
+        has_active_application = not _effective_include_inactive(filters)
+        if filters.renewal_tracker_state and tracker_settings is None:
+            # Preserve fail-closed 503 validation on corrupt workspace renewal policy.
+            tracker_settings = ip_renewal_tracker.policy(session, company=context.company)
+        # When filtering active applications strictly for "missing" renewal dates,
+        # source_stop_reason_expression(..., has_active_application=True) always
+        # short-circuits to NULL whenever renewal_due_on IS NULL. Filtering out
+        # terminal dockets before scoped_apps and joining IpPortfolioRenewalSeries
+        # directly inside ip_portfolio_fact_match avoids the ip_tracker_stopped
+        # stage and all ip_renewal_terms/ip_deadlines subqueries with 100% identical
+        # results.
+        missing_only_active = (
+            bool(filters.renewal_tracker_state)
+            and set(filters.renewal_tracker_state) == {"missing"}
+            and has_active_application
+        )
+        if missing_only_active:
+            statement = statement.where(IpDocketRecord.status.not_in(_TERMINAL_DOCKET_STATUSES))
 
         # Hoist the authorized per-application scope once so neither
         # current_date_facts nor the outer portfolio/family query re-evaluates
@@ -790,11 +813,11 @@ def _scoped_query(
             .prefix_with("MATERIALIZED", dialect="postgresql")
         )
         scoped_docket_candidates = select(scoped_apps.c.docket_id.label("docket_id"))
-        if filters.renewal_tracker_state:
+        if filters.renewal_tracker_state and not missing_only_active:
             facts = tracker_source_facts(
                 scoped_docket_candidates,
                 company_id=context.company.id,
-                has_active_application=not _effective_include_inactive(filters),
+                has_active_application=has_active_application,
             )
         else:
             dates = current_date_facts(scoped_docket_candidates, company_id=context.company.id)
@@ -809,7 +832,26 @@ def _scoped_query(
             if upper:
                 conditions.append(expression <= upper.isoformat())
         match_source = facts
-        if filters.renewal_tracker_state:
+        if missing_only_active:
+            match_source = facts.outerjoin(
+                IpPortfolioRenewalSeries,
+                and_(
+                    IpPortfolioRenewalSeries.company_id == context.company.id,
+                    IpPortfolioRenewalSeries.docket_id == facts.c.docket_id,
+                ),
+            )
+            conditions.append(
+                and_(
+                    facts.c.renewal_due_on.is_(None),
+                    or_(
+                        IpPortfolioRenewalSeries.cancelled_at.is_(None),
+                        IpPortfolioRenewalSeries.cancellation_reason.in_(
+                            ("source_overdue", "missing_date")
+                        ),
+                    ),
+                )
+            )
+        elif filters.renewal_tracker_state:
             match_source = facts.join(
                 IpDocketRecord,
                 and_(
@@ -826,6 +868,7 @@ def _scoped_query(
             predicates = category_predicates(
                 session=session,
                 context=context,
+                settings=tracker_settings,
                 due=facts.c.renewal_due_on,
                 stop_reason=facts.c.stop_reason,
             )
@@ -1571,7 +1614,12 @@ def list_ip_portfolio_families(
         category_context=category_context,
     )
     continuation = _decode_family_cursor(cursor, scope=scope) if cursor else None
-    statement = _scoped_query(session, context=context, filters=filters)
+    statement = _scoped_query(
+        session,
+        context=context,
+        filters=filters,
+        tracker_settings=category_context["policy"] if category_context else None,
+    )
     if grouping == "mark":
         family_key_expression = TrademarkApplication.asset_id
         family_label_expression = func.coalesce(IpAsset.title, "")
