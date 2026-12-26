@@ -1850,3 +1850,60 @@ def test_scheduler_inventory_never_configures_retired_openai_models() -> None:
                 assert value not in RETIRED_OPENAI_MODELS, (
                     f"{job['run_job_name']} sets {key}={value!r} (retired OpenAI model)"
                 )
+
+
+def test_apply_whatsapp_delivery_overlay_targets_only_four_alert_jobs() -> None:
+    base = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    overlaid = scheduler_inventory.apply_whatsapp_delivery_overlay(base)
+    overlaid_with_otp = scheduler_inventory.apply_whatsapp_delivery_overlay(
+        base, include_otp_template=True
+    )
+
+    assert scheduler_inventory.validate_inventory(overlaid) == []
+    assert scheduler_inventory.validate_inventory(overlaid_with_otp) == []
+
+    expected_jobs = {
+        "caseops-reminders-job",
+        "caseops-instant-causelist-sync",
+        "caseops-instant-causelist-sync-courthours",
+        "caseops-display-board-poll",
+    }
+    for base_job, wa_job, otp_job in zip(
+        base["jobs"], overlaid["jobs"], overlaid_with_otp["jobs"], strict=True
+    ):
+        name = base_job["run_job_name"]
+        if name in expected_jobs:
+            assert "CASEOPS_WHATSAPP_ACCESS_TOKEN" not in base_job["bootstrap"]["secrets"]
+            assert wa_job["bootstrap"]["secrets"]["CASEOPS_WHATSAPP_ACCESS_TOKEN"] == (
+                "caseops-whatsapp-access-token:latest"
+            )
+            assert wa_job["bootstrap"]["secrets"]["CASEOPS_WHATSAPP_APP_SECRET"] == (
+                "caseops-whatsapp-app-secret:latest"
+            )
+            assert wa_job["bootstrap"]["secrets"]["CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN"] == (
+                "caseops-whatsapp-webhook-verify-token:latest"
+            )
+            assert wa_job["bootstrap"]["secrets"]["CASEOPS_WHATSAPP_PHONE_NUMBER_ID"] == (
+                "caseops-whatsapp-phone-number-id:latest"
+            )
+            assert wa_job["bootstrap"]["secrets"]["CASEOPS_WHATSAPP_BUSINESS_PHONE_E164"] == (
+                "caseops-whatsapp-business-phone:latest"
+            )
+            assert wa_job["bootstrap"]["environment"]["CASEOPS_WHATSAPP_ENABLED"] == "true"
+            assert (
+                wa_job["bootstrap"]["environment"]["CASEOPS_WHATSAPP_HEARING_TEMPLATE_NAME"]
+                == "caseops_hearing_reminder"
+            )
+            assert (
+                wa_job["bootstrap"]["environment"]["CASEOPS_WHATSAPP_ALERT_TEMPLATE_NAME"]
+                == "caseops_alert"
+            )
+            assert "CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME" not in wa_job["bootstrap"]["environment"]
+            assert (
+                otp_job["bootstrap"]["environment"]["CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME"]
+                == "caseops_otp"
+            )
+        else:
+            assert wa_job == base_job
+            assert otp_job == base_job
+

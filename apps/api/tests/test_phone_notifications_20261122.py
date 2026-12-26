@@ -1057,3 +1057,223 @@ def test_legacy_reminder_rows_carry_no_phone_number(client: TestClient, phone_en
         snapshots = [i.recipient_snapshot_json for i in _phone_intents(company_id)]
     assert rows and all(row.recipient_phone is None for row in rows)
     assert all(PHONE not in json.dumps(snapshot) for snapshot in snapshots)
+
+
+# -------------------------------------------- 1-tap inbound WhatsApp verification
+
+
+def _inbound_whatsapp_webhook(sender_digits: str, body_text: str) -> bytes:
+    payload = {
+        "object": "whatsapp_business_account",
+        "entry": [
+            {
+                "id": "waba",
+                "changes": [
+                    {
+                        "field": "messages",
+                        "value": {
+                            "messages": [
+                                {
+                                    "from": sender_digits,
+                                    "id": "wamid.verify1",
+                                    "timestamp": "1766760000",
+                                    "type": "text",
+                                    "text": {"body": body_text},
+                                }
+                            ]
+                        },
+                    }
+                ],
+            }
+        ],
+    }
+    return json.dumps(payload).encode("utf-8")
+
+
+def test_inbound_whatsapp_readiness_allows_missing_otp_template(phone_env) -> None:
+    phone_env(
+        CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=None,
+        CASEOPS_WHATSAPP_BUSINESS_PHONE_E164="+911140001234",
+        CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN="fake-verify-token",
+    )
+    readiness = phone_channel_readiness("whatsapp")
+    assert readiness.ready is True
+    assert readiness.missing == ()
+    assert phone_providers.whatsapp_verification_mode() == "inbound_message"
+    # Outbound OTP request refuses fail-closed when OTP template is omitted.
+    with pytest.raises(ValueError, match="not configured"):
+        whatsapp_request(_message("whatsapp", "otp", ("123456",)))
+    # Missing webhook verify token fails closed in inbound mode.
+    phone_env(
+        CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=None,
+        CASEOPS_WHATSAPP_BUSINESS_PHONE_E164="+911140001234",
+        CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN=None,
+    )
+    incomplete = phone_channel_readiness("whatsapp")
+    assert incomplete.ready is False
+    assert incomplete.missing == ("CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN",)
+    # Missing both OTP template and business phone reports OTP template missing.
+    phone_env(
+        CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=None,
+        CASEOPS_WHATSAPP_BUSINESS_PHONE_E164=None,
+    )
+    default_missing = phone_channel_readiness("whatsapp")
+    assert default_missing.ready is False
+    assert default_missing.missing == ("CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME",)
+
+
+def test_inbound_whatsapp_verification_flow_and_security_fences(
+    client: TestClient, phone_env
+) -> None:
+    fake = FakeProvider()
+    with fake.installed():
+        phone_env(
+            CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=None,
+            CASEOPS_WHATSAPP_BUSINESS_PHONE_E164="+911140001234",
+            CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN="fake-verify-token",
+        )
+        boot = _bootstrap(client, "inbound-wa")
+        token, company_id = str(boot["access_token"]), str(boot["company"]["id"])
+        _enable_channels(client, token, whatsapp=True)
+        # No verified cost profile is needed for zero-cost inbound verification.
+        started = client.post(
+            "/api/notification-preferences/phone/verification",
+            headers=_auth(token),
+            json={"phone_number": "98123 45678", "channel": "whatsapp"},
+        )
+        assert started.status_code == 200, started.text
+        data = started.json()
+        assert data["verified"] is False
+        assert data["verification_pending"] is True
+        assert data["verification_channel"] == "whatsapp"
+        assert data["verification_mode"] == "inbound_whatsapp"
+        code = data["verification_inbound_code"]
+        assert isinstance(code, str) and len(code) == 6 and code.isdigit()
+        assert data["verification_whatsapp_url"] == f"https://wa.me/911140001234?text=VERIFY%20{code}"
+        assert data["verification_whatsapp_display_number"] == "+911140001234"
+        # Zero outbound provider requests and zero spend during inbound challenge.
+        assert fake.requests == []
+
+        # Subsequent GET hides the raw code and wa.me URL (never persisted in DB).
+        polled = client.get("/api/notification-preferences/phone", headers=_auth(token)).json()
+        assert polled["verification_pending"] is True
+        assert polled["verification_mode"] == "inbound_whatsapp"
+        assert polled["verification_inbound_code"] is None
+        assert polled["verification_whatsapp_url"] is None
+        assert polled["verification_whatsapp_display_number"] == "+911140001234"
+
+        # Domain separation: browser self-confirmation via /confirm MUST reject.
+        self_confirm = client.post(
+            "/api/notification-preferences/phone/verification/confirm",
+            headers=_auth(token),
+            json={"code": code},
+        )
+        assert self_confirm.status_code == 422
+
+        # Wrong sender phone cannot verify even with the right code.
+        wrong_sender = _inbound_whatsapp_webhook("919999999999", f"VERIFY {code}")
+        res_wrong_sender = client.post(
+            "/api/webhooks/whatsapp", content=wrong_sender, headers=_signed(wrong_sender)
+        )
+        assert res_wrong_sender.status_code == 200
+        assert res_wrong_sender.json()["matched"] == 0
+
+        # Forged webhook signature MUST be rejected (401).
+        valid_body = _inbound_whatsapp_webhook("919812345678", f"verify {code}")
+        forged = client.post(
+            "/api/webhooks/whatsapp",
+            content=valid_body,
+            headers={"X-Hub-Signature-256": "sha256=" + "0" * 64},
+        )
+        assert forged.status_code == 401
+
+        # Signed Meta webhook from exact handset E.164 verifies the number.
+        ok = client.post("/api/webhooks/whatsapp", content=valid_body, headers=_signed(valid_body))
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["matched"] == 1
+
+        after = client.get("/api/notification-preferences/phone", headers=_auth(token)).json()
+        assert after["verified"] is True
+        assert after["verification_pending"] is False
+        assert after["verification_mode"] is None
+
+        # User can now opt in and receive live Utility reminders without OTP template.
+        _verified_cost("whatsapp", "meta-whatsapp", amount=14)
+        consent = client.post(
+            "/api/notification-preferences/phone/consent",
+            headers=_auth(token),
+            json={"channel": "whatsapp", "opted_in": True, "consent_text_version": "2026-11-22"},
+        )
+        assert consent.status_code == 200, consent.text
+        assert consent.json()["channels"]["whatsapp"]["deliverable"] is True
+        _due_hearing(client, token, "INB-WA-1", ["in_app", "whatsapp"])
+        _drain()
+
+    assert len(fake.requests) == 2
+    sent_body = json.loads(fake.requests[0].content)
+    assert sent_body["template"]["name"] == "hearing_reminder_v1"
+    with get_session_factory()() as session:
+        verified_audit = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.company_id == company_id,
+                AuditEvent.action == "notification_phone.verified",
+                AuditEvent.actor_label == "whatsapp-webhook",
+            )
+        )
+    assert verified_audit is not None
+    assert PHONE not in verified_audit.metadata_json
+    assert "9812345678" not in verified_audit.metadata_json
+
+
+def test_inbound_whatsapp_verification_isolates_tenants_and_locks_brute_force(
+    client: TestClient, phone_env
+) -> None:
+    phone_env(
+        CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=None,
+        CASEOPS_WHATSAPP_BUSINESS_PHONE_E164="+911140001234",
+        CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN="fake-verify-token",
+    )
+    boot_a = _bootstrap(client, "wa-tenant-a")
+    boot_b = _bootstrap(client, "wa-tenant-b")
+    token_a, token_b = str(boot_a["access_token"]), str(boot_b["access_token"])
+    _enable_channels(client, token_a, whatsapp=True)
+    _enable_channels(client, token_b, whatsapp=True)
+
+    code_a = client.post(
+        "/api/notification-preferences/phone/verification",
+        headers=_auth(token_a),
+        json={"phone_number": PHONE, "channel": "whatsapp"},
+    ).json()["verification_inbound_code"]
+    code_b = client.post(
+        "/api/notification-preferences/phone/verification",
+        headers=_auth(token_b),
+        json={"phone_number": PHONE, "channel": "whatsapp"},
+    ).json()["verification_inbound_code"]
+
+    # Sending Tenant A's code verifies ONLY Tenant A without penalizing Tenant B.
+    body_a = _inbound_whatsapp_webhook("919812345678", f"VERIFY {code_a}")
+    res_a = client.post("/api/webhooks/whatsapp", content=body_a, headers=_signed(body_a))
+    assert res_a.status_code == 200 and res_a.json()["matched"] == 1
+    assert client.get("/api/notification-preferences/phone", headers=_auth(token_a)).json()[
+        "verified"
+    ] is True
+    assert client.get("/api/notification-preferences/phone", headers=_auth(token_b)).json()[
+        "verified"
+    ] is False
+
+    # 5 wrong inbound codes lock Tenant B's challenge against brute force.
+    wrong = "000000" if code_b != "000000" else "111111"
+    wrong_body = _inbound_whatsapp_webhook("919812345678", f"VERIFY {wrong}")
+    for _ in range(5):
+        res_bad = client.post(
+            "/api/webhooks/whatsapp", content=wrong_body, headers=_signed(wrong_body)
+        )
+        assert res_bad.status_code == 200 and res_bad.json()["matched"] == 0
+    # Even the real code_b is now refused after 5 failed attempts.
+    body_b = _inbound_whatsapp_webhook("919812345678", f"VERIFY {code_b}")
+    res_locked = client.post("/api/webhooks/whatsapp", content=body_b, headers=_signed(body_b))
+    assert res_locked.status_code == 200 and res_locked.json()["matched"] == 0
+    assert client.get("/api/notification-preferences/phone", headers=_auth(token_b)).json()[
+        "verified"
+    ] is False
+

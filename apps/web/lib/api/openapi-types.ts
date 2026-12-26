@@ -58192,11 +58192,19 @@ export interface components {
             verification_channel?: ("sms" | "whatsapp") | null;
             /** Verification Expires At */
             verification_expires_at?: string | null;
+            /** Verification Inbound Code */
+            verification_inbound_code?: string | null;
+            /** Verification Mode */
+            verification_mode?: ("outbound_code" | "inbound_whatsapp") | null;
             /**
              * Verification Pending
              * @default false
              */
             verification_pending: boolean;
+            /** Verification Whatsapp Display Number */
+            verification_whatsapp_display_number?: string | null;
+            /** Verification Whatsapp Url */
+            verification_whatsapp_url?: string | null;
             /**
              * Verified
              * @default false

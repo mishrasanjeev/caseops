@@ -1,8 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Smartphone } from "lucide-react";
-import { useState } from "react";
+import { ExternalLink, Loader2, RefreshCw, Smartphone } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -53,14 +53,29 @@ function consentText(channel: PhoneChannel): string {
   );
 }
 
+interface InboundChallenge {
+  code: string;
+  url: string | null;
+  displayNumber: string | null;
+}
+
 export function PhoneChannelPreferences(): React.JSX.Element {
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: ["notification-phone"], queryFn: fetchPhoneContact });
+  const query = useQuery({
+    queryKey: ["notification-phone"],
+    queryFn: fetchPhoneContact,
+    refetchInterval: (current) =>
+      current.state.data?.verification_pending &&
+      current.state.data?.verification_mode === "inbound_whatsapp"
+        ? 4000
+        : false,
+  });
   const [phoneNumber, setPhoneNumber] = useState("");
   const [codeChannel, setCodeChannel] = useState<PhoneChannel>("sms");
   const [code, setCode] = useState("");
   const [editing, setEditing] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [inboundChallenge, setInboundChallenge] = useState<InboundChallenge | null>(null);
   const [agreed, setAgreed] = useState<Record<PhoneChannel, boolean>>({
     sms: false,
     whatsapp: false,
@@ -70,12 +85,36 @@ export function PhoneChannelPreferences(): React.JSX.Element {
     queryClient.setQueryData(["notification-phone"], data);
     void queryClient.invalidateQueries({ queryKey: ["notification-preferences"] });
   };
+
+  useEffect(() => {
+    if (!inboundChallenge) return;
+    if (query.data?.verified) {
+      setInboundChallenge(null);
+      setEditing(false);
+      setPhoneNumber("");
+      void queryClient.invalidateQueries({ queryKey: ["notification-preferences"] });
+      toast.success("Mobile number verified");
+    } else if (query.data && !query.data.verification_pending) {
+      setInboundChallenge(null);
+    }
+  }, [inboundChallenge, query.data, queryClient]);
+
   const sendCode = useMutation({
     mutationFn: (channel: PhoneChannel) => startPhoneVerification({ phoneNumber, channel }),
     onSuccess: (data) => {
       settle(data);
       setCode("");
-      toast.success("Code sent");
+      if (data.verification_mode === "inbound_whatsapp" && data.verification_inbound_code) {
+        setInboundChallenge({
+          code: data.verification_inbound_code,
+          url: data.verification_whatsapp_url ?? null,
+          displayNumber: data.verification_whatsapp_display_number ?? null,
+        });
+        toast.success("Send the verification message on WhatsApp to finish");
+      } else {
+        setInboundChallenge(null);
+        toast.success("Code sent");
+      }
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not send the code.")),
   });
@@ -83,6 +122,7 @@ export function PhoneChannelPreferences(): React.JSX.Element {
     mutationFn: () => confirmPhoneVerification(code),
     onSuccess: (data) => {
       settle(data);
+      setInboundChallenge(null);
       setEditing(false);
       setPhoneNumber("");
       toast.success("Mobile number verified");
@@ -230,7 +270,69 @@ export function PhoneChannelPreferences(): React.JSX.Element {
           )
         ) : null}
 
-        {status.verification_pending ? (
+        {status.verification_pending && status.verification_mode === "inbound_whatsapp" ? (
+          <div
+            data-testid="whatsapp-inbound-verification"
+            className="flex flex-col gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-sm text-[var(--color-ink)]"
+          >
+            <p className="max-w-[70ch]">
+              {inboundChallenge ? (
+                <>
+                  Send this one-time message from your WhatsApp ({status.phone_masked}) to{" "}
+                  <span className="font-medium tabular-nums">
+                    {inboundChallenge.displayNumber ??
+                      status.verification_whatsapp_display_number ??
+                      "CaseOps WhatsApp"}
+                  </span>
+                  :
+                </>
+              ) : (
+                <>
+                  Waiting for your verification message from {status.phone_masked} on WhatsApp
+                  {status.verification_whatsapp_display_number
+                    ? ` to ${status.verification_whatsapp_display_number}`
+                    : ""}
+                  . If you closed WhatsApp before sending it, wait a minute and click Send code
+                  again.
+                </>
+              )}
+            </p>
+            {inboundChallenge ? (
+              <div className="inline-flex w-fit items-center rounded border border-[var(--color-line)] bg-white px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-[var(--color-ink)]">
+                VERIFY {inboundChallenge.code}
+              </div>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {inboundChallenge?.url ? (
+                <a
+                  href={inboundChallenge.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--button-primary-bg)] px-3.5 text-sm font-medium text-[var(--button-primary-text)] shadow-[var(--shadow-soft)] transition-all hover:bg-[var(--button-primary-bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]"
+                >
+                  Open WhatsApp and send verification
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                </a>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={query.isFetching}
+                onClick={() => void query.refetch()}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${query.isFetching ? "animate-spin" : ""}`}
+                  aria-hidden
+                />
+                Check status
+              </Button>
+            </div>
+            <p className="text-xs text-[var(--color-mute)]">
+              This page checks automatically every few seconds once WhatsApp delivers your message.
+            </p>
+          </div>
+        ) : status.verification_pending ? (
           <form
             className="grid gap-3 md:grid-cols-[minmax(0,10rem)_auto] md:items-end"
             onSubmit={(event) => {

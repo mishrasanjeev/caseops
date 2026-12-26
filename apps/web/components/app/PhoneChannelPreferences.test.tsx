@@ -193,4 +193,59 @@ describe("PhoneChannelPreferences", () => {
       consentTextVersion: "2026-11-22",
     });
   });
+
+  it("renders 1-tap inbound WhatsApp verification link and transitions to verified on status check", async () => {
+    const user = userEvent.setup();
+    fetchPhoneContactMock.mockResolvedValueOnce(
+      status({
+        channels: {
+          sms: channel("sms", { provider_ready: false, blocked_reason: "provider_disabled" }),
+          whatsapp: channel("whatsapp"),
+        },
+      }),
+    );
+    startPhoneVerificationMock.mockResolvedValueOnce(
+      status({
+        phone_masked: "+91 ••••• 5678",
+        verification_pending: true,
+        verification_channel: "whatsapp",
+        verification_mode: "inbound_whatsapp",
+        verification_inbound_code: "482910",
+        verification_whatsapp_url: "https://wa.me/911140001234?text=VERIFY%20482910",
+        verification_whatsapp_display_number: "+911140001234",
+        channels: {
+          sms: channel("sms", { provider_ready: false, blocked_reason: "provider_disabled" }),
+          whatsapp: channel("whatsapp"),
+        },
+      }),
+    );
+    fetchPhoneContactMock.mockResolvedValueOnce(
+      status({
+        phone_masked: "+91 ••••• 5678",
+        verified: true,
+        channels: {
+          sms: channel("sms", { provider_ready: false, blocked_reason: "provider_disabled" }),
+          whatsapp: channel("whatsapp", { blocked_reason: "phone_consent_missing" }),
+        },
+      }),
+    );
+
+    render(withClient(<PhoneChannelPreferences />));
+    await user.type(await screen.findByLabelText("Mobile number"), "98123 45678");
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+
+    const panel = await screen.findByTestId("whatsapp-inbound-verification");
+    expect(within(panel).getByText("VERIFY 482910")).toBeInTheDocument();
+    const waLink = within(panel).getByRole("link", {
+      name: /Open WhatsApp and send verification/i,
+    });
+    expect(waLink).toHaveAttribute(
+      "href",
+      "https://wa.me/911140001234?text=VERIFY%20482910",
+    );
+    expect(screen.queryByLabelText(/Code sent to/)).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Check status" }));
+    expect(await screen.findByText("Verified")).toBeInTheDocument();
+  });
 });

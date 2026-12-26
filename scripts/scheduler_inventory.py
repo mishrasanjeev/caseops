@@ -218,6 +218,50 @@ def load_inventory(path: Path) -> dict[str, Any]:
     return payload
 
 
+WHATSAPP_DELIVERY_JOBS = frozenset(
+    {
+        "caseops-reminders-job",
+        "caseops-instant-causelist-sync",
+        "caseops-instant-causelist-sync-courthours",
+        "caseops-display-board-poll",
+    }
+)
+WHATSAPP_DELIVERY_SECRETS: dict[str, str] = {
+    "CASEOPS_WHATSAPP_ACCESS_TOKEN": "caseops-whatsapp-access-token:latest",
+    "CASEOPS_WHATSAPP_APP_SECRET": "caseops-whatsapp-app-secret:latest",
+    "CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN": "caseops-whatsapp-webhook-verify-token:latest",
+    "CASEOPS_WHATSAPP_PHONE_NUMBER_ID": "caseops-whatsapp-phone-number-id:latest",
+    "CASEOPS_WHATSAPP_BUSINESS_PHONE_E164": "caseops-whatsapp-business-phone:latest",
+}
+WHATSAPP_DELIVERY_ENV: dict[str, str] = {
+    "CASEOPS_WHATSAPP_ENABLED": "true",
+    "CASEOPS_PHONE_NOTIFICATION_TRANSPORT": "live",
+    "CASEOPS_PHONE_NOTIFICATIONS_KILL_SWITCH": "false",
+    "CASEOPS_WHATSAPP_TEMPLATE_LANGUAGE": "en",
+    "CASEOPS_WHATSAPP_HEARING_TEMPLATE_NAME": "caseops_hearing_reminder",
+    "CASEOPS_WHATSAPP_ALERT_TEMPLATE_NAME": "caseops_alert",
+}
+
+
+def apply_whatsapp_delivery_overlay(
+    inventory: dict[str, Any],
+    *,
+    include_otp_template: bool = False,
+) -> dict[str, Any]:
+    """Return a release-only inventory with WhatsApp Cloud API wired to alert jobs."""
+
+    effective = copy.deepcopy(inventory)
+    for job in effective["jobs"]:
+        if job["run_job_name"] not in WHATSAPP_DELIVERY_JOBS:
+            continue
+        bootstrap = job["bootstrap"]
+        bootstrap["secrets"].update(WHATSAPP_DELIVERY_SECRETS)
+        bootstrap["environment"].update(WHATSAPP_DELIVERY_ENV)
+        if include_otp_template:
+            bootstrap["environment"]["CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME"] = "caseops_otp"
+    return effective
+
+
 def hold_schedulers_paused(
     inventory: dict[str, Any],
     scheduler_names: list[str],
@@ -2501,6 +2545,16 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="Keep one canonical scheduler paused during this reconcile only.",
     )
+    parser.add_argument(
+        "--enable-whatsapp-delivery",
+        action="store_true",
+        help="Overlay live Meta WhatsApp secrets/env onto the four alert delivery jobs.",
+    )
+    parser.add_argument(
+        "--whatsapp-otp-template",
+        action="store_true",
+        help="Also set CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=caseops_otp with WhatsApp delivery.",
+    )
     args = parser.parse_args(argv)
     try:
         inventory = load_inventory(args.inventory)
@@ -2508,6 +2562,18 @@ def main(argv: list[str] | None = None) -> int:
             raise InventoryError("--hold-scheduler-paused is valid only for reconcile")
         if args.allow_missing and args.command != "quiesce":
             raise InventoryError("--allow-missing is valid only for quiesce")
+        if args.whatsapp_otp_template and not args.enable_whatsapp_delivery:
+            raise InventoryError(
+                "--whatsapp-otp-template requires --enable-whatsapp-delivery"
+            )
+        if args.enable_whatsapp_delivery and args.command not in {
+            "reconcile",
+            "verify",
+            "audit",
+        }:
+            raise InventoryError(
+                "--enable-whatsapp-delivery is valid only for reconcile, verify, or audit"
+            )
         if args.command == "validate":
             print(f"scheduler inventory valid: {len(inventory['jobs'])} recurring jobs")
             return 0
@@ -2551,6 +2617,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not args.image:
             raise InventoryError("--image is required for reconcile, verify, and audit")
+        if args.enable_whatsapp_delivery:
+            inventory = apply_whatsapp_delivery_overlay(
+                inventory,
+                include_otp_template=args.whatsapp_otp_template,
+            )
         if args.hold_scheduler_paused:
             inventory = hold_schedulers_paused(
                 inventory,

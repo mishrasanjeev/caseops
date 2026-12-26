@@ -24,6 +24,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
 
@@ -79,6 +80,27 @@ class PhoneChannelReadiness:
         return self.transport == "live"
 
 
+def whatsapp_verification_mode() -> Literal["outbound_otp", "inbound_message", "unconfigured"]:
+    """Return how WhatsApp verifies phone ownership under current settings.
+
+    Outbound Meta Authentication OTP templates take precedence when configured.
+    Otherwise, configuring ``CASEOPS_WHATSAPP_BUSINESS_PHONE_E164`` plus the
+    signed webhook handshake activates zero-cost 1-tap inbound ``VERIFY <code>``
+    verification so Utility alerts work on new WABAs before Meta unlocks
+    Authentication templates.
+    """
+
+    settings = get_settings()
+    if str(settings.whatsapp_otp_template_name or "").strip():
+        return "outbound_otp"
+    if (
+        str(settings.whatsapp_business_phone_e164 or "").strip()
+        and str(settings.whatsapp_webhook_verify_token or "").strip()
+    ):
+        return "inbound_message"
+    return "unconfigured"
+
+
 def _missing_configuration(channel: str) -> list[str]:
     settings = get_settings()
     if channel == "sms":
@@ -92,16 +114,22 @@ def _missing_configuration(channel: str) -> list[str]:
             "CASEOPS_MSG91_OTP_TEMPLATE_ID": settings.msg91_otp_template_id,
             "CASEOPS_MSG91_OTP_DLT_TEMPLATE_ID": settings.msg91_otp_dlt_template_id,
         }
-    else:
-        required = {
-            "CASEOPS_WHATSAPP_ACCESS_TOKEN": settings.whatsapp_access_token,
-            "CASEOPS_WHATSAPP_PHONE_NUMBER_ID": settings.whatsapp_phone_number_id,
-            "CASEOPS_WHATSAPP_HEARING_TEMPLATE_NAME": settings.whatsapp_hearing_template_name,
-            "CASEOPS_WHATSAPP_ALERT_TEMPLATE_NAME": settings.whatsapp_alert_template_name,
-            "CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME": settings.whatsapp_otp_template_name,
-            "CASEOPS_WHATSAPP_APP_SECRET": settings.whatsapp_app_secret,
-        }
-    return [name for name, value in required.items() if not str(value or "").strip()]
+        return [name for name, value in required.items() if not str(value or "").strip()]
+
+    required = {
+        "CASEOPS_WHATSAPP_ACCESS_TOKEN": settings.whatsapp_access_token,
+        "CASEOPS_WHATSAPP_PHONE_NUMBER_ID": settings.whatsapp_phone_number_id,
+        "CASEOPS_WHATSAPP_HEARING_TEMPLATE_NAME": settings.whatsapp_hearing_template_name,
+        "CASEOPS_WHATSAPP_ALERT_TEMPLATE_NAME": settings.whatsapp_alert_template_name,
+        "CASEOPS_WHATSAPP_APP_SECRET": settings.whatsapp_app_secret,
+    }
+    missing = [name for name, value in required.items() if not str(value or "").strip()]
+    if whatsapp_verification_mode() == "unconfigured":
+        if str(settings.whatsapp_business_phone_e164 or "").strip():
+            missing.append("CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN")
+        else:
+            missing.append("CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME")
+    return missing
 
 
 def phone_channel_readiness(channel: str) -> PhoneChannelReadiness:
@@ -191,6 +219,8 @@ def msg91_request(message: PhoneTemplateMessage) -> tuple[str, dict[str, str], d
 def whatsapp_request(message: PhoneTemplateMessage) -> tuple[str, dict[str, str], dict]:
     settings = get_settings()
     reference = template_reference("whatsapp", message.template)
+    if not str(reference.get("provider_template_id") or "").strip():
+        raise ValueError(f"WhatsApp template '{message.template}' is not configured.")
     parameters = [{"type": "text", "text": value} for value in message.variables]
     components: list[dict] = [{"type": "body", "parameters": parameters}]
     if message.template == "otp":
@@ -370,4 +400,5 @@ __all__ = [
     "template_reference",
     "use_phone_transport",
     "whatsapp_request",
+    "whatsapp_verification_mode",
 ]

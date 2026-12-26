@@ -366,7 +366,11 @@ export const phoneContactStatusResponse = z.object({
   verified_at: z.string().nullable().optional(),
   verification_pending: z.boolean(),
   verification_channel: phoneChannelSchema.nullable().optional(),
+  verification_mode: z.enum(["outbound_code", "inbound_whatsapp"]).nullable().optional(),
   verification_expires_at: z.string().nullable().optional(),
+  verification_inbound_code: z.string().nullable().optional(),
+  verification_whatsapp_url: z.string().nullable().optional(),
+  verification_whatsapp_display_number: z.string().nullable().optional(),
   consent_text_version: z.string(),
   channels: z.object({
     sms: phoneChannelConsentRecord,
