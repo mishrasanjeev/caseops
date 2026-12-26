@@ -38,7 +38,7 @@ def source_stop_reason_expression(
         IpRenewalTerm.state.in_(("completed", "cancelled")),
         IpDeadline.state.in_(("completed", "cancelled")),
     )
-    stopped_flag = case((stopped, 1), else_=0)
+    stopped_count = func.count(case((stopped, 1)))
     # Single correlated aggregate over the latest term_sequence on the due date:
     # avoids emitting 3 separate EXISTS subqueries (6 ip_renewal_terms/ip_deadlines
     # joins) inside one CASE expression while keeping identical SQL semantics on
@@ -48,13 +48,13 @@ def source_stop_reason_expression(
             case(
                 (
                     and_(
-                        func.sum(stopped_flag) > 0,
-                        func.sum(stopped_flag) < func.count(IpRenewalTerm.id),
+                        stopped_count > 0,
+                        stopped_count < func.count(IpRenewalTerm.id),
                     ),
                     "ambiguous_source_renewal_terms",
                 ),
                 (
-                    func.sum(stopped_flag) > 0,
+                    stopped_count > 0,
                     "source_renewal_completed_or_cancelled",
                 ),
                 else_=None,

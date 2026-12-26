@@ -896,8 +896,10 @@ def test_source_stop_reason_single_pass_aggregate_and_tracker_materialized_predi
                 .where(IpDocketRecord.id == docket["id"])
             )
             pg_sql = str(stmt.compile(dialect=postgresql.dialect())).lower()
-            # Latest sequence + single aggregate = at most 2 FROM ip_renewal_terms clauses.
+            # Latest sequence + single aggregate = at most 2 FROM ip_renewal_terms clauses,
+            # and count(case(...)) keeps tracker page SQL free of sum(case(...)).
             assert pg_sql.count("from ip_renewal_terms") == 2
+            assert "sum(case" not in pg_sql
             return session.scalar(stmt)
 
         # 1) NULL due date -> None.
