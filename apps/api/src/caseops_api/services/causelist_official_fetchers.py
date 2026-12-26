@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import unquote, urljoin, urlparse
 from urllib.robotparser import RobotFileParser
@@ -41,13 +43,18 @@ from caseops_api.services.pdf_extraction import extract_pdf_text
 
 PROVIDER_KEY = "official-causelist"
 RESOURCE_PUBLIC_FEED = "public_feed"
+RESOURCE_PDF_PARSED = "public_pdf_parsed"
 USER_AGENT = "CaseOps-OfficialCauseListSync/1.0"
-REQUEST_TIMEOUT = httpx.Timeout(30.0, connect=15.0)
+REQUEST_TIMEOUT = httpx.Timeout(20.0, connect=8.0, read=12.0)
+PORTAL_WALL_BUDGET_SECONDS = 22.0
+BATCH_PORTAL_WALL_BUDGET_SECONDS = 45.0
+PDF_PARSE_CACHE_TTL_SECONDS = 86400
 MAX_ROBOTS_BYTES = 512 * 1024
 MAX_LISTING_BYTES = 5 * 1024 * 1024
 MAX_PDF_BYTES = 25 * 1024 * 1024
-MAX_PDFS_PER_PORTAL = 4
-MAX_PARSED_ENTRIES = 1000
+MAX_PDFS_PER_PORTAL = 25
+MAX_PARSED_ENTRIES = 5000
+MAX_CONCURRENT_PORTALS = 6
 REFUSED_STATUS = frozenset({401, 403, 407, 451})
 
 CHALLENGE_MARKERS: tuple[str, ...] = (
@@ -138,6 +145,8 @@ class PublicCauseListPortal:
     match_needles: tuple[str, ...]
     forum_scope: str
     extra_listing_urls: tuple[str, ...] = ()
+    form_post_url: str | None = None
+    form_post_mode: str | None = None
 
 
 PUBLIC_CAUSELIST_PORTALS: tuple[PublicCauseListPortal, ...] = (
@@ -258,6 +267,8 @@ PUBLIC_CAUSELIST_PORTALS: tuple[PublicCauseListPortal, ...] = (
         display_name="TDSAT — Public Daily Cause Lists (tdsat.gov.in)",
         origin="https://tdsat.gov.in",
         listing_url="https://tdsat.gov.in/Delhi/services/causelistent.php?chek=1234",
+        form_post_url="https://tdsat.gov.in/Delhi/services/causelistent.php",
+        form_post_mode="tdsat_date_post",
         allowed_hosts=("tdsat.gov.in", "www.tdsat.gov.in"),
         match_needles=("tdsat", "telecom disputes settlement"),
         forum_scope="TDSAT Principal Bench (Daily cause-list PDFs)",
@@ -801,21 +812,38 @@ def _extract_pdf_text_bytes(pdf_bytes: bytes) -> str:
         return ""
 
 
-def _stream_bounded_get(
+def target_ist_listing_dates(now: datetime | None = None) -> list[date]:
+    """Return [today_ist, next_working_day_ist] (skipping Sunday for Mon-Sat boards)."""
+    ist = timezone(timedelta(hours=5, minutes=30))
+    today_ist = (now or datetime.now(UTC)).astimezone(ist).date()
+    next_day = today_ist + timedelta(days=1)
+    if next_day.weekday() == 6:  # Sunday -> Monday
+        next_day = next_day + timedelta(days=1)
+    if next_day == today_ist:
+        return [today_ist]
+    return [today_ist, next_day]
+
+
+def _stream_bounded_request(
     client: httpx.Client,
+    method: str,
     url: str,
     *,
     max_bytes: int,
     etag: str | None = None,
     last_modified: str | None = None,
+    data: dict[str, str] | None = None,
+    deadline: float | None = None,
 ) -> tuple[int, str, bytes, str | None, str | None]:
     headers = {"User-Agent": USER_AGENT, "Accept": "text/html,application/pdf,*/*;q=0.8"}
-    if etag:
+    if etag and method == "GET":
         headers["If-None-Match"] = etag
-    if last_modified:
+    if last_modified and method == "GET":
         headers["If-Modified-Since"] = last_modified
+    if deadline is not None and time.monotonic() >= deadline:
+        raise CauseListSourceError("wall_budget_exceeded")
     try:
-        with client.stream("GET", url, headers=headers) as response:
+        with client.stream(method, url, headers=headers, data=data) as response:
             status_code = response.status_code
             content_type = response.headers.get("content-type", "")
             resp_etag = response.headers.get("etag")
@@ -826,14 +854,21 @@ def _stream_bounded_get(
                 raise CauseListSourceRefused("http_refused", http_status=status_code)
             if status_code >= 400:
                 raise CauseListSourceError("http_error", http_status=status_code)
+            raw_cl = response.headers.get("content-length")
+            if raw_cl and raw_cl.strip().isdigit() and int(raw_cl.strip()) > max_bytes:
+                raise CauseListSourceError("response_too_large")
             buf = bytearray()
             for chunk in response.iter_bytes():
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise CauseListSourceError("wall_budget_exceeded")
                 if len(buf) + len(chunk) > max_bytes:
                     raise CauseListSourceError("response_too_large")
                 buf.extend(chunk)
             body = bytes(buf)
     except (CauseListSourceRefused, CauseListSourceError):
         raise
+    except httpx.TimeoutException as exc:
+        raise CauseListSourceError("transport_timeout") from exc
     except httpx.HTTPError as exc:
         raise CauseListSourceError("transport_error") from exc
 
@@ -843,17 +878,39 @@ def _stream_bounded_get(
     return status_code, content_type, body, resp_etag, resp_last_mod
 
 
+def _stream_bounded_get(
+    client: httpx.Client,
+    url: str,
+    *,
+    max_bytes: int,
+    etag: str | None = None,
+    last_modified: str | None = None,
+    deadline: float | None = None,
+) -> tuple[int, str, bytes, str | None, str | None]:
+    return _stream_bounded_request(
+        client,
+        "GET",
+        url,
+        max_bytes=max_bytes,
+        etag=etag,
+        last_modified=last_modified,
+        deadline=deadline,
+    )
+
+
 def _load_robots_for_origin(
     client: httpx.Client,
     origin: str,
     cache: dict[str, RobotFileParser | None],
+    *,
+    deadline: float | None = None,
 ) -> RobotFileParser | None:
     if origin in cache:
         return cache[origin]
     robots_url = f"{origin}/robots.txt"
     try:
         status_code, _ct, body, _etag, _lm = _stream_bounded_get(
-            client, robots_url, max_bytes=MAX_ROBOTS_BYTES
+            client, robots_url, max_bytes=MAX_ROBOTS_BYTES, deadline=deadline
         )
     except CauseListSourceRefused as exc:
         # RFC 9309 §2.3.1.3: HTTP 403 on /robots.txt alone (e.g. nclt.gov.in) treats
@@ -880,6 +937,7 @@ def _check_robots(
     *,
     target_url: str | None = None,
     cache: dict[str, RobotFileParser | None] | None = None,
+    deadline: float | None = None,
 ) -> None:
     url = target_url or portal.listing_url
     parsed = urlparse(url)
@@ -889,7 +947,7 @@ def _check_robots(
         else portal.origin
     )
     robots_cache = cache if cache is not None else {}
-    rp = _load_robots_for_origin(client, origin, robots_cache)
+    rp = _load_robots_for_origin(client, origin, robots_cache, deadline=deadline)
     if rp is not None and not rp.can_fetch(USER_AGENT, url):
         raise CauseListSourceRefused("robots_disallowed")
 
@@ -900,11 +958,318 @@ def _matches_list_type(haystack: str, list_type: str) -> bool:
         return True
     if lt == "supplementary":
         return "supplementary" in haystack or "suppl" in haystack or "sup_" in haystack
+    if lt == "revised":
+        return "revised" in haystack or "rev_" in haystack or "corrigend" in haystack
+    if lt == "urgent":
+        return "urgent" in haystack or "mentioning" in haystack
     return lt in haystack
 
 
 def _is_supplementary_hint(haystack: str) -> bool:
     return "supplementary" in haystack or "suppl" in haystack or "sup_" in haystack
+
+
+def _form_post_payload(
+    portal: PublicCauseListPortal, listing_date: date
+) -> tuple[str, dict[str, str]] | None:
+    if portal.form_post_mode == "tdsat_date_post" and portal.form_post_url:
+        return (
+            portal.form_post_url,
+            {
+                "from_date1": listing_date.strftime("%d/%m/%Y"),
+                "frm3": "",
+                "chek": "1234",
+                "submit11": "Go",
+            },
+        )
+    return None
+
+
+@dataclass(slots=True)
+class _UncachedPortalOutcome:
+    result: PublicCauseListFetchResult
+    cache_payload: dict[str, object] | None
+    etag: str | None
+    last_modified: str | None
+    not_modified: bool = False
+    parsed_pdfs: list[tuple[str, str, list[dict[str, object]]]] = field(default_factory=list)
+
+
+def _fetch_portal_over_network(
+    *,
+    portal: PublicCauseListPortal,
+    listing_date: date,
+    list_type: str,
+    stale_payload: dict[str, object] | None,
+    stale_etag: str | None,
+    stale_last_modified: str | None,
+    stale_sha256: str | None,
+    pdf_parse_cache: dict[str, list[dict[str, object]]],
+    transport: httpx.BaseTransport | None = None,
+    wall_budget_seconds: float = PORTAL_WALL_BUDGET_SECONDS,
+) -> _UncachedPortalOutcome:
+    """Pure network/parse worker (thread-safe; never touches SQLAlchemy Session)."""
+    deadline = time.monotonic() + max(5.0, wall_budget_seconds)
+    robots_cache: dict[str, RobotFileParser | None] = {}
+    parsed_pdfs_out: list[tuple[str, str, list[dict[str, object]]]] = []
+
+    with httpx.Client(
+        timeout=REQUEST_TIMEOUT,
+        follow_redirects=False,
+        transport=transport,
+    ) as client:
+        post_spec = _form_post_payload(portal, listing_date)
+        if post_spec is not None:
+            post_url, post_data = post_spec
+            _check_robots(
+                client, portal, target_url=post_url, cache=robots_cache, deadline=deadline
+            )
+            status_code, content_type, body, resp_etag, resp_lm = _stream_bounded_request(
+                client,
+                "POST",
+                post_url,
+                max_bytes=MAX_LISTING_BYTES,
+                data=post_data,
+                deadline=deadline,
+            )
+            base_page_url = post_url
+        else:
+            _check_robots(
+                client, portal, target_url=portal.listing_url, cache=robots_cache, deadline=deadline
+            )
+            status_code, content_type, body, resp_etag, resp_lm = _stream_bounded_get(
+                client,
+                portal.listing_url,
+                max_bytes=MAX_LISTING_BYTES,
+                etag=stale_etag,
+                last_modified=stale_last_modified,
+                deadline=deadline,
+            )
+            base_page_url = portal.listing_url
+
+        if status_code == 304 and stale_payload is not None:
+            return _UncachedPortalOutcome(
+                result=PublicCauseListFetchResult(
+                    portal_key=portal.portal_key,
+                    court_name=portal.court_name,
+                    listing_date=listing_date,
+                    list_type=list_type,
+                    source_name=portal.display_name,
+                    source_url=str(stale_payload.get("source_url") or portal.listing_url),
+                    entries=[
+                        OfficialCauseListIngestEntryInput.model_validate(item)
+                        for item in (stale_payload.get("entries") or [])
+                        if isinstance(item, dict)
+                    ],
+                    from_cache=True,
+                    content_sha256=stale_sha256,
+                    status="not_modified",
+                    detail="Upstream cause list returned HTTP 304 Not Modified.",
+                ),
+                cache_payload=stale_payload,
+                etag=resp_etag or stale_etag,
+                last_modified=resp_lm or stale_last_modified,
+                not_modified=True,
+            )
+
+        resolved_source_url = base_page_url
+        entries: list[OfficialCauseListIngestEntryInput] = []
+        seen_entry_keys: set[tuple[str | None, str | None, str | None]] = set()
+        raw_digest = hashlib.sha256(body).hexdigest()
+
+        def _append_unique(new_entries: list[OfficialCauseListIngestEntryInput]) -> None:
+            for item in new_entries:
+                if len(entries) >= MAX_PARSED_ENTRIES:
+                    break
+                key = (item.cnr_number, item.case_number, item.item_number)
+                if key in seen_entry_keys:
+                    continue
+                seen_entry_keys.add(key)
+                entries.append(item)
+
+        def _parse_pdf_with_sha_cache(
+            pdf_url: str, pdf_bytes: bytes
+        ) -> tuple[str, list[OfficialCauseListIngestEntryInput]]:
+            pdf_sha = hashlib.sha256(pdf_bytes).hexdigest()
+            cached_rows = pdf_parse_cache.get(pdf_sha)
+            if cached_rows is not None:
+                return pdf_sha, [
+                    OfficialCauseListIngestEntryInput.model_validate(row)
+                    for row in cached_rows
+                    if isinstance(row, dict)
+                ]
+            parsed = parse_official_causelist_text(_extract_pdf_text_bytes(pdf_bytes))
+            serialized = [e.model_dump(mode="json") for e in parsed]
+            pdf_parse_cache[pdf_sha] = serialized
+            parsed_pdfs_out.append((pdf_url, pdf_sha, serialized))
+            return pdf_sha, parsed
+
+        if "pdf" in content_type.lower() or body.startswith(b"%PDF"):
+            raw_digest, parsed_pdf_entries = _parse_pdf_with_sha_cache(base_page_url, body)
+            _append_unique(parsed_pdf_entries)
+        else:
+            date_needles = _date_tokens(listing_date)
+            candidate_pdfs: list[tuple[int, str]] = []
+            seen_pdf_urls: set[str] = set()
+
+            def _collect_from_html(
+                page_url: str, page_bytes: bytes, *, trusted_date_page: bool = False
+            ) -> None:
+                html_text = page_bytes.decode("utf-8", errors="ignore")
+                html_entries, pdf_links = parse_official_causelist_html(
+                    html_text, base_url=page_url
+                )
+                _append_unique(html_entries)
+                for href, label in pdf_links:
+                    if href in seen_pdf_urls or not _host_allowed(href, portal.allowed_hosts):
+                        continue
+                    haystack = f"{unquote(href)} {label}".lower()
+                    date_hit = any(tok in haystack for tok in date_needles) or (
+                        trusted_date_page and ".pdf" in href.lower()
+                    )
+                    if date_hit and _matches_list_type(haystack, list_type):
+                        seen_pdf_urls.add(href)
+                        priority = (
+                            1
+                            if list_type.lower() == "daily" and _is_supplementary_hint(haystack)
+                            else 0
+                        )
+                        candidate_pdfs.append((priority, href))
+
+            _collect_from_html(base_page_url, body, trusted_date_page=(post_spec is not None))
+
+            for extra_url in portal.extra_listing_urls:
+                if (
+                    len(candidate_pdfs) >= MAX_PDFS_PER_PORTAL
+                    or len(entries) >= MAX_PARSED_ENTRIES
+                    or time.monotonic() >= deadline
+                ):
+                    break
+                if not _host_allowed(extra_url, portal.allowed_hosts):
+                    continue
+                _check_robots(
+                    client, portal, target_url=extra_url, cache=robots_cache, deadline=deadline
+                )
+                try:
+                    _es, ect, ebody, _ee, _elm = _stream_bounded_get(
+                        client, extra_url, max_bytes=MAX_LISTING_BYTES, deadline=deadline
+                    )
+                except CauseListSourceError:
+                    continue
+                if "pdf" in ect.lower() or ebody.startswith(b"%PDF"):
+                    _sha, parsed_extra = _parse_pdf_with_sha_cache(extra_url, ebody)
+                    _append_unique(parsed_extra)
+                else:
+                    _collect_from_html(extra_url, ebody)
+
+            candidate_pdfs.sort(key=lambda pair: pair[0])
+            pdf_digests: list[str] = []
+            for _prio, pdf_url in candidate_pdfs[:MAX_PDFS_PER_PORTAL]:
+                if len(entries) >= MAX_PARSED_ENTRIES or time.monotonic() >= deadline:
+                    break
+                _check_robots(
+                    client, portal, target_url=pdf_url, cache=robots_cache, deadline=deadline
+                )
+                try:
+                    _ps, _pct, pdf_bytes, _pe, _plm = _stream_bounded_get(
+                        client, pdf_url, max_bytes=MAX_PDF_BYTES, deadline=deadline
+                    )
+                except CauseListSourceError:
+                    # Keep already-parsed PDFs if a later bench PDF stalls or exceeds budget.
+                    if entries:
+                        break
+                    raise
+                if pdf_bytes.startswith(b"%PDF"):
+                    resolved_source_url = pdf_url
+                    pdf_sha, parsed_pdf_entries = _parse_pdf_with_sha_cache(pdf_url, pdf_bytes)
+                    pdf_digests.append(pdf_sha)
+                    _append_unique(parsed_pdf_entries)
+            if pdf_digests:
+                raw_digest = hashlib.sha256("|".join(pdf_digests).encode("utf-8")).hexdigest()
+
+    payload_to_cache: dict[str, object] = {
+        "source_url": resolved_source_url,
+        "content_sha256": raw_digest,
+        "entries": [entry.model_dump(mode="json") for entry in entries],
+    }
+    return _UncachedPortalOutcome(
+        result=PublicCauseListFetchResult(
+            portal_key=portal.portal_key,
+            court_name=portal.court_name,
+            listing_date=listing_date,
+            list_type=list_type,
+            source_name=portal.display_name,
+            source_url=resolved_source_url,
+            entries=entries,
+            from_cache=False,
+            content_sha256=raw_digest,
+            status="fetched",
+            detail=f"Fetched {len(entries)} official cause-list item(s) from {portal.origin}.",
+        ),
+        cache_payload=payload_to_cache,
+        etag=resp_etag,
+        last_modified=resp_lm,
+        parsed_pdfs=parsed_pdfs_out,
+    )
+
+
+def _persist_uncached_outcome(
+    session: Session,
+    *,
+    portal: PublicCauseListPortal,
+    listing_date: date,
+    list_type: str,
+    cache_key: str,
+    outcome: _UncachedPortalOutcome,
+    ttl_seconds: int,
+) -> PublicCauseListFetchResult:
+    now_utc = datetime.now(UTC)
+    if outcome.cache_payload is not None:
+        upsert_cached_json(
+            session,
+            provider=PROVIDER_KEY,
+            resource_kind=RESOURCE_PUBLIC_FEED,
+            cache_key=cache_key,
+            canonical_ref=f"{portal.portal_key}:{listing_date.isoformat()}:{list_type}",
+            payload=outcome.cache_payload,
+            ttl_seconds=ttl_seconds,
+            etag=outcome.etag,
+            last_modified=outcome.last_modified,
+            now=now_utc,
+        )
+    for pdf_url, pdf_sha, rows in outcome.parsed_pdfs:
+        pdf_cache_key = make_cache_key("pdf", pdf_sha)
+        upsert_cached_json(
+            session,
+            provider=PROVIDER_KEY,
+            resource_kind=RESOURCE_PDF_PARSED,
+            cache_key=pdf_cache_key,
+            canonical_ref=f"{portal.portal_key}:{pdf_url[:180]}",
+            payload={"pdf_url": pdf_url, "pdf_sha256": pdf_sha, "entries": rows},
+            ttl_seconds=PDF_PARSE_CACHE_TTL_SECONDS,
+            now=now_utc,
+        )
+    return outcome.result
+
+
+def _load_known_pdf_parse_cache(
+    session: Session, *, stale_payload: dict[str, object] | None
+) -> dict[str, list[dict[str, object]]]:
+    """Preload cached PDF parse payload for stale digest if available."""
+    cache_map: dict[str, list[dict[str, object]]] = {}
+    if not isinstance(stale_payload, dict):
+        return cache_map
+    sha = str(stale_payload.get("content_sha256") or "").strip()
+    if len(sha) == 64:
+        hit = get_cached_json(
+            session,
+            provider=PROVIDER_KEY,
+            resource_kind=RESOURCE_PDF_PARSED,
+            cache_key=make_cache_key("pdf", sha),
+        )
+        if hit is not None and isinstance(hit.payload.get("entries"), list):
+            cache_map[sha] = hit.payload["entries"]
+    return cache_map
 
 
 def fetch_public_official_causelist(
@@ -914,6 +1279,7 @@ def fetch_public_official_causelist(
     listing_date: date,
     list_type: str = "daily",
     transport: httpx.BaseTransport | None = None,
+    wall_budget_seconds: float = PORTAL_WALL_BUDGET_SECONDS,
 ) -> PublicCauseListFetchResult:
     """Politely fetch and parse a CAPTCHA-free public cause list."""
     settings = get_settings()
@@ -963,159 +1329,161 @@ def fetch_public_official_causelist(
         cache_key=cache_key,
         allow_expired=True,
     )
-
-    robots_cache: dict[str, RobotFileParser | None] = {}
-    with httpx.Client(
-        timeout=REQUEST_TIMEOUT,
-        follow_redirects=False,
+    pdf_parse_cache = _load_known_pdf_parse_cache(
+        session, stale_payload=stale.payload if stale else None
+    )
+    outcome = _fetch_portal_over_network(
+        portal=portal,
+        listing_date=listing_date,
+        list_type=list_type,
+        stale_payload=stale.payload if stale else None,
+        stale_etag=stale.etag if stale else None,
+        stale_last_modified=stale.last_modified if stale else None,
+        stale_sha256=stale.content_sha256 if stale else None,
+        pdf_parse_cache=pdf_parse_cache,
         transport=transport,
-    ) as client:
-        _check_robots(client, portal, target_url=portal.listing_url, cache=robots_cache)
-        status_code, content_type, body, resp_etag, resp_lm = _stream_bounded_get(
-            client,
-            portal.listing_url,
-            max_bytes=MAX_LISTING_BYTES,
-            etag=stale.etag if stale else None,
-            last_modified=stale.last_modified if stale else None,
+        wall_budget_seconds=wall_budget_seconds,
+    )
+    return _persist_uncached_outcome(
+        session,
+        portal=portal,
+        listing_date=listing_date,
+        list_type=list_type,
+        cache_key=cache_key,
+        outcome=outcome,
+        ttl_seconds=settings.cause_list_cache_ttl_seconds,
+    )
+
+
+def fetch_public_portals_concurrently(
+    session: Session,
+    *,
+    portals: list[PublicCauseListPortal],
+    listing_date: date,
+    list_type: str = "daily",
+    transport: httpx.BaseTransport | None = None,
+    wall_budget_seconds: float = PORTAL_WALL_BUDGET_SECONDS,
+) -> tuple[dict[str, PublicCauseListFetchResult], dict[str, str]]:
+    """Fetch multiple public portals concurrently with thread-safe main-thread cache I/O."""
+    settings = get_settings()
+    results: dict[str, PublicCauseListFetchResult] = {}
+    refused: dict[str, str] = {}
+    if not portals:
+        return results, refused
+    if not (settings.cause_list_live_sync_enabled and settings.cause_list_public_feed_enabled):
+        for portal in portals:
+            refused[portal.portal_key] = "live_sync_disabled"
+        return results, refused
+
+    # Step 1 (main thread): satisfy hits from shared cache and prepare stale metadata for misses.
+    misses: list[
+        tuple[PublicCauseListPortal, str, object | None, dict[str, list[dict[str, object]]]]
+    ] = []
+    for portal in portals:
+        cache_key = make_cache_key("v2", portal.portal_key, listing_date.isoformat(), list_type)
+        cached = get_cached_json(
+            session,
+            provider=PROVIDER_KEY,
+            resource_kind=RESOURCE_PUBLIC_FEED,
+            cache_key=cache_key,
         )
-        if status_code == 304 and stale is not None:
-            upsert_cached_json(
-                session,
-                provider=PROVIDER_KEY,
-                resource_kind=RESOURCE_PUBLIC_FEED,
-                cache_key=cache_key,
-                canonical_ref=f"{portal.portal_key}:{listing_date.isoformat()}:{list_type}",
-                payload=stale.payload,
-                ttl_seconds=settings.cause_list_cache_ttl_seconds,
-                etag=resp_etag or stale.etag,
-                last_modified=resp_lm or stale.last_modified,
-                now=datetime.now(UTC),
-            )
-            return PublicCauseListFetchResult(
+        if cached is not None:
+            raw_entries = cached.payload.get("entries") or []
+            results[portal.portal_key] = PublicCauseListFetchResult(
                 portal_key=portal.portal_key,
                 court_name=portal.court_name,
                 listing_date=listing_date,
                 list_type=list_type,
                 source_name=portal.display_name,
-                source_url=str(stale.payload.get("source_url") or portal.listing_url),
+                source_url=str(cached.payload.get("source_url") or portal.listing_url),
                 entries=[
                     OfficialCauseListIngestEntryInput.model_validate(item)
-                    for item in (stale.payload.get("entries") or [])
+                    for item in raw_entries
                     if isinstance(item, dict)
                 ],
                 from_cache=True,
-                content_sha256=stale.content_sha256,
-                status="not_modified",
-                detail="Upstream cause list returned HTTP 304 Not Modified.",
+                content_sha256=cached.content_sha256,
+                status="cached",
+                detail="Served from shared public cause-list cache.",
             )
+            continue
+        stale = get_cached_json(
+            session,
+            provider=PROVIDER_KEY,
+            resource_kind=RESOURCE_PUBLIC_FEED,
+            cache_key=cache_key,
+            allow_expired=True,
+        )
+        pdf_cache = _load_known_pdf_parse_cache(
+            session, stale_payload=stale.payload if stale else None
+        )
+        misses.append((portal, cache_key, stale, pdf_cache))
 
-        resolved_source_url = portal.listing_url
-        entries: list[OfficialCauseListIngestEntryInput] = []
-        seen_entry_keys: set[tuple[str | None, str | None, str | None]] = set()
-        raw_digest = hashlib.sha256(body).hexdigest()
+    if not misses:
+        return results, refused
 
-        def _append_unique(new_entries: list[OfficialCauseListIngestEntryInput]) -> None:
-            for item in new_entries:
-                if len(entries) >= MAX_PARSED_ENTRIES:
-                    break
-                key = (item.cnr_number, item.case_number, item.item_number)
-                if key in seen_entry_keys:
-                    continue
-                seen_entry_keys.add(key)
-                entries.append(item)
-
-        if "pdf" in content_type.lower() or body.startswith(b"%PDF"):
-            pdf_text = _extract_pdf_text_bytes(body)
-            _append_unique(parse_official_causelist_text(pdf_text))
-        else:
-            date_needles = _date_tokens(listing_date)
-            candidate_pdfs: list[tuple[int, str]] = []
-            seen_pdf_urls: set[str] = set()
-
-            def _collect_from_html(page_url: str, page_bytes: bytes) -> None:
-                html_text = page_bytes.decode("utf-8", errors="ignore")
-                html_entries, pdf_links = parse_official_causelist_html(
-                    html_text, base_url=page_url
-                )
-                _append_unique(html_entries)
-                for href, label in pdf_links:
-                    if href in seen_pdf_urls or not _host_allowed(href, portal.allowed_hosts):
-                        continue
-                    haystack = f"{unquote(href)} {label}".lower()
-                    if any(tok in haystack for tok in date_needles):
-                        if _matches_list_type(haystack, list_type):
-                            seen_pdf_urls.add(href)
-                            # For daily lists, prioritize regular daily PDFs ahead of supplementary.
-                            priority = (
-                                1
-                                if list_type.lower() == "daily" and _is_supplementary_hint(haystack)
-                                else 0
-                            )
-                            candidate_pdfs.append((priority, href))
-
-            _collect_from_html(portal.listing_url, body)
-
-            for extra_url in portal.extra_listing_urls:
-                if len(candidate_pdfs) >= MAX_PDFS_PER_PORTAL or len(entries) >= MAX_PARSED_ENTRIES:
-                    break
-                if not _host_allowed(extra_url, portal.allowed_hosts):
-                    continue
-                _check_robots(client, portal, target_url=extra_url, cache=robots_cache)
+    # Step 2 (worker threads): concurrent bounded HTTP + PDF parsing (zero DB session access).
+    max_workers = min(MAX_CONCURRENT_PORTALS, len(misses))
+    outcomes: list[tuple[PublicCauseListPortal, str, _UncachedPortalOutcome]] = []
+    if max_workers <= 1:
+        portal, cache_key, stale, pdf_cache = misses[0]
+        try:
+            outcome = _fetch_portal_over_network(
+                portal=portal,
+                listing_date=listing_date,
+                list_type=list_type,
+                stale_payload=stale.payload if stale else None,
+                stale_etag=stale.etag if stale else None,
+                stale_last_modified=stale.last_modified if stale else None,
+                stale_sha256=stale.content_sha256 if stale else None,
+                pdf_parse_cache=pdf_cache,
+                transport=transport,
+                wall_budget_seconds=wall_budget_seconds,
+            )
+            outcomes.append((portal, cache_key, outcome))
+        except (CauseListSourceRefused, CauseListSourceError) as exc:
+            refused[portal.portal_key] = exc.reason_code
+    else:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            future_map = {
+                pool.submit(
+                    _fetch_portal_over_network,
+                    portal=portal,
+                    listing_date=listing_date,
+                    list_type=list_type,
+                    stale_payload=stale.payload if stale else None,
+                    stale_etag=stale.etag if stale else None,
+                    stale_last_modified=stale.last_modified if stale else None,
+                    stale_sha256=stale.content_sha256 if stale else None,
+                    pdf_parse_cache=pdf_cache,
+                    transport=transport,
+                    wall_budget_seconds=wall_budget_seconds,
+                ): (portal, cache_key)
+                for portal, cache_key, stale, pdf_cache in misses
+            }
+            for fut in as_completed(future_map):
+                portal, cache_key = future_map[fut]
                 try:
-                    _es, ect, ebody, _ee, _elm = _stream_bounded_get(
-                        client, extra_url, max_bytes=MAX_LISTING_BYTES
-                    )
-                except CauseListSourceError:
-                    # Secondary bench pages (e.g. an NGT zonal bench returning 404) skip gracefully.
+                    outcome = fut.result()
+                except (CauseListSourceRefused, CauseListSourceError) as exc:
+                    refused[portal.portal_key] = exc.reason_code
                     continue
-                if "pdf" in ect.lower() or ebody.startswith(b"%PDF"):
-                    _append_unique(parse_official_causelist_text(_extract_pdf_text_bytes(ebody)))
-                else:
-                    _collect_from_html(extra_url, ebody)
+                except Exception:  # noqa: BLE001 - isolate single portal failure
+                    refused[portal.portal_key] = "unexpected_fetch_error"
+                    continue
+                outcomes.append((portal, cache_key, outcome))
 
-            candidate_pdfs.sort(key=lambda pair: pair[0])
-            for _prio, pdf_url in candidate_pdfs[:MAX_PDFS_PER_PORTAL]:
-                if len(entries) >= MAX_PARSED_ENTRIES:
-                    break
-                _check_robots(client, portal, target_url=pdf_url, cache=robots_cache)
-                _ps, _pct, pdf_bytes, _pe, _plm = _stream_bounded_get(
-                    client, pdf_url, max_bytes=MAX_PDF_BYTES
-                )
-                if pdf_bytes.startswith(b"%PDF"):
-                    resolved_source_url = pdf_url
-                    raw_digest = hashlib.sha256(pdf_bytes).hexdigest()
-                    parsed_pdf_entries = parse_official_causelist_text(
-                        _extract_pdf_text_bytes(pdf_bytes)
-                    )
-                    _append_unique(parsed_pdf_entries)
+    # Step 3 (main thread): persist newly fetched cache entries cleanly.
+    for portal, cache_key, outcome in outcomes:
+        results[portal.portal_key] = _persist_uncached_outcome(
+            session,
+            portal=portal,
+            listing_date=listing_date,
+            list_type=list_type,
+            cache_key=cache_key,
+            outcome=outcome,
+            ttl_seconds=settings.cause_list_cache_ttl_seconds,
+        )
 
-    payload_to_cache = {
-        "source_url": resolved_source_url,
-        "content_sha256": raw_digest,
-        "entries": [entry.model_dump(mode="json") for entry in entries],
-    }
-    upsert_cached_json(
-        session,
-        provider=PROVIDER_KEY,
-        resource_kind=RESOURCE_PUBLIC_FEED,
-        cache_key=cache_key,
-        canonical_ref=f"{portal.portal_key}:{listing_date.isoformat()}:{list_type}",
-        payload=payload_to_cache,
-        ttl_seconds=settings.cause_list_cache_ttl_seconds,
-        etag=resp_etag,
-        last_modified=resp_lm,
-        now=datetime.now(UTC),
-    )
-    return PublicCauseListFetchResult(
-        portal_key=portal.portal_key,
-        court_name=portal.court_name,
-        listing_date=listing_date,
-        list_type=list_type,
-        source_name=portal.display_name,
-        source_url=resolved_source_url,
-        entries=entries,
-        from_cache=False,
-        content_sha256=raw_digest,
-        status="fetched",
-        detail=f"Fetched {len(entries)} official cause-list item(s) from {portal.origin}.",
-    )
+    return results, refused
+

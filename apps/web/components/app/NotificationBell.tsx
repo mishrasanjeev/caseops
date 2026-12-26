@@ -10,6 +10,7 @@ import {
 import { Bell, Check } from "lucide-react";
 import Link from "next/link";
 import { useContext, useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import { z } from "zod";
 
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -20,7 +21,10 @@ import { internalAppHref } from "@/lib/safe-href";
 import { useSession } from "@/lib/use-session";
 
 export const NOTIFICATION_BELL_IDLE_MS = 1200;
+export const NOTIFICATION_BELL_POLL_INTERVAL_MS = 30_000;
 const NOTIFICATION_BELL_LIMIT = 10;
+const LIVE_COURT_ALERT_RE =
+  /(cause list|supplementary|display board|approaching|on board|removed from cause list)/i;
 
 const inboxTargetSchema = z.object({
   kind: z.enum(["matter", "ip_docket"]),
@@ -115,6 +119,7 @@ function LiveNotificationBell() {
   const isFetching = useIsFetching();
   const panelId = `notification-bell-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const containerRef = useRef<HTMLDivElement>(null);
+  const seenUnreadIdsRef = useRef<Set<string> | null>(null);
   const [open, setOpen] = useState(false);
   const [idleReady, setIdleReady] = useState(false);
 
@@ -159,10 +164,38 @@ function LiveNotificationBell() {
     queryKey,
     queryFn: ({ signal }) => fetchRecipientInbox(signal),
     enabled: hasSession && (idleReady || open),
-    staleTime: 60_000,
+    staleTime: 25_000,
+    refetchInterval: NOTIFICATION_BELL_POLL_INTERVAL_MS,
+    refetchIntervalInBackground: false,
     retry: false,
     refetchOnWindowFocus: false,
   });
+
+  // Reset seen unread set when switching tenant or actor.
+  useEffect(() => {
+    seenUnreadIdsRef.current = null;
+  }, [companyId, scopeActorId]);
+
+  // Surface a live toast when a new cause-list or courtroom display-board alert
+  // arrives during background polling (never noisy on initial mount).
+  useEffect(() => {
+    const data = inboxQuery.data;
+    if (!data || data.unavailable) return;
+    const unreadItems = data.items.filter((item) => item.status === "unread");
+    if (seenUnreadIdsRef.current === null) {
+      seenUnreadIdsRef.current = new Set(unreadItems.map((item) => item.id));
+      return;
+    }
+    for (const item of unreadItems) {
+      if (seenUnreadIdsRef.current.has(item.id)) continue;
+      seenUnreadIdsRef.current.add(item.id);
+      if (LIVE_COURT_ALERT_RE.test(item.title)) {
+        toast.info(item.title, {
+          description: item.body ?? item.target_label ?? undefined,
+        });
+      }
+    }
+  }, [inboxQuery.data]);
 
   const markReadMutation = useMutation({
     mutationFn: markInboxNotificationRead,

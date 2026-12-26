@@ -96,36 +96,42 @@ def diff_cause_list_entries(
     matched_entries = [
         e for e in entries if e.match_status == "matched" and e.matter_id is not None
     ]
-    if not matched_entries:
+    if not matched_entries and not (snapshot.version_number > 1 and entries):
         return []
 
     matter_ids = list({e.matter_id for e in matched_entries if e.matter_id})
-    matters_by_id = {
-        m.id: m
-        for m in session.scalars(
-            select(Matter).where(
-                Matter.company_id == company_id,
-                Matter.id.in_(matter_ids),
-                Matter.is_active.is_(True),
-            )
-        ).all()
-    }
-    if not matters_by_id:
-        return []
+    matters_by_id = (
+        {
+            m.id: m
+            for m in session.scalars(
+                select(Matter).where(
+                    Matter.company_id == company_id,
+                    Matter.id.in_(matter_ids),
+                    Matter.is_active.is_(True),
+                )
+            ).all()
+        }
+        if matter_ids
+        else {}
+    )
 
     # Load most recent prior matched entry per matter on the same listing_date.
-    prior_rows = list(
-        session.scalars(
-            select(OfficialCauseListEntry)
-            .where(
-                OfficialCauseListEntry.company_id == company_id,
-                OfficialCauseListEntry.matter_id.in_(list(matters_by_id)),
-                OfficialCauseListEntry.listing_date == snapshot.listing_date,
-                OfficialCauseListEntry.snapshot_id != snapshot.id,
-                OfficialCauseListEntry.match_status == "matched",
-            )
-            .order_by(desc(OfficialCauseListEntry.created_at), desc(OfficialCauseListEntry.id))
-        ).all()
+    prior_rows = (
+        list(
+            session.scalars(
+                select(OfficialCauseListEntry)
+                .where(
+                    OfficialCauseListEntry.company_id == company_id,
+                    OfficialCauseListEntry.matter_id.in_(list(matters_by_id)),
+                    OfficialCauseListEntry.listing_date == snapshot.listing_date,
+                    OfficialCauseListEntry.snapshot_id != snapshot.id,
+                    OfficialCauseListEntry.match_status == "matched",
+                )
+                .order_by(desc(OfficialCauseListEntry.created_at), desc(OfficialCauseListEntry.id))
+            ).all()
+        )
+        if matters_by_id
+        else []
     )
     prior_by_matter: dict[str, OfficialCauseListEntry] = {}
     for row in prior_rows:
@@ -238,6 +244,89 @@ def diff_cause_list_entries(
                 previous_judge_name=prior.judge_name,
             )
         )
+
+    # Detect matters removed in a newer version of the same court/date/list_type snapshot.
+    if snapshot.version_number > 1 and entries:
+        prev_snap = session.scalar(
+            select(OfficialCauseListSnapshot)
+            .where(
+                OfficialCauseListSnapshot.company_id == company_id,
+                OfficialCauseListSnapshot.normalized_court_name == snapshot.normalized_court_name,
+                OfficialCauseListSnapshot.listing_date == snapshot.listing_date,
+                OfficialCauseListSnapshot.list_type == snapshot.list_type,
+                OfficialCauseListSnapshot.version_number < snapshot.version_number,
+            )
+            .order_by(desc(OfficialCauseListSnapshot.version_number))
+            .limit(1)
+        )
+        if prev_snap is not None:
+            current_matter_ids = {e.matter_id for e in matched_entries if e.matter_id}
+            prev_matched = list(
+                session.scalars(
+                    select(OfficialCauseListEntry).where(
+                        OfficialCauseListEntry.company_id == company_id,
+                        OfficialCauseListEntry.snapshot_id == prev_snap.id,
+                        OfficialCauseListEntry.match_status == "matched",
+                        OfficialCauseListEntry.matter_id.is_not(None),
+                    )
+                ).all()
+            )
+            missing_ids = [
+                e.matter_id
+                for e in prev_matched
+                if e.matter_id and e.matter_id not in current_matter_ids
+            ]
+            if missing_ids:
+                missing_matters = {
+                    m.id: m
+                    for m in session.scalars(
+                        select(Matter).where(
+                            Matter.company_id == company_id,
+                            Matter.id.in_(missing_ids),
+                            Matter.is_active.is_(True),
+                        )
+                    ).all()
+                }
+                date_str = snapshot.listing_date.isoformat()
+                for prev_entry in prev_matched:
+                    if not prev_entry.matter_id or prev_entry.matter_id in current_matter_ids:
+                        continue
+                    matter = missing_matters.get(prev_entry.matter_id)
+                    if matter is None:
+                        continue
+                    prev_parts = []
+                    if prev_entry.item_number:
+                        prev_parts.append(f"Item {prev_entry.item_number}")
+                    if prev_entry.court_number:
+                        prev_parts.append(f"Court {prev_entry.court_number}")
+                    prev_desc = " · ".join(prev_parts) or "previously listed"
+                    title = f"Removed from cause list ({date_str}): {matter.matter_code}"
+                    body = (
+                        f"{snapshot.court_name} ({snapshot.list_type} v{snapshot.version_number}): "
+                        f"No longer listed (was {prev_desc})."
+                    )
+                    fp = _fingerprint(
+                        matter.id,
+                        date_str,
+                        "cause_list_deleted",
+                        snapshot.normalized_court_name,
+                        snapshot.list_type,
+                        prev_entry.item_number,
+                    )
+                    events.append(
+                        CauseListChangeEvent(
+                            change_kind="cause_list_deleted",
+                            matter=matter,
+                            entry=prev_entry,
+                            snapshot=snapshot,
+                            title=title[:200],
+                            body=body[:480],
+                            change_fingerprint=fp,
+                            previous_item_number=prev_entry.item_number,
+                            previous_court_number=prev_entry.court_number,
+                            previous_judge_name=prev_entry.judge_name,
+                        )
+                    )
     return events
 
 
@@ -434,6 +523,232 @@ def enqueue_instant_cause_list_notifications(
                         if portal_intent.id not in summary.queued_intent_ids:
                             summary.queued_intent_ids.append(portal_intent.id)
 
+    return summary
+
+
+def _admin_and_lawyer_memberships(
+    session: Session, *, company_id: str, fallback_membership_id: str
+) -> list[CompanyMembership]:
+    memberships = list(
+        session.scalars(
+            select(CompanyMembership).where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.is_active.is_(True),
+            )
+        ).all()
+    )
+    preferred = [
+        m
+        for m in memberships
+        if (m.role or "").strip().lower() in {"owner", "admin", "partner", "senior_associate"}
+    ]
+    if preferred:
+        return preferred[:20]
+    if fallback_membership_id:
+        fallback = [m for m in memberships if m.id == fallback_membership_id]
+        if fallback:
+            return fallback
+    return memberships[:10]
+
+
+def enqueue_watchlist_hit_notifications(
+    session: Session,
+    *,
+    context: SessionContext,
+    snapshot: OfficialCauseListSnapshot,
+    entries: list[OfficialCauseListEntry],
+) -> CauseListNotificationSummary:
+    """Enqueue deduplicated email/in-app alerts for Advocate/Firm Watchlist hits."""
+    summary = CauseListNotificationSummary()
+    watchlist_entries = [
+        e
+        for e in entries
+        if e.match_status == "needs_review"
+        and e.matter_id is None
+        and (e.match_reason or "").startswith("Watchlist match (")
+    ]
+    if not watchlist_entries:
+        return summary
+
+    channels = _enabled_tenant_channels(session, company_id=context.company.id)
+    recipients = _admin_and_lawyer_memberships(
+        session,
+        company_id=context.company.id,
+        fallback_membership_id=context.membership.id,
+    )
+    if not recipients:
+        return summary
+
+    now_utc = datetime.now(UTC)
+    date_str = snapshot.listing_date.isoformat()
+    for entry in watchlist_entries[:25]:
+        summary.changes_detected += 1
+        summary.change_kinds["cause_list_watchlist_hit"] = (
+            summary.change_kinds.get("cause_list_watchlist_hit", 0) + 1
+        )
+        case_ref = entry.case_number or entry.cnr_number or "Unlinked listing"
+        fp = _fingerprint(
+            "watchlist",
+            context.company.id,
+            snapshot.normalized_court_name,
+            date_str,
+            case_ref,
+            entry.item_number,
+            entry.court_number,
+        )
+        source_id = f"watchlist:{date_str}:{fp[:24]}"
+        parts = []
+        if entry.item_number:
+            parts.append(f"Item {entry.item_number}")
+        if entry.court_number:
+            parts.append(f"Court {entry.court_number}")
+        if entry.case_title:
+            parts.append(entry.case_title[:140])
+        detail = " · ".join(parts) or "Review and link to a Matter"
+        title = f"Watchlist listing ({date_str}): {case_ref}"[:200]
+        body = (
+            f"{snapshot.court_name} ({snapshot.list_type} v{snapshot.version_number}): "
+            f"{detail} — {entry.match_reason}"
+        )[:480]
+
+        for membership in recipients:
+            if NotificationDeliveryChannel.EMAIL.value not in channels:
+                continue
+            intent = enqueue_notification_delivery_intent(
+                session,
+                context=context,
+                recipient_membership=membership,
+                channel=NotificationDeliveryChannel.EMAIL.value,
+                event_type="cause_list_watchlist_hit",
+                source_type="official_cause_list",
+                source_id=source_id,
+                matter=None,
+                title=title,
+                body=body,
+                scheduled_for=now_utc,
+                critical=False,
+                confidentiality_mode="minimal",
+            )
+            if intent is not None:
+                summary.intents_enqueued += 1
+                summary.channel_counts[NotificationDeliveryChannel.EMAIL.value] = (
+                    summary.channel_counts.get(NotificationDeliveryChannel.EMAIL.value, 0) + 1
+                )
+                if intent.id not in summary.queued_intent_ids:
+                    summary.queued_intent_ids.append(intent.id)
+    return summary
+
+
+def enqueue_display_board_alert(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    listing_date_iso: str,
+    court_name: str,
+    court_number: str,
+    listed_item: str,
+    running_item: str,
+    items_away: int,
+) -> CauseListNotificationSummary:
+    """Emit deduplicated approaching (<=5 items away) / on-board-now courtroom alerts."""
+    summary = CauseListNotificationSummary()
+    if items_away < 0 or items_away > 5:
+        return summary
+
+    event_kind = "display_board_on_board" if items_away == 0 else "display_board_approaching"
+    fp = _fingerprint(
+        "display_board",
+        matter.id,
+        listing_date_iso,
+        court_number,
+        listed_item,
+        event_kind,
+    )
+    source_id = f"dboard:{matter.id}:{listing_date_iso}:{fp[:20]}"[:120]
+
+    from caseops_api.db.models import NotificationDeliveryIntent
+
+    already_emitted = session.scalar(
+        select(NotificationDeliveryIntent.id)
+        .where(
+            NotificationDeliveryIntent.company_id == context.company.id,
+            NotificationDeliveryIntent.source_type == "display_board_alert",
+            NotificationDeliveryIntent.source_id == source_id,
+        )
+        .limit(1)
+    )
+    if already_emitted is not None:
+        return summary
+
+    summary.changes_detected = 1
+    summary.change_kinds[event_kind] = 1
+
+    if items_away == 0:
+        title = f"On board now ({listing_date_iso}): {matter.matter_code}"[:200]
+        body = (
+            f"{court_name}: Court {court_number} · Item {listed_item} is ON BOARD NOW "
+            f"(running Item {running_item})."
+        )[:480]
+    else:
+        item_word = "item" if items_away == 1 else "items"
+        title = (
+            f"Approaching ({items_away} {item_word} away) ({listing_date_iso}): "
+            f"{matter.matter_code}"
+        )[:200]
+        body = (
+            f"{court_name}: Court {court_number} · Your Item {listed_item} is "
+            f"{items_away} {item_word} away (currently running Item {running_item})."
+        )[:480]
+
+    channels = _enabled_tenant_channels(session, company_id=context.company.id)
+    recipients = _matter_recipient_memberships(
+        session,
+        company_id=context.company.id,
+        matter=matter,
+        fallback_membership_id=context.membership.id,
+    )
+    now_utc = datetime.now(UTC)
+    for membership in recipients:
+        candidate_channels: list[str] = []
+        if NotificationDeliveryChannel.IN_APP.value in channels:
+            candidate_channels.append(NotificationDeliveryChannel.IN_APP.value)
+        if NotificationDeliveryChannel.EMAIL.value in channels:
+            candidate_channels.append(NotificationDeliveryChannel.EMAIL.value)
+        for phone_ch in (
+            NotificationDeliveryChannel.WHATSAPP.value,
+            NotificationDeliveryChannel.SMS.value,
+        ):
+            if phone_ch in channels:
+                admission = phone_admission(
+                    session,
+                    company_id=context.company.id,
+                    membership_id=membership.id,
+                    channel=phone_ch,
+                )
+                if admission.allowed:
+                    candidate_channels.append(phone_ch)
+        for channel in candidate_channels:
+            intent = enqueue_notification_delivery_intent(
+                session,
+                context=context,
+                recipient_membership=membership,
+                channel=channel,
+                event_type=event_kind,
+                source_type="display_board_alert",
+                source_id=source_id,
+                matter=matter,
+                title=title,
+                body=body,
+                scheduled_for=now_utc,
+                critical=True,
+                confidentiality_mode="minimal",
+            )
+            if intent is not None:
+                summary.intents_enqueued += 1
+                summary.channel_counts[channel] = summary.channel_counts.get(channel, 0) + 1
+                if intent.id not in summary.queued_intent_ids:
+                    summary.queued_intent_ids.append(intent.id)
     return summary
 
 

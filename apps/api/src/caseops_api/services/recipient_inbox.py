@@ -182,6 +182,7 @@ def receipt_link_statement(context, candidate_ids):
         first.label("first_id"),
         second.label("second_id"),
         func.substr(InAppNotification.source_id, 1, 40).label("bounded_source_id"),
+        InAppNotification.source_type,
     ).where(
         InAppNotification.id.in_(candidate_ids),
         InAppNotification.company_id == context.company.id,
@@ -344,6 +345,82 @@ def matter_receipt_targets(session, *, context, candidate_ids, intent_ids, remin
     )
 
 
+_PUBLIC_COURT_INBOX_SOURCE_TYPES = ("official_cause_list", "display_board_alert")
+
+
+def causelist_receipt_targets(session, *, context, candidate_ids, intent_ids):
+    """Actual delivered cause-list and live display-board Matter receipts with fresh ACLs."""
+    if not candidate_ids or len(candidate_ids) > MAX_CANDIDATES or not intent_ids:
+        raise ValueError("Bounded exact cause-list candidates required.")
+    return (
+        select(InAppNotification.id, Matter.id, Matter.title)
+        .join(
+            NotificationDeliveryIntent,
+            and_(
+                NotificationDeliveryIntent.in_app_notification_id == InAppNotification.id,
+                NotificationDeliveryIntent.company_id == InAppNotification.company_id,
+                NotificationDeliveryIntent.recipient_membership_id
+                == InAppNotification.recipient_membership_id,
+                NotificationDeliveryIntent.source_id == InAppNotification.source_id,
+                NotificationDeliveryIntent.source_type == InAppNotification.source_type,
+                NotificationDeliveryIntent.event_type == InAppNotification.event_type,
+                NotificationDeliveryIntent.matter_id == InAppNotification.matter_id,
+            ),
+        )
+        .join(
+            Matter,
+            and_(Matter.id == InAppNotification.matter_id, Matter.company_id == context.company.id),
+        )
+        .join(
+            CompanyMembership,
+            and_(
+                CompanyMembership.id == InAppNotification.recipient_membership_id,
+                CompanyMembership.company_id == context.company.id,
+            ),
+        )
+        .join(User, User.id == CompanyMembership.user_id)
+        .join(Company, Company.id == context.company.id)
+        .where(
+            InAppNotification.id.in_(candidate_ids),
+            NotificationDeliveryIntent.id.in_(intent_ids),
+            InAppNotification.company_id == context.company.id,
+            InAppNotification.recipient_membership_id == context.membership.id,
+            InAppNotification.status.in_(("unread", "read", "dismissed")),
+            InAppNotification.source_type.in_(_PUBLIC_COURT_INBOX_SOURCE_TYPES),
+            Company.is_active.is_(True),
+            CompanyMembership.is_active.is_(True),
+            User.id == context.user.id,
+            User.is_active.is_(True),
+            NotificationDeliveryIntent.ip_docket_id.is_(None),
+            NotificationDeliveryIntent.channel == "in_app",
+            NotificationDeliveryIntent.status == "delivered",
+            NotificationDeliveryIntent.delivered_at.is_not(None),
+            NotificationDeliveryIntent.neutralized_at.is_(None),
+            NotificationDeliveryIntent.superseded_by_intent_id.is_(None),
+            Matter.is_active.is_(True),
+            Matter.status.in_(("intake", "active", "on_hold")),
+            visible_matters_filter(session, context=context),
+        )
+    )
+
+
+def _inbox_copy(source_type: str, raw_title: str | None, raw_body: str | None) -> tuple[str, str]:
+    if source_type in _PUBLIC_COURT_INBOX_SOURCE_TYPES:
+        title = (raw_title or "").strip()[:200] or (
+            "Live display board alert"
+            if source_type == "display_board_alert"
+            else "Cause-list update"
+        )
+        body = (
+            (raw_body or "").strip()[:480]
+            or "Open the cause list to review listing coordinates."
+        )
+        return title, body
+    if source_type == "hearing_reminder":
+        return "Hearing reminder", "Open the current record to review its details."
+    return "IP renewal alert", "Open the current record to review its details."
+
+
 def eligible_inbox_targets(session, context, candidate_ids):
     links = list(session.execute(receipt_link_statement(context, candidate_ids)))
     # More than one linked intent is an ambiguous receipt, even if only one
@@ -379,6 +456,24 @@ def eligible_inbox_targets(session, context, candidate_ids):
         if reminder_ids
         else []
     )
+    causelist_ids = tuple(
+        row.id
+        for row in links
+        if row.id in sole and row.source_type in _PUBLIC_COURT_INBOX_SOURCE_TYPES
+    )
+    if causelist_ids:
+        causelist_intents = tuple(sole[cid] for cid in causelist_ids)
+        rows.extend(
+            (row[0], "matter", row[1], row[2])
+            for row in session.execute(
+                causelist_receipt_targets(
+                    session,
+                    context=context,
+                    candidate_ids=causelist_ids,
+                    intent_ids=causelist_intents,
+                )
+            )
+        )
     if membership_has_capability(session, context.membership, "ip:read"):
         rows.extend(
             (row[0], "ip_docket", row[1], row[2])
@@ -420,6 +515,8 @@ def list_recipient_inbox(session, *, context, view="active", limit=25, cursor=No
                     InAppNotification.created_at,
                     InAppNotification.read_at,
                     InAppNotification.source_type,
+                    InAppNotification.title,
+                    InAppNotification.body,
                 ).where(
                     InAppNotification.id.in_(tuple(targets)),
                     InAppNotification.company_id == context.company.id,
@@ -434,13 +531,12 @@ def list_recipient_inbox(session, *, context, view="active", limit=25, cursor=No
             if record.status not in {"unread", "read", "dismissed"}:
                 continue
             kind, target_id, label = targets[candidate.id]
+            title, body = _inbox_copy(record.source_type, record.title, record.body)
             items.append(
                 InboxRecord(
                     id=record.id,
-                    title="Hearing reminder"
-                    if record.source_type == "hearing_reminder"
-                    else "IP renewal alert",
-                    body="Open the current record to review its details.",
+                    title=title,
+                    body=body,
                     status=record.status,
                     created_at=_utc(record.created_at),
                     read_at=_utc(record.read_at) if record.read_at is not None else None,
@@ -476,10 +572,11 @@ def _one_inbox_record(session, context, notification_id):
     if note is None:
         raise HTTPException(404, "Notification not found.")
     kind, target_id, label = target
+    title, body = _inbox_copy(note.source_type, note.title, note.body)
     return InboxRecord(
         id=note.id,
-        title="Hearing reminder" if note.source_type == "hearing_reminder" else "IP renewal alert",
-        body="Open the current record to review its details.",
+        title=title,
+        body=body,
         status=note.status,
         created_at=_utc(note.created_at),
         read_at=_utc(note.read_at) if note.read_at is not None else None,

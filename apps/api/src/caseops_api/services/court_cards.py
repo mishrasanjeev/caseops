@@ -517,7 +517,8 @@ def list_workspace_active_alerts(
     party_rules = list(
         session.scalars(
             select(WorkspaceAlertPartyAlias).where(
-                WorkspaceAlertPartyAlias.company_id == context.company.id
+                WorkspaceAlertPartyAlias.company_id == context.company.id,
+                WorkspaceAlertPartyAlias.rule_kind.in_(("alias", "muted")),
             )
         ).all()
     )
@@ -1192,7 +1193,10 @@ def list_workspace_alert_party_rules(
     rows = list(
         session.scalars(
             select(WorkspaceAlertPartyAlias)
-            .where(WorkspaceAlertPartyAlias.company_id == context.company.id)
+            .where(
+                WorkspaceAlertPartyAlias.company_id == context.company.id,
+                WorkspaceAlertPartyAlias.rule_kind.in_(("alias", "muted")),
+            )
             .order_by(WorkspaceAlertPartyAlias.created_at.desc())
         ).all()
     )

@@ -21,7 +21,7 @@ import hmac
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 
 from fastapi import HTTPException, status
@@ -713,6 +713,76 @@ def _short(value: object, fallback: str) -> str:
     return text
 
 
+def _parse_public_court_template_vars(
+    *,
+    reference: str,
+    title: str | None,
+    body: str | None,
+    source_type: str,
+) -> tuple[str, tuple[str, str, str, str]]:
+    """Extract 4 bounded DLT/WhatsApp variables from public court-published alert text."""
+    title_text = " ".join(str(title or "").split())
+    body_text = " ".join(str(body or "").split())
+
+    # Extract ISO date if present in title (e.g. "Listed on cause list (2026-12-28): MTR-1").
+    date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", title_text)
+    if date_match:
+        try:
+            parsed_dt = date.fromisoformat(date_match.group(1))
+            var2 = format_display_date(parsed_dt)
+        except ValueError:
+            var2 = _short(date_match.group(1), "Today")
+    elif source_type == "display_board_alert":
+        var2 = "ON BOARD" if "on board" in title_text.lower() else "APPROACHING"
+    else:
+        var2 = "Cause List"
+
+    # Extract courtroom + item coordinates (public court record only; <= 30 chars each).
+    item_match = re.search(r"\bItem\s+[A-Za-z0-9./-]{1,12}", body_text, re.IGNORECASE)
+    court_room_match = re.search(
+        r"\bCourt(?:\s+No\.?)?\s+(?:\d{1,3}|[IVXL]{1,5})\b", body_text, re.IGNORECASE
+    )
+    away_match = re.search(r"\b(\d+)\s+items?\s+away\b", body_text, re.IGNORECASE)
+
+    if source_type == "display_board_alert":
+        if "on board" in f"{title_text} {body_text}".lower():
+            var3 = _short(
+                f"{item_match.group(0)} NOW" if item_match else "On Board Now",
+                "On Board Now",
+            )
+        elif away_match and item_match:
+            var3 = _short(f"{item_match.group(0)} ({away_match.group(1)} away)", "Approaching")
+        else:
+            var3 = _short(item_match.group(0) if item_match else "Approaching", "Approaching")
+    else:
+        if "supplementary" in f"{title_text} {body_text}".lower():
+            list_tag = "Supp"
+        elif "revised" in f"{title_text} {body_text}".lower():
+            list_tag = "Revised"
+        elif "removed" in f"{title_text} {body_text}".lower():
+            list_tag = "Removed"
+        else:
+            list_tag = "Daily"
+        var3 = _short(
+            f"{item_match.group(0)} ({list_tag})" if item_match else f"{list_tag} list",
+            "Cause list",
+        )
+
+    court_prefix = body_text.split("(", 1)[0].split(":", 1)[0].strip(" -·")
+    room_suffix = court_room_match.group(0) if court_room_match else ""
+    if court_prefix and room_suffix and room_suffix.lower() not in court_prefix.lower():
+        var4 = _short(f"{court_prefix[:18]} {room_suffix}", "Court")
+    else:
+        var4 = _short(court_prefix or room_suffix or "Court", "Court")
+
+    return "hearing_reminder", (
+        _short(reference, "CaseOps"),
+        _short(var2, "Cause List"),
+        var3,
+        var4,
+    )
+
+
 def template_for_intent(
     session: Session, *, intent: NotificationDeliveryIntent
 ) -> tuple[str, tuple[str, ...]]:
@@ -740,6 +810,13 @@ def template_for_intent(
                 _short(when, "time not fixed"),
                 _short(hearing.forum_name, "court"),
             )
+    if intent.source_type in {"official_cause_list", "display_board_alert"}:
+        return _parse_public_court_template_vars(
+            reference=reference,
+            title=intent.title,
+            body=intent.body,
+            source_type=intent.source_type,
+        )
     return "alert", (_short(reference, "CaseOps"),)
 
 
