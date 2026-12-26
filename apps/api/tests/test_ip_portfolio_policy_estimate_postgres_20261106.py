@@ -210,6 +210,16 @@ def test_fact_filtered_portfolio_reads_never_rescan_per_docket(
     requests = {
         "tracker": ("/api/ip/portfolio", {**tracker, "limit": 50}),
         "tracker-families": ("/api/ip/portfolio/families", tracker),
+        "renewal-tracker-missing": (
+            "/api/ip/portfolio/renewal-tracker",
+            {
+                "query": "IP policy estimate",
+                "application_date_from": "2020-01-01",
+                "application_date_to": "2020-12-31",
+                "category": "missing",
+                "limit": 50,
+            },
+        ),
         "dates": (
             "/api/ip/portfolio",
             {"application_date_from": "2020-01-01", "application_date_to": "2020-12-31"},

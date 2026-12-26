@@ -599,3 +599,498 @@ def test_ip_search_indexes_migration_20261223_0001_contract() -> None:
         module.downgrade()
 
 
+def test_missing_only_active_fast_path_parity_sql_and_corrupt_policy_503(
+    client: TestClient,
+) -> None:
+    """Missing-only active filter skips ip_tracker_stopped while keeping exact semantics."""
+    from datetime import UTC, date, datetime, timedelta
+
+    from sqlalchemy import event
+    from sqlalchemy.dialects import postgresql
+
+    from caseops_api.db.models import (
+        IpDocketRecord,
+        IpPortfolioRenewalSeries,
+        IpWorkspaceConfiguration,
+    )
+    from caseops_api.db.session import get_engine, get_session_factory
+
+    bootstrap = bootstrap_company(client)
+    token = str(bootstrap["access_token"])
+    headers = auth_headers(token)
+    company_id = str(bootstrap["company"]["id"])
+    membership_id = str(bootstrap["membership"]["id"])
+
+    client_resp = _mk_client(
+        client,
+        token,
+        name="FastPath Proprietor",
+        primary_contact_email="fastpath@example.com",
+        kyc_status="verified",
+    )
+    assert client_resp.status_code == 200, client_resp.text
+    client_row = client_resp.json()
+    matter = _mk_matter(client, token, "IP-FASTPATH-1")
+    assert (
+        client.post(
+            f"/api/matters/{matter['id']}/clients",
+            headers=headers,
+            json={"client_id": client_row["id"], "role": "proprietor"},
+        ).status_code
+        == 200
+    )
+
+    def _make_record(title: str) -> tuple[dict, dict]:
+        docket = _docket(client, headers, matter_id=matter["id"], title=title)
+        asset = _asset(client, headers, docket_id=docket["id"], title=title)
+        app = _application(client, headers, docket_id=docket["id"], asset_id=asset["id"])
+        return docket, app
+
+    # 1) Plain active missing-date record -> MUST be included.
+    d_plain, app_plain = _make_record("FastMissing Plain")
+    # 2) Active missing-date record whose series was cancelled with reason='missing_date'
+    #    -> MUST still be included (operational missing-date semantics).
+    d_missing_reason, app_missing_reason = _make_record("FastMissing CancelledMissingDate")
+    # 3) Active missing-date record whose series was manually cancelled -> MUST be excluded.
+    d_manual_cancel, app_manual_cancel = _make_record("FastMissing ManualCancel")
+    # 4) Terminal docket ('archived') with missing date -> MUST be excluded.
+    d_terminal, app_terminal = _make_record("FastMissing Terminal")
+    # 5) Active record with a manual renewal due date -> MUST be excluded from 'missing'.
+    d_dated, app_dated = _make_record("FastMissing Dated")
+    patch_dated = client.patch(
+        f"/api/ip/dockets/{d_dated['id']}/portfolio-dates",
+        headers=headers,
+        json={
+            "expected_current_version": 1,
+            "application_date": "2020-06-01",
+            "renewal_due_date": "2030-06-01",
+            "reason": "Seed manual renewal date",
+        },
+    )
+    assert patch_dated.status_code == 200, patch_dated.text
+
+    now = datetime.now(UTC)
+    with get_session_factory()() as session:
+        session.add_all(
+            [
+                IpPortfolioRenewalSeries(
+                    company_id=company_id,
+                    docket_id=d_missing_reason["id"],
+                    source_version=1,
+                    generation=1,
+                    due_on=date(2030, 1, 1),
+                    start_on=date(2029, 12, 1),
+                    recipient_membership_id=membership_id,
+                    timezone="Asia/Kolkata",
+                    cadence_days=1,
+                    delivery_time="09:00",
+                    cancelled_at=now - timedelta(days=1),
+                    cancellation_reason="missing_date",
+                ),
+                IpPortfolioRenewalSeries(
+                    company_id=company_id,
+                    docket_id=d_manual_cancel["id"],
+                    source_version=1,
+                    generation=1,
+                    due_on=date(2030, 1, 1),
+                    start_on=date(2029, 12, 1),
+                    recipient_membership_id=membership_id,
+                    timezone="Asia/Kolkata",
+                    cadence_days=1,
+                    delivery_time="09:00",
+                    cancelled_at=now - timedelta(days=1),
+                    cancellation_reason="manual_stop",
+                ),
+            ]
+        )
+        term_docket = session.get(IpDocketRecord, d_terminal["id"])
+        assert term_docket is not None
+        term_docket.status = "archived"
+        term_docket.is_active = False
+        session.commit()
+
+    expected_app_ids = {app_plain["id"], app_missing_reason["id"]}
+    excluded_app_ids = {app_manual_cancel["id"], app_terminal["id"], app_dated["id"]}
+
+    engine = get_engine()
+    captured: list[tuple[str, object]] = []
+
+    def capture(_conn, _cursor, statement, _parameters, context, _executemany):
+        ast = getattr(getattr(context, "compiled", None), "statement", None)
+        if ast is not None and "ip_portfolio_scoped_apps" in statement:
+            captured.append((statement, ast))
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        # List endpoint (active) vs include_inactive=true must agree on active records.
+        active_list = client.get(
+            "/api/ip/portfolio",
+            headers=headers,
+            params={"query": "FastMissing", "renewal_tracker_state": "missing", "limit": 50},
+        )
+        assert active_list.status_code == 200, active_list.text
+        active_ids = {row["application_id"] for row in active_list.json()["rows"]}
+        assert active_ids == expected_app_ids
+        assert active_ids.isdisjoint(excluded_app_ids)
+        assert captured
+        for _sql, ast in captured:
+            pg_sql = str(ast.compile(dialect=postgresql.dialect())).lower()
+            assert "ip_tracker_stopped" not in pg_sql
+            assert "ip_renewal_terms" not in pg_sql
+            if "count(*) filter" not in pg_sql:
+                assert "ip_deadlines" not in pg_sql
+
+        # include_inactive=true uses the general path (ip_tracker_stopped) and MUST match.
+        inactive_list = client.get(
+            "/api/ip/portfolio",
+            headers=headers,
+            params={
+                "query": "FastMissing",
+                "renewal_tracker_state": "missing",
+                "include_inactive": "true",
+                "limit": 50,
+            },
+        )
+        assert inactive_list.status_code == 200, inactive_list.text
+        assert {row["application_id"] for row in inactive_list.json()["rows"]} == expected_app_ids
+
+        # Families endpoint for both mark and client groupings.
+        for grouping in ("mark", "client"):
+            captured.clear()
+            fam = _families(
+                client,
+                headers,
+                grouping=grouping,
+                query="FastMissing",
+                renewal_tracker_state="missing",
+                limit=50,
+            )
+            assert fam.status_code == 200, fam.text
+            fam_app_ids = {
+                member["application_id"]
+                for family in fam.json()["families"]
+                for member in family["members"]
+            }
+            assert fam_app_ids == expected_app_ids
+            assert len(captured) == 1
+            pg_sql = str(captured[0][1].compile(dialect=postgresql.dialect())).lower()
+            assert "ip_tracker_stopped" not in pg_sql
+            assert "ip_renewal_terms" not in pg_sql
+            assert "ip_deadlines" not in pg_sql
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+    # Corrupt workspace renewal policy must still fail closed with HTTP 503 on both routes.
+    with get_session_factory()() as session:
+        session.add(
+            IpWorkspaceConfiguration(
+                company_id=company_id,
+                version=1,
+                enabled_asset_types_json=["trademark"],
+                jurisdictions_json=["IN"],
+                offices_json=["IP India"],
+                timezone="Invalid/Timezone_Broken",
+                holiday_calendar_key="IN-CGPDTM",
+                working_day_policy_json={},
+                document_taxonomy_version="v1",
+                event_catalog_version="v1",
+                deadline_rule_versions_json={},
+                notification_channels_json=["in_app"],
+                renewal_reminder_policy_json={"cadence_days": 999, "delivery_time": "99:99"},
+                critical_event_policy_json={},
+                escalation_owner_membership_id=membership_id,
+                provider_keys_json=[],
+                enabled_automations_json=[],
+                workspace_enabled=True,
+                updated_by_membership_id=membership_id,
+            )
+        )
+        session.commit()
+
+    assert (
+        client.get(
+            "/api/ip/portfolio",
+            headers=headers,
+            params={"query": "FastMissing", "renewal_tracker_state": "missing"},
+        ).status_code
+        == 503
+    )
+    assert (
+        _families(
+            client,
+            headers,
+            grouping="mark",
+            query="FastMissing",
+            renewal_tracker_state="missing",
+        ).status_code
+        == 503
+    )
+
+
+def test_source_stop_reason_single_pass_aggregate_and_tracker_materialized_predicates(
+    client: TestClient,
+) -> None:
+    """Verify single-pass stop_reason covers all 4 outcomes and tracker materializes predicates."""
+    from datetime import UTC, date, datetime
+    from uuid import uuid4
+
+    import sqlalchemy as sa
+    from sqlalchemy import event
+    from sqlalchemy.dialects import postgresql
+
+    from caseops_api.db.models import (
+        IpDocketRecord,
+        IpPortfolioRenewalOccurrence,
+        IpPortfolioRenewalSeries,
+        IpRenewalTerm,
+        IpTrademarkParticularVersion,
+        NotificationDeliveryIntent,
+        TrademarkApplication,
+    )
+    from caseops_api.db.session import get_engine, get_session_factory
+    from caseops_api.services.ip_renewal_tracker_source import source_stop_reason_expression
+    from tests.test_wave2_index_hygiene_and_drift_20261211 import (
+        _make_renewal_deadline,
+        _seed_deadline_support,
+    )
+
+    bootstrap = bootstrap_company(client)
+    token = str(bootstrap["access_token"])
+    headers = auth_headers(token)
+    company_id = str(bootstrap["company"]["id"])
+    membership_id = str(bootstrap["membership"]["id"])
+
+    matter = _mk_matter(client, token, "IP-STOP-AGG-1")
+    docket = _docket(client, headers, matter_id=matter["id"], title="StopReason SinglePass")
+    asset = _asset(client, headers, docket_id=docket["id"], title="StopReason SinglePass")
+    app = _application(client, headers, docket_id=docket["id"], asset_id=asset["id"])
+
+    due = date(2031, 5, 15)
+    now = datetime.now(UTC)
+    with get_session_factory()() as session:
+        reg_ev, rule_v, cal_v = _seed_deadline_support(
+            session,
+            company_id=company_id,
+            docket_id=docket["id"],
+            membership_id=membership_id,
+        )
+
+        def _eval_stop(due_expr, *, has_active: bool = False):
+            stmt = (
+                sa.select(
+                    source_stop_reason_expression(
+                        due_expr,
+                        company_id=company_id,
+                        has_active_application=has_active,
+                    )
+                )
+                .select_from(IpDocketRecord)
+                .join(
+                    IpTrademarkParticularVersion,
+                    sa.and_(
+                        IpTrademarkParticularVersion.company_id == IpDocketRecord.company_id,
+                        IpTrademarkParticularVersion.docket_id == IpDocketRecord.id,
+                        IpTrademarkParticularVersion.version == IpDocketRecord.current_version,
+                    ),
+                )
+                .where(IpDocketRecord.id == docket["id"])
+            )
+            pg_sql = str(stmt.compile(dialect=postgresql.dialect())).lower()
+            # Latest sequence + single aggregate = at most 2 FROM ip_renewal_terms clauses.
+            assert pg_sql.count("from ip_renewal_terms") == 2
+            return session.scalar(stmt)
+
+        # 1) NULL due date -> None.
+        assert _eval_stop(sa.cast(sa.literal(None), sa.String)) is None
+        # 2) No matching renewal terms -> None.
+        assert _eval_stop(sa.literal(due.isoformat())) is None
+
+        # 3) Single open renewal term on due date -> None.
+        dl_open = _make_renewal_deadline(
+            company_id=company_id,
+            docket_id=docket["id"],
+            event_id=reg_ev.id,
+            rule_version_id=rule_v.id,
+            calendar_version_id=cal_v.id,
+            membership_id=membership_id,
+            title="Open renewal",
+            result_on=due,
+            state="confirmed",
+        )
+        session.add(dl_open)
+        session.flush()
+        term_open = IpRenewalTerm(
+            id=str(uuid4()),
+            company_id=company_id,
+            docket_id=docket["id"],
+            term_sequence=1,
+            registration_event_id=reg_ev.id,
+            renewal_deadline_id=dl_open.id,
+            state="due",
+            created_by_membership_id=membership_id,
+            updated_by_membership_id=membership_id,
+        )
+        session.add(term_open)
+        session.flush()
+        assert _eval_stop(sa.literal(due.isoformat())) is None
+
+        # 4) Mixed open + closed at the same latest term_sequence -> ambiguous.
+        dl_closed = _make_renewal_deadline(
+            company_id=company_id,
+            docket_id=docket["id"],
+            event_id=reg_ev.id,
+            rule_version_id=rule_v.id,
+            calendar_version_id=cal_v.id,
+            membership_id=membership_id,
+            title="Closed renewal",
+            result_on=due,
+            state="completed",
+        )
+        session.add(dl_closed)
+        session.flush()
+        term_closed = IpRenewalTerm(
+            id=str(uuid4()),
+            company_id=company_id,
+            docket_id=docket["id"],
+            term_sequence=1,
+            registration_event_id=reg_ev.id,
+            renewal_deadline_id=dl_closed.id,
+            state="cancelled",
+            created_by_membership_id=membership_id,
+            updated_by_membership_id=membership_id,
+        )
+        session.add(term_closed)
+        session.flush()
+        assert _eval_stop(sa.literal(due.isoformat())) == "ambiguous_source_renewal_terms"
+
+        # 5) All latest terms closed -> source_renewal_completed_or_cancelled.
+        term_open.state = "cancelled"
+        session.flush()
+        assert _eval_stop(sa.literal(due.isoformat())) == "source_renewal_completed_or_cancelled"
+
+        # 6) All applications inactive -> source_applications_terminal takes precedence.
+        tm_app = session.get(TrademarkApplication, app["id"])
+        assert tm_app is not None
+        tm_app.filing_phase = "abandoned"
+        tm_app.is_active = False
+        session.flush()
+        assert _eval_stop(sa.literal(due.isoformat()), has_active=False) == (
+            "source_applications_terminal"
+        )
+        session.rollback()
+
+    # Verify list_tracker materialized date/page CTEs and single-subquery failed predicate
+    # (including excluding quiet-hours suppressions from failed).
+    d_fail = _docket(client, headers, matter_id=matter["id"], title="TrackerMat FailedMark")
+    d_quiet = _docket(client, headers, matter_id=matter["id"], title="TrackerMat QuietMark")
+    for dk in (d_fail, d_quiet):
+        assert (
+            client.patch(
+                f"/api/ip/dockets/{dk['id']}/portfolio-dates",
+                headers=headers,
+                json={
+                    "expected_current_version": 1,
+                    "application_date": "2020-06-15",
+                    "renewal_due_date": None,
+                    "reason": "Seed application date only",
+                },
+            ).status_code
+            == 200
+        )
+
+    with get_session_factory()() as session:
+        for dk, status, suppression in (
+            (d_fail, "failed", None),
+            (d_quiet, "retry_scheduled", "renewal_quiet_hours"),
+        ):
+            series = IpPortfolioRenewalSeries(
+                company_id=company_id,
+                docket_id=dk["id"],
+                source_version=2,
+                generation=1,
+                due_on=date(2031, 6, 15),
+                start_on=date(2031, 5, 15),
+                recipient_membership_id=membership_id,
+                timezone="Asia/Kolkata",
+                cadence_days=1,
+                delivery_time="09:00",
+            )
+            session.add(series)
+            session.flush()
+            occ_id = str(uuid4())
+            delivery_key = f"tracker-mat-{dk['id'][:8]}"
+            session.add(
+                NotificationDeliveryIntent(
+                    company_id=company_id,
+                    recipient_membership_id=membership_id,
+                    channel="in_app",
+                    event_type="ip_portfolio_renewal_reminder",
+                    source_type="ip_portfolio_renewal_occurrence",
+                    source_id=occ_id,
+                    idempotency_key=delivery_key,
+                    ip_docket_id=dk["id"],
+                    schedule_source_type="ip_portfolio_renewal_series",
+                    schedule_source_id=series.id,
+                    scheduled_for=now,
+                    status=status,
+                    suppression_reason=suppression,
+                    title="Renewal reminder",
+                    body="Source renewal reminder.",
+                )
+            )
+            session.add(
+                IpPortfolioRenewalOccurrence(
+                    id=occ_id,
+                    company_id=company_id,
+                    docket_id=dk["id"],
+                    series_id=series.id,
+                    generation=1,
+                    source_version=2,
+                    recipient_membership_id=membership_id,
+                    due_on=date(2031, 6, 15),
+                    local_on=now.date(),
+                    scheduled_for=now,
+                    delivery_key=delivery_key,
+                )
+            )
+        session.commit()
+
+    engine = get_engine()
+    captured: list[tuple[str, object]] = []
+
+    def capture(_conn, _cursor, statement, _parameters, context, _executemany):
+        ast = getattr(getattr(context, "compiled", None), "statement", None)
+        if ast is not None and "ip_tracker_query_hits" in statement:
+            captured.append((statement, ast))
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        resp = client.get(
+            "/api/ip/portfolio/renewal-tracker",
+            headers=headers,
+            params={
+                "query": "TrackerMat",
+                "application_date_from": "2020-01-01",
+                "application_date_to": "2020-12-31",
+                "category": "failed",
+                "limit": 50,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["counts"]["missing"] == 2
+        assert body["counts"]["failed"] == 1
+        assert [row["docket_id"] for row in body["rows"]] == [d_fail["id"]]
+        assert len(captured) == 2
+        counts_pg = str(captured[0][1].compile(dialect=postgresql.dialect())).lower()
+        page_pg = str(captured[1][1].compile(dialect=postgresql.dialect())).lower()
+        assert counts_pg.count("ip_tracker_date_match as materialized") == 1
+        assert counts_pg.count("from ip_portfolio_renewal_occurrences") == 2  # due_today + 1 failed
+        assert page_pg.count("ip_tracker_date_match as materialized") == 1
+        assert page_pg.count("ip_tracker_page_match as materialized") == 1
+        assert page_pg.count("ip_tracker_page_keys as materialized") == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+
+
