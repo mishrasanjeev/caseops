@@ -381,3 +381,265 @@ def test_generation_lifecycle_queries_filter_out_retired_history(client) -> None
             ).all()
         )
         assert retired_count == 21
+
+
+def test_multi_term_prefilter_prioritizes_all_term_matches_over_200_partial_matches(
+    client,
+) -> None:
+    auth = bootstrap_company(client)
+    headers = auth_headers(auth["access_token"])
+    company_id = str(auth["company"]["id"])
+    user_id = str(auth["user"]["id"])
+    membership_id = str(auth["membership"]["id"])
+
+    other_resp = client.post(
+        "/api/bootstrap/company",
+        json={
+            "company_name": "Other Legal LLP",
+            "company_slug": "other-legal",
+            "company_type": "law_firm",
+            "owner_full_name": "Other Owner",
+            "owner_email": "owner@otherlegal.in",
+            "owner_password": "FoundersPass123!",
+        },
+    )
+    assert other_resp.status_code == 200, other_resp.text
+    other_company_id = str(other_resp.json()["company"]["id"])
+
+    now = datetime(2026, 12, 26, 12, 0, 0, tzinfo=UTC)
+
+    created_client = client.post(
+        "/api/clients/",
+        headers=headers,
+        json={
+            "name": "Exact Release Review Holdings",
+            "client_type": "corporate",
+            "primary_contact_email": "ip@exactrelease.in",
+        },
+    )
+    assert created_client.status_code == 200, created_client.text
+    client_id = str(created_client.json()["id"])
+
+    with get_session_factory()() as session:
+        generation = PrivateIndexGeneration(
+            id=str(uuid4()),
+            company_id=company_id,
+            generation_number=2,
+            state="active",
+            access_policy_generation=1,
+            tombstone_generation=0,
+            expected_projection_count=MAX_PREFILTER_CANDIDATES + 26,
+            verified_projection_count=MAX_PREFILTER_CANDIDATES + 26,
+            verification_sha256="f" * 64,
+            verified_at=now,
+            activated_at=now,
+            created_at=now,
+        )
+        retired_generation = PrivateIndexGeneration(
+            id=str(uuid4()),
+            company_id=company_id,
+            generation_number=1,
+            state="retired",
+            access_policy_generation=1,
+            tombstone_generation=0,
+            expected_projection_count=1,
+            verified_projection_count=1,
+            verification_sha256="d" * 64,
+            verified_at=now - timedelta(hours=1),
+            activated_at=now - timedelta(hours=1),
+            retired_at=now,
+            created_at=now - timedelta(hours=1),
+        )
+        other_generation = PrivateIndexGeneration(
+            id=str(uuid4()),
+            company_id=other_company_id,
+            generation_number=1,
+            state="active",
+            access_policy_generation=1,
+            tombstone_generation=0,
+            expected_projection_count=1,
+            verified_projection_count=1,
+            verification_sha256="e" * 64,
+            verified_at=now,
+            activated_at=now,
+            created_at=now,
+        )
+        session.add_all([generation, retired_generation, other_generation])
+        session.flush()
+
+        exact_match_id = str(uuid4())
+        retired_gen_match_id = str(uuid4())
+        cross_tenant_match_id = str(uuid4())
+
+        rows: list[PrivateIndexProjection] = [
+            PrivateIndexProjection(
+                id=exact_match_id,
+                company_id=company_id,
+                generation_id=generation.id,
+                source_type="client",
+                source_id=client_id,
+                source_version="v-exact",
+                chunk_ordinal=0,
+                label="IPLF-063B exact-release review 5eaa282d0784",
+                content_text="IPLF-063B exact-release review 5eaa282d0784 trademark opposition",
+                content_sha256="1" * 64,
+                confidentiality="internal",
+                is_privileged=False,
+                source_state="active",
+                approval_state="not_required",
+                access_policy_version=0,
+                access_policy_generation=1,
+                tombstone_generation=0,
+                is_tombstoned=False,
+                created_at=now - timedelta(hours=2),
+                updated_at=now - timedelta(hours=2),
+            ),
+            PrivateIndexProjection(
+                id=retired_gen_match_id,
+                company_id=company_id,
+                generation_id=retired_generation.id,
+                source_type="client",
+                source_id=client_id,
+                source_version="v-retired",
+                chunk_ordinal=0,
+                label="IPLF-063B exact-release review 5eaa282d0784",
+                content_text="IPLF-063B exact-release review 5eaa282d0784 retired",
+                content_sha256="2" * 64,
+                confidentiality="internal",
+                is_privileged=False,
+                source_state="active",
+                approval_state="not_required",
+                access_policy_version=0,
+                access_policy_generation=1,
+                tombstone_generation=0,
+                is_tombstoned=False,
+                created_at=now,
+                updated_at=now,
+            ),
+            PrivateIndexProjection(
+                id=cross_tenant_match_id,
+                company_id=other_company_id,
+                generation_id=other_generation.id,
+                source_type="client",
+                source_id=str(uuid4()),
+                source_version="v-other",
+                chunk_ordinal=0,
+                label="IPLF-063B exact-release review 5eaa282d0784",
+                content_text="IPLF-063B exact-release review 5eaa282d0784 cross tenant",
+                content_sha256="3" * 64,
+                confidentiality="internal",
+                is_privileged=False,
+                source_state="active",
+                approval_state="not_required",
+                access_policy_version=0,
+                access_policy_generation=1,
+                tombstone_generation=0,
+                is_tombstoned=False,
+                created_at=now,
+                updated_at=now,
+            ),
+        ]
+
+        # Seed >200 newer rows matching 3 of the 4 query terms so an OR-only
+        # LIMIT 200 prefilter would drop the older exact all-term row.
+        for offset in range(1, MAX_PREFILTER_CANDIDATES + 26):
+            ts = now - timedelta(seconds=offset)
+            rows.append(
+                PrivateIndexProjection(
+                    id=str(uuid4()),
+                    company_id=company_id,
+                    generation_id=generation.id,
+                    source_type="client",
+                    source_id=client_id,
+                    source_version=f"v-hist-{offset}",
+                    chunk_ordinal=0,
+                    label=f"IPLF-063B exact-release review deadbeef{offset:04x}",
+                    content_text=f"IPLF-063B exact-release review deadbeef{offset:04x}",
+                    content_sha256=f"{offset + 1000:064x}",
+                    confidentiality="internal",
+                    is_privileged=False,
+                    source_state="active",
+                    approval_state="not_required",
+                    access_policy_version=0,
+                    access_policy_generation=1,
+                    tombstone_generation=0,
+                    is_tombstoned=False,
+                    created_at=ts,
+                    updated_at=ts,
+                )
+            )
+        session.add_all(rows)
+        session.flush()
+        session.add_all(
+            [
+                PrivateIndexProjectionScope(
+                    company_id=company_id,
+                    projection_id=row.id,
+                    scope_type="client",
+                    scope_id=client_id,
+                    client_id=client_id,
+                    access_policy_version=0,
+                )
+                for row in rows
+                if row.company_id == company_id
+            ]
+        )
+        session.commit()
+
+        company = session.get(Company, company_id)
+        membership = session.get(CompanyMembership, membership_id)
+        user = session.get(User, user_id)
+        assert company is not None and membership is not None and user is not None
+        context = SessionContext(user=user, company=company, membership=membership)
+
+        lexical_candidates = prefilter_private_projection_ids(
+            session,
+            context=context,
+            query="IPLF-063B exact-release review 5eaa282d0784",
+            filters={"client_id": client_id},
+            require_lexical_match=True,
+        )
+        autocomplete_candidates = prefilter_private_projection_ids(
+            session,
+            context=context,
+            query="IPLF-063B exact-release review 5eaa282d0784",
+            filters={"client_id": client_id},
+            require_lexical_match=True,
+            limit=12,
+        )
+        hybrid_candidates = prefilter_private_projection_ids(
+            session,
+            context=context,
+            query="IPLF-063B exact-release review 5eaa282d0784",
+            filters={"client_id": client_id},
+            require_lexical_match=False,
+        )
+        partial_fallback = prefilter_private_projection_ids(
+            session,
+            context=context,
+            query="IPLF-063B nonexistent-token-xyz",
+            filters={"client_id": client_id},
+            require_lexical_match=True,
+            limit=12,
+        )
+
+    assert len(lexical_candidates) == MAX_PREFILTER_CANDIDATES
+    assert lexical_candidates[0] == exact_match_id
+    assert retired_gen_match_id not in lexical_candidates
+    assert cross_tenant_match_id not in lexical_candidates
+
+    assert len(autocomplete_candidates) == 12
+    assert autocomplete_candidates[0] == exact_match_id
+    assert retired_gen_match_id not in autocomplete_candidates
+    assert cross_tenant_match_id not in autocomplete_candidates
+
+    assert len(hybrid_candidates) <= MAX_PREFILTER_CANDIDATES
+    assert exact_match_id in hybrid_candidates
+    assert retired_gen_match_id not in hybrid_candidates
+    assert cross_tenant_match_id not in hybrid_candidates
+
+    # Partial-term OR fallback still returns matching rows when no row has every term.
+    assert len(partial_fallback) == 12
+    assert retired_gen_match_id not in partial_fallback
+    assert cross_tenant_match_id not in partial_fallback
+
