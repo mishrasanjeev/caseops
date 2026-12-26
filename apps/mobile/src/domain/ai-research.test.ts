@@ -377,7 +377,9 @@ test("ai-research decoders handle sparse/null payloads, reject malformed contrac
       return {
         total_incoming: 2,
         adverse_count: 0,
-        counts_by_treatment: { __proto__: 1, constructor: 2, prototype: 3, bad: "x", followed: 2 },
+        counts_by_treatment: JSON.parse(
+          '{"__proto__":1,"constructor":2,"prototype":3,"bad":"x","followed":2}',
+        ),
         buckets: [{ samples: [{}] }],
         proposition_treatments: [{}],
         statutory_treatments: [{}],

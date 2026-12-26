@@ -468,6 +468,176 @@ def test_additional_async_endpoints_enqueue_cleanly(
     assert lu_res.status_code == 202, lu_res.text
     assert lu_res.json()["kind"] == "legal_update_source_sync"
 
+    # Single-court official cause list sync async endpoint
+    single_cause_res = client.post(
+        "/api/cause-lists/official/sync/async",
+        headers=auth_headers(token),
+        json={
+            "court_name": "Delhi High Court",
+            "listing_date": "2026-12-26",
+            "list_type": "daily",
+        },
+    )
+    assert single_cause_res.status_code == 202, single_cause_res.text
+    assert single_cause_res.json()["kind"] == "official_cause_list_sync"
+
+    # Matter file Q&A async endpoint
+    qa_res = client.post(
+        f"/api/ai/matters/{matter_id}/file-qa/async",
+        headers=auth_headers(token),
+        json={"question": "What is the handover deadline stated in the agreement?"},
+    )
+    assert qa_res.status_code == 202, qa_res.text
+    assert qa_res.json()["kind"] == "matter_file_qa"
+    assert qa_res.json()["matter_id"] == matter_id
+
+
+def test_remaining_async_routes_and_all_executor_lazy_imports(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib
+
+    from caseops_api.db.models import Contract, Draft, MatterHearing
+
+    # Guard against stale/broken lazy imports inside _execute_kind.
+    service_file = REPO_ROOT / "apps/api/src/caseops_api/services/async_ai_jobs.py"
+    tree = ast.parse(service_file.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            mod = importlib.import_module(node.module)
+            for alias in node.names:
+                assert hasattr(mod, alias.name), (
+                    f"Broken lazy import in async_ai_jobs.py:{node.lineno}: "
+                    f"from {node.module} import {alias.name}"
+                )
+
+    _cloud_dispatch(monkeypatch, accepted=True)
+    boot = bootstrap_company(client)
+    token = boot["access_token"]
+    company_id = boot["company"]["id"]
+    membership_id = boot["membership"]["id"]
+    matter_id = _create_matter(client, token, code="ASYNC-ALL-ROUTES")
+
+    with get_session_factory()() as session:
+        draft = Draft(
+            company_id=company_id,
+            matter_id=matter_id,
+            title="Consumer Complaint Draft",
+        )
+        hearing = MatterHearing(
+            matter_id=matter_id,
+            hearing_on=datetime.date(2026, 12, 30),
+            forum_name="NCDRC",
+            purpose="Final arguments",
+        )
+        contract = Contract(
+            company_id=company_id,
+            linked_matter_id=matter_id,
+            contract_code="CTR-ASYNC-01",
+            title="Flat Buyer Agreement",
+            contract_type="commercial",
+        )
+        tc = TrackedCase(
+            company_id=company_id,
+            provider="ecourtsindia",
+            identity_key="cnr:DLHC010008882026",
+            cnr_number="DLHC010008882026",
+            court_name="Delhi High Court",
+            case_title="Async Bulk Order Test Case",
+        )
+        session.add_all([draft, hearing, contract, tc])
+        session.flush()
+        bm = TrackedCaseBookmark(
+            company_id=company_id,
+            tracked_case_id=tc.id,
+            matter_id=matter_id,
+            created_by_membership_id=membership_id,
+            scope_key=f"matter:{matter_id}",
+            active_scope_key=f"matter:{matter_id}",
+        )
+        session.add(bm)
+        session.commit()
+        draft_id = draft.id
+        hearing_id = hearing.id
+        contract_id = contract.id
+        bookmark_id = bm.id
+
+    draft_res = client.post(
+        f"/api/matters/{matter_id}/drafts/{draft_id}/generate/async",
+        headers=auth_headers(token),
+        json={"focus_note": "Focus on limitation and refund interest"},
+    )
+    assert draft_res.status_code == 202, draft_res.text
+    assert draft_res.json()["kind"] == "draft_generate"
+    assert draft_res.json()["resource_id"] == draft_id
+
+    pack_res = client.post(
+        f"/api/matters/{matter_id}/hearings/{hearing_id}/pack/async",
+        headers=auth_headers(token),
+    )
+    assert pack_res.status_code == 202, pack_res.text
+    assert pack_res.json()["kind"] == "hearing_pack_generate"
+    assert pack_res.json()["resource_id"] == hearing_id
+
+    clauses_default_res = client.post(
+        f"/api/ai/contracts/{contract_id}/clauses/extract/async",
+        headers=auth_headers(token),
+    )
+    assert clauses_default_res.status_code == 202, clauses_default_res.text
+    assert clauses_default_res.json()["kind"] == "contract_clauses_extract"
+
+    # Also verify non-null PartyClauseExtractionRequest body serializes cleanly (no AttributeError).
+    clauses_party_res = client.post(
+        f"/api/ai/contracts/{contract_id}/clauses/extract/async",
+        headers=auth_headers(token),
+        json={
+            "first_party_name": "Trident Claimant",
+            "second_party_name": "Trident Builders Pvt Ltd",
+            "represented_party": "first",
+        },
+    )
+    assert clauses_party_res.status_code == 202, clauses_party_res.text
+    assert clauses_party_res.json()["kind"] == "contract_clauses_extract"
+    assert clauses_party_res.json()["id"] != clauses_default_res.json()["id"]
+
+    obligations_res = client.post(
+        f"/api/ai/contracts/{contract_id}/obligations/extract/async",
+        headers=auth_headers(token),
+    )
+    assert obligations_res.status_code == 202, obligations_res.text
+    assert obligations_res.json()["kind"] == "contract_obligations_extract"
+
+    playbook_res = client.post(
+        f"/api/ai/contracts/{contract_id}/playbook/compare/async",
+        headers=auth_headers(token),
+    )
+    assert playbook_res.status_code == 202, playbook_res.text
+    assert playbook_res.json()["kind"] == "contract_playbook_compare"
+
+    bulk_res = client.post(
+        f"/api/case-tracking/bookmarks/{bookmark_id}/bulk-order-import/async",
+        headers=auth_headers(token),
+        json={"update_ids": ["ord-1"]},
+    )
+    assert bulk_res.status_code == 202, bulk_res.text
+    assert bulk_res.json()["kind"] == "bulk_order_import"
+    assert bulk_res.json()["resource_id"] == bookmark_id
+
+    # Cross-resource 404 guards still fail closed before queueing.
+    missing_contract = client.post(
+        "/api/ai/contracts/00000000-0000-0000-0000-000000000000/playbook/compare/async",
+        headers=auth_headers(token),
+    )
+    assert missing_contract.status_code == 404
+
+    missing_draft = client.post(
+        f"/api/matters/{matter_id}/drafts/00000000-0000-0000-0000-000000000000/generate/async",
+        headers=auth_headers(token),
+        json={},
+    )
+    assert missing_draft.status_code == 404
+
 
 # --------------------------------------------------------------------------- #
 # 7. Sync backend hardening regressions

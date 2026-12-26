@@ -19,6 +19,10 @@ const {
   saveBlobMock,
   listRecommendationsMock,
   generateRecommendationMock,
+  enqueueRecommendationJobMock,
+  listAsyncAiJobsMock,
+  getAsyncAiJobMock,
+  cancelAsyncAiJobMock,
   recordRecommendationDecisionMock,
   listStrategyEntriesMock,
   createStrategyEntryMock,
@@ -51,6 +55,10 @@ const {
   saveBlobMock: vi.fn(),
   listRecommendationsMock: vi.fn(),
   generateRecommendationMock: vi.fn(),
+  enqueueRecommendationJobMock: vi.fn(),
+  listAsyncAiJobsMock: vi.fn(),
+  getAsyncAiJobMock: vi.fn(),
+  cancelAsyncAiJobMock: vi.fn(),
   recordRecommendationDecisionMock: vi.fn(),
   listStrategyEntriesMock: vi.fn(),
   createStrategyEntryMock: vi.fn(),
@@ -69,6 +77,17 @@ const {
   workspaceState: { current: {} as Record<string, unknown> },
   capabilitiesState: { current: new Set<string>() },
 }));
+
+vi.mock("@/lib/api/ai-jobs", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api/ai-jobs")>("@/lib/api/ai-jobs");
+  return {
+    ...actual,
+    enqueueRecommendationJob: enqueueRecommendationJobMock,
+    listAsyncAiJobs: listAsyncAiJobsMock,
+    getAsyncAiJob: getAsyncAiJobMock,
+    cancelAsyncAiJob: cancelAsyncAiJobMock,
+  };
+});
 
 vi.mock("@/lib/api/endpoints", () => ({
   uploadMatterAttachment: uploadAttachmentMock,
@@ -214,6 +233,7 @@ describe("BUGS-6 Documents, File Q&A, Drive, Recommendations, Strategy & Communi
     });
     listMatterRenditionsMock.mockResolvedValue({ matter_id: "m-bugs6", renditions: [] });
     listRecommendationsMock.mockResolvedValue({ matter_id: "m-bugs6", recommendations: [] });
+    listAsyncAiJobsMock.mockResolvedValue({ jobs: [] });
     listStrategyEntriesMock.mockResolvedValue({ matter_id: "m-bugs6", entries: [] });
     fetchTimelineMock.mockResolvedValue({
       matter_id: "m-bugs6",
@@ -450,11 +470,11 @@ describe("BUGS-6 Documents, File Q&A, Drive, Recommendations, Strategy & Communi
   });
 
   it("BUG-038, BUG-039 & BUG-040: highlights only the clicked Recommendation button, shows staged progress, and renders full explanation without clipping", async () => {
-    let resolveGen!: (val: unknown) => void;
-    generateRecommendationMock.mockImplementation(
+    let resolveEnqueue!: (val: unknown) => void;
+    enqueueRecommendationJobMock.mockImplementation(
       () =>
         new Promise((resolve) => {
-          resolveGen = resolve;
+          resolveEnqueue = resolve;
         }),
     );
 
@@ -467,11 +487,34 @@ describe("BUGS-6 Documents, File Q&A, Drive, Recommendations, Strategy & Communi
     fireEvent.click(forumBtn);
     expect(forumBtn).toHaveAttribute("data-active", "true");
     expect(authBtn).toHaveAttribute("data-active", "false");
-    expect(await screen.findByTestId("recommendation-progress")).toHaveTextContent(
-      /Step 1 of 3/,
-    );
+    const progress = await screen.findByTestId("recommendation-progress");
+    expect(progress).toHaveTextContent(/Running forum recommendation/i);
+    expect(progress).toHaveTextContent(/Running reliably in the background/i);
 
-    resolveGen({ id: "rec-1" });
+    const now = new Date().toISOString();
+    resolveEnqueue({
+      id: "job-bugs6-forum-1",
+      kind: "recommendation_generate",
+      status: "completed",
+      matter_id: "m-bugs6",
+      resource_id: "m-bugs6:forum",
+      progress_stage: "completed",
+      progress_pct: 100,
+      stage_label: "Completed",
+      attempt_count: 1,
+      deduplicated: false,
+      result_resource_type: "recommendation",
+      result_resource_id: "rec-1",
+      result: { id: "rec-1" },
+      error_http_status: null,
+      error_code: null,
+      error_problem_type: null,
+      error_detail: null,
+      created_at: now,
+      started_at: now,
+      updated_at: now,
+      completed_at: now,
+    });
     await waitFor(() =>
       expect(screen.queryByTestId("recommendation-progress")).toBeNull(),
     );

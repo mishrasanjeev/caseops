@@ -2555,9 +2555,15 @@ def _build_inner_provider(
             "timeout_seconds": timeout_seconds
             if timeout_seconds is not None
             else (
-                45.0
-                if purpose == "case_tracking:update_summary"
-                else timeout_for_purpose
+                timeout_for_purpose
+                if purpose
+                in {
+                    "case_tracking:update_summary",
+                    "matter_file_qa",
+                    "legal_update:summary",
+                    PURPOSE_DRAFTING,
+                }
+                else None
             ),
         }
         if use_managed_project:

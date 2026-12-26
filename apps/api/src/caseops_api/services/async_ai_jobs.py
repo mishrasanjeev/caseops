@@ -562,7 +562,7 @@ def _execute_kind(
         return ("draft", draft.id, record.model_dump(mode="json"))
 
     if kind == "hearing_pack_generate":
-        from caseops_api.schemas.matters import HearingPackRecord
+        from caseops_api.schemas.hearing_packs import HearingPackRecord
         from caseops_api.services.hearing_packs import generate_hearing_pack
 
         _require_worker_capability(session, context, "hearing_packs:generate")
@@ -592,25 +592,30 @@ def _execute_kind(
         return ("matter_file_qa", None, response.model_dump(mode="json"))
 
     if kind == "contract_clauses_extract":
-        from caseops_api.schemas.contracts import ClauseExtractionResponse
+        from caseops_api.schemas.contracts import (
+            ClauseExtractionResponse,
+            PartyClauseExtractionRequest,
+        )
         from caseops_api.services.contract_intelligence import (
             extract_clauses,
             extract_party_clauses,
         )
 
-        _require_worker_capability(session, context, "contracts:edit")
         contract_id = str(payload["contract_id"])
-        party_name = payload.get("party_name")
+        party_request = payload.get("party_request")
         report("generating", 45, "Extracting and classifying contract clauses…")
-        if party_name:
-            result = extract_party_clauses(
+        if isinstance(party_request, dict):
+            _require_worker_capability(session, context, "ai:generate")
+            party_payload = PartyClauseExtractionRequest.model_validate(party_request)
+            party_result = extract_party_clauses(
                 session,
                 context=context,
                 contract_id=contract_id,
-                party_name=str(party_name),
+                payload=party_payload,
             )
-        else:
-            result = extract_clauses(session, context=context, contract_id=contract_id)
+            return ("contract_party_clauses", contract_id, party_result.model_dump(mode="json"))
+        _require_worker_capability(session, context, "contracts:edit")
+        result = extract_clauses(session, context=context, contract_id=contract_id)
         response = ClauseExtractionResponse(
             contract_id=result.contract_id,
             inserted=result.inserted,
@@ -644,7 +649,7 @@ def _execute_kind(
         )
         from caseops_api.services.contract_intelligence import compare_playbook
 
-        _require_worker_capability(session, context, "contracts:edit")
+        _require_worker_capability(session, context, "ai:generate")
         contract_id = str(payload["contract_id"])
         report("generating", 45, "Comparing contract clauses against playbook rules…")
         result = compare_playbook(session, context=context, contract_id=contract_id)
@@ -736,6 +741,7 @@ def _execute_kind(
             start_bulk_order_import,
         )
 
+        _require_worker_capability(session, context, "documents:upload")
         bookmark_id = str(payload["bookmark_id"])
         retry_job_id = payload.get("retry_job_id")
         report("gathering_sources", 40, "Downloading and scanning court orders…")

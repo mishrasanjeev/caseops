@@ -21,9 +21,14 @@ from fastapi import (
 )
 from sqlalchemy import select
 
-from caseops_api.api.dependencies import DbSession, get_current_context, require_capability
+from caseops_api.api.dependencies import (
+    DbSession,
+    get_current_context,
+    require_capability,
+    require_role,
+)
 from caseops_api.core.rate_limit import ai_route_rate_limit, limiter, tenant_aware_key
-from caseops_api.db.models import Contract, Draft, Matter
+from caseops_api.db.models import Contract, Draft, Matter, MembershipRole
 from caseops_api.schemas.async_ai_jobs import AsyncAiJobListResponse, AsyncAiJobRecord
 from caseops_api.schemas.brief_analysis import BriefAnalysisRequest
 from caseops_api.schemas.case_tracking import BulkOrderImportStartRequest
@@ -53,6 +58,7 @@ from caseops_api.services.session_context import SessionContext
 
 router = APIRouter()
 CurrentContext = Annotated[SessionContext, Depends(get_current_context)]
+AnyRoleContext = Annotated[SessionContext, Depends(require_role(*MembershipRole))]
 RecommendationGenerator = Annotated[
     SessionContext, Depends(require_capability("recommendations:generate"))
 ]
@@ -116,11 +122,11 @@ def _load_accessible_contract(
     )
     if contract is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contract not found.")
-    if contract.matter_id:
+    if contract.linked_matter_id:
         _load_accessible_matter(
             session,
             context=context,
-            matter_id=contract.matter_id,
+            matter_id=contract.linked_matter_id,
             require_operational=False,
         )
     return contract
@@ -171,7 +177,7 @@ def get_ai_job(
 )
 def post_cancel_ai_job(
     job_id: str,
-    context: CurrentContext,
+    context: AnyRoleContext,
     session: DbSession,
 ) -> AsyncAiJobRecord:
     return cancel_async_ai_job(session, context=context, job_id=job_id)
@@ -399,11 +405,11 @@ def enqueue_contract_clauses_extract_job(
         session,
         context=context,
         kind="contract_clauses_extract",
-        matter_id=contract.matter_id,
+        matter_id=contract.linked_matter_id,
         resource_id=contract_id,
         payload={
             "contract_id": contract_id,
-            "party_name": payload.party_name if payload is not None else None,
+            "party_request": payload.model_dump(mode="json") if payload is not None else None,
         },
     )
     if not deduplicated:
@@ -435,7 +441,7 @@ def enqueue_contract_obligations_extract_job(
         session,
         context=context,
         kind="contract_obligations_extract",
-        matter_id=contract.matter_id,
+        matter_id=contract.linked_matter_id,
         resource_id=contract_id,
         payload={"contract_id": contract_id},
     )
@@ -460,7 +466,7 @@ def enqueue_contract_playbook_compare_job(
     request: Request,
     contract_id: str,
     background_tasks: BackgroundTasks,
-    context: ContractEditor,
+    context: AIGenerator,
     session: DbSession,
 ) -> AsyncAiJobRecord:
     contract = _load_accessible_contract(session, context=context, contract_id=contract_id)
@@ -468,7 +474,7 @@ def enqueue_contract_playbook_compare_job(
         session,
         context=context,
         kind="contract_playbook_compare",
-        matter_id=contract.matter_id,
+        matter_id=contract.linked_matter_id,
         resource_id=contract_id,
         payload={"contract_id": contract_id},
     )
