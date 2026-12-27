@@ -878,7 +878,12 @@ def _export_context(session: Session, *, claim: _ExportClaim, lock: bool = False
         statement = (
             select(model).where(model.id == identity).execution_options(populate_existing=True)
         )
-        return session.scalar(statement.with_for_update() if lock else statement)
+        # Keep FOR NO KEY UPDATE (matching _lock_export_company) so finalization still
+        # serializes deactivation/role updates/deletes without blocking on concurrent FK
+        # FOR KEY SHARE references from unrelated tenant writes.
+        return session.scalar(
+            statement.with_for_update(key_share=True) if lock else statement
+        )
 
     company = fresh(Company, claim.company_id)
     membership = fresh(CompanyMembership, claim.membership_id)

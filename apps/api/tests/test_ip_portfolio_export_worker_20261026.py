@@ -920,3 +920,98 @@ def test_postgres_statement_budget_is_real_and_failure_is_durable(
     }
     assert _state(job_id)["status"] == "failed" and not storage.calls
     assert not _completion_audits(job_id)
+
+
+@pytest.mark.postgres
+def test_postgres_export_finalization_does_not_block_on_concurrent_fk_key_share(
+    postgres_export_scope, storage,
+):
+    scope = postgres_export_scope
+    job_id = _job(postgres_export_scope)
+    factory = storage.factory
+
+    # Hold real PostgreSQL FK FOR KEY SHARE locks on Company, CompanyMembership, and User
+    # in a separate uncommitted transaction (as any concurrent tenant writer inserting an
+    # audit/docket/outbox row holds). Export finalization must complete without hitting
+    # lock_timeout by keeping FOR NO KEY UPDATE rather than upgrading to plain FOR UPDATE.
+    with factory() as holder:
+        holder.execute(
+            text("SELECT id FROM companies WHERE id = :id FOR KEY SHARE"),
+            {"id": scope.company_id},
+        )
+        holder.execute(
+            text("SELECT id FROM company_memberships WHERE id = :id FOR KEY SHARE"),
+            {"id": scope.membership_id},
+        )
+        holder.execute(
+            text("SELECT id FROM users WHERE id = :id FOR KEY SHARE"),
+            {"id": scope.user_id},
+        )
+        started = monotonic()
+        result = workflow.run_portfolio_export_job(job_id)
+        elapsed = monotonic() - started
+        holder.rollback()
+
+    state = _state(job_id)
+    assert result == "completed", {"state": state, "elapsed": round(elapsed, 3)}
+    assert state["status"] == "completed" and state["error"] is None
+    assert state["storage_key"] and state["row_count"] == 1
+    assert len(storage.calls) == len(_completion_audits(job_id)) == 1
+
+
+@pytest.mark.postgres
+def test_postgres_export_finalization_still_serializes_company_deactivation(
+    postgres_export_scope, storage,
+):
+    scope = postgres_export_scope
+    job_id = _job(postgres_export_scope)
+    factory = storage.factory
+    deactivation_started = Event()
+    release_deactivation = Event()
+
+    def deactivate_after_storage():
+        def _writer():
+            with factory() as session:
+                company = session.scalar(
+                    select(Company)
+                    .where(Company.id == scope.company_id)
+                    .with_for_update(key_share=True)
+                )
+                assert company is not None
+                company.is_active = False
+                session.flush()
+                deactivation_started.set()
+                assert release_deactivation.wait(5)
+                session.commit()
+
+        pool = ThreadPoolExecutor(max_workers=1)
+        future = pool.submit(_writer)
+        assert deactivation_started.wait(5)
+        # Release slightly after export finalization enters its lock wait on Company.
+        def _release_soon():
+            Event().wait(0.25)
+            release_deactivation.set()
+
+        release_pool = ThreadPoolExecutor(max_workers=1)
+        release_future = release_pool.submit(_release_soon)
+        storage._cleanup = (pool, future, release_pool, release_future)
+
+    storage.hook.callback = deactivate_after_storage
+    try:
+        result = workflow.run_portfolio_export_job(job_id)
+    finally:
+        release_deactivation.set()
+        cleanup = getattr(storage, "_cleanup", None)
+        if cleanup is not None:
+            pool, future, release_pool, release_future = cleanup
+            release_future.result(timeout=5)
+            future.result(timeout=5)
+            release_pool.shutdown(wait=True)
+            pool.shutdown(wait=True)
+
+    state = _state(job_id)
+    assert result == "terminal", state
+    assert state["status"] == "failed" and state["error"]
+    assert state["storage_key"] is None and state["row_count"] is None
+    assert not _completion_audits(job_id)
+
