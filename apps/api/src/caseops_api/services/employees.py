@@ -63,7 +63,6 @@ from caseops_api.schemas.employees import (
     EmployeeRecord,
     EmployeeTokenDelivery,
     EmployeeUpdateRequest,
-    PasswordResetStartResponse,
 )
 from caseops_api.schemas.teams import (
     EmployeeListWithTeamsResponse,
@@ -3885,26 +3884,6 @@ def _complete_account_token(
     )
 
 
-def start_password_reset(
-    session: Session,
-    *,
-    company_slug: str | None = None,
-    email: str | None = None,
-    phone_number: str | None = None,
-    channel: str = "email",
-) -> PasswordResetStartResponse:
-    from caseops_api.schemas.employees import PasswordResetStartRequest
-    from caseops_api.services.password_reset import start_password_reset_challenge
-
-    payload = PasswordResetStartRequest(
-        channel=channel,  # type: ignore[arg-type]
-        company_slug=company_slug,
-        email=email,
-        phone_number=phone_number,
-    )
-    return start_password_reset_challenge(session, payload=payload)
-
-
 def record_employee_login(
     session: Session,
     *,
@@ -3996,6 +3975,5 @@ __all__ = [
     "record_employee_login",
     "record_employee_login_async",
     "resend_employee_setup",
-    "start_password_reset",
     "update_employee",
 ]

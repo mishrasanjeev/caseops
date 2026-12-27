@@ -31,7 +31,6 @@ from caseops_api.db.models import (
 from caseops_api.schemas.employees import (
     PasswordResetCompleteChallengeRequest,
     PasswordResetOptionsResponse,
-    PasswordResetStartRequest,
     PasswordResetStartResponse,
     PasswordResetStatusResponse,
 )
@@ -41,7 +40,12 @@ from caseops_api.services.assignment_memberships import (
     lock_user_for_membership_deactivation,
 )
 from caseops_api.services.audit import record_audit
-from caseops_api.services.phone_notifications import normalize_phone_number, phone_fingerprint
+from caseops_api.services.employees import (
+    _debug_tokens_allowed,
+    _get_or_create_profile,
+    _issue_account_token,
+)
+from caseops_api.services.phone_notifications import normalize_phone_number
 from caseops_api.services.phone_providers import (
     phone_channel_readiness,
     send_phone_template,
@@ -77,7 +81,7 @@ def _challenge_code_hash(challenge_id: str, code: str, *, mode: str = "outbound"
 
 
 def _poll_key_hash(poll_key: str) -> str:
-    return sha256(poll_key.encode("utf-8")).hexdigest()
+    return _hmac_hex("pwd-reset-poll", poll_key)
 
 
 def password_reset_options() -> PasswordResetOptionsResponse:
@@ -175,23 +179,24 @@ def _resolve_membership_by_whatsapp(
 def start_password_reset_challenge(
     session: Session,
     *,
-    payload: PasswordResetStartRequest,
+    channel: str = "email",
+    company_slug: str | None = None,
+    email: str | None = None,
+    phone_number: str | None = None,
 ) -> PasswordResetStartResponse:
-    from caseops_api.services.employees import _debug_tokens_allowed, _issue_account_token
-
     now = _now()
     expires_at = now + PASSWORD_RESET_CHALLENGE_TTL
     challenge_id = str(uuid4())
     poll_key = secrets.token_urlsafe(24)
     code = f"{secrets.randbelow(1_000_000):06d}"
 
-    if payload.channel == "whatsapp":
-        if not payload.phone_number or not payload.phone_number.strip():
+    if channel == "whatsapp":
+        if not phone_number or not phone_number.strip():
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Enter your verified WhatsApp mobile number.",
             )
-        phone = normalize_phone_number(payload.phone_number)
+        phone = normalize_phone_number(phone_number)
         readiness = phone_channel_readiness("whatsapp")
         wa_mode = whatsapp_verification_mode()
         if not readiness.ready or wa_mode == "unconfigured":
@@ -202,7 +207,7 @@ def start_password_reset_challenge(
         resolved = _resolve_membership_by_whatsapp(
             session,
             phone_e164=phone,
-            company_slug=payload.company_slug,
+            company_slug=company_slug,
         )
         company = resolved[0] if resolved is not None else None
         membership = resolved[1] if resolved is not None else None
@@ -239,7 +244,7 @@ def start_password_reset_challenge(
                 metadata={
                     "challenge_id": challenge_id,
                     "mode": verification_mode,
-                    "phone_ref": phone_fingerprint(phone),
+                    "phone_ref": f"wa:{_destination_ref('whatsapp', phone)[:12]}",
                 },
             )
         session.commit()
@@ -266,7 +271,7 @@ def start_password_reset_challenge(
                 to=phone,
                 template="otp",
                 variables=(code,),
-                idempotency_key=sha256(f"pwdreset|{challenge_id}".encode()).hexdigest(),
+                idempotency_key=_hmac_hex("pwd-reset-idem", challenge_id),
             )
             try:
                 send_phone_template(message)
@@ -283,16 +288,16 @@ def start_password_reset_challenge(
         )
 
     # Default channel: Email (sends both 6-digit code + 1-click reset link).
-    if not payload.email:
+    if not email:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Enter your work email address.",
         )
-    normalized_email = str(payload.email).strip().lower()
+    normalized_email = str(email).strip().lower()
     resolved = _resolve_membership_by_email(
         session,
         email=normalized_email,
-        company_slug=payload.company_slug,
+        company_slug=company_slug,
     )
     company = resolved[0] if resolved is not None else None
     membership = resolved[1] if resolved is not None else None
@@ -398,7 +403,7 @@ def verify_inbound_whatsapp_password_reset(
                     result=AuditResult.SUCCESS,
                     metadata={
                         "challenge_id": row.id,
-                        "phone_ref": phone_fingerprint(sender_e164),
+                        "phone_ref": f"wa:{dest_ref[:12]}",
                     },
                 )
         return True
@@ -432,8 +437,6 @@ def complete_password_reset_challenge(
     *,
     payload: PasswordResetCompleteChallengeRequest,
 ) -> SessionContext:
-    from caseops_api.services.employees import _get_or_create_profile
-
     try:
         enforce_password_policy(payload.password)
     except WeakPasswordError as exc:

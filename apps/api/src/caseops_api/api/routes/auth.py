@@ -168,7 +168,13 @@ def password_reset_start(
     payload: PasswordResetStartRequest,
     session: DbSession,
 ) -> PasswordResetStartResponse:
-    return start_password_reset_challenge(session, payload=payload)
+    return start_password_reset_challenge(
+        session,
+        channel=payload.channel,
+        company_slug=payload.company_slug,
+        email=str(payload.email) if payload.email is not None else None,
+        phone_number=payload.phone_number,
+    )
 
 
 @router.post(
