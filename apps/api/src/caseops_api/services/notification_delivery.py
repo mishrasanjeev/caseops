@@ -1168,6 +1168,7 @@ def process_notification_delivery_intent(
     intent_id: str,
     company_id: str | None = None,
     context: SessionContext | None = None,
+    scheduled_tenant_filter: bool = True,
 ) -> NotificationDeliveryProcessResult:
     expected_company_id = company_id or (context.company.id if context is not None else None)
     if expected_company_id is None:
@@ -1552,6 +1553,7 @@ def process_notification_delivery_intent(
             intent=intent,
             company_id=expected_company_id,
             context=context,
+            scheduled_tenant_filter=scheduled_tenant_filter,
         )
     if intent.channel != NotificationDeliveryChannel.IN_APP:
         settings = get_settings()
@@ -2080,7 +2082,11 @@ def _project_legacy_hearing_reminders(session: Session, *, intent_id: str) -> No
         reminder.status = (
             "cancelled" if permission_revoked else projection.get(str(intent.status), "failed")
         )
-        reminder.provider = "sendgrid" if intent.provider_event_id else reminder.provider
+        reminder.provider = (
+            _PHONE_PROVIDER_KEYS.get(str(intent.channel), "sendgrid")
+            if intent.provider_event_id
+            else reminder.provider
+        )
         reminder.provider_message_id = intent.provider_event_id or reminder.provider_message_id
         reminder.last_error = (
             "Recipient permission was removed before delivery."

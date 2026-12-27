@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 PhoneChannelLiteral = Literal["sms", "whatsapp"]
 PhoneVerificationModeLiteral = Literal["outbound_code", "inbound_whatsapp"]
 PhoneTemplateLiteral = Literal["hearing_reminder", "alert", "otp"]
+PhoneTestTemplateLiteral = Literal["alert", "hearing_reminder"]
 PhoneSendOutcomeLiteral = Literal[
     # The provider accepted the message (not the same as handset delivery).
     "accepted",
@@ -95,6 +96,25 @@ class PhoneConsentRequest(BaseModel):
     channel: PhoneChannelLiteral
     opted_in: bool
     consent_text_version: Literal["2026-11-22"] | None = None
+
+
+class PhoneTestMessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    channel: PhoneChannelLiteral
+    template: PhoneTestTemplateLiteral = "alert"
+
+
+class PhoneTestMessageResponse(BaseModel):
+    intent_id: str
+    channel: PhoneChannelLiteral
+    template: PhoneTestTemplateLiteral
+    provider: Literal["msg91", "meta-whatsapp", "mock"]
+    provider_template_id: str | None = None
+    provider_message_id: str | None = None
+    delivery_status: str
+    error_code: str | None = None
+    message: str
 
 
 class PhoneChannelAdminRecord(BaseModel):

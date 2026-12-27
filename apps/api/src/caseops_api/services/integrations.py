@@ -30,6 +30,7 @@ from caseops_api.services.google_workspace import (
     google_workspace_connector_configured,
     google_workspace_connector_missing_config_names,
 )
+from caseops_api.services.phone_providers import whatsapp_verification_mode
 from caseops_api.services.saas_billing import provider_readiness as billing_provider_readiness
 from caseops_api.services.session_context import SessionContext
 
@@ -733,7 +734,14 @@ def connector_registry(
                 "WHATSAPP_PHONE_NUMBER_ID",
                 "WHATSAPP_HEARING_TEMPLATE_NAME",
                 "WHATSAPP_ALERT_TEMPLATE_NAME",
-                "WHATSAPP_OTP_TEMPLATE_NAME",
+                *(
+                    [
+                        "WHATSAPP_BUSINESS_PHONE_E164",
+                        "WHATSAPP_WEBHOOK_VERIFY_TOKEN",
+                    ]
+                    if whatsapp_verification_mode() == "inbound_message"
+                    else ["WHATSAPP_OTP_TEMPLATE_NAME"]
+                ),
                 "WHATSAPP_APP_SECRET",
             ],
             runbook_link="docs/runbooks/provider-operations-readiness-2026-06-02.md",

@@ -399,6 +399,22 @@ export const phoneChannelAdminResponse = z.object({
   }),
 });
 
+
+export const phoneTestTemplateSchema = z.enum(["alert", "hearing_reminder"]);
+
+
+export const phoneTestMessageResponse = z.object({
+  intent_id: z.string(),
+  channel: phoneChannelSchema,
+  template: phoneTestTemplateSchema,
+  provider: z.enum(["msg91", "meta-whatsapp", "mock"]),
+  provider_template_id: z.string().nullable().optional(),
+  provider_message_id: z.string().nullable().optional(),
+  delivery_status: z.string(),
+  error_code: z.string().nullable().optional(),
+  message: z.string(),
+});
+
 export type MailboxConnectionRecord = z.infer<typeof mailboxConnectionRecord>;
 
 export type MailboxStatusResponse = z.infer<typeof mailboxStatusResponse>;
@@ -450,9 +466,13 @@ export type NotificationPreferenceResponse =
 
 export type PhoneChannel = z.infer<typeof phoneChannelSchema>;
 
+export type PhoneTestTemplate = z.infer<typeof phoneTestTemplateSchema>;
+
 export type PhoneContactStatusResponse = z.infer<typeof phoneContactStatusResponse>;
 
 export type PhoneChannelAdminResponse = z.infer<typeof phoneChannelAdminResponse>;
+
+export type PhoneTestMessageResponse = z.infer<typeof phoneTestMessageResponse>;
 
 export type NotificationRuleRecord = z.infer<typeof notificationRuleRecord>;
 

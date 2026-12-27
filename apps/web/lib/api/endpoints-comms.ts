@@ -1,6 +1,6 @@
 import { apiRequest } from "./client";
 import { apiGetRequest, type EndpointRequestOptions } from "./endpoints-shared";
-import { type CommunicationChannel, type CommunicationDirection, communicationListResponse, type CommunicationListResponse, communicationRecord, type CommunicationRecord, type CommunicationTimelineFilter, communicationTimelineResponse, type CommunicationTimelineResponse, emailRenderResponse, type EmailRenderResponse, emailTemplateListResponse, type EmailTemplateListResponse, emailTemplateRecord, type EmailTemplateRecord, type EmailTemplateVariable, inboundEmailAliasListResponse, type InboundEmailAliasListResponse, inboundEmailAliasRecord, type InboundEmailAliasRecord, inboundEmailEventListResponse, type InboundEmailEventListResponse, notificationPreferenceResponse, type NotificationPreferenceResponse, notificationRuleListResponse, type NotificationRuleListResponse, notificationRuleRecord, type NotificationRuleRecord, type PhoneChannel, phoneChannelAdminResponse, type PhoneChannelAdminResponse, phoneContactStatusResponse, type PhoneContactStatusResponse } from "./schemas-comms";
+import { type CommunicationChannel, type CommunicationDirection, communicationListResponse, type CommunicationListResponse, communicationRecord, type CommunicationRecord, type CommunicationTimelineFilter, communicationTimelineResponse, type CommunicationTimelineResponse, emailRenderResponse, type EmailRenderResponse, emailTemplateListResponse, type EmailTemplateListResponse, emailTemplateRecord, type EmailTemplateRecord, type EmailTemplateVariable, inboundEmailAliasListResponse, type InboundEmailAliasListResponse, inboundEmailAliasRecord, type InboundEmailAliasRecord, inboundEmailEventListResponse, type InboundEmailEventListResponse, notificationPreferenceResponse, type NotificationPreferenceResponse, notificationRuleListResponse, type NotificationRuleListResponse, notificationRuleRecord, type NotificationRuleRecord, type PhoneChannel, phoneChannelAdminResponse, type PhoneChannelAdminResponse, phoneContactStatusResponse, type PhoneContactStatusResponse, phoneTestMessageResponse, type PhoneTestMessageResponse, type PhoneTestTemplate } from "./schemas-comms";
 
 // --------------------------------------------------------------
 // Admin notifications (BUG-013 dashboard)
@@ -306,6 +306,20 @@ export async function removePhoneContact(): Promise<PhoneContactStatusResponse> 
     method: "DELETE",
   });
   return phoneContactStatusResponse.parse(data);
+}
+
+export async function sendPhoneTestMessage(input: {
+  channel: PhoneChannel;
+  template: PhoneTestTemplate;
+}): Promise<PhoneTestMessageResponse> {
+  const data = await apiRequest<unknown>("/api/notification-preferences/phone/test", {
+    method: "POST",
+    body: {
+      channel: input.channel,
+      template: input.template,
+    },
+  });
+  return phoneTestMessageResponse.parse(data);
 }
 
 export async function fetchAdminPhoneChannels(options?: EndpointRequestOptions): Promise<PhoneChannelAdminResponse> {
