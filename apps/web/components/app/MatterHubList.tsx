@@ -32,6 +32,7 @@ export function MatterHubList({
   emptyIcon,
   noMattersText,
   noMattersAction,
+  onUnfilteredMattersChange,
 }: {
   /** Distinguishes this hub's cache entry. */
   scope: string;
@@ -41,6 +42,8 @@ export function MatterHubList({
   noMattersText: string;
   /** The one button shown when there is no matter at all (never beside a search that found nothing). */
   noMattersAction?: ReactNode;
+  /** Notifies callers of loaded matters when no search filter is active, avoiding a duplicate first-page request. */
+  onUnfilteredMattersChange?: (matters: Matter[], loaded: boolean) => void;
 }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -62,6 +65,10 @@ export function MatterHubList({
     for (const page of results.data?.pages ?? []) for (const matter of page.matters) seen.set(matter.id, matter);
     return [...seen.values()];
   }, [results.data]);
+  useEffect(() => {
+    if (!onUnfilteredMattersChange || query !== "") return;
+    onUnfilteredMattersChange(matters, results.isSuccess);
+  }, [onUnfilteredMattersChange, query, matters, results.isSuccess]);
   const hasMore = Boolean(results.hasNextPage);
   const searching = results.isPlaceholderData || search.trim() !== query;
   const searchId = `${testIdPrefix}-search`;

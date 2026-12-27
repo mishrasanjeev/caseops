@@ -239,11 +239,20 @@ test("Deep ResearchScreen, VaultsKnowledgeScreens, WorkflowsSpacesScreens, and A
   );
   await res.flush(8);
   const qIn = res.queryByTestId("research-search-input") || res.findAllByType("TextInput")[0];
-  if (qIn) await res.changeText(qIn, "Order 39 injunction");
-  for (const label of [/Keyword/i, /Contextual/i, /Exact/i, /Act/i, /Search/i]) {
+  if (qIn) {
+    await res.changeText(qIn, "AIR 1973 SC 1461");
+    await res.flush(4);
+    const useKw = res.queryByTestId("research-auto-mode-use-keyword");
+    if (useKw) await res.press(useKw);
+    await res.changeText(qIn, "Order 39 injunction");
+  }
+  const fToggle = res.queryByTestId("research-filters-toggle");
+  if (fToggle) await res.press(fToggle);
+  await res.flush(4);
+  for (const label of [/Keyword/i, /Contextual/i, /Citation/i, /Act/i, /Reset/i, /Search/i]) {
     await pressMatching(res, label, 5);
   }
-  for (const label of [/Refresh status/i, /Open official publication/i, /Answers/i, /Statutes/i, /Courts/i]) {
+  for (const label of [/Refresh status/i, /Open official publication/i, /Answers/i, /Bare acts/i, /Courts/i]) {
     await pressMatching(res, label, 5);
   }
   res.unmount();
@@ -607,7 +616,7 @@ test("Deep drill-down views: Research authority/statute/court/answer, Contracts 
   await pressMatching(res, /Open official publication/i, 4);
   await pressMatching(res, /Back/i, 5);
 
-  await pressMatching(res, /AI Answers/i, 8);
+  await pressMatching(res, /Answers/i, 8);
   await pressMatching(res, /Order 39 CPC/i, 8);
   await fillAllInputs(res, ["What is the standard under Order 39 CPC?"]);
   await pressMatching(res, /Ask|Generate|Submit/i, 8);
