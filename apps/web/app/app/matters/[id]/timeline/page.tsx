@@ -40,7 +40,7 @@ import type { WorkspaceHearing } from "@/lib/api/workspace-types";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import { internalAppHref } from "@/lib/safe-href";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 const EVENT_TYPES = [
   ["all", "All events"],
@@ -342,7 +342,7 @@ function TimelineRow({ item }: { item: MatterTimelineItem }) {
       <div className="flex items-center gap-2 text-xs font-medium text-[var(--color-mute)] md:flex-col md:items-start md:gap-1">
         <span className="tabular-nums">{formatDate(item.event_date)}</span>
         <Badge tone="neutral" className="py-0.5">
-          {EVENT_LABELS[item.event_type] ?? codeLabel(item.event_type)}
+          {enumLabel(item.event_type, EVENT_LABELS)}
         </Badge>
       </div>
       <div className="min-w-0">

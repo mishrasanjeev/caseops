@@ -30,7 +30,7 @@ import {
   type PersistedFilingChecklistResponse,
 } from "@/lib/api/drafting-enhancements";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 type Props = {
   matterId: string;
@@ -236,7 +236,7 @@ function ChecklistBody({
                   {finding.satisfied ? (
                     <span className="text-[var(--color-mute)]">
                       {" "}
-                      satisfied from {codeLabel(finding.source) || "matter details"}
+                      satisfied from {enumLabel(finding.source) || "matter details"}
                     </span>
                   ) : (
                     <span className="text-[var(--color-warning-800)]"> needs review</span>

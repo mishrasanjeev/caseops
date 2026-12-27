@@ -298,7 +298,7 @@ test("row 2 links a client from the client page and from the matter overview", a
     const link = await json<{ client_id: string; is_primary: boolean; matter_client_name: string }>(
       await linked, "Link from the client page");
     expect(link).toMatchObject({ client_id: created.clientId, is_primary: true, matter_client_name: n.client });
-    await expect(mattersCard.getByTestId("client-matter-row").filter({ hasText: n.code })).toContainText("primary");
+    await expect(mattersCard.getByTestId("client-matter-row").filter({ hasText: n.code })).toContainText("Primary");
 
     // The matter record shows the linked client and carries its name.
     await page.goto(`${rt.web.origin}/app/matters/${matter.id}`);
@@ -392,7 +392,7 @@ test("row 2 new matter links an existing client at creation", async ({ page, req
     const row = page.getByTestId("matter-clients-card").getByTestId("matter-client-row").filter({ hasText: n.client });
     await expect(row).toContainText("Primary");
     await page.goto(`${rt.web.origin}/app/clients/${created.clientId}`);
-    await expect(page.getByTestId("client-matter-row").filter({ hasText: n.code })).toContainText("primary");
+    await expect(page.getByTestId("client-matter-row").filter({ hasText: n.code })).toContainText("Primary");
   } finally {
     await retire(page, request, rt, created);
   }

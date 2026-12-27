@@ -41,7 +41,7 @@ import {
   kycStatusLabel,
 } from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 import { meaningfulTextError } from "@/lib/field-validation";
 
 
@@ -129,7 +129,7 @@ export default function ClientProfilePage() {
       </div>
       <PageHeader
         className="[&>div]:min-w-0"
-        eyebrow={codeLabel(c.client_type)}
+        eyebrow={enumLabel(c.client_type)}
         title={c.name}
         description={
           c.city || c.state || c.country
@@ -537,8 +537,8 @@ function ClientMattersCard({
                     </Link>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                       {m.role ? <Badge tone="neutral">{m.role}</Badge> : null}
-                      {m.is_primary ? <Badge tone="brand">primary</Badge> : null}
-                      <span>{codeLabel(m.status)}</span>
+                      {m.is_primary ? <Badge tone="brand">Primary</Badge> : null}
+                      <span>{enumLabel(m.status, MATTER_STATUS_LABELS)}</span>
                       {confirmUnlink === m.matter_id ? null : (
                         <Button
                           type="button"

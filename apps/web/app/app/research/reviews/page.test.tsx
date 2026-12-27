@@ -330,7 +330,7 @@ describe("IntelligentReviewsPage", () => {
     await waitFor(() => expect(target).toBeEnabled());
     const closed = within(target).getByRole("option", { name: /IP-102/ }) as HTMLOptionElement;
     expect(closed.disabled).toBe(true);
-    expect(closed.textContent).toMatch(/closed Matters cannot be reviewed/);
+    expect(closed.textContent).toMatch(/Disposed Matters cannot be reviewed/);
 
     await user.type(screen.getByLabelText("Search Matters"), "IP-OLD{Enter}");
     await waitFor(() => expect(mocks.listMatters).toHaveBeenCalledWith(expect.objectContaining({ q: "IP-OLD" })));

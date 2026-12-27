@@ -72,7 +72,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { officialSourceLabel } from "@/lib/official-source-label";
-import { codeLabel } from "@/lib/display-labels";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 import { internalAppHref } from "@/lib/safe-href";
 import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
@@ -603,7 +603,7 @@ function LegalUpdatesPanel() {
               className="text-xs text-[var(--color-mute)]"
               data-testid="legal-update-source-run-summary"
             >
-              Source sync {codeLabel(lastSourceRun.status)}: fetched {lastSourceRun.fetched_count}; created {lastSourceRun.created_count}; changed {lastSourceRun.changed_count}.
+              Source sync {enumLabel(lastSourceRun.status)}: fetched {lastSourceRun.fetched_count}; created {lastSourceRun.created_count}; changed {lastSourceRun.changed_count}.
             </p>
           ) : null}
         </div>
@@ -721,9 +721,9 @@ function SourceRecordRow({ record }: { record: LegalUpdateSourceRecord }) {
             {record.title}
           </p>
           <div className="mt-1 flex flex-wrap gap-1.5">
-            <Badge tone="brand">{codeLabel(record.update_type)}</Badge>
+            <Badge tone="brand">{enumLabel(record.update_type)}</Badge>
             <Badge tone="neutral">{record.source_category ?? record.source_key}</Badge>
-            <Badge tone="neutral">{codeLabel(record.provenance_status)}</Badge>
+            <Badge tone="neutral">{enumLabel(record.provenance_status)}</Badge>
             <Badge tone="neutral">In-app only</Badge>
           </div>
         </div>
@@ -763,7 +763,7 @@ function SourceRecordRow({ record }: { record: LegalUpdateSourceRecord }) {
         </div>
       ) : (
         <p className="text-xs text-[var(--color-mute)]">
-          Summary {codeLabel(record.summary_status)}; open the source record for review.
+          Summary {enumLabel(record.summary_status)}; open the source record for review.
         </p>
       )}
     </div>
@@ -841,7 +841,7 @@ function UpdateRow({
             {update.title}
           </p>
           <p className="text-xs text-[var(--color-mute)]">
-            {codeLabel(update.update_type)} / {update.statute_name ?? update.source_key}
+            {enumLabel(update.update_type)} / {update.statute_name ?? update.source_key}
             {update.section_number ? ` / ${update.section_number}` : ""}
           </p>
         </div>
@@ -900,7 +900,7 @@ function UpdateRow({
         </p>
       ) : null}
       <p className="text-xs text-[var(--color-mute)]">
-        {update.source_category} / {codeLabel(update.provenance_status)}
+        {update.source_category} / {enumLabel(update.provenance_status)}
       </p>
     </div>
   );

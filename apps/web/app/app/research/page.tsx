@@ -67,7 +67,7 @@ import {
 } from "@/lib/api/judgment-crawlers";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
+import { codeLabel, enumLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 import { detectResearchQueryMode } from "@/lib/research-query-mode";
 import { authorityViewerHref, internalAppHref } from "@/lib/safe-href";
 
@@ -1305,7 +1305,7 @@ export default function ResearchPage() {
                   </span>{" "}
                   {corpusCoverage.scope_summary}.{" "}
                   {corpusCoverage.document_count.toLocaleString()} documents; index{" "}
-                  {codeLabel(corpusCoverage.index_state)}.
+                  {enumLabel(corpusCoverage.index_state).toLowerCase()}.
                   {corpusCoverage.last_ingested_at
                     ? ` Latest ingest ${formatLegalDate(corpusCoverage.last_ingested_at)}.`
                     : " No completed ingest timestamp is available."}
@@ -1816,7 +1816,7 @@ function IndianKanoonResults({
                   <span className="font-medium text-[var(--color-ink-2)]">
                     {result.publisher}
                   </span>
-                  <span>{result.document_type.replace(/_/g, " ")}</span>
+                  <span>{enumLabel(result.document_type)}</span>
                   {result.decision_or_publication_date ? (
                     <span>
                       {formatLegalDate(result.decision_or_publication_date)}
@@ -1837,8 +1837,8 @@ function IndianKanoonResults({
                   </p>
                 ) : null}
                 <p className="mt-2 text-xs text-[var(--color-mute)]">
-                  {result.authority_status.replace(/_/g, " ")} ·{" "}
-                  {result.binding_status.replace(/_/g, " ")}
+                  {enumLabel(result.authority_status)} ·{" "}
+                  {enumLabel(result.binding_status)}
                 </p>
               </div>
               <div className="shrink-0">
@@ -2781,7 +2781,7 @@ function AuthorityCard({
                 className="inline-flex items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2 py-0.5 font-medium text-[var(--color-ink-2)]"
                 data-testid="research-result-outcome"
               >
-                {codeLabel(result.outcome_label)}
+                {enumLabel(result.outcome_label)}
               </span>
             ) : null}
           </div>

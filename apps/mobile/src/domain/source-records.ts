@@ -2,6 +2,7 @@ import { array, ContractError, dateOnly, object, string } from "./contracts.ts";
 import type { AuthorizedRequest } from "./repository.ts";
 import { createContractObligationsRepository } from "./contract-obligations.ts";
 import { advanceCursorHistory, continuationCursor } from "./cursor-history.ts";
+import { formatEnumLabel } from "./display-labels.ts";
 
 export const SOURCE_PAGE_SIZE = 25;
 export type SourceKind = "contract" | "ip_docket";
@@ -327,10 +328,12 @@ const FILING_PHASE_LABELS: Record<string, string> = {
 
 /** A trademark application's filing phase in words, never its storage key. */
 export function filingPhaseLabel(phase: string): string {
-  const known = FILING_PHASE_LABELS[phase];
-  if (known) return known;
-  const words = phase.replaceAll("_", " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Not recorded";
+  const trimmed = phase.trim();
+  if (!trimmed) return "Not recorded";
+  if (Object.prototype.hasOwnProperty.call(FILING_PHASE_LABELS, trimmed)) {
+    return FILING_PHASE_LABELS[trimmed];
+  }
+  return formatEnumLabel(trimmed);
 }
 
 /**
@@ -561,7 +564,7 @@ export function decodeIpAvailability(value: unknown): SourceAvailability {
     : {
         state: "unavailable",
         reason: core.reason,
-        message: `IP records are unavailable (${core.reason.replaceAll("_", " ")}). Reload to check current access and workspace readiness.`,
+        message: `IP records are unavailable (${formatEnumLabel(core.reason)}). Reload to check current access and workspace readiness.`,
       };
 }
 

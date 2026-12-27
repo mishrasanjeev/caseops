@@ -1248,7 +1248,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-[var(--color-ink)]">{tpl.name}</span>
-                      <Badge tone="brand">{tpl.category}</Badge>
+                      <Badge tone="brand">{enumLabel(tpl.category)}</Badge>
                     </div>
                     <p className="mt-1 text-xs text-[var(--color-ink-2)]">{tpl.description}</p>
                     <p className="mt-1 tabular-nums text-xs text-[var(--color-mute)]">

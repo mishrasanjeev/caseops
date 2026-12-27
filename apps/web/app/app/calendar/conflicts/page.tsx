@@ -23,7 +23,7 @@ import {
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
 import type { Matter } from "@/lib/api/schemas";
-import { codeLabel } from "@/lib/display-labels";
+import { CALENDAR_PROVIDER_LABELS, enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 // The accept validator (services/calendar_event_candidates.py) files an event
@@ -139,8 +139,8 @@ export default function CalendarConflictsPage() {
                     <span className="text-sm font-semibold text-[var(--color-ink)]">
                       {row.title}
                     </span>
-                    <Badge tone={tone(row.status)}>{codeLabel(row.status)}</Badge>
-                    <Badge tone="neutral">{row.provider.replaceAll("_", " ")}</Badge>
+                    <Badge tone={tone(row.status)}>{enumLabel(row.status)}</Badge>
+                    <Badge tone="neutral">{enumLabel(row.provider, CALENDAR_PROVIDER_LABELS)}</Badge>
                   </div>
                   <div className="mt-1 text-xs text-[var(--color-mute)]">
                     {formatLegalDateTime(row.starts_at)}

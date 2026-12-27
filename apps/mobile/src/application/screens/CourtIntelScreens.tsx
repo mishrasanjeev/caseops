@@ -1640,7 +1640,7 @@ export function RelatedMattersSearchScreen({
                       tc.court_name,
                       tc.case_number,
                       tc.cnr_number ? `CNR ${tc.cnr_number}` : null,
-                      tc.current_status,
+                      tc.current_status ? formatEnumLabel(tc.current_status) : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -1675,7 +1675,7 @@ export function RelatedMattersSearchScreen({
                 <SurfaceCard key={`icr-${idx}`} testID={`related-indian-${idx}`}>
                   <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
                     <StatusMarker status="info" label={rec.court_name} />
-                    {rec.status ? <StatusMarker status={rec.status} label={rec.status} /> : null}
+                    {rec.status ? <StatusMarker status={rec.status} /> : null}
                     {rec.is_duplicate_in_workspace ? (
                       <StatusMarker status="completed" label="Already in Workspace" />
                     ) : null}

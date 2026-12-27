@@ -336,7 +336,7 @@ export function ContractsHubScreen({
                 <RegisterHeader
                   eyebrow={c.contract_code || "CONTRACT"}
                   title={c.title}
-                  subtitle={[c.counterparty_name, c.contract_type].filter(Boolean).join(" · ")}
+                  subtitle={[c.counterparty_name, c.contract_type ? formatEnumLabel(c.contract_type) : null].filter(Boolean).join(" · ")}
                 />
                 <View style={styles.row}>
                   <StatusMarker status={c.status} />
@@ -384,7 +384,7 @@ export function ContractsHubScreen({
                 {tab === "overview" ? (
                   <SurfaceCard>
                     <Fact label="Counterparty" value={c.counterparty_name} />
-                    <Fact label="Contract type" value={c.contract_type} />
+                    <Fact label="Contract type" value={c.contract_type ? formatEnumLabel(c.contract_type) : null} />
                     <Fact label="Jurisdiction" value={c.jurisdiction} />
                     <Fact label="Effective on" value={formatShortDate(c.effective_on)} mono />
                     <Fact label="Expires on" value={formatShortDate(c.expires_on)} mono />
@@ -2575,7 +2575,7 @@ export function NotificationPrefsScreen({
               </SurfaceCard>
 
               <SurfaceCard>
-                <Text style={styles.sectionLabel}>In-App & Email Channels</Text>
+                <Text style={styles.sectionLabel}>In-app & email channels</Text>
                 {(["in_app", "email"] as const).map((ch, idx) => {
                   const configured = data.provider_configured[ch];
                   return (

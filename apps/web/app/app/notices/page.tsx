@@ -58,6 +58,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { enumLabel } from "@/lib/display-labels";
 import { listMatters } from "@/lib/api/endpoints";
 import {
   type CreateNoticeInput,
@@ -342,7 +343,7 @@ async function loadMatterOptions(
 }
 
 function humanize(value: string): string {
-  return value.replace(/_/g, " ").replace(/\b\w/g, (character) => character.toUpperCase());
+  return enumLabel(value);
 }
 
 function formatDate(value: string | null): string {

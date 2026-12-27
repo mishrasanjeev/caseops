@@ -481,7 +481,7 @@ describe("ClientKycPanel — reviewer", () => {
     );
     renderPanel({ client: client({ kyc_status: "verified", kyc_rejection_reason: null }), canReview: true });
     const table = await screen.findByTestId("kyc-documents");
-    expect(within(table).getAllByText("approved")).toHaveLength(2);
+    expect(within(table).getAllByText("Approved")).toHaveLength(2);
     expect(screen.queryByTestId("kyc-verify")).not.toBeInTheDocument();
     expect(screen.queryByTestId("kyc-submit-toggle")).not.toBeInTheDocument();
   });

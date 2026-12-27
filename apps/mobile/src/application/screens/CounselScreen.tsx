@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { ActionChip } from "../../components/BoundRegister";
+import { ActionChip, formatEnumLabel } from "../../components/BoundRegister";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import { NativeButton, NativeSegments } from "../../components/NativeControls";
 import { styles } from "../../components/theme";
@@ -158,7 +158,7 @@ export function CounselScreen({
                 <Text testID="counsel-matter-code" style={styles.mono}>
                   {page.matter_code}
                 </Text>
-                <Text style={styles.status}>{page.matter_status}</Text>
+                <Text style={styles.status}>{formatEnumLabel(page.matter_status)}</Text>
               </View>
               <Text testID="counsel-matter-title" style={styles.heading}>
                 {page.matter_title}
@@ -285,7 +285,7 @@ export function CounselScreen({
                             record.counsel_name || "Counsel name not supplied"
                           }
                           subtitle={record.role_summary || "Role not recorded"}
-                          meta={`${record.status} · ${formatCounselMoney(record.currency, record.budget_amount_minor)}`}
+                          meta={`${formatEnumLabel(record.status)} · ${formatCounselMoney(record.currency, record.budget_amount_minor)}`}
                           onPress={() =>
                             lease.navigate(frame, () =>
                               setDetail({ kind: "assignment", id: record.id }),
@@ -354,7 +354,7 @@ export function CounselScreen({
                             record.counsel_name || "Counsel name not supplied"
                           }
                           subtitle={record.description}
-                          meta={`${record.status} · ${formatCounselMoney(record.currency, record.amount_minor)}`}
+                          meta={`${formatEnumLabel(record.status)} · ${formatCounselMoney(record.currency, record.amount_minor)}`}
                           onPress={() =>
                             lease.navigate(frame, () =>
                               setDetail({ kind: "spend", id: record.id }),
@@ -446,7 +446,7 @@ function Assignment({ record }: { record: CounselAssignment }) {
       <Fact
         testID="counsel-assignment-status"
         label="Status"
-        value={record.status}
+        value={formatEnumLabel(record.status)}
       />
       <Fact
         testID="counsel-assignment-role"
@@ -614,17 +614,23 @@ function Spend({ record }: { record: CounselSpend }) {
       <Fact
         testID="counsel-spend-status"
         label="Record status"
-        value={record.status}
+        value={formatEnumLabel(record.status)}
       />
       <Fact
         testID="counsel-spend-payment-status"
         label="Reported payment status"
-        value={record.payment_status}
+        value={
+          record.payment_status ? formatEnumLabel(record.payment_status) : null
+        }
       />
       <Fact
         testID="counsel-spend-payment-tracking"
         label="Payment tracking"
-        value={record.payment_tracking_status}
+        value={
+          record.payment_tracking_status
+            ? formatEnumLabel(record.payment_tracking_status)
+            : null
+        }
       />
       <Fact
         testID="counsel-spend-billed"

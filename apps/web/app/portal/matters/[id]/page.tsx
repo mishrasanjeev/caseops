@@ -45,7 +45,7 @@ import {
   uploadPortalKycDocument,
 } from "@/lib/api/portal";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
-import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
+import { codeLabel, enumLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 
 export default function PortalMatterDetailPage() {
   const params = useParams<{ id: string }>();
@@ -354,7 +354,7 @@ function HearingsCard({ matterId }: { matterId: string }) {
                   <span className="text-sm font-medium text-[var(--color-ink)]">
                     {formatLegalDate(h.hearing_on)} · {h.purpose}
                   </span>
-                  <Badge tone="neutral">{codeLabel(h.status)}</Badge>
+                  <Badge tone="neutral">{enumLabel(h.status)}</Badge>
                 </div>
                 <div className="text-xs text-[var(--color-mute)]">
                   {[h.forum_name, h.judge_name].filter(Boolean).join(" · ")}
@@ -426,7 +426,7 @@ function KycCard({ matterId }: { matterId: string }) {
       : !list
         ? "Loading your documents."
         : !submittable
-          ? `KYC is ${list.kyc_status.replace("_", " ")}; nothing to submit now.`
+          ? `KYC is ${enumLabel(list.kyc_status).toLowerCase()}; nothing to submit now.`
           : missing.length > 0
             ? `Upload ${missing.map((r) => r.label).join(" and ")} first.`
             : null;
@@ -453,7 +453,7 @@ function KycCard({ matterId }: { matterId: string }) {
               <option value="">Select a client…</option>
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({codeLabel(c.kyc_status)})
+                  {c.name} ({enumLabel(c.kyc_status)})
                 </option>
               ))}
             </select>
@@ -477,7 +477,7 @@ function KycCard({ matterId }: { matterId: string }) {
                   >
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       <span className="font-medium text-[var(--color-ink)]">
-                        {list.document_types.find((t) => t.value === doc.document_type)?.label ?? codeLabel(doc.document_type)}
+                        {list.document_types.find((t) => t.value === doc.document_type)?.label ?? enumLabel(doc.document_type)}
                         {doc.label ? `: ${doc.label}` : ""}
                       </span>
                       <span className="ml-2 text-xs text-[var(--color-mute)]">

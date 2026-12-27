@@ -58,7 +58,7 @@ import {
   parsePan,
 } from "@/lib/client-identifiers";
 import { cn } from "@/lib/cn";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import {
   addressTextError,
   emailError,
@@ -114,7 +114,7 @@ const CLIENT_COLUMNS: ColumnDef<ClientRecord, unknown>[] = [
     header: "Type",
     cell: (ctx) => (
       <span className="text-[var(--color-ink-2)]">
-        {codeLabel(ctx.row.original.client_type)}
+        {enumLabel(ctx.row.original.client_type)}
       </span>
     ),
   },

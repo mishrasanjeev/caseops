@@ -376,7 +376,7 @@ describe("post-registration workspace", () => {
     expect(screen.getByText("Nova Holdings LLP")).toBeVisible();
     expect(screen.getByText(/effective but not Registry-recorded \(filed\)/)).toBeVisible();
     expect(screen.getByText(/partial scope in classes 9/)).toBeVisible();
-    expect(screen.getByText(/competing title:interest-registered/)).toBeVisible();
+    expect(screen.getByText(/Competing title:interest-registered/)).toBeVisible();
     expect(screen.getByText(/source access is restricted \(confidential\)/)).toBeVisible();
 
     await user.click(screen.getByRole("tab", { name: "History" }));

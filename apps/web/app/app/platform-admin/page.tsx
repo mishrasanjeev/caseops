@@ -42,7 +42,7 @@ import type { PlatformTrialRecord } from "@/lib/api/schemas-billing";
 import { formatLimit, formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTimeInZone } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 const TRIAL_EXTENSION_PRESETS = [
   { days: 14, label: "+14 days" },
@@ -351,7 +351,7 @@ export default function PlatformAdminPage() {
                     </td>
                     <td className="min-w-[12rem] max-w-[18rem] break-words py-3 pr-4">
                       <div>{source ? sourceLabels[source] ?? source : "Not recorded"}</div>
-                      <div className="mt-1 text-xs">Role: {attribution?.role ? roleLabels[attribution.role] ?? codeLabel(attribution.role) : "Not specified"}</div>
+                      <div className="mt-1 text-xs">Role: {attribution?.role ? roleLabels[attribution.role] ?? enumLabel(attribution.role) : "Not specified"}</div>
                       <div className="text-xs">Intent: {attribution?.intent ? intentLabels[attribution.intent] ?? attribution.intent : "Not specified"}</div>
                       <div className="mt-1 text-xs text-[var(--color-mute)]">{attribution?.attribution_qualified ? "First-party request" : "Unqualified attribution"}</div>
                       <div className="mt-2 break-all text-xs text-[var(--color-mute)]">Reference: {row.id}</div>
@@ -359,7 +359,7 @@ export default function PlatformAdminPage() {
                     <td className="py-3 pr-4">{row.segment}</td>
                     <td className="py-3 pr-4">{row.selected_plan ?? "-"}</td>
                     <td className="py-3 pr-4">
-                      <Badge tone="brand">{codeLabel(row.status)}</Badge>
+                      <Badge tone="brand">{enumLabel(row.status)}</Badge>
                     </td>
                     <td className="min-w-[12rem] max-w-[18rem] break-words py-3 pr-4">
                       <div>{approvalPending ? "Pending sender approval" : state ? notificationLabels[state] ?? state : "Not recorded"}</div>

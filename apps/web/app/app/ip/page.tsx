@@ -1106,7 +1106,7 @@ function IpReadinessGate({
               data-testid={`ip-readiness-${feature.feature_id}`}
             >
               <div className="min-w-0">
-                <div className="break-words font-semibold">{codeLabel(feature.feature_id)}</div>
+                <div className="break-words font-semibold">{enumLabel(feature.feature_id)}</div>
                 <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
                   {feature.available ? "Ready" : readinessReasonText(feature)}
                 </div>
@@ -1116,7 +1116,7 @@ function IpReadinessGate({
               </span>
               {!feature.available && feature.manual_fallback_feature_id ? (
                 <div className="w-full break-words text-xs text-[var(--color-mute)]">
-                  Manual fallback: {codeLabel(feature.manual_fallback_feature_id)}
+                  Manual fallback: {enumLabel(feature.manual_fallback_feature_id)}
                 </div>
               ) : null}
             </div>
@@ -1232,7 +1232,7 @@ function IpWorkspaceSetupCard({
     onSuccess: async (result) => {
       const name = WORKSPACE_TESTS.find(([kind]) => kind === result.test_kind)?.[1] ?? "The test";
       if (result.status === "passed") toast.success(`${name}: passed.`);
-      else toast.error(`${name} failed: ${codeLabel(result.failure_code) || "no reason was given"}.`);
+      else toast.error(`${name} failed: ${enumLabel(result.failure_code) || "no reason was given"}.`);
       await onChanged();
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Readiness test could not run.")),
@@ -1319,7 +1319,7 @@ function IpWorkspaceSetupCard({
               <option value="">Manual docketing only</option>
               {providerAdapters.map((adapter) => (
                 <option key={adapter.provider} value={adapter.provider}>
-                  {adapter.display_name} ({codeLabel(adapter.adapter_status)})
+                  {adapter.display_name} ({enumLabel(adapter.adapter_status)})
                 </option>
               ))}
             </select>
@@ -1336,16 +1336,16 @@ function IpWorkspaceSetupCard({
               <Badge
                 tone={selectedAdapter.adapter_status === "implemented" ? "success" : "warning"}
               >
-                {codeLabel(selectedAdapter.adapter_status)}
+                {enumLabel(selectedAdapter.adapter_status)}
               </Badge>
               <Badge tone="neutral">
-                {codeLabel(selectedAdapter.commercial_terms_status)}
+                {enumLabel(selectedAdapter.commercial_terms_status)}
               </Badge>
             </div>
             {selectedAdapter.legal_coverage.map((coverage) => (
               <div key={`${coverage.jurisdiction}:${coverage.office}`} className="mt-2 text-xs">
                 {coverage.jurisdiction} · {coverage.office} · {coverage.asset_types.join(", ")}
-                {" · "}{codeLabel(coverage.coverage_status)} legal coverage
+                {" · "}{enumLabel(coverage.coverage_status)} legal coverage
               </div>
             ))}
             {selectedAdapter.activation_blockers.length ? (
@@ -1430,7 +1430,7 @@ function IpWorkspaceSetupCard({
               <div key={kind} className="flex min-w-0 flex-col gap-2 rounded-md bg-[var(--color-bg-2)] p-3">
                 <div className="break-words text-xs text-[var(--color-mute)]">
                   {result
-                    ? [enumLabel(result.status), codeLabel(result.failure_code)].filter(Boolean).join(" · ")
+                    ? [enumLabel(result.status), enumLabel(result.failure_code)].filter(Boolean).join(" · ")
                     : "Not run"}
                 </div>
                 <Button
@@ -1470,7 +1470,7 @@ function IpWorkspaceSetupCard({
                     editConfiguration({ automations: { ...automations, [feature]: event.target.checked } })
                   }
                 />
-                <span className="break-words">{codeLabel(feature)}</span>
+                <span className="break-words">{enumLabel(feature)}</span>
               </label>
             ))}
           </div>
@@ -1685,7 +1685,7 @@ function IdentifierControl({ docket, identifier, enabled, onChanged }: {
           <div className="break-all tabular-nums tabular-nums">{identifier.raw_value}</div>
           <div className="mt-1 text-xs text-[var(--color-mute)]">{identifier.office} · {identifier.jurisdiction} · source {identifier.source}</div>
         </div>
-        <Badge tone={identifier.reconciliation_status === "confirmed" ? "success" : "warning"}>{codeLabel(identifier.reconciliation_status)}</Badge>
+        <Badge tone={identifier.reconciliation_status === "confirmed" ? "success" : "warning"}>{enumLabel(identifier.reconciliation_status)}</Badge>
       </div>
       {identifier.effective_until ? <p className="mt-2 text-xs text-[var(--color-mute)]">Historical value through {identifier.effective_until}</p> : null}
       {identifier.correction_reason ? <p className="mt-2 text-xs text-[var(--color-mute)]">Correction reason: {identifier.correction_reason}</p> : null}
@@ -1697,7 +1697,7 @@ function IdentifierControl({ docket, identifier, enabled, onChanged }: {
           {preview.data ? (
             <>
               <p className="text-xs text-[var(--color-mute)]">This preview changes nothing. Superseding retires this number only; it does not merge or delete either docket.</p>
-              {preview.data.blocking_reasons.length ? <p className="text-xs text-[var(--color-danger-700)]">Automatic supersession blocked: {preview.data.blocking_reasons.map((item) => codeLabel(item)).join(", ")}</p> : null}
+              {preview.data.blocking_reasons.length ? <p className="text-xs text-[var(--color-danger-700)]">Automatic supersession blocked: {preview.data.blocking_reasons.map((item) => enumLabel(item)).join(", ")}</p> : null}
               {preview.data.candidates.map((candidate) => (
                 <label key={candidate.identifier_id} className="flex min-w-0 items-start gap-2 rounded-md bg-[var(--color-bg-2)] p-2">
                   <input type="radio" name={`candidate-${identifier.id}`} checked={candidateId === candidate.identifier_id} onChange={() => setCandidateId(candidate.identifier_id)} />
@@ -2254,7 +2254,7 @@ function HearingWorkflowCard({
                       <p className="mt-1 text-xs font-semibold text-[var(--color-warning-800)]">Time confirmation pending. Date-based reminders remain active.</p>
                     ) : null}
                   </div>
-                  <span className="text-sm font-semibold">{codeLabel(hearing.status)}</span>
+                  <span className="text-sm font-semibold">{enumLabel(hearing.status)}</span>
                 </div>
                 <div className="mt-3 min-w-0 space-y-3" role="group" aria-label={`Reminder delivery for ${hearing.purpose}`}>
                   {reminderGenerations.map((generation) => {
@@ -2893,7 +2893,7 @@ function DeadlineWorkspaceCard({
                       <ul className="mt-1 flex min-w-0 flex-col gap-1">
                         {workspace.data.rules.map((row) => (
                           <li key={row.id} className="break-words">
-                            {row.key} v{row.version} · {codeLabel(row.status)} · {row.source_reference}
+                            {row.key} v{row.version} · {enumLabel(row.status)} · {row.source_reference}
                           </li>
                         ))}
                       </ul>
@@ -3301,8 +3301,8 @@ function ProsecutionCard({
         {prosecution.data ? (
           <>
             <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-              <Metric label="Current phase" value={codeLabel(prosecution.data.current_phase)} icon={Scale} />
-              <Metric label="Registry freshness" value={codeLabel(prosecution.data.registry_freshness)} icon={FileCheck2} />
+              <Metric label="Current phase" value={enumLabel(prosecution.data.current_phase)} icon={Scale} />
+              <Metric label="Registry freshness" value={enumLabel(prosecution.data.registry_freshness)} icon={FileCheck2} />
             </div>
             <div className="grid min-w-0 grid-cols-2 gap-2 text-xs">
               <div>Operational completion: <strong>{prosecution.data.operational_completion_count}</strong></div>
@@ -3354,7 +3354,7 @@ function ProsecutionCard({
                 value={eventKind}
                 onChange={(event) => setEventKind(event.target.value as typeof eventKind)}
               >
-                {EVENT_KINDS.map((kind) => <option key={kind} value={kind}>{codeLabel(kind)}</option>)}
+                {EVENT_KINDS.map((kind) => <option key={kind} value={kind}>{enumLabel(kind)}</option>)}
               </select>
             </Field>
             <Field label="Effective date and time" htmlFor="prosecution-effective-at">
@@ -3618,7 +3618,7 @@ function ProsecutionCard({
 
         {previewCurrent ? (
           <div className="rounded-md border border-[var(--color-line)] p-3 text-xs" data-testid="ip-event-preview">
-            <div className="font-semibold">Preview only · {codeLabel(previewCurrent.current_phase)} → {codeLabel(previewCurrent.proposed_phase) || "unchanged"}</div>
+            <div className="font-semibold">Preview only · {enumLabel(previewCurrent.current_phase)} → {enumLabel(previewCurrent.proposed_phase) || "unchanged"}</div>
             <div className="mt-1">Backdated recalculation: {previewCurrent.recalculation_required ? "required" : "not required"}</div>
             {previewCurrent.backdated ? (
               <label className="mt-2 flex min-h-9 items-start gap-2 rounded-md border border-[var(--color-line)] p-2 text-[var(--color-warning-700)]">
@@ -3667,18 +3667,18 @@ function ProsecutionCard({
               return (
                 <li key={event.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-xs">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <strong>#{event.sequence} {codeLabel(event.event_kind)}</strong>
+                    <strong>#{event.sequence} {enumLabel(event.event_kind)}</strong>
                     <Badge tone={event.candidate_status === "candidate" ? "warning" : undefined}>
-                      {codeLabel(event.candidate_status)}
+                      {enumLabel(event.candidate_status)}
                     </Badge>
                   </div>
-                  <div className="mt-1 break-words">{codeLabel(event.source)} · {formatLegalDateTime(event.effective_at)} · {codeLabel(event.before_phase) || "—"} → {codeLabel(event.after_phase) || "—"}</div>
+                  <div className="mt-1 break-words">{enumLabel(event.source)} · {formatLegalDateTime(event.effective_at)} · {enumLabel(event.before_phase) || "—"} → {enumLabel(event.after_phase) || "—"}</div>
                   {event.reason ? <div className="mt-1 break-words">{event.reason}</div> : null}
                   {event.supersedes_event_id ? <div className="mt-1 break-words text-[var(--color-warning-800)]">Supersedes {event.supersedes_event_id}</div> : null}
-                  {event.reconciles_event_id ? <div className="mt-1 break-words text-[var(--color-brand-800)]">{codeLabel(event.reconciliation_decision)} · reconciles {event.reconciles_event_id}</div> : null}
+                  {event.reconciles_event_id ? <div className="mt-1 break-words text-[var(--color-brand-800)]">{enumLabel(event.reconciliation_decision)} · reconciles {event.reconciles_event_id}</div> : null}
                   {eventCorrespondence?.direction ? (
                     <div className="mt-1 break-words text-[var(--color-mute)]">
-                      {codeLabel(eventCorrespondence.direction)} correspondence
+                      {enumLabel(eventCorrespondence.direction)} correspondence
                       {eventCorrespondence.received_at ? ` · received ${formatLegalDateTime(eventCorrespondence.received_at)}` : ""}
                       {eventCorrespondence.filed_at ? ` · filed ${formatLegalDateTime(eventCorrespondence.filed_at)}` : ""}
                     </div>
@@ -3910,7 +3910,7 @@ function LifecycleCard({
         <p className="text-xs text-[var(--color-mute)]">The dedicated transition locks the parent, records immutable evidence, and prevents generic updates or child work from reopening a terminal docket.</p>
         {isTerminalDocket ? (
           <p role="status" className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-xs text-[var(--color-ink-2)]">
-            This docket is already {codeLabel(docket.status).toLowerCase()} and locked. Terminal dockets cannot be closed, transferred, or retired again.
+            This docket is already {enumLabel(docket.status).toLowerCase()} and locked. Terminal dockets cannot be closed, transferred, or retired again.
           </p>
         ) : enabled ? (
           <form
@@ -4039,9 +4039,9 @@ function LifecycleCard({
         ) : <p className="text-xs text-[var(--color-mute)]">IP review permission is required for lifecycle transitions.</p>}
         {previewCurrent ? (
           <div className="rounded-md border border-[var(--color-line)] p-3 text-xs" data-testid="ip-lifecycle-preview">
-            <div className="font-semibold">Impact preview · {codeLabel(previewCurrent.from_status)} → {codeLabel(previewCurrent.to_status)}</div>
+            <div className="font-semibold">Impact preview · {enumLabel(previewCurrent.from_status)} → {enumLabel(previewCurrent.to_status)}</div>
             <ul className="mt-2 grid gap-1">
-              {previewCurrent.impacts.map((impact) => <li key={`${impact.impact_kind}-${impact.record_id}`} className="break-words">{codeLabel(impact.impact_kind)}: {codeLabel(impact.current_state)} → {impact.proposed_outcome}{impact.blocking ? " · acknowledgement required" : ""}</li>)}
+              {previewCurrent.impacts.map((impact) => <li key={`${impact.impact_kind}-${impact.record_id}`} className="break-words">{enumLabel(impact.impact_kind)}: {enumLabel(impact.current_state)} → {impact.proposed_outcome}{impact.blocking ? " · acknowledgement required" : ""}</li>)}
             </ul>
             {previewCurrent.requires_exception_acknowledgement ? (
               <label className="mt-3 flex min-w-0 items-start gap-2">
@@ -4240,10 +4240,10 @@ function EvidenceCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
               return (
                 <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid={`ip-evidence-candidate-${row.id}`}>
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 break-words font-semibold">{String(row.metadata_json?.label ?? codeLabel(row.evidence_kind))}</div>
+                    <div className="min-w-0 break-words font-semibold">{String(row.metadata_json?.label ?? enumLabel(row.evidence_kind))}</div>
                     {sourceUnlinked ? <Badge tone="warning">Source unlinked</Badge> : null}
                   </div>
-                  <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {codeLabel(row.status)}</div>
+                  <div className="mt-1 text-xs text-[var(--color-mute)]">{enumLabel(row.source_type)} · {enumLabel(row.status)}</div>
                   {sourceUnlinked ? (
                     <p className="mt-2 text-xs text-[var(--color-warning-800)]">
                       This source is no longer linked to the Matter; you can reject it to dismiss it from intake.
@@ -4306,7 +4306,7 @@ function CoverageCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
             <div className="min-w-0 font-semibold">
               Responsible: <PersonName membershipId={row.responsible_membership_id} />
             </div>
-            <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.coverage_status)} · calendar {codeLabel(row.calendar_projection_status)} · v{row.reassignment_version}</div>
+            <div className="mt-1 text-xs text-[var(--color-mute)]">{enumLabel(row.coverage_status)} · calendar {enumLabel(row.calendar_projection_status)} · v{row.reassignment_version}</div>
           </div>
         ))}
         {enabled && docket.deadline_coverages.length ? (
@@ -4599,7 +4599,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                 value={selected?.id ?? ""}
                 onChange={(event) => { setShowCreateIncident(false); setSelectedId(event.target.value); }}
               >
-                {docket.deadline_incidents.map((row) => <option key={row.id} value={row.id}>{row.severity.toUpperCase()} · {codeLabel(row.status)} · {row.summary}</option>)}
+                {docket.deadline_incidents.map((row) => <option key={row.id} value={row.id}>{row.severity.toUpperCase()} · {enumLabel(row.status)} · {row.summary}</option>)}
               </select>
             </Field>
             <ul
@@ -4639,7 +4639,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-mute)]">
                         <span>Created {formatLegalDate(row.created_at)}</span>
                         <span>{row.actions.length} {row.actions.length === 1 ? "action" : "actions"}</span>
-                        <span>{codeLabel(row.defect_scope)}</span>
+                        <span>{enumLabel(row.defect_scope)}</span>
                       </div>
                     </button>
                   </li>
@@ -4656,7 +4656,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                 <div className="min-w-0 flex-1">
                   <h4 className="break-words font-semibold">{selected.summary}</h4>
                   <p className="mt-1 text-xs text-[var(--color-mute)]">
-                    Scope: {codeLabel(selected.defect_scope)} · Opened {formatLegalDateTime(selected.created_at)}
+                    Scope: {enumLabel(selected.defect_scope)} · Opened {formatLegalDateTime(selected.created_at)}
                     {selected.containment ? ` · Containment: ${selected.containment}` : ""}
                   </p>
                 </div>
@@ -4682,7 +4682,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
             </div>
 
             <div className="grid min-w-0 gap-3 border-y border-[var(--color-line)] py-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Metric label="Status" value={codeLabel(selected.status)} icon={AlertTriangle} />
+              <Metric label="Status" value={enumLabel(selected.status)} icon={AlertTriangle} />
               <Metric label="Affected records" value={String(selected.impacts.length)} icon={FileCheck2} />
               <Metric label="Recipient decisions" value={String(selected.notification_decisions.length)} icon={FileCheck2} />
               <Metric label="Automation stops" value={String(selected.kill_switches.filter((row) => row.status === "active").length)} icon={AlertTriangle} />
@@ -4846,7 +4846,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                 {["registry_sync", "deadline_automation", "notification_automation", "watch_operations"].map((feature) => (
                   <label key={feature} className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={killFeatures.includes(feature)} onChange={(event) => setKillFeatures((current) => event.target.checked ? [...current, feature] : current.filter((row) => row !== feature))} />
-                    {codeLabel(feature)}
+                    {enumLabel(feature)}
                   </label>
                 ))}
                 <FieldError id="incident-kill-features-error" message={createSubmitted ? killFeaturesError : null} />
@@ -4964,7 +4964,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
           </>
         ) : null}
 
-        {enabled && selected?.kill_switches.some((row) => row.status === "active") ? <div className="grid min-w-0 gap-3 border-t border-[var(--color-line)] pt-3 md:grid-cols-2"><Field label="Release reason"><Textarea value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} /></Field><Field label="Release evidence"><Input value={releaseEvidence} onChange={(event) => setReleaseEvidence(event.target.value)} /></Field>{selected.kill_switches.filter((row) => row.status === "active").map((row) => <Button key={row.id} size="sm" variant="secondary" disabled={!terminal || !releaseValid || release.isPending} onClick={() => release.mutate(row)}>Release {codeLabel(row.feature_id).toLowerCase()}</Button>)}</div> : null}
+        {enabled && selected?.kill_switches.some((row) => row.status === "active") ? <div className="grid min-w-0 gap-3 border-t border-[var(--color-line)] pt-3 md:grid-cols-2"><Field label="Release reason"><Textarea value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} /></Field><Field label="Release evidence"><Input value={releaseEvidence} onChange={(event) => setReleaseEvidence(event.target.value)} /></Field>{selected.kill_switches.filter((row) => row.status === "active").map((row) => <Button key={row.id} size="sm" variant="secondary" disabled={!terminal || !releaseValid || release.isPending} onClick={() => release.mutate(row)}>Release {enumLabel(row.feature_id).toLowerCase()}</Button>)}</div> : null}
 
         {enabled && selected ? <Button size="sm" variant="secondary" onClick={() => setShowCreateIncident(true)}>Open another incident</Button> : null}
       </CardContent>
@@ -5007,7 +5007,7 @@ function TitleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: 
       <CardContent className="flex min-w-0 flex-col gap-3">
         {docket.title_interests.map((row) => (
           <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
-            <strong className="break-words">{row.party_name}</strong> · {codeLabel(row.interest_type)} from {row.effective_from}
+            <strong className="break-words">{row.party_name}</strong> · {enumLabel(row.interest_type)} from {row.effective_from}
             {row.conflict_flags_json.length ? <div className="mt-1 text-xs text-[var(--color-danger-700)]">Overlap requires review</div> : null}
           </div>
         ))}
@@ -5129,7 +5129,7 @@ function ObligationCard({ docket, enabled, onChanged }: { docket: IpDocket; enab
           return (
             <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
               <div className="break-words font-semibold">{row.title}</div>
-              <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.obligation_type)} · {codeLabel(row.status)}{row.due_on ? ` · due ${formatLegalDate(row.due_on)}` : ""}</div>
+              <div className="mt-1 text-xs text-[var(--color-mute)]">{enumLabel(row.obligation_type)} · {enumLabel(row.status)}{row.due_on ? ` · due ${formatLegalDate(row.due_on)}` : ""}</div>
               {enabled && row.status === "open" ? (
                 <div className="mt-3 flex min-w-0 flex-col gap-1">
                   <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap">

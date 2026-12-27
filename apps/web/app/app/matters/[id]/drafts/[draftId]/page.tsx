@@ -63,7 +63,7 @@ import {
 import type { Draft, DraftStatus } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTime } from "@/lib/dates";
-import { codeLabel, DRAFT_TYPE_LABELS } from "@/lib/display-labels";
+import { codeLabel, DRAFT_TYPE_LABELS, enumLabel } from "@/lib/display-labels";
 import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import {
   buildDraftEntitySeeds,
@@ -402,7 +402,7 @@ function CourtProfileSelector({
         className="text-xs font-medium text-[var(--color-mute)]"
       >
         Court profile
-        {categoryHint ? ` (${CATEGORY_LABEL[categoryHint] ?? codeLabel(categoryHint)})` : ""}
+        {categoryHint ? ` (${CATEGORY_LABEL[categoryHint] ?? enumLabel(categoryHint)})` : ""}
       </label>
       <select
         id="court-profile-select"
@@ -424,7 +424,7 @@ function CourtProfileSelector({
           className="text-xs text-[var(--color-mute)]"
           data-testid="court-profile-details"
         >
-          {CATEGORY_LABEL[selectedProfile.category] ?? codeLabel(selectedProfile.category)}
+          {CATEGORY_LABEL[selectedProfile.category] ?? enumLabel(selectedProfile.category)}
           {" · "}
           {selectedProfile.body_font_size_pt}pt
           {" · "}
@@ -1307,7 +1307,7 @@ function DraftBody({
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-[var(--color-ink)]">
-                          {ACTION_LABEL[r.action] ?? codeLabel(r.action)}
+                          {ACTION_LABEL[r.action] ?? enumLabel(r.action)}
                         </span>
                         <span className="tabular text-[var(--color-mute)]">
                           {formatLegalDateTime(r.created_at)}

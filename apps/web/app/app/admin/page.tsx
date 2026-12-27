@@ -56,7 +56,7 @@ import {
 } from "@/lib/api/portal";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { meaningfulTextError, personOrOrgNameError } from "@/lib/field-validation";
 
 type AdminLink = {
@@ -782,7 +782,7 @@ export default function AdminPage() {
                           {grant.portal_user_name} ({grant.portal_user_email})
                         </div>
                         <div className="text-xs text-[var(--color-mute)]">
-                          {codeLabel(grant.role)} · {grant.matter_code ? `${grant.matter_code} · ` : ""}
+                          {enumLabel(grant.role)} · {grant.matter_code ? `${grant.matter_code} · ` : ""}
                           {grant.matter_title} · Granted {formatLegalDate(grant.granted_at)}
                         </div>
                       </div>

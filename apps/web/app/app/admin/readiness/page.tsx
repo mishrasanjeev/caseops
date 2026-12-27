@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchTenantEnterpriseReadiness } from "@/lib/api/endpoints";
 import type { TenantEnterpriseReadinessResponse } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 // Moved here from the Admin page on 5 December 2026 so that page can open on
 // people, roles and teams. What the page shows is unchanged.
@@ -31,7 +31,7 @@ function EnterpriseReadinessCard({
           <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-semibold text-[var(--color-ink)]">SSO / SCIM</div>
-              <Badge tone="neutral">{codeLabel(identity?.readiness_classification) || "planned"}</Badge>
+              <Badge tone="neutral">{enumLabel(identity?.readiness_classification) || "Planned"}</Badge>
             </div>
             <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">
               {identity?.not_enabled_reason ??
@@ -42,26 +42,26 @@ function EnterpriseReadinessCard({
             <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-[var(--color-ink-2)]">
               <div className="flex gap-1">
                 <dt>OIDC:</dt>
-                <dd>{codeLabel(identity?.oidc_status) || "disabled"}</dd>
+                <dd>{enumLabel(identity?.oidc_status) || "Disabled"}</dd>
               </div>
               <div className="flex gap-1">
                 <dt>SAML:</dt>
-                <dd>{codeLabel(identity?.saml_status) || "planned"}</dd>
+                <dd>{enumLabel(identity?.saml_status) || "Planned"}</dd>
               </div>
               <div className="flex gap-1">
                 <dt>SCIM:</dt>
-                <dd>{codeLabel(identity?.scim_status) || "planned"}</dd>
+                <dd>{enumLabel(identity?.scim_status) || "Planned"}</dd>
               </div>
               <div className="flex gap-1">
                 <dt>Enforce:</dt>
-                <dd>{codeLabel(identity?.sso_enforcement_status) || "disabled"}</dd>
+                <dd>{enumLabel(identity?.sso_enforcement_status) || "Disabled"}</dd>
               </div>
             </dl>
           </div>
           <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-semibold text-[var(--color-ink)]">Agent trust</div>
-              <Badge tone="warning">{codeLabel(agents?.readiness_classification) || "planned"}</Badge>
+              <Badge tone="warning">{enumLabel(agents?.readiness_classification) || "Planned"}</Badge>
             </div>
             <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">
               {agents?.not_enabled_reason ??
@@ -75,7 +75,7 @@ function EnterpriseReadinessCard({
           <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-semibold text-[var(--color-ink)]">AI governance</div>
-              <Badge tone="brand">{codeLabel(ai?.readiness_classification) || "review-first"}</Badge>
+              <Badge tone="brand">{enumLabel(ai?.readiness_classification) || "Review-first"}</Badge>
             </div>
             <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">
               Prompt/model approvals, regression evidence, legal disclaimers, and audit gates remain required for AI workflows.

@@ -23,6 +23,7 @@ import {
   type DraftTemplateType,
 } from "@/lib/api/endpoints";
 import type { DraftType } from "@/lib/api/schemas";
+import { enumLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 import { meaningfulTextError } from "@/lib/field-validation";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
@@ -540,7 +541,7 @@ function SuggestedForMatter({
       <div className="mb-3 flex items-center gap-2">
         <Sparkles className="h-4 w-4 text-[var(--color-brand-600)]" aria-hidden />
         <h3 className="text-sm font-semibold text-[var(--color-mute-2)]">
-          Suggested for {forumLevel.replace(/_/g, " ")}
+          Suggested for {enumLabel(forumLevel, FORUM_LEVEL_LABELS)}
           {practiceArea ? ` · ${practiceArea}` : null}
         </h3>
       </div>
@@ -553,7 +554,7 @@ function SuggestedForMatter({
             <div className="flex flex-col gap-2">
               <div className="flex items-baseline gap-2">
                 <Badge tone={s.relevance === "primary" ? "brand" : "neutral"}>
-                  {s.relevance}
+                  {enumLabel(s.relevance)}
                 </Badge>
               </div>
               <DraftTemplateCard matterId={matterId} template={s.template} />

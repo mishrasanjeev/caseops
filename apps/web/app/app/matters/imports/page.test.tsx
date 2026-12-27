@@ -189,7 +189,7 @@ describe("BulkMatterImportPage", () => {
 
     fireEvent.click(screen.getByTestId("matter-import-confirm"));
     await waitFor(() => expect(commitMatterImportMock).toHaveBeenCalledWith("job-1"));
-    expect(await screen.findByText("completed with errors")).toBeInTheDocument();
+    expect(await screen.findByText("Completed with errors", { selector: "span" })).toBeInTheDocument();
   });
 
   it("explains the claim columns and shows each row's claim before import", async () => {

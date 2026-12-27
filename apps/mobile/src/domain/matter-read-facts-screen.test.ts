@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
 import * as contracts from "./contracts.ts";
+import { formatEnumLabel } from "./display-labels.ts";
 import { createNoteSubmission, createRepository, readFailure } from "./repository.ts";
 import { matterFixture, noteFixture, workspaceFixture } from "./test-fixtures.ts";
 
@@ -83,7 +84,7 @@ function screen(respond: () => unknown) {
     SkeletonRows: "SkeletonRows",
     SheetModal: ({ visible, children }: any) => (visible ? { type: "View", props: { children } } : null),
     eventKindColor: () => "#000",
-    formatEnumLabel: (s: string) => s,
+    formatEnumLabel,
   };
   function load(relative: string, bindings: Record<string, any>) {
     const code = ts.transpileModule(readFileSync(new URL(relative, import.meta.url), "utf8"), {

@@ -1,6 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { formatEnumLabel } from "../../components/BoundRegister";
 import { Fact, RecordRow } from "../../components/Content";
 import {
   NativeButton,
@@ -195,7 +196,7 @@ function ContractRecords({
                   testID={`source-row-contract-${record.id}`}
                   title={record.title}
                   subtitle={record.contract_code}
-                  meta={`${record.status} · ${record.counterparty_name || "Counterparty not recorded"}`}
+                  meta={`${formatEnumLabel(record.status)} · ${record.counterparty_name || "Counterparty not recorded"}`}
                   onPress={() =>
                     paging.run(() =>
                       openSource({ kind: "contract", id: record.id }),
@@ -281,7 +282,7 @@ function IpRecords({
                         ? "Application number pending allocation"
                         : "Application number not recorded")
                     }
-                    meta={`${record.docket_status} · ${record.office || "Office not recorded"} · Renewal: ${record.source_renewal_due_on ? displayDay(record.source_renewal_due_on) : "Not recorded"} · ${sourceDateStateLabel(record.source_renewal_state)}`}
+                    meta={`${formatEnumLabel(record.docket_status)} · ${record.office || "Office not recorded"} · Renewal: ${record.source_renewal_due_on ? displayDay(record.source_renewal_due_on) : "Not recorded"} · ${sourceDateStateLabel(record.source_renewal_state)}`}
                     onPress={() =>
                       paging.run(() =>
                         openSource(
@@ -426,7 +427,7 @@ function ContractDetail({
             Contract
           </Text>
           <Text testID="source-status" style={styles.status}>
-            {record.status}
+            {formatEnumLabel(record.status)}
           </Text>
         </View>
         <Heading>{record.title}</Heading>
@@ -443,7 +444,12 @@ function ContractDetail({
           mono
         />
         <Fact label="Counterparty" value={record.counterparty_name} />
-        <Fact label="Contract type" value={record.contract_type} />
+        <Fact
+          label="Contract type"
+          value={
+            record.contract_type ? formatEnumLabel(record.contract_type) : null
+          }
+        />
         <DateFact
           label="Effective date"
           value={record.effective_on}
@@ -515,10 +521,10 @@ function IpDocketDetail({ record }: { record: IpDocketSource }) {
     <View style={styles.card}>
       <View style={[styles.row, { justifyContent: "space-between" }]}>
         <Text testID="source-kind" style={styles.sectionLabel}>
-          IP docket · {record.record_type}
+          IP docket · {formatEnumLabel(record.record_type)}
         </Text>
         <Text testID="source-status" style={styles.status}>
-          {record.status}
+          {formatEnumLabel(record.status)}
         </Text>
       </View>
       <Heading>{record.title}</Heading>
@@ -564,7 +570,7 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
           Trademark application
         </Text>
         <Text testID="source-status" style={styles.status}>
-          {record.docket_status}
+          {formatEnumLabel(record.docket_status)}
         </Text>
       </View>
       <Heading>{record.docket_title}</Heading>
@@ -660,7 +666,7 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
       <Fact label="Team" value={record.team_name} />
       <Fact
         label="Registry sync state"
-        value={record.registry_sync_state}
+        value={formatEnumLabel(record.registry_sync_state)}
         testID="source-registry-state"
       />
       <Fact
@@ -681,7 +687,11 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
       />
       <Fact
         label="Renewal alert state"
-        value={record.source_renewal_alert_status}
+        value={
+          record.source_renewal_alert_status
+            ? formatEnumLabel(record.source_renewal_alert_status)
+            : null
+        }
       />
       <Fact
         label="Renewal alert time"

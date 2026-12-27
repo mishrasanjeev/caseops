@@ -9,6 +9,7 @@ import {
   createCameraCache,
 } from "./camera.ts";
 import { createFilePickerCoordinator } from "../domain/file-picker.ts";
+import { formatEnumLabel } from "../domain/display-labels.ts";
 import { createFilesController } from "./controller.ts";
 import { createFilesInteractionActions } from "./interaction-actions.ts";
 import { createMatterFilesApi } from "./api.ts";
@@ -387,6 +388,7 @@ function render(
         return {};
       },
     },
+    "../../components/BoundRegister": { formatEnumLabel },
     "../../files/camera": { CAMERA_PERMISSION_DENIED_MESSAGE },
     "../../files/contracts": {
       matchesSelection() {

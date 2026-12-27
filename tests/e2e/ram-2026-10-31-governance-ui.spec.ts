@@ -162,7 +162,7 @@ async function withdrawCalendar(page: Page, card: Locator, calendarId: string) {
   const response = await withdrawn;
   expect(response.status(), "The proposer can withdraw its own candidate").toBe(200);
   expect(await response.json()).toMatchObject({ id: calendarId, status: "retired", can_withdraw: false, can_activate: false });
-  await expect(row.getByText("withdrawn", { exact: true })).toBeVisible();
+  await expect(row.getByText("Withdrawn", { exact: true })).toBeVisible();
 }
 
 async function colleaguePage(browser: Browser, rt: TesterRuntime, credentials: TesterCredentials): Promise<Page> {
@@ -370,7 +370,7 @@ test("BUG-003/004/005/006 [local-only] three people govern a rule end to end thr
   const calendarActivated = responseTo(bina, /\/working-calendars\/[^/]+\/activate$/, "POST");
   await binaRow.getByRole("button", { name: "Independently activate calendar" }).click();
   expect((await calendarActivated).status()).toBe(200);
-  await expect(binaRow).toContainText("active");
+  await expect(binaRow).toContainText("Active");
 
   // 4. Ram proposes the opposition notice rule with its own source evidence.
   await page.goto(`${rt.web.origin}/app/ip?docket=${target.docketId}&view=schedule&rule_scope=opponent_notice`);
@@ -420,7 +420,7 @@ test("BUG-003/004/005/006 [local-only] three people govern a rule end to end thr
   expect(activation.status()).toBe(200);
   expect(JSON.parse(activation.request().postData() ?? "{}")).toMatchObject({ reviewer_membership_id: reviewer.membershipId, supersede_overlapping: false });
   await expect(chetanRow).toContainText("Selected for company deadlines");
-  await expect(chetanCard.getByTestId(`ip-rule-policy-${rule.rule_set_id}`)).toContainText("Selected: v1 (active) · policy version 1");
+  await expect(chetanCard.getByTestId(`ip-rule-policy-${rule.rule_set_id}`)).toContainText("Selected: v1 (Active) · policy version 1");
 
   // 6. The opposition picker now lists the governed rule and calendar.
   const ready = await openOpponent(page, rt, target);

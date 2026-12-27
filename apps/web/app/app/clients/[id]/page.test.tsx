@@ -175,7 +175,7 @@ describe("ClientProfilePage verification workflow", () => {
     render(withClient(<ClientProfilePage />));
 
     expect(await screen.findByText("Aster Client")).toBeInTheDocument();
-    expect(screen.getAllByText("submitted").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Submitted").length).toBeGreaterThan(0);
     expect(screen.getByTestId("kyc-verify")).toBeInTheDocument();
     expect(screen.getByTestId("kyc-reject-toggle")).toBeInTheDocument();
     await waitFor(() => expect(listClientKycDocumentsMock).toHaveBeenCalledWith("client-1"));
@@ -300,7 +300,7 @@ describe("ClientProfilePage contact editing", () => {
     expect(cache.getQueryState(["clients", "list"])?.isInvalidated).toBe(true);
     expect(fetchClientMock).toHaveBeenCalledTimes(2);
     expect(within(container).getByText("+91 11111 22222")).toBeVisible();
-    expect(within(container).getAllByText("verified")).toHaveLength(2);
+    expect(within(container).getAllByText("Verified")).toHaveLength(2);
     expect(within(container).getByRole("link", { name: /Existing matter/ })).toHaveAttribute("href", "/app/matters/matter-1");
     expect(toast.success).toHaveBeenCalledWith("Contact details updated.");
     expect(toast.error).not.toHaveBeenCalled();

@@ -37,6 +37,7 @@ import {
   type IpMatterRelationRole,
 } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
+import { enumLabel } from "@/lib/display-labels";
 import { useSequencedQuerySettled } from "@/lib/use-sequenced-query-settled";
 
 const ROLES: Array<{ value: IpMatterRelationRole; label: string }> = [
@@ -56,7 +57,7 @@ const LINK_FIELD_IDS = {
 } as const;
 
 function titleCase(value: string): string {
-  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return enumLabel(value);
 }
 
 export function IpMatterLinksPanel({

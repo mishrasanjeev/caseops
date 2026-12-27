@@ -80,7 +80,7 @@ import {
   NOTICE_STATUS_OPTIONS,
   NOTICE_TYPE_OPTIONS,
 } from "@/components/matters/MatterNoticeUploadForm";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 type NoticeDirection = "received" | "sent";
 type RelatedDocumentRole = "reply" | "supporting";
@@ -1097,7 +1097,7 @@ export default function MatterNoticesPage() {
                           <Badge tone={notice.direction === "received" ? "brand" : "neutral"}>
                             {notice.direction === "received" ? "Received" : "Sent"}
                           </Badge>
-                          <Badge>{codeLabel(notice.status)}</Badge>
+                          <Badge>{enumLabel(notice.status)}</Badge>
                         </div>
                         <div className="mt-2 grid gap-2 text-xs text-[var(--color-ink-2)] sm:grid-cols-2 lg:grid-cols-3">
                           <span>
@@ -1234,7 +1234,7 @@ export default function MatterNoticesPage() {
                             <Badge tone={noticeDirection(notice) === "received" ? "brand" : "neutral"}>
                               {noticeDirection(notice) === "received" ? "Received" : "Sent"}
                             </Badge>
-                            <Badge tone="neutral">{codeLabel(notice.notice_status) || "Open"}</Badge>
+                            <Badge tone="neutral">{enumLabel(notice.notice_status) || "Open"}</Badge>
                             {noticeDirection(notice) === "received" ? (
                               <Badge tone={replyBadgeTone(notice)}>
                                 {replyStatusLabel(notice)}

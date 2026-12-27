@@ -77,7 +77,7 @@ import {
 import { useSession } from "@/lib/use-session";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { externalHref } from "@/lib/safe-href";
-import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 function formatStampWithSeconds(value: string): string {
@@ -102,7 +102,7 @@ function registerValue(value: unknown): string {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) return value.length ? value.map(registerValue).join("; ") : "Not shown";
   return Object.entries(value as Record<string, unknown>)
-    .map(([key, entry]) => `${key.replaceAll("_", " ")}: ${registerValue(entry)}`)
+    .map(([key, entry]) => `${enumLabel(key)}: ${registerValue(entry)}`)
     .join(", ");
 }
 
@@ -395,8 +395,8 @@ export default function IpRegistryPage() {
                     >
                       <span className="block break-words font-semibold">{workspace.link.raw_identifier}</span>
                       <span className="mt-2 flex flex-wrap gap-2">
-                        <Badge tone={statusTone(workspace.link.match_status)}>{codeLabel(workspace.link.match_status)}</Badge>
-                        <Badge tone={statusTone(workspace.link.freshness_status)}>{codeLabel(workspace.link.freshness_status)}</Badge>
+                        <Badge tone={statusTone(workspace.link.match_status)}>{enumLabel(workspace.link.match_status)}</Badge>
+                        <Badge tone={statusTone(workspace.link.freshness_status)}>{enumLabel(workspace.link.freshness_status)}</Badge>
                       </span>
                     </button>
                   ))}
@@ -816,8 +816,8 @@ function RegistryWorkspace({
           <ExternalSourceLink className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-brand-700)] hover:underline" href={link.source_url} fallback="Source">Open source <ArrowUpRight className="h-4 w-4" /></ExternalSourceLink>
         </CardHeader>
         <CardContent className="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
-          <div><span className="text-[var(--color-mute)]">Match</span><div className="mt-1"><Badge tone={statusTone(link.match_status)}>{codeLabel(link.match_status)}</Badge></div></div>
-          <div><span className="text-[var(--color-mute)]">Freshness</span><div className="mt-1"><Badge tone={statusTone(link.freshness_status)}>{codeLabel(link.freshness_status)}</Badge></div></div>
+          <div><span className="text-[var(--color-mute)]">Match</span><div className="mt-1"><Badge tone={statusTone(link.match_status)}>{enumLabel(link.match_status)}</Badge></div></div>
+          <div><span className="text-[var(--color-mute)]">Freshness</span><div className="mt-1"><Badge tone={statusTone(link.freshness_status)}>{enumLabel(link.freshness_status)}</Badge></div></div>
           <div><span className="text-[var(--color-mute)]">Last success</span><strong className="mt-1 block">{stamp(link.last_successful_at)}</strong></div>
           <div><span className="text-[var(--color-mute)]">Confidence</span><strong className="mt-1 block tabular-nums">{Number(link.match_confidence).toLocaleString("en-IN", { style: "percent", maximumFractionDigits: 1 })}</strong></div>
           {link.last_error_redacted ? <div className="sm:col-span-2 xl:col-span-4 rounded-md border border-[var(--color-line)] p-3 text-[var(--color-warning-700)]"><AlertTriangle className="mr-2 inline h-4 w-4" />{link.last_error_redacted}</div> : null}

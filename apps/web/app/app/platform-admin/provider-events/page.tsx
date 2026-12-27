@@ -23,7 +23,7 @@ import {
   reprocessPlatformProviderEvent,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 function providerTone(status: string | undefined): "neutral" | "brand" | "success" | "warning" {
@@ -141,7 +141,7 @@ export default function PlatformProviderEventsPage() {
                       <td className="py-3 pr-4">{event.provider_order_id ?? "-"}</td>
                       <td className="py-3 pr-4">
                         <Badge tone={providerTone(event.processing_status)}>
-                          {codeLabel(event.processing_status) || "unknown"}
+                          {enumLabel(event.processing_status) || "Unknown"}
                         </Badge>
                       </td>
                       <td className="py-3 pr-4">

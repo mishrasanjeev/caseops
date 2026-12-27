@@ -17,13 +17,13 @@ import {
   searchProductGuide,
   type ProductGuideSearchResponse,
 } from "@/lib/api/product-guide";
+import { enumLabel } from "@/lib/display-labels";
 
 const MIN_QUERY_CHARS = 2;
 const MAX_QUERY_CHARS = 160;
 
 function capabilityLabel(capability: string): string {
-  const words = capability.replaceAll(":", " ").replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return enumLabel(capability.replaceAll(":", "_"));
 }
 
 // Guide search answers with links to the canonical public guide. A reader

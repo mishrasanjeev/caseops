@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
 import { workspaceConductRepository } from "./workspace-conduct.ts";
+import { formatEnumLabel } from "./display-labels.ts";
 import { sourceListEntries } from "./source-navigation.ts";
 import {
   createReadthroughRepository,
@@ -76,6 +77,7 @@ function harness(
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { ScrollView: "ScrollView", Text: "Text", View: "View" },
+    "../../components/BoundRegister": { formatEnumLabel },
     "../../components/NativeControls": { NativeButton: "NativeButton" },
     "../../components/theme": { styles: { divider: {}, body: {} } },
     "../../components/Content": {
@@ -257,7 +259,7 @@ test("real recommendations screen follows list, exact detail, options and decisi
   await h.settle();
   h.press("recommendation-decisions");
   await h.settle();
-  assert.match(h.text(), /Recorded decision: deferred/);
+  assert.match(h.text(), /Recorded decision: Deferred/);
   assert.match(h.text(), /Recorded actor membership: Not recorded/);
   assert.deepEqual(h.calls.slice(0, 3), [
     "/api/matter-readthrough/matter/recommendations?limit=25",

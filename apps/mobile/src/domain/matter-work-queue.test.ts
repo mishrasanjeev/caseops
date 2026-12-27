@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
 import { ContractError, displayDay } from "./contracts.ts";
+import { formatEnumLabel } from "./display-labels.ts";
 import * as queue from "./matter-work-queue.ts";
 import { JsonTransport, MobileApiError } from "../network/http.ts";
 import type { AuthorizedRequest } from "./repository.ts";
@@ -700,6 +701,7 @@ function componentHost() {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": native,
+    "../../components/BoundRegister": { formatEnumLabel },
     "../../components/NativeControls": controls,
     "../../components/Content": {
       Empty: "Empty",
@@ -893,7 +895,7 @@ test("actual screen task press revalidates before exact facts and separate Open 
   host.render(p.props);
   host.commit();
   assert.equal(host.by("label", "Task ID").value, "retained-task-1");
-  assert.equal(host.by("label", "Priority").value, "urgent");
+  assert.equal(host.by("label", "Priority").value, "Urgent");
   assert.equal(
     host.by("label", "Matter lifecycle version as loaded").value,
     "7",

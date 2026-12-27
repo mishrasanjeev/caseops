@@ -31,7 +31,7 @@ import {
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 const FIELD_CLASS =
   "flex min-w-0 flex-col gap-1 text-xs font-medium text-[var(--color-ink-2)]";
@@ -241,7 +241,7 @@ function ReviewQueue({
                 {review.raw_judge_name}
               </span>
               <span className="rounded border border-[var(--color-line)] px-1.5 py-0.5 text-xs text-[var(--color-mute)]">
-                {review.reason.replace(/_/g, " ")}
+                {enumLabel(review.reason)}
               </span>
             </div>
             <div className="mt-1 text-sm text-[var(--color-ink-2)]">
@@ -741,7 +741,7 @@ function AliasCatalog({ grouped }: { grouped: Map<string, JudgeAliasRecord[]> })
                     {alias.alias_text}
                   </span>
                   <span className="ml-1.5 text-xs text-[var(--color-mute-2)]">
-                    ({codeLabel(alias.source)})
+                    ({enumLabel(alias.source)})
                   </span>
                 </li>
               ))}

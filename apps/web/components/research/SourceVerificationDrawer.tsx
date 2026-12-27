@@ -28,7 +28,7 @@ import {
 } from "@/lib/api/endpoints-research";
 import { getVaultDocumentDetail } from "@/lib/api/vaults-knowledge";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { authorityViewerHref, internalAppHref } from "@/lib/safe-href";
 
 const LazyPDFViewer = dynamic(
@@ -533,7 +533,7 @@ export function SourceVerificationDrawer({
                     />
                     {statuteQuery.data.section.legal_status ? (
                       <Badge tone="neutral">
-                        {codeLabel(statuteQuery.data.section.legal_status)}
+                        {enumLabel(statuteQuery.data.section.legal_status)}
                       </Badge>
                     ) : null}
                     {statuteQuery.data.section.section_label ? (

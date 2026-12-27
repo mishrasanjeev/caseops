@@ -57,7 +57,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import { importExternalCaseToWorkspace } from "@/lib/api/dec22-enhancements";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel, forumLevelLabel } from "@/lib/display-labels";
+import { enumLabel, forumLevelLabel } from "@/lib/display-labels";
 
 const ROLE_TABS: ReadonlyArray<{
   value: CompanyLitigationRoleFilter;
@@ -1038,8 +1038,8 @@ function CompanyLitigationSearchContent() {
                                 </Badge>
                                 <Badge tone={statusBadgeTone(record.status_bucket)}>
                                   {record.current_status
-                                    ? codeLabel(record.current_status)
-                                    : codeLabel(record.status_bucket)}
+                                    ? enumLabel(record.current_status)
+                                    : enumLabel(record.status_bucket)}
                                 </Badge>
                                 <Badge tone="neutral">
                                   {forumLevelLabel(record.forum_level)}

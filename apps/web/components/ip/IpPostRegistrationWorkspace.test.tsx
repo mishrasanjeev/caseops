@@ -483,7 +483,7 @@ describe("IpPostRegistrationWorkspace", () => {
     render(withClient(<IpPostRegistrationWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />));
     expect(await screen.findByText("Workspace offline")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Interim stay")).toBeVisible();
+    expect(await screen.findByText("Interim stay", { selector: "span" })).toBeVisible();
     expect(screen.getByText("Proceeding history")).toBeVisible();
 
     // Create proceeding form: change all fields, blur, submit success + submit error toast

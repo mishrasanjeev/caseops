@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { apiErrorMessage } from "@/lib/api/config";
 import type { IpJournalFeedStatus, IpPublicJournalDocument } from "@/lib/api/endpoints";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
 const STAMP = { format: (value: Date) => formatLegalDateTime(value) };
@@ -120,7 +120,7 @@ export function JournalFeedPanel({
               Last check of the journal page: {STAMP.format(new Date(check.checked_at))} ·{" "}
               {check.status === "succeeded"
                 ? `${check.issues_listed.toLocaleString("en-IN")} issues listed`
-                : `${codeLabel(check.status)}: ${CHECK_REASON[check.reason_code ?? ""] ?? (codeLabel(check.reason_code) || "no reason recorded")}`}
+                : `${enumLabel(check.status)}: ${enumLabel(check.reason_code, CHECK_REASON) || "no reason recorded"}`}
             </p>
           ) : null}
           {status.documents.length ? (
@@ -139,7 +139,7 @@ export function JournalFeedPanel({
                         {item.review_count ? ` · ${item.review_count.toLocaleString("en-IN")} to review` : ""}
                       </span>
                     ) : null}
-                    {item.workspace_status ? <span>{WORKSPACE_STATUS[item.workspace_status] ?? codeLabel(item.workspace_status)}</span> : null}
+                    {item.workspace_status ? <span>{enumLabel(item.workspace_status, WORKSPACE_STATUS)}</span> : null}
                     <ExternalSourceLink className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)]" href={item.source_url} fallback="Official PDF">
                       Official PDF <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                     </ExternalSourceLink>
@@ -161,7 +161,9 @@ export function JournalFeedPanel({
                       Journal {item.journal_number}, PDF {item.page_end > item.page_start ? `pages ${item.page_start}-${item.page_end}` : `page ${item.page_start}`}
                     </ExternalSourceLink>
                     {item.application_number ? ` · application ${item.application_number}` : ""}
-                    {item.review_reason ? ` · ${item.review_reason.replaceAll("_", " ").replaceAll(",", ", ")}` : ""}
+                    {item.review_reason
+                      ? ` · ${item.review_reason.split(",").map((part) => enumLabel(part.trim())).filter(Boolean).join(", ")}`
+                      : ""}
                   </li>
                 ))}
               </ul>

@@ -39,6 +39,7 @@ import {
   type IpDocumentState,
 } from "@/lib/api/endpoints";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 import { apiErrorMessage, apiValidationIssues, isApiErrorShape } from "@/lib/api/config";
 import {
   addressTextError,
@@ -1229,7 +1230,7 @@ export function IpDocumentWorkspace({
                           {lockedForBulk ? <Badge tone="neutral">Locked</Badge> : null}
                           {document.is_privileged ? <Badge tone="warning">Privileged</Badge> : null}
                           {document.confidentiality !== "internal" ? (
-                            <Badge tone="warning">{document.confidentiality}</Badge>
+                            <Badge tone="warning">{enumLabel(document.confidentiality)}</Badge>
                           ) : null}
                           {retired ? <Badge tone="neutral">Retired</Badge> : null}
                           {closedRecord ? <Badge tone="neutral">Closed record</Badge> : null}
@@ -1462,7 +1463,7 @@ function RetireDocumentPanel({
               >
                 <p className="break-words font-medium">
                   {blocker.label}
-                  {blocker.status ? ` · ${blocker.status.replaceAll("_", " ")}` : ""}
+                  {blocker.status ? ` · ${enumLabel(blocker.status)}` : ""}
                 </p>
                 {blocker.docket_title ? (
                   <p className="break-words text-xs text-[var(--color-mute)]">On {blocker.docket_title}</p>

@@ -1095,9 +1095,9 @@ export default function SharedClientSpacesPage() {
                                     >
                                       <div className="flex items-center justify-between">
                                         <span className="font-semibold">
-                                          {c.author_name} ({c.author_side})
+                                          {c.author_name} ({enumLabel(c.author_side)})
                                         </span>
-                                        <Badge tone="warning">{c.stance}</Badge>
+                                        <Badge tone="warning">{enumLabel(c.stance)}</Badge>
                                       </div>
                                       <p className="mt-1 text-[var(--color-ink)]">
                                         {c.body}

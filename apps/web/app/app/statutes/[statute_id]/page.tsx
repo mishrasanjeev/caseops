@@ -41,7 +41,7 @@ import {
 } from "@/lib/api/endpoints-brief-and-crosswalk";
 import { REPEALED_ACT_NOTE } from "@/lib/statute-status";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
-import { codeLabel } from "@/lib/display-labels";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 import { internalAppHref } from "@/lib/safe-href";
 
@@ -219,7 +219,7 @@ export default function StatuteDetailPage() {
                         {event.title}
                       </p>
                       <div className="mt-1 flex flex-wrap gap-1.5">
-                        <Badge tone="brand">{codeLabel(event.change_type)}</Badge>
+                        <Badge tone="brand">{enumLabel(event.change_type)}</Badge>
                         <Badge tone="neutral">Source-backed</Badge>
                       </div>
                     </div>

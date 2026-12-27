@@ -22,6 +22,7 @@ import {
   type SourceOriginSurface,
   type SourceTargetType,
 } from "@/lib/api/source-actions";
+import { enumLabel } from "@/lib/display-labels";
 
 export type SourceActionState =
   | "available"
@@ -118,7 +119,7 @@ export function SourceAction({
           title={reason}
         >
           <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span>{compact ? state.replaceAll("_", " ") : reason}</span>
+          <span>{compact ? enumLabel(state) : reason}</span>
         </span>
         {target ? (
           <Button

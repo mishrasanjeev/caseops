@@ -352,7 +352,7 @@ test("IPLF-041 completes the governed applicant opposition journey", async ({ pa
   expect((await saved).status()).toBe(200);
 
   const applicant = opposition.getByTestId("ip-opposition-applicant-workflow");
-  await expect(applicant.getByText("pending allocation", { exact: true })).toBeVisible();
+  await expect(applicant.getByText("Pending allocation", { exact: true })).toBeVisible();
   await applicant.getByLabel("Opposition number").fill("OPP / 041 / E2E");
   const numberRecorded = page.waitForResponse((row) => row.url().endsWith("/identifiers") && row.request().method() === "POST");
   await applicant.getByRole("button", { name: "Record number" }).click();
@@ -416,7 +416,7 @@ test("IPLF-041 completes the governed applicant opposition journey", async ({ pa
   expect((await election).status()).toBe(201);
   await applyStage(page, "applicant_evidence_filed");
   await applyStage(page, "withdrawn");
-  await expect(opposition.getByText("withdrawn", { exact: true }).first()).toBeVisible();
+  await expect(opposition.getByText("Withdrawn", { exact: true }).first()).toBeVisible();
   const preservedMatter = await api.get(`${apiBaseUrl}/api/matters/${matter.id}`, { headers });
   expect(preservedMatter.status(), await preservedMatter.text()).toBe(200);
   expect((await preservedMatter.json()).status).toBe("active");

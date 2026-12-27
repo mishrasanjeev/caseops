@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import { formatLegalDate } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 import {
   datetimeLocalError,
   evidenceReferenceError,
@@ -56,7 +57,7 @@ const ACTIONS: Array<{ value: SpecializedAction; label: string }> = [
 ];
 
 function readable(value: string): string {
-  return value.replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase());
+  return enumLabel(value);
 }
 
 function Field({

@@ -39,6 +39,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { enumLabel } from "@/lib/display-labels";
 import {
   type ClauseTier,
   createFirmClause,
@@ -703,8 +704,8 @@ export default function FirmKnowledgeStudioPage() {
                               {cl.title}
                             </span>
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge tone="brand">{cl.clause_category}</Badge>
-                              <Badge tone="neutral">{cl.party_stance.toUpperCase()}</Badge>
+                              <Badge tone="brand">{enumLabel(cl.clause_category)}</Badge>
+                              <Badge tone="neutral">{enumLabel(cl.party_stance)}</Badge>
                               <Badge
                                 tone={
                                   cl.tier === "preferred"
@@ -714,7 +715,7 @@ export default function FirmKnowledgeStudioPage() {
                                       : "neutral"
                                 }
                               >
-                                {cl.tier.replace("_", " ").toUpperCase()}
+                                {enumLabel(cl.tier)}
                               </Badge>
                             </div>
                           </div>
@@ -1175,7 +1176,7 @@ export default function FirmKnowledgeStudioPage() {
                                     : "brand"
                               }
                             >
-                              {finding.status.replace("_", " ").toUpperCase()}
+                              {enumLabel(finding.status)}
                             </Badge>
                           </div>
                           <div className="rounded border border-[var(--color-line)] bg-white p-3 text-xs leading-relaxed">

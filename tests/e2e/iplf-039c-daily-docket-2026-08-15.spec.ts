@@ -373,7 +373,7 @@ test("IPLF-039C signs off an independently generated clean daily docket review",
     .fill("Prepared and checked today's clean daily docket.");
   await review.getByRole("button", { name: "Add preparer signature" }).click();
   await expect(review.getByTestId("ip-docket-review-signatures")).toContainText(
-    "Daily Docket Owner (preparer)",
+    "Daily Docket Owner (Preparer)",
   );
   await expect(review.getByTestId("ip-docket-review-signed")).toHaveCount(0);
   await expect(review.getByTestId("ip-docket-review-export")).toHaveCount(0);

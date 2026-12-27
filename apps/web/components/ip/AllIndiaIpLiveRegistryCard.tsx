@@ -21,7 +21,7 @@ import {
   type IpLiveRegistrySearchResponse,
 } from "@/lib/api/ip-official-search";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
@@ -283,7 +283,7 @@ export function AllIndiaIpLiveRegistryCard() {
                             <Badge tone="brand">{hit.application_number}</Badge>
                           ) : null}
                           <Badge tone="neutral">{hit.source_label}</Badge>
-                          {hit.status ? <Badge tone="success">{codeLabel(hit.status)}</Badge> : null}
+                          {hit.status ? <Badge tone="success">{enumLabel(hit.status)}</Badge> : null}
                         </div>
                         {href ? (
                           <a

@@ -16,7 +16,7 @@ import { completeMfaStepUp } from "@/lib/api/endpoints";
 import { createAccessReview, decideAccessReview, fetchAccessReview, fetchReviewScope, finalizeAccessReview, listAccessReviews, listReviewTargets, type Campaign, type ReviewTarget, type ReviewTrigger } from "@/lib/api/access-reviews";
 import { useCapability } from "@/lib/capabilities";
 import { useSession } from "@/lib/use-session";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 const key = ["access-reviews"];
@@ -91,15 +91,15 @@ export default function AccessReviewsPage() {
       </form>
     </section>
     <section className="min-w-0" aria-labelledby="review-register"><h2 id="review-register" className="mb-3 text-lg font-semibold">Campaign register</h2>
-      {register.isError ? <QueryErrorState title="Could not load access reviews" error={register.error} onRetry={register.refetch} /> : register.isPending ? <p role="status">Loading reviews...</p> : <ul className="divide-y divide-[var(--color-line)]">{register.data.campaigns.map((row) => <li key={row.id} className="min-w-0 py-3"><button className="w-full min-w-0 text-left" disabled={busy} onClick={() => { setSelectedId(row.id); setError(null); }}><span className="block break-words font-medium">{row.title}</span><span className="block break-words text-sm">{row.snapshot.target_title} / {codeLabel(row.status)}</span></button></li>)}</ul>}
+      {register.isError ? <QueryErrorState title="Could not load access reviews" error={register.error} onRetry={register.refetch} /> : register.isPending ? <p role="status">Loading reviews...</p> : <ul className="divide-y divide-[var(--color-line)]">{register.data.campaigns.map((row) => <li key={row.id} className="min-w-0 py-3"><button className="w-full min-w-0 text-left" disabled={busy} onClick={() => { setSelectedId(row.id); setError(null); }}><span className="block break-words font-medium">{row.title}</span><span className="block break-words text-sm">{row.snapshot.target_title} / {enumLabel(row.status)}</span></button></li>)}</ul>}
       <nav aria-label="Campaign pages" className="mt-3 flex items-center gap-3"><IconButton label="Newer campaigns" disabled={busy || register.isFetching || pages.length === 1} onClick={() => setPages((old) => old.slice(0, -1))}><ChevronLeft size={16} /></IconButton><span className="text-sm">Page {pages.length}</span><IconButton label="Older campaigns" disabled={busy || register.isFetching || !register.data?.next_before_id} onClick={() => setPages((old) => [...old, register.data!.next_before_id])}><ChevronRight size={16} /></IconButton></nav>
     </section>
     {detail.isError && <QueryErrorState title="Could not load campaign" error={detail.error} onRetry={detail.refetch} />}
-    {campaign && <section className="min-w-0 border-t border-[var(--color-line)] pt-5" aria-labelledby="review-detail"><h2 id="review-detail" className="break-words text-lg font-semibold">{campaign.title}</h2><p className="mt-2 break-words text-sm">{campaign.reason}</p><p className="mt-2 text-sm">Status: {codeLabel(campaign.status)}. Version {campaign.version}.</p>
+    {campaign && <section className="min-w-0 border-t border-[var(--color-line)] pt-5" aria-labelledby="review-detail"><h2 id="review-detail" className="break-words text-lg font-semibold">{campaign.title}</h2><p className="mt-2 break-words text-sm">{campaign.reason}</p><p className="mt-2 text-sm">Status: {enumLabel(campaign.status)}. Version {campaign.version}.</p>
       <ul className="mt-4 divide-y divide-[var(--color-line)]">{campaign.snapshot.grants.map((grant) => {
         const recorded = campaign.decisions.find((row) => row.grant_id === grant.id);
-        return <li key={grant.id} className="min-w-0 py-4"><p className="break-words font-medium">{grant.subject_label}</p><p className="break-words text-sm">{codeLabel(grant.subject_type)} / {grant.reason ?? "No original reason"}</p><p className="text-sm">Expiry: {grant.expires_at ? formatLegalDateTime(grant.expires_at) : "No expiry"}</p>
-          {recorded ? <p className="mt-2 break-words text-sm">Decision: {recorded.decision}. {recorded.reason}</p> : <DecisionForm key={`${campaign.id}:${grant.id}`} disabled={busy || campaign.status !== "open" || campaign.creator_user_id === context?.user.id || (grant.subject_type === "membership" && grant.subject_id === context?.membership.id)} save={(outcome, note) => decision.mutate({ grantId: grant.id, outcome, note })} />}
+        return <li key={grant.id} className="min-w-0 py-4"><p className="break-words font-medium">{grant.subject_label}</p><p className="break-words text-sm">{enumLabel(grant.subject_type)} / {grant.reason ?? "No original reason"}</p><p className="text-sm">Expiry: {grant.expires_at ? formatLegalDateTime(grant.expires_at) : "No expiry"}</p>
+          {recorded ? <p className="mt-2 break-words text-sm">Decision: {enumLabel(recorded.decision)}. {recorded.reason}</p> : <DecisionForm key={`${campaign.id}:${grant.id}`} disabled={busy || campaign.status !== "open" || campaign.creator_user_id === context?.user.id || (grant.subject_type === "membership" && grant.subject_id === context?.membership.id)} save={(outcome, note) => decision.mutate({ grantId: grant.id, outcome, note })} />}
         </li>;
       })}</ul>
       {campaign.status === "open" && <Button className="mt-4" disabled={busy || campaign.decisions.length !== campaign.snapshot.grants.length || campaign.decisions.some((row) => row.reviewer_user_id === context?.user.id)} onClick={() => setConfirmingFinalize(true)}><ShieldCheck size={16} />Finalize review</Button>}

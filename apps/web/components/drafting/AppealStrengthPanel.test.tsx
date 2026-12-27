@@ -43,7 +43,7 @@ describe("AppealStrengthPanel", () => {
       ).toBeInTheDocument(),
     );
     // Weak label badge present
-    expect(screen.getByText(/^weak$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Weak$/)).toBeInTheDocument();
   });
 
   it("renders per-ground rows with citation coverage badges", async () => {

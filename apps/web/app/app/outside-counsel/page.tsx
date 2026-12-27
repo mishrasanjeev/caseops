@@ -52,7 +52,7 @@ import {
 import type { OutsideCounsel, OutsideCounselWorkspace } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel, INVOICE_STATUS_LABELS } from "@/lib/display-labels";
 
 type SpendRecord = OutsideCounselWorkspace["spend_records"][number];
 
@@ -692,7 +692,7 @@ function CounselDetailDialog({
                       </div>
                       <div className="flex items-center gap-1.5">
                         {inv.is_superseded ? <Badge tone="warning">Superseded</Badge> : null}
-                        <Badge tone="neutral">{codeLabel(inv.status)}</Badge>
+                        <Badge tone="neutral">{enumLabel(inv.status, INVOICE_STATUS_LABELS)}</Badge>
                       </div>
                     </li>
                   ))}

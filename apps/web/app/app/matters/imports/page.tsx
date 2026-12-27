@@ -40,7 +40,7 @@ import { formatLegalDateTime } from "@/lib/dates";
 import { saveBlob } from "@/lib/download";
 import { formatClaimAmount } from "@/lib/matter-claim";
 import { forwardRowClick } from "@/lib/row-activation";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 function metricTone(value: number, kind: "neutral" | "good" | "bad") {
   if (kind === "good" && value > 0) return "text-[var(--color-success-600)]";
@@ -385,7 +385,7 @@ export default function BulkMatterImportPage() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-line)] p-4">
                 <div className="flex items-center gap-2">
-                  <Badge tone={statusTone(job.status)}>{job.status.replaceAll("_", " ")}</Badge>
+                  <Badge tone={statusTone(job.status)}>{enumLabel(job.status)}</Badge>
                   <span className="text-sm text-[var(--color-mute)]">{job.filename}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -464,7 +464,7 @@ export default function BulkMatterImportPage() {
                         </td>
                         <td className="px-3 py-2">
                           <Badge tone={row.normalized?.conflict_hold ? "warning" : statusTone(row.status)}>
-                            {row.normalized?.conflict_hold ? "Conflict hold" : codeLabel(row.status)}
+                            {row.normalized?.conflict_hold ? "Conflict hold" : enumLabel(row.status)}
                           </Badge>
                         </td>
                         <td className="max-w-md px-3 py-2">
@@ -597,7 +597,7 @@ export default function BulkMatterImportPage() {
                     </td>
                     <td className="px-4 py-3 font-medium">{item.filename}</td>
                     <td className="px-4 py-3">{item.uploaded_by_name ?? item.uploaded_by_email ?? "Former user"}</td>
-                    <td className="px-4 py-3"><Badge tone={statusTone(item.status)}>{item.status.replaceAll("_", " ")}</Badge></td>
+                    <td className="px-4 py-3"><Badge tone={statusTone(item.status)}>{enumLabel(item.status)}</Badge></td>
                     <td className="px-4 py-3 tabular-nums">{item.total_rows}</td>
                     <td className="px-4 py-3 tabular-nums">{item.created_count}</td>
                     <td className="px-4 py-3 tabular-nums">{item.failed_count || item.invalid_rows}</td>

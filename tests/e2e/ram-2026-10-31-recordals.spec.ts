@@ -213,7 +213,7 @@ async function recordalSteps(page: Page, rt: TesterRuntime, info: TestInfo, mobi
 
   // Listed, selected by server identity, and citing the uploaded instrument by title.
   const row = page.locator(`[data-recordal-id="${recordal.id}"]`);
-  await expect(row).toContainText("assignment");
+  await expect(row).toContainText("Assignment");
   await expect(row).toContainText(docket.title);
   await expect(row).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(`assignor · ${deedTitle}`)).toBeVisible();
@@ -232,7 +232,7 @@ async function recordalSteps(page: Page, rt: TesterRuntime, info: TestInfo, mobi
   const documentsTab = await page.context().newPage();
   await documentsTab.setViewportSize(page.viewportSize() ?? DESKTOP);
   await expectRetirementBlockedThroughUi(documentsTab, rt, deedId,
-    { label: "Assignment recordal", status: "draft", recordId: recordal.id }, { mobile });
+    { label: "Assignment recordal", status: "Draft", recordId: recordal.id }, { mobile });
   await documentsTab.close();
   await markPositive(info, "adj07-instrument-retirement-blocked-by-live-recordal", {
     local: rt.local, document_id: deedId, recordal_id: recordal.id, mobile,

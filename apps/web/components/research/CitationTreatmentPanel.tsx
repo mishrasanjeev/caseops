@@ -16,7 +16,7 @@ import {
   treatmentLabelForCode,
 } from "@/lib/citation-treatment";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
+import { codeLabel, enumLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 import { authorityViewerHref } from "@/lib/safe-href";
 
 const LEGEND_ORDER: readonly CitationSignalColor[] = [
@@ -298,7 +298,7 @@ export function CitationTreatmentPanel({
                         </span>
                         <CitationTreatmentBadge
                           signalColor={item.signal_color}
-                          label={item.signal_label || codeLabel(item.statutory_outcome)}
+                          label={item.signal_label || enumLabel(item.statutory_outcome)}
                           count={item.citing_count}
                           compact
                         />

@@ -44,7 +44,7 @@ import {
 import { listStatuteSections } from "@/lib/api/endpoints-research";
 import { useCapability } from "@/lib/capabilities";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { internalAppHref } from "@/lib/safe-href";
 
@@ -199,7 +199,7 @@ function SourceReviewPanel({
             <div key={version.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid={`statute-source-version-${version.id}`}>
               <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
-                  <p className="font-medium">Version {version.proposed_source_version} · {codeLabel(version.status)}</p>
+                  <p className="font-medium">Version {version.proposed_source_version} · {enumLabel(version.status)}</p>
                   <p className="break-all text-xs text-[var(--color-mute)]">SHA-256 {version.candidate_sha256}</p>
                 </div>
                 {version.status === "pending" ? (

@@ -19,6 +19,7 @@ import {
   updateUserNotificationPreferences,
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
+import { enumLabel, NOTIFICATION_CHANNEL_LABELS } from "@/lib/display-labels";
 
 // SMS and WhatsApp are opt-in through a verified number, so they have their
 // own section below instead of a bare toggle here.
@@ -106,7 +107,7 @@ export default function NotificationPreferencesPage() {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <span className="font-medium text-[var(--color-ink)]">
-                        {channel.replaceAll("_", " ")}
+                        {enumLabel(channel, NOTIFICATION_CHANNEL_LABELS)}
                       </span>
                       <input
                         className="h-4 w-4"
@@ -122,14 +123,14 @@ export default function NotificationPreferencesPage() {
                     </div>
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       <Badge tone={providerReady ? "success" : "neutral"}>
-                        {providerReady ? "configured" : "disabled"}
+                        {providerReady ? "Configured" : "Disabled"}
                       </Badge>
                       <Badge tone={!external || channelPref?.external_delivery_enabled ? "success" : "neutral"}>
                         {external
                           ? channelPref?.external_delivery_enabled
-                            ? "external active"
-                            : "external blocked"
-                          : "in app"}
+                            ? "External active"
+                            : "External blocked"
+                          : "In-app"}
                       </Badge>
                     </div>
                   </label>
@@ -150,9 +151,9 @@ export default function NotificationPreferencesPage() {
                   key={category}
                   className="flex items-center justify-between rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm"
                 >
-                  <span>{category.replaceAll("_", " ")}</span>
+                  <span>{enumLabel(category)}</span>
                   <Badge tone={enabled ? "success" : "neutral"}>
-                    {enabled ? "on" : "off"}
+                    {enabled ? "On" : "Off"}
                   </Badge>
                 </div>
               ))}

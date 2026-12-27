@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { DISPOSED_MATTER_LABEL, sentenceCase } from "@/lib/display-labels";
+import { DISPOSED_MATTER_LABEL, enumLabel, sentenceCase } from "@/lib/display-labels";
 
 // A status is a state, drawn as a small square marker and the word. It is
 // never drawn as a pill or a button, so it cannot be mistaken for an action.
@@ -50,7 +50,7 @@ export function StatusBadge({
   const label =
     key === "closed" || key === "disposed"
       ? DISPOSED_MATTER_LABEL
-      : sentenceCase(key.replace(/_/g, " ") || "unknown");
+      : sentenceCase(enumLabel(key) || "Unknown");
   return (
     <span
       className={cn(

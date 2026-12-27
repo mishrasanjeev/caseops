@@ -4,6 +4,7 @@ import ts from "typescript";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ContractError, displayDay } from "./contracts.ts";
+import { formatEnumLabel } from "./display-labels.ts";
 import { readFailure } from "./repository.ts";
 import type { AuthorizedRequest } from "./repository.ts";
 import {
@@ -1118,6 +1119,7 @@ function sourceListHarness(respond: (path: string) => unknown) {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { ScrollView: "ScrollView", Text: "Text", View: "View" },
+    "../../components/BoundRegister": { formatEnumLabel },
     "../../components/Content": { Fact: "Fact", RecordRow: "RecordRow" },
     "../../components/ContractObligations": {
       ContractObligations: "Obligations",
