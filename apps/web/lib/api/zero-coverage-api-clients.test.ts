@@ -16,10 +16,13 @@ vi.mock("./client", () => ({
 }));
 
 import {
+  checkPasswordResetStatus,
   completeAccountSetup,
   completeMfaLoginChallenge,
   completePasswordReset,
+  completePasswordResetChallenge,
   fetchAuthContext,
+  fetchPasswordResetOptions,
   sendWorkspaceOtp,
   signIn,
   startPasswordReset,
@@ -178,10 +181,47 @@ describe("auth API client", () => {
     await fetchAuthContext("tok-1");
     expect(apiRequestMock).toHaveBeenLastCalledWith("/api/auth/me", { token: "tok-1" });
 
+    await fetchPasswordResetOptions();
+    expect(apiRequestMock).toHaveBeenLastCalledWith("/api/auth/password-reset/options", {
+      method: "GET",
+      token: null,
+    });
+
     await startPasswordReset({ companySlug: "firm", email: "a@firm.in" });
     expect(apiRequestMock).toHaveBeenLastCalledWith("/api/auth/password-reset/start", {
       method: "POST",
-      body: { company_slug: "firm", email: "a@firm.in" },
+      body: { channel: "email", company_slug: "firm", email: "a@firm.in" },
+      token: null,
+    });
+
+    await startPasswordReset({ channel: "whatsapp", phoneNumber: "9812345678" });
+    expect(apiRequestMock).toHaveBeenLastCalledWith("/api/auth/password-reset/start", {
+      method: "POST",
+      body: { channel: "whatsapp", phone_number: "9812345678" },
+      token: null,
+    });
+
+    await checkPasswordResetStatus({ challengeId: "chg-1", pollKey: "poll-one" });
+    expect(apiRequestMock).toHaveBeenLastCalledWith("/api/auth/password-reset/status", {
+      method: "POST",
+      body: { challenge_id: "chg-1", poll_key: "poll-one" },
+      token: null,
+    });
+
+    await completePasswordResetChallenge({
+      challengeId: "chg-1",
+      pollKey: "poll-one",
+      code: "123456",
+      password: "NewPassword2!",
+    });
+    expect(apiRequestMock).toHaveBeenLastCalledWith("/api/auth/password-reset/complete-challenge", {
+      method: "POST",
+      body: {
+        challenge_id: "chg-1",
+        poll_key: "poll-one",
+        code: "123456",
+        password: "NewPassword2!",
+      },
       token: null,
     });
 

@@ -220,13 +220,26 @@ def test_password_reset_start_is_anti_enumeration_in_production_like_env(
     finally:
         get_settings.cache_clear()
 
-    expected = {"delivered": True, "debug_token": None}
-    assert known.status_code == 200, known.text
-    assert unknown_email.status_code == 200, unknown_email.text
-    assert unknown_company.status_code == 200, unknown_company.text
-    assert known.json() == expected
-    assert unknown_email.json() == expected
-    assert unknown_company.json() == expected
+    expected_static = {
+        "delivered": True,
+        "channel": "email",
+        "verification_mode": "outbound_code",
+        "debug_token": None,
+        "debug_code": None,
+        "whatsapp_code": None,
+        "whatsapp_url": None,
+        "whatsapp_display_number": None,
+    }
+    for response in (known, unknown_email, unknown_company):
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["challenge_id"]
+        assert payload["poll_key"]
+        assert payload["expires_at"]
+        static_fields = {
+            k: v for k, v in payload.items() if k not in {"challenge_id", "poll_key", "expires_at"}
+        }
+        assert static_fields == expected_static
 
     actions = [event.action for event in _audit_actions(str(boot["company"]["id"]))]
     assert actions.count("employee.password_reset_token.created") == 1
@@ -373,25 +386,19 @@ def test_employee_directory_filters_and_tenant_scope(client: TestClient) -> None
         "/api/companies/current/employees?role=viewer",
         headers=auth_headers(token_a),
     )
-    assert {row["email"] for row in role_filter.json()["employees"]} == {
-        "finance@dir.example"
-    }
+    assert {row["email"] for row in role_filter.json()["employees"]} == {"finance@dir.example"}
 
     status_filter = client.get(
         "/api/companies/current/employees?status=active",
         headers=auth_headers(token_a),
     )
-    assert "litigator@dir.example" in {
-        row["email"] for row in status_filter.json()["employees"]
-    }
+    assert "litigator@dir.example" in {row["email"] for row in status_filter.json()["employees"]}
 
     q_filter = client.get(
         "/api/companies/current/employees?q=asha",
         headers=auth_headers(token_a),
     )
-    assert {row["email"] for row in q_filter.json()["employees"]} == {
-        "litigator@dir.example"
-    }
+    assert {row["email"] for row in q_filter.json()["employees"]} == {"litigator@dir.example"}
 
     cross_get = client.get(
         f"/api/companies/current/employees/{other['employee']['membership_id']}",
@@ -419,10 +426,13 @@ def test_employee_update_reset_and_password_reset_start_are_secure(
     assert resend.status_code == 200, resend.text
     setup_token = resend.json()["debug_token"]
     assert setup_token
-    assert client.post(
-        "/api/auth/account-setup/complete",
-        json={"token": setup_token, "password": "Original123!"},
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/auth/account-setup/complete",
+            json={"token": setup_token, "password": "Original123!"},
+        ).status_code
+        == 200
+    )
 
     patch = client.patch(
         f"/api/companies/current/employees/{membership_id}",
@@ -505,10 +515,7 @@ def test_self_service_password_reset_consumes_token_and_revokes_old_sessions(
     assert setup.status_code == 200, setup.text
     old_token = setup.json()["access_token"]
     client.cookies.clear()
-    assert (
-        client.get("/api/auth/me", headers=auth_headers(old_token)).status_code
-        == 200
-    )
+    assert client.get("/api/auth/me", headers=auth_headers(old_token)).status_code == 200
 
     start = client.post(
         "/api/auth/password-reset/start",
@@ -534,14 +541,8 @@ def test_self_service_password_reset_consumes_token_and_revokes_old_sessions(
     )
     assert replay.status_code == 400
     client.cookies.clear()
-    assert (
-        client.get("/api/auth/me", headers=auth_headers(old_token)).status_code
-        == 401
-    )
-    assert (
-        client.get("/api/auth/me", headers=auth_headers(new_token)).status_code
-        == 200
-    )
+    assert client.get("/api/auth/me", headers=auth_headers(old_token)).status_code == 401
+    assert client.get("/api/auth/me", headers=auth_headers(new_token)).status_code == 200
     old_login = client.post(
         "/api/auth/login",
         json={
@@ -619,10 +620,13 @@ def test_password_reset_token_consume_is_atomic_under_parallel_use(
         full_name="Atomic Reset",
     )
     setup_token = created["setup"]["debug_token"]
-    assert client.post(
-        "/api/auth/account-setup/complete",
-        json={"token": setup_token, "password": "Original123!"},
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/auth/account-setup/complete",
+            json={"token": setup_token, "password": "Original123!"},
+        ).status_code
+        == 200
+    )
 
     reset = client.post(
         f"/api/companies/current/employees/{created['employee']['membership_id']}/reset-password",
@@ -669,10 +673,7 @@ def test_password_reset_token_consume_is_atomic_under_parallel_use(
             with results_lock:
                 results.append(outcome)
 
-    threads = [
-        threading.Thread(target=worker, name=f"token-consume-{index}")
-        for index in range(2)
-    ]
+    threads = [threading.Thread(target=worker, name=f"token-consume-{index}") for index in range(2)]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -716,10 +717,13 @@ def test_employee_role_guards_manager_tenant_and_token_expiry(
         full_name="Plain Member",
     )
     setup_token = member["setup"]["debug_token"]
-    assert client.post(
-        "/api/auth/account-setup/complete",
-        json={"token": setup_token, "password": "MemberPass123!"},
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/auth/account-setup/complete",
+            json={"token": setup_token, "password": "MemberPass123!"},
+        ).status_code
+        == 200
+    )
     member_login = client.post(
         "/api/auth/login",
         json={
@@ -750,8 +754,7 @@ def test_employee_role_guards_manager_tenant_and_token_expiry(
     with factory() as session:
         row = session.scalar(
             select(AccountSetupToken).where(
-                AccountSetupToken.membership_id
-                == expiring["employee"]["membership_id"]
+                AccountSetupToken.membership_id == expiring["employee"]["membership_id"]
             )
         )
         row.expires_at = datetime.now(UTC) - timedelta(minutes=1)

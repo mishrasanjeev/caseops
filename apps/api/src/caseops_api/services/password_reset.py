@@ -5,8 +5,6 @@ from __future__ import annotations
 import hmac
 import re
 import secrets
-from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -45,6 +43,29 @@ from caseops_api.services.employees import (
     _get_or_create_profile,
     _issue_account_token,
 )
+from caseops_api.services.password_reset_challenges import (
+    PASSWORD_RESET_CHALLENGE_TTL,
+    PASSWORD_RESET_MAX_ATTEMPTS,
+    verify_inbound_whatsapp_password_reset,
+)
+from caseops_api.services.password_reset_challenges import (
+    challenge_as_utc as _as_utc,
+)
+from caseops_api.services.password_reset_challenges import (
+    challenge_code_hash as _challenge_code_hash,
+)
+from caseops_api.services.password_reset_challenges import (
+    challenge_destination_ref as _destination_ref,
+)
+from caseops_api.services.password_reset_challenges import (
+    challenge_hmac_hex as _hmac_hex,
+)
+from caseops_api.services.password_reset_challenges import (
+    challenge_now as _now,
+)
+from caseops_api.services.password_reset_challenges import (
+    challenge_poll_key_hash as _poll_key_hash,
+)
 from caseops_api.services.phone_notifications import normalize_phone_number
 from caseops_api.services.phone_providers import (
     phone_channel_readiness,
@@ -52,36 +73,6 @@ from caseops_api.services.phone_providers import (
     whatsapp_verification_mode,
 )
 from caseops_api.services.session_context import SessionContext
-
-PASSWORD_RESET_CHALLENGE_TTL = timedelta(minutes=10)
-PASSWORD_RESET_MAX_ATTEMPTS = 5
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
-def _hmac_hex(prefix: str, value: str) -> str:
-    secret = get_settings().auth_secret.encode("utf-8")
-    return hmac.new(secret, f"{prefix}|{value}".encode(), sha256).hexdigest()
-
-
-def _destination_ref(channel: str, normalized_destination: str) -> str:
-    return _hmac_hex(f"pwd-reset-dest:{channel}", normalized_destination)
-
-
-def _challenge_code_hash(challenge_id: str, code: str, *, mode: str = "outbound") -> str:
-    return _hmac_hex(f"pwd-reset-code:{mode}:{challenge_id}", code)
-
-
-def _poll_key_hash(poll_key: str) -> str:
-    return _hmac_hex("pwd-reset-poll", poll_key)
 
 
 def password_reset_options() -> PasswordResetOptionsResponse:
@@ -343,74 +334,6 @@ def start_password_reset_challenge(
         debug_token=debug_token,
         debug_code=debug_code,
     )
-
-
-def verify_inbound_whatsapp_password_reset(
-    session: Session,
-    *,
-    sender_e164: str,
-    code: str,
-) -> bool:
-    """Verify an inbound ``RESET <code>`` WhatsApp message from the user's handset."""
-
-    now = _now()
-    dest_ref = _destination_ref("whatsapp", sender_e164)
-    rows = list(
-        session.scalars(
-            select(PasswordResetChallenge)
-            .where(
-                PasswordResetChallenge.destination_ref == dest_ref,
-                PasswordResetChallenge.channel == "whatsapp",
-                PasswordResetChallenge.verification_mode == "inbound_whatsapp",
-                PasswordResetChallenge.used_at.is_(None),
-                PasswordResetChallenge.verified_at.is_(None),
-                PasswordResetChallenge.company_id.is_not(None),
-                PasswordResetChallenge.user_id.is_not(None),
-                PasswordResetChallenge.membership_id.is_not(None),
-            )
-            .with_for_update()
-        ).all()
-    )
-    eligible = [
-        row
-        for row in rows
-        if row.attempts < PASSWORD_RESET_MAX_ATTEMPTS
-        and (exp := _as_utc(row.expires_at)) is not None
-        and exp > now
-    ]
-    matched = [
-        row
-        for row in eligible
-        if hmac.compare_digest(
-            row.code_hash,
-            _challenge_code_hash(row.id, code, mode="inbound"),
-        )
-    ]
-    if matched:
-        for row in matched:
-            row.verified_at = now
-            row.attempts = 0
-            session.add(row)
-            if row.company_id and row.membership_id:
-                record_audit(
-                    session,
-                    company_id=row.company_id,
-                    actor_type=AuditActorType.SYSTEM,
-                    actor_label="whatsapp-webhook",
-                    action="employee.password_reset.whatsapp_verified",
-                    target_type="employee",
-                    target_id=row.membership_id,
-                    result=AuditResult.SUCCESS,
-                    metadata={
-                        "challenge_id": row.id,
-                        "phone_ref": f"wa:{dest_ref[:12]}",
-                    },
-                )
-        return True
-    for row in eligible:
-        row.attempts += 1
-        session.add(row)
-    return False
 
 
 def get_password_reset_challenge_status(

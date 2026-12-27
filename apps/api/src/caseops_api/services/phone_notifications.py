@@ -1700,7 +1700,7 @@ def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]
                     continue
                 reset_match = _INBOUND_RESET_PATTERN.fullmatch(text)
                 if reset_match:
-                    from caseops_api.services.password_reset import (
+                    from caseops_api.services.password_reset_challenges import (
                         verify_inbound_whatsapp_password_reset,
                     )
 

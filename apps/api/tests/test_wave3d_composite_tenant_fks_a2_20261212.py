@@ -384,9 +384,7 @@ def _seed_firm(session: Session, label: str, *, task_status: str = "done") -> di
         right_kind="trademark",
         stage="registered",
     )
-    session.add_all(
-        [doc_job, audit, portal_grant, platform_audit, cost_item, calendar, rule_set]
-    )
+    session.add_all([doc_job, audit, portal_grant, platform_audit, cost_item, calendar, rule_set])
     session.flush()
 
     cal_ver = LegalWorkingCalendarVersion(
@@ -666,18 +664,14 @@ def _assert_wave3d_runtime_semantics(engine, *, is_postgres: bool) -> None:
 
         cost_row = conn.execute(
             text(
-                "SELECT company_id, reconciled_by_membership_id "
-                "FROM ip_cost_items WHERE id = :id"
+                "SELECT company_id, reconciled_by_membership_id FROM ip_cost_items WHERE id = :id"
             ),
             {"id": firm_a["cost_item_id"]},
         ).one()
         assert cost_row == (firm_a["company_id"], None)
 
         ip_dl_row = conn.execute(
-            text(
-                "SELECT company_id, confirmed_by_membership_id "
-                "FROM ip_deadlines WHERE id = :id"
-            ),
+            text("SELECT company_id, confirmed_by_membership_id FROM ip_deadlines WHERE id = :id"),
             {"id": firm_a["ip_deadline_id"]},
         ).one()
         assert ip_dl_row == (firm_a["company_id"], None)
@@ -765,8 +759,8 @@ def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
         configure_mappers()
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
-    assert len(sorted_tables) == len(Base.metadata.tables) == 417
-    assert sum(len(tbl.columns) for tbl in sorted_tables) == 6746
+    assert len(sorted_tables) == len(Base.metadata.tables) == 418
+    assert sum(len(tbl.columns) for tbl in sorted_tables) == 6762
     assert orm_schema_fingerprint() == compiled.ORM_SCHEMA_FINGERPRINT
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 
@@ -881,8 +875,7 @@ def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
                 fk.referred_table.name,
             )
             for fk in tbl.foreign_key_constraints
-            if len(fk.elements) == 2
-            and "company_id" in {el.parent.name for el in fk.elements}
+            if len(fk.elements) == 2 and "company_id" in {el.parent.name for el in fk.elements}
         }
         for fk in tbl.foreign_key_constraints:
             cols = tuple(el.parent.name for el in fk.elements)
@@ -1010,9 +1003,7 @@ def test_wave3d_sqlite_pre_audit_fk_guard_trigger_preservation_and_upgrade(
         bad_cost_id = firm_a["ip_deadline_id"]
         with engine.begin() as conn:
             conn.execute(
-                text(
-                    "UPDATE ip_deadlines SET confirmed_by_membership_id = :mid_b WHERE id = :id"
-                ),
+                text("UPDATE ip_deadlines SET confirmed_by_membership_id = :mid_b WHERE id = :id"),
                 {"id": bad_cost_id, "mid_b": firm_b["owner_membership_id"]},
             )
 
@@ -1105,9 +1096,7 @@ def test_wave3d_sqlite_compare_metadata_zero_drift_and_index_hygiene(client: Tes
     wave2 = _load_wave2_migration()
     shadowed = {(t, (c,)) for t, c, _rt in wave2.SHADOWED_SINGLE_COL_FKS}
     expected_new_indexes = {
-        (t, ix)
-        for _b, mod, _p in loaded
-        for t, ix, _c, _ddl in mod.COMPOSITE_INDEXES_TO_CREATE
+        (t, ix) for _b, mod, _p in loaded for t, ix, _c, _ddl in mod.COMPOSITE_INDEXES_TO_CREATE
     }
     expected_dropped_indexes = {
         pair for _b, mod, _p in loaded for pair in mod.SHADOWED_SINGLE_COL_INDEXES_TO_DROP
@@ -1164,8 +1153,7 @@ def test_wave3d_sqlite_compare_metadata_zero_drift_and_index_hygiene(client: Tes
             single = [
                 fk
                 for fk in fks
-                if fk["constrained_columns"] == [col_name]
-                and fk["referred_table"] == parent_table
+                if fk["constrained_columns"] == [col_name] and fk["referred_table"] == parent_table
             ]
             assert len(single) == 1, (table_name, col_name, fks)
 
@@ -1188,9 +1176,7 @@ def test_wave3d_postgres_fks_indexes_zero_drift_and_runtime_semantics(
     wave2 = _load_wave2_migration()
     shadowed = {(t, (c,)) for t, c, _rt in wave2.SHADOWED_SINGLE_COL_FKS}
     expected_new_indexes = {
-        (t, ix)
-        for _b, mod, _p in loaded
-        for t, ix, _c, _ddl in mod.COMPOSITE_INDEXES_TO_CREATE
+        (t, ix) for _b, mod, _p in loaded for t, ix, _c, _ddl in mod.COMPOSITE_INDEXES_TO_CREATE
     }
     expected_dropped_indexes = {
         pair for _b, mod, _p in loaded for pair in mod.SHADOWED_SINGLE_COL_INDEXES_TO_DROP
@@ -1253,8 +1239,7 @@ def test_wave3d_postgres_fks_indexes_zero_drift_and_runtime_semantics(
             single = [
                 fk
                 for fk in fks
-                if fk["constrained_columns"] == [col_name]
-                and fk["referred_table"] == parent_table
+                if fk["constrained_columns"] == [col_name] and fk["referred_table"] == parent_table
             ]
             assert len(single) == 1, (table_name, col_name, fks)
 

@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import MetaData, Table, inspect, select, text
 
 from alembic import command
-from caseops_api.db.models import CompanyMembership, Contract, NotificationPhoneContact, User
+from caseops_api.db.models import CompanyMembership, Contract, User
 from caseops_api.db.session import CaseOpsSession
 from tests.test_platform_console_migration import KINDS, fresh_engine, migration_config
 from tests.test_postgres_validation import _seed_company
@@ -24,10 +24,7 @@ PREFIX = "[auto] Same bytes could come from a human or an older model."
 
 def _columns(schema):
     return {
-        name: [
-            {**column, "type": str(column["type"])}
-            for column in schema.get_columns(name)
-        ]
+        name: [{**column, "type": str(column["type"])} for column in schema.get_columns(name)]
         for name in CONTENT
     }
 
@@ -42,37 +39,56 @@ def _snapshot(engine, tables):
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_extraction_provenance_preserves_ambiguous_rows_and_accepts_old_writes(
-    kind, tmp_path, monkeypatch,
+    kind,
+    tmp_path,
+    monkeypatch,
 ):
     with fresh_engine(kind, tmp_path) as engine:
         config = migration_config(engine, monkeypatch)
         command.upgrade(config, PREVIOUS)
+        phone = Table("notification_phone_contacts", MetaData(), autoload_with=engine)
         with CaseOpsSession(bind=engine) as session:
             if engine.dialect.name == "sqlite":
                 session.serialize_sqlite_writer()
             company_id = _seed_company(session)
             contract = Contract(
-                id=str(uuid4()), company_id=company_id, title="Retained contract",
-                contract_code="RET-631", contract_type="services",
+                id=str(uuid4()),
+                company_id=company_id,
+                title="Retained contract",
+                contract_code="RET-631",
+                contract_type="services",
             )
             contract_id = contract.id
             membership = CompanyMembership(
-                id=str(uuid4()), company_id=company_id, role="member",
+                id=str(uuid4()),
+                company_id=company_id,
+                role="member",
                 user=User(
-                    email="phone-retention@example.test", full_name="Synthetic member",
+                    email="phone-retention@example.test",
+                    full_name="Synthetic member",
                     password_hash="disabled-test-credential",
                 ),
             )
             session.add_all([contract, membership])
             session.flush()
-            session.add(NotificationPhoneContact(
-                company_id=company_id, membership_id=membership.id, phone_number="+12025550117",
-                verified_at=STAMP, whatsapp_consent_at=STAMP, whatsapp_opted_out_at=STAMP,
-                consent_text_version="v1", opt_out_source="webhook",
-            ))
+            session.execute(
+                phone.insert().values(
+                    id=str(uuid4()),
+                    company_id=company_id,
+                    membership_id=membership.id,
+                    phone_number="+12025550117",
+                    verified_at=STAMP,
+                    verification_attempts=0,
+                    whatsapp_consent_at=STAMP,
+                    whatsapp_opted_out_at=STAMP,
+                    consent_text_version="v1",
+                    opt_out_source="webhook",
+                    created_at=STAMP,
+                    updated_at=STAMP,
+                )
+            )
             session.commit()
 
-        phone = Table("notification_phone_contacts", MetaData(), autoload_with=engine)
         version = text("SELECT version_num FROM alembic_version")
         phone_select = select(phone)
         with engine.connect() as connection:
@@ -93,12 +109,16 @@ def test_extraction_provenance_preserves_ambiguous_rows_and_accepts_old_writes(
 
         def insert_old(name, title):
             fields = {
-                "id": str(uuid4()), "contract_id": contract_id,
-                "title": title, "created_at": STAMP, CONTENT[name]: PREFIX,
+                "id": str(uuid4()),
+                "contract_id": contract_id,
+                "title": title,
+                "created_at": STAMP,
+                CONTENT[name]: PREFIX,
             }
             if name == "contract_clauses":
-                fields.update(clause_type="payment", clause_text="Pay the agreed sum.",
-                              risk_level="medium")
+                fields.update(
+                    clause_type="payment", clause_text="Pay the agreed sum.", risk_level="medium"
+                )
             else:
                 fields.update(status="completed", priority="medium", completed_at=STAMP)
             with engine.begin() as connection:
@@ -120,10 +140,12 @@ def test_extraction_provenance_preserves_ambiguous_rows_and_accepts_old_writes(
         indexes = {name: schema.get_indexes(name) for name in CONTENT}
         for name, content in CONTENT.items():
             assert [row.title for row in before[name]] == [
-                "Admitted by rolling old writer", "Retained before migration",
+                "Admitted by rolling old writer",
+                "Retained before migration",
             ]
             assert [(row._mapping[content], row.extracted_by_ai) for row in before[name]] == [
-                (PREFIX, False), (PREFIX, False),
+                (PREFIX, False),
+                (PREFIX, False),
             ]
 
         with pytest.raises(RuntimeError) as error:
