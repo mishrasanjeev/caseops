@@ -680,9 +680,7 @@ def _assert_cross_tenant_and_cascade_behavior(engine) -> None:
             ), f"{table_name} lost Firm B rows during Firm A delete"
         assert (
             conn.scalar(
-                text(
-                    "SELECT count(*) FROM predictive_outcome_classifications WHERE id = :id"
-                ),
+                text("SELECT count(*) FROM predictive_outcome_classifications WHERE id = :id"),
                 {"id": public_cls_id},
             )
             == 1
@@ -706,7 +704,7 @@ def test_wave3c_orm_metadata_zero_warnings_and_exact_54_composite_fks() -> None:
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
     assert len(sorted_tables) == len(Base.metadata.tables)
-    assert len(sorted_tables) == 417
+    assert len(sorted_tables) == 418
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 
     # Verify _POSTGRES_LOCK_TABLES is strictly topologically ordered (parent before child)
@@ -786,8 +784,7 @@ def test_wave3c_orm_metadata_zero_warnings_and_exact_54_composite_fks() -> None:
                 fk.referred_table.name,
             )
             for fk in tbl.foreign_key_constraints
-            if len(fk.elements) == 2
-            and "company_id" in {el.parent.name for el in fk.elements}
+            if len(fk.elements) == 2 and "company_id" in {el.parent.name for el in fk.elements}
         }
         for fk in tbl.foreign_key_constraints:
             cols = tuple(el.parent.name for el in fk.elements)
@@ -1039,8 +1036,7 @@ def test_wave3c_sqlite_compare_metadata_zero_drift_and_index_hygiene(client: Tes
             single = [
                 fk
                 for fk in fks
-                if fk["constrained_columns"] == [col_name]
-                and fk["referred_table"] == parent_table
+                if fk["constrained_columns"] == [col_name] and fk["referred_table"] == parent_table
             ]
             if keep_single_col_fk:
                 assert len(single) == 1, (table_name, col_name, fks)
@@ -1120,8 +1116,7 @@ def test_wave3c_postgres_fks_indexes_cross_tenant_rejection_and_whole_firm_casca
             single = [
                 fk
                 for fk in fks
-                if fk["constrained_columns"] == [col_name]
-                and fk["referred_table"] == parent_table
+                if fk["constrained_columns"] == [col_name] and fk["referred_table"] == parent_table
             ]
             if keep_single_col_fk:
                 assert len(single) == 1, (table_name, col_name, fks)

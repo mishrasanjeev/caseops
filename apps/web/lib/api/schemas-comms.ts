@@ -360,6 +360,27 @@ export const phoneChannelConsentRecord = z.object({
 });
 
 
+export const phoneContactRecord = z.object({
+  id: z.string(),
+  label: z.string().nullable().optional(),
+  phone_masked: z.string(),
+  is_primary: z.boolean().default(false),
+  verified: z.boolean(),
+  verified_at: z.string().nullable().optional(),
+  verification_pending: z.boolean(),
+  verification_channel: phoneChannelSchema.nullable().optional(),
+  verification_mode: z.enum(["outbound_code", "inbound_whatsapp"]).nullable().optional(),
+  verification_expires_at: z.string().nullable().optional(),
+  verification_inbound_code: z.string().nullable().optional(),
+  verification_whatsapp_url: z.string().nullable().optional(),
+  verification_whatsapp_display_number: z.string().nullable().optional(),
+  channels: z.object({
+    sms: phoneChannelConsentRecord,
+    whatsapp: phoneChannelConsentRecord,
+  }),
+});
+
+
 export const phoneContactStatusResponse = z.object({
   phone_masked: z.string().nullable().optional(),
   verified: z.boolean(),
@@ -376,6 +397,8 @@ export const phoneContactStatusResponse = z.object({
     sms: phoneChannelConsentRecord,
     whatsapp: phoneChannelConsentRecord,
   }),
+  contacts: z.array(phoneContactRecord).default([]),
+  max_contacts: z.number().int().positive().default(10),
 });
 
 
@@ -389,6 +412,7 @@ export const phoneChannelAdminRecord = z.object({
   missing_configuration: z.array(z.string()),
   not_ready_reason: z.string().nullable().optional(),
   opted_in_members: z.number().int().min(0),
+  opted_in_numbers: z.number().int().min(0).default(0),
 });
 
 
@@ -398,7 +422,6 @@ export const phoneChannelAdminResponse = z.object({
     whatsapp: phoneChannelAdminRecord,
   }),
 });
-
 
 export const phoneTestTemplateSchema = z.enum(["alert", "hearing_reminder"]);
 
@@ -414,6 +437,8 @@ export const phoneTestMessageResponse = z.object({
   error_code: z.string().nullable().optional(),
   message: z.string(),
 });
+
+export type PhoneContactRecord = z.infer<typeof phoneContactRecord>;
 
 export type MailboxConnectionRecord = z.infer<typeof mailboxConnectionRecord>;
 

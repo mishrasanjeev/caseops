@@ -125,11 +125,19 @@ export default function NotificationPreferencesPage() {
                       <Badge tone={providerReady ? "success" : "neutral"}>
                         {providerReady ? "Configured" : "Disabled"}
                       </Badge>
-                      <Badge tone={!external || channelPref?.external_delivery_enabled ? "success" : "neutral"}>
+                      <Badge
+                        tone={
+                          !external || channelPref?.external_delivery_enabled
+                            ? "success"
+                            : "neutral"
+                        }
+                      >
                         {external
                           ? channelPref?.external_delivery_enabled
                             ? "External active"
-                            : "External blocked"
+                            : providerReady && !channelPref?.enabled
+                              ? "External off"
+                              : "External blocked"
                           : "In-app"}
                       </Badge>
                     </div>

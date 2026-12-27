@@ -122,21 +122,92 @@ export async function fetchAuthContext(
   return apiRequest<AuthContext>("/api/auth/me", { token });
 }
 
-export type PasswordResetStartResponse = {
-  delivered: boolean;
-  debug_token?: string | null;
+export type PasswordResetOptionsResponse = {
+  email_enabled: boolean;
+  whatsapp_enabled: boolean;
+  whatsapp_mode?: "outbound_code" | "inbound_whatsapp" | null;
 };
 
+export type PasswordResetStartResponse = {
+  delivered: boolean;
+  channel?: "email" | "whatsapp";
+  verification_mode?: "outbound_code" | "inbound_whatsapp";
+  challenge_id?: string | null;
+  poll_key?: string | null;
+  expires_at?: string | null;
+  whatsapp_code?: string | null;
+  whatsapp_url?: string | null;
+  whatsapp_display_number?: string | null;
+  debug_token?: string | null;
+  debug_code?: string | null;
+};
+
+export type PasswordResetStatusResponse = {
+  status: "pending" | "verified" | "expired";
+  expires_at?: string | null;
+};
+
+export async function fetchPasswordResetOptions(): Promise<PasswordResetOptionsResponse> {
+  return apiRequest<PasswordResetOptionsResponse>("/api/auth/password-reset/options", {
+    method: "GET",
+    token: null,
+  });
+}
+
 export async function startPasswordReset(input: {
-  companySlug: string;
-  email: string;
+  channel?: "email" | "whatsapp";
+  companySlug?: string;
+  email?: string;
+  phoneNumber?: string;
 }): Promise<PasswordResetStartResponse> {
+  const channel = input.channel ?? "email";
+  const body: Record<string, unknown> = { channel };
+  if (input.companySlug && input.companySlug.trim()) {
+    body.company_slug = input.companySlug.trim().toLowerCase();
+  }
+  if (channel === "whatsapp") {
+    body.phone_number = input.phoneNumber?.trim() ?? "";
+  } else {
+    body.email = input.email?.trim().toLowerCase() ?? "";
+  }
   return apiRequest<PasswordResetStartResponse>("/api/auth/password-reset/start", {
     method: "POST",
+    body,
+    token: null,
+  });
+}
+
+export async function checkPasswordResetStatus(input: {
+  challengeId: string;
+  pollKey: string;
+}): Promise<PasswordResetStatusResponse> {
+  return apiRequest<PasswordResetStatusResponse>("/api/auth/password-reset/status", {
+    method: "POST",
     body: {
-      company_slug: input.companySlug,
-      email: input.email,
+      challenge_id: input.challengeId,
+      poll_key: input.pollKey,
     },
+    token: null,
+  });
+}
+
+export async function completePasswordResetChallenge(input: {
+  challengeId: string;
+  pollKey: string;
+  password: string;
+  code?: string;
+}): Promise<AuthSession> {
+  const body: Record<string, unknown> = {
+    challenge_id: input.challengeId,
+    poll_key: input.pollKey,
+    password: input.password,
+  };
+  if (input.code && input.code.trim()) {
+    body.code = input.code.trim();
+  }
+  return apiRequest<AuthSession>("/api/auth/password-reset/complete-challenge", {
+    method: "POST",
+    body,
     token: null,
   });
 }

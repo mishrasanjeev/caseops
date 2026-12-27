@@ -63,7 +63,6 @@ from caseops_api.schemas.employees import (
     EmployeeRecord,
     EmployeeTokenDelivery,
     EmployeeUpdateRequest,
-    PasswordResetStartResponse,
 )
 from caseops_api.schemas.teams import (
     EmployeeListWithTeamsResponse,
@@ -612,9 +611,7 @@ def _collect_offboarding_objects(
             .order_by(IpDocketRecord.id)
         )
     )
-    affected_operational_dockets.update(
-        {docket.id: docket for docket in linked_role_dockets}
-    )
+    affected_operational_dockets.update({docket.id: docket for docket in linked_role_dockets})
 
     grant_rows = list(
         session.execute(
@@ -749,9 +746,7 @@ def _collect_offboarding_objects(
                 Matter.is_active.is_(True),
                 Matter.status.notin_(("disposed", "closed")),
                 MatterDeadline.assignee_membership_id == target.id,
-                MatterDeadline.status.in_(
-                    (MatterDeadlineStatus.OPEN, MatterDeadlineStatus.MISSED)
-                ),
+                MatterDeadline.status.in_((MatterDeadlineStatus.OPEN, MatterDeadlineStatus.MISSED)),
                 MatterDeadline.neutralized_at.is_(None),
                 MatterDeadline.cancelled_by_matter_disposal.is_(False),
             )
@@ -825,11 +820,7 @@ def _collect_offboarding_objects(
         if len(coverage_ids) != 1:
             return False
         coverage = session.get(IpDeadlineCoverage, coverage_ids[0])
-        docket = (
-            session.get(IpDocketRecord, coverage.docket_id)
-            if coverage is not None
-            else None
-        )
+        docket = session.get(IpDocketRecord, coverage.docket_id) if coverage is not None else None
         if coverage is None or docket is None:
             invalid = True
         else:
@@ -845,21 +836,17 @@ def _collect_offboarding_objects(
                 membership_id: session.get(CompanyMembership, membership_id)
                 for membership_id in retained_ids
             }
-            invalid = (
-                coverage.responsible_membership_id
-                == coverage.backup_membership_id
-                or any(
-                    membership is None
-                    or not membership.is_active
-                    or not membership.user.is_active
-                    or not _membership_can_cover_docket(
-                        session,
-                        context=context,
-                        membership=membership,
-                        docket=docket,
-                    )
-                    for membership in memberships.values()
+            invalid = coverage.responsible_membership_id == coverage.backup_membership_id or any(
+                membership is None
+                or not membership.is_active
+                or not membership.user.is_active
+                or not _membership_can_cover_docket(
+                    session,
+                    context=context,
+                    membership=membership,
+                    docket=docket,
                 )
+                for membership in memberships.values()
             )
         if not invalid:
             return False
@@ -921,18 +908,14 @@ def _collect_offboarding_objects(
         session.scalars(
             select(IpDocketRecord).where(
                 IpDocketRecord.company_id == company_id,
-                IpDocketRecord.matter_id.in_(
-                    {matter.id for _task, matter in task_rows} or {""}
-                ),
+                IpDocketRecord.matter_id.in_({matter.id for _task, matter in task_rows} or {""}),
                 IpDocketRecord.is_active.is_(True),
                 IpDocketRecord.archived_by_matter_disposal.is_(False),
                 IpDocketRecord.status.notin_(OFFBOARDING_TERMINAL_DOCKET_STATUSES),
             )
         )
     )
-    affected_operational_dockets.update(
-        {docket.id: docket for docket in linked_task_dockets}
-    )
+    affected_operational_dockets.update({docket.id: docket for docket in linked_task_dockets})
     supported_deadline_ids = {deadline.id for deadline, _matter in deadline_rows}
 
     docket_deadline_rows = operational_ip_docket_deadlines_for_membership(
@@ -1278,10 +1261,7 @@ def _collect_offboarding_objects(
                 "ip_docket_hearings",
                 hearing.id,
                 label=f"{matter.matter_code} - {hearing.purpose}",
-                relation=(
-                    "/".join(relations)
-                    + "; update the linked-IP Matter hearing first"
-                ),
+                relation=("/".join(relations) + "; update the linked-IP Matter hearing first"),
                 supported=False,
                 matter_id=matter.id,
             )
@@ -1339,9 +1319,7 @@ def _collect_offboarding_objects(
         session.scalars(
             select(IpDeadline.id).where(
                 IpDeadline.company_id == company_id,
-                IpDeadline.matter_deadline_id.in_(
-                    coverage_responsible_by_deadline or {""}
-                ),
+                IpDeadline.matter_deadline_id.in_(coverage_responsible_by_deadline or {""}),
             )
         ).all()
     )
@@ -1617,43 +1595,29 @@ def _build_offboarding_preview(
         for coverage in operational_coverages
     )
     if escalation_coverage_count:
-        blockers.append(
-            "Reassign active IP coverage decline-escalation duties before offboarding."
-        )
+        blockers.append("Reassign active IP coverage decline-escalation duties before offboarding.")
     if unsupported_type_counts["ip_coverage_backup_assignments"]:
-        blockers.append(
-            "Complete an accepted IP coverage backup handoff before offboarding."
-        )
+        blockers.append("Complete an accepted IP coverage backup handoff before offboarding.")
     if unsupported_type_counts["ip_coverage_shared_deadlines"]:
         blockers.append(
-            "Use the group handoff workflow for shared IP coverage deadlines "
-            "before offboarding."
+            "Use the group handoff workflow for shared IP coverage deadlines before offboarding."
         )
     if unsupported_type_counts["ip_deadline_projection_repairs"]:
         blockers.append(
-            "Repair inconsistent IP legal-deadline responsibility projections "
-            "before offboarding."
+            "Repair inconsistent IP legal-deadline responsibility projections before offboarding."
         )
     if unsupported_type_counts["ip_responsibility_assignments"]:
-        blockers.append(
-            "Reassign active auxiliary IP legal responsibilities before offboarding."
-        )
+        blockers.append("Reassign active auxiliary IP legal responsibilities before offboarding.")
     if unsupported_type_counts["ip_docket_hearings"]:
-        blockers.append(
-            "Update scheduled IP hearings to remove this employee from active roles."
-        )
+        blockers.append("Update scheduled IP hearings to remove this employee from active roles.")
     if unsupported_type_counts["ip_hearing_reminders"]:
-        blockers.append(
-            "Regenerate queued IP hearing reminders before offboarding."
-        )
+        blockers.append("Regenerate queued IP hearing reminders before offboarding.")
     if unsupported_type_counts["ip_notification_deliveries"]:
         blockers.append(
             "Cancel or regenerate queued IP notification deliveries before offboarding."
         )
     if unsupported_type_counts["ip_workspace_configuration"]:
-        blockers.append(
-            "Choose a new IP workspace escalation owner before offboarding."
-        )
+        blockers.append("Choose a new IP workspace escalation owner before offboarding.")
 
     if target.id == context.membership.id:
         blockers.append("You cannot offboard your own active session membership.")
@@ -1697,12 +1661,10 @@ def _build_offboarding_preview(
         ):
             blockers.append("Replacement employee cannot access every affected IP docket.")
         if reassign_to.id == context.membership.id and any(
-            coverage.responsible_membership_id == target.id
-            for coverage in operational_coverages
+            coverage.responsible_membership_id == target.id for coverage in operational_coverages
         ):
             blockers.append(
-                "Choose a replacement different from the IP coverage "
-                "decline-escalation owner."
+                "Choose a replacement different from the IP coverage decline-escalation owner."
             )
         responsible_docket_ids = {
             coverage.docket_id
@@ -1719,9 +1681,7 @@ def _build_offboarding_preview(
             )
             for docket in operational_dockets
         ):
-            blockers.append(
-                "The decline-escalation owner cannot access every affected IP docket."
-            )
+            blockers.append("The decline-escalation owner cannot access every affected IP docket.")
         backup_conflicts = sum(
             1
             for coverage in operational_coverages
@@ -1870,6 +1830,7 @@ def _issue_account_token(
     purpose: AccountSetupTokenPurpose,
     created_by_membership_id: str | None,
     actor_context: SessionContext | None,
+    reset_code: str | None = None,
 ) -> IssuedAccountToken:
     token = _generate_token()
     now = _utcnow()
@@ -1912,6 +1873,7 @@ def _issue_account_token(
         company_display_name=company.name,
         token=token,
         purpose=purpose.value,
+        reset_code=reset_code,
     )
     metadata = {
         "purpose": purpose.value,
@@ -1984,9 +1946,7 @@ def _employee_team_badges_by_membership(
             Team.name.asc(),
         )
     ).all()
-    by_membership: dict[str, list[EmployeeTeamBadgeRecord]] = {
-        mid: [] for mid in membership_ids
-    }
+    by_membership: dict[str, list[EmployeeTeamBadgeRecord]] = {mid: [] for mid in membership_ids}
     for row in rows:
         by_membership.setdefault(row.membership_id, []).append(
             EmployeeTeamBadgeRecord(
@@ -2118,11 +2078,7 @@ def list_employee_matter_access(
         )
 
     scoping_enabled = bool(
-        session.scalar(
-            select(Company.team_scoping_enabled).where(
-                Company.id == context.company.id
-            )
-        )
+        session.scalar(select(Company.team_scoping_enabled).where(Company.id == context.company.id))
     )
     matter_ids = [m.id for m in matters]
 
@@ -2187,9 +2143,7 @@ def list_employee_matter_access(
         direct_entry = direct_grants_by_matter.get(matter.id)
         has_direct_grant = direct_entry is not None
         direct_grant_id = direct_entry[0] if direct_entry else None
-        direct_level: TeamAccessLevelLiteral | None = (
-            direct_entry[1] if direct_entry else None
-        )
+        direct_level: TeamAccessLevelLiteral | None = direct_entry[1] if direct_entry else None
 
         sources: list[EmployeeMatterAccessSourceRecord] = []
         levels: list[TeamAccessLevelLiteral] = []
@@ -2218,9 +2172,7 @@ def list_employee_matter_access(
             )
             levels.append(lvl)
 
-        in_active_primary_team = (
-            matter.team_id is not None and matter.team_id in active_teams_by_id
-        )
+        in_active_primary_team = matter.team_id is not None and matter.team_id in active_teams_by_id
         if in_active_primary_team and matter.team_id not in granted_team_ids:
             badge = active_teams_by_id[matter.team_id]
             sources.append(
@@ -2250,9 +2202,7 @@ def list_employee_matter_access(
             has_effective_access = False
             effective_level = None
         else:
-            passes_restriction = (
-                (not matter.restricted_access) or is_assignee or has_any_grant
-            )
+            passes_restriction = (not matter.restricted_access) or is_assignee or has_any_grant
             passes_scoping = (
                 (not scoping_enabled)
                 or matter.team_id is None
@@ -2266,9 +2216,7 @@ def list_employee_matter_access(
             elif is_admin:
                 effective_level = "manage"
             elif levels:
-                effective_level = max(
-                    levels, key=lambda lvl: _ACCESS_LEVEL_RANK[lvl]
-                )
+                effective_level = max(levels, key=lambda lvl: _ACCESS_LEVEL_RANK[lvl])
             elif target.role == MembershipRole.VIEWER:
                 effective_level = "view"
             else:
@@ -2584,9 +2532,7 @@ def preview_employee_offboarding(
         if payload.reassign_to_membership_id
         else None
     )
-    if reassign_to is not None and (
-        not reassign_to.is_active or not reassign_to.user.is_active
-    ):
+    if reassign_to is not None and (not reassign_to.is_active or not reassign_to.user.is_active):
         _raise_bad_request("Replacement employee must be active.")
     preview = _build_offboarding_preview(
         session,
@@ -2799,9 +2745,7 @@ def _lock_offboarding_ip_work(
             if matter_id is not None
         }
     )
-    generic_matter_ids.update(
-        generic_deadline_matter_ids
-    )
+    generic_matter_ids.update(generic_deadline_matter_ids)
     generic_deadline_docket_family = (
         tuple(
             session.execute(
@@ -2828,9 +2772,7 @@ def _lock_offboarding_ip_work(
     )
     assignee_deadline_ids = {
         deadline_id for deadline_id, _docket_id in docket_deadline_candidates
-    } | {
-        deadline_id for deadline_id, _matter_id in generic_deadline_candidates
-    }
+    } | {deadline_id for deadline_id, _matter_id in generic_deadline_candidates}
     projection_coverage_candidates = list(
         session.execute(
             select(
@@ -2839,12 +2781,8 @@ def _lock_offboarding_ip_work(
                 IpDeadlineCoverage.matter_deadline_id,
             ).where(
                 IpDeadlineCoverage.company_id == company_id,
-                IpDeadlineCoverage.matter_deadline_id.in_(
-                    assignee_deadline_ids or {""}
-                ),
-                IpDeadlineCoverage.coverage_status.notin_(
-                    OFFBOARDING_TERMINAL_COVERAGE_STATUSES
-                ),
+                IpDeadlineCoverage.matter_deadline_id.in_(assignee_deadline_ids or {""}),
+                IpDeadlineCoverage.coverage_status.notin_(OFFBOARDING_TERMINAL_COVERAGE_STATUSES),
             )
         ).all()
     )
@@ -2871,14 +2809,8 @@ def _lock_offboarding_ip_work(
         | {docket_id for docket_id in task_docket_ids if docket_id is not None}
         | obligation_docket_ids
         | linked_matter_docket_ids
-        | {
-            docket_id
-            for _coverage_id, docket_id, _deadline_id in projection_coverage_candidates
-        }
-        | {
-            docket_id
-            for _legal_id, docket_id, _deadline_id in legal_projection_candidates
-        }
+        | {docket_id for _coverage_id, docket_id, _deadline_id in projection_coverage_candidates}
+        | {docket_id for _legal_id, docket_id, _deadline_id in legal_projection_candidates}
         | {
             docket_id
             for (
@@ -2962,8 +2894,7 @@ def _lock_offboarding_ip_work(
             detail={
                 "code": "ip_linked_docket_family_changed",
                 "message": (
-                    "Linked IP records or their access policy changed; preview "
-                    "offboarding again."
+                    "Linked IP records or their access policy changed; preview offboarding again."
                 ),
             },
         )
@@ -3007,8 +2938,7 @@ def _lock_offboarding_ip_work(
         matter_deadline_ids=deadline_ids,
     )
     if any(
-        legal_deadline.docket_id not in docket_ids
-        for legal_deadline in legal_deadlines.values()
+        legal_deadline.docket_id not in docket_ids for legal_deadline in legal_deadlines.values()
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -3031,10 +2961,7 @@ def _lock_offboarding_ip_work(
         else []
     )
     projection_coverage_ids = sorted(
-        {
-            coverage_id
-            for coverage_id, _docket_id, _deadline_id in projection_coverage_candidates
-        }
+        {coverage_id for coverage_id, _docket_id, _deadline_id in projection_coverage_candidates}
     )
     if projection_coverage_ids:
         session.scalars(
@@ -3403,9 +3330,7 @@ def _reassign_offboarding_objects(
                 Matter.is_active.is_(True),
                 Matter.status.notin_(("disposed", "closed")),
                 MatterDeadline.assignee_membership_id == target_id,
-                MatterDeadline.status.in_(
-                    (MatterDeadlineStatus.OPEN, MatterDeadlineStatus.MISSED)
-                ),
+                MatterDeadline.status.in_((MatterDeadlineStatus.OPEN, MatterDeadlineStatus.MISSED)),
                 MatterDeadline.neutralized_at.is_(None),
                 MatterDeadline.cancelled_by_matter_disposal.is_(False),
             )
@@ -3496,9 +3421,7 @@ def commit_employee_offboarding(
                 IpDeadlineCoverage.responsible_membership_id == membership_id,
                 IpDeadlineCoverage.backup_membership_id == membership_id,
             ),
-            IpDeadlineCoverage.coverage_status.notin_(
-                OFFBOARDING_TERMINAL_COVERAGE_STATUSES
-            ),
+            IpDeadlineCoverage.coverage_status.notin_(OFFBOARDING_TERMINAL_COVERAGE_STATUSES),
         )
     ).all()
     coverage_participants.extend(
@@ -3517,9 +3440,7 @@ def commit_employee_offboarding(
                 IpDeadlineCoverage.company_id == context.company.id,
                 MatterDeadline.company_id == context.company.id,
                 MatterDeadline.assignee_membership_id == membership_id,
-                IpDeadlineCoverage.coverage_status.notin_(
-                    OFFBOARDING_TERMINAL_COVERAGE_STATUSES
-                ),
+                IpDeadlineCoverage.coverage_status.notin_(OFFBOARDING_TERMINAL_COVERAGE_STATUSES),
             )
         ).all()
     )
@@ -3963,43 +3884,6 @@ def _complete_account_token(
     )
 
 
-def start_password_reset(
-    session: Session,
-    *,
-    company_slug: str,
-    email: str,
-) -> PasswordResetStartResponse:
-    company = session.scalar(select(Company).where(Company.slug == company_slug.strip().lower()))
-    debug_token: str | None = None
-    if company is not None:
-        membership = session.scalar(
-            select(CompanyMembership)
-            .options(
-                joinedload(CompanyMembership.user),
-                joinedload(CompanyMembership.employee_profile),
-            )
-            .join(User, User.id == CompanyMembership.user_id)
-            .where(
-                CompanyMembership.company_id == company.id,
-                CompanyMembership.is_active.is_(True),
-                User.email == email.strip().lower(),
-                User.is_active.is_(True),
-            )
-        )
-        if membership is not None:
-            issued = _issue_account_token(
-                session,
-                company=company,
-                membership=membership,
-                purpose=AccountSetupTokenPurpose.PASSWORD_RESET,
-                created_by_membership_id=None,
-                actor_context=None,
-            )
-            session.commit()
-            debug_token = issued.token if _debug_tokens_allowed() else None
-    return PasswordResetStartResponse(delivered=True, debug_token=debug_token)
-
-
 def record_employee_login(
     session: Session,
     *,
@@ -4091,6 +3975,5 @@ __all__ = [
     "record_employee_login",
     "record_employee_login_async",
     "resend_employee_setup",
-    "start_password_reset",
     "update_employee",
 ]

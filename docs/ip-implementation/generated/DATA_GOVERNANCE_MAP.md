@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `be469f9e26ef584809a00cea151f554e6ecc3de5aa2318649ce50c79f8c8faf3`
-- SQL tables: `417`
-- SQL columns: `6746`
-- ORM indexes: `1720`
-- Alembic/raw index declarations: `2004`
+- Canonical map SHA-256: `a5ca9da0ec26e922a4daf512439277698aa7a0395da4eeae242891ab250f7248`
+- SQL tables: `418`
+- SQL columns: `6762`
+- ORM indexes: `1725`
+- Alembic/raw index declarations: `2009`
 - Non-SQL data classes: `20`
 
 ## Boundary
@@ -335,7 +335,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `native_refresh_tokens` | `security_identity_control` | 6 | `registry_fail_closed` |
 | `notification_delivery_events` | `tenant_operational_record` | 13 | `registry_fail_closed` |
 | `notification_delivery_intents` | `tenant_operational_record` | 46 | `registry_fail_closed` |
-| `notification_phone_contacts` | `tenant_operational_record` | 18 | `registry_fail_closed` |
+| `notification_phone_contacts` | `tenant_operational_record` | 20 | `registry_fail_closed` |
 | `notification_rules` | `tenant_operational_record` | 11 | `registry_fail_closed` |
 | `official_cause_list_entries` | `tenant_operational_record` | 19 | `registry_fail_closed` |
 | `official_cause_list_snapshots` | `tenant_operational_record` | 17 | `registry_fail_closed` |
@@ -344,6 +344,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `outside_counsel_task_files` | `tenant_operational_record` | 22 | `registry_fail_closed` |
 | `outside_counsel_task_reference_docs` | `tenant_operational_record` | 5 | `registry_fail_closed` |
 | `outside_counsel_tasks` | `tenant_operational_record` | 25 | `registry_fail_closed` |
+| `password_reset_challenges` | `tenant_operational_record` | 14 | `registry_fail_closed` |
 | `payment_webhook_events` | `billing_provider_evidence` | 13 | `registry_fail_closed` |
 | `pine_labs_production_activation_decisions` | `billing_provider_evidence` | 10 | `registry_fail_closed` |
 | `pine_labs_uat_runs` | `billing_provider_evidence` | 11 | `registry_fail_closed` |

@@ -14,8 +14,12 @@ from caseops_api.core.settings import get_settings
 from caseops_api.schemas.auth import AuthContextResponse, AuthSessionResponse, LoginRequest
 from caseops_api.schemas.employees import (
     AccountSetupCompleteRequest,
+    PasswordResetCompleteChallengeRequest,
+    PasswordResetOptionsResponse,
     PasswordResetStartRequest,
     PasswordResetStartResponse,
+    PasswordResetStatusRequest,
+    PasswordResetStatusResponse,
 )
 from caseops_api.schemas.security import (
     MFADisableRequest,
@@ -32,7 +36,6 @@ from caseops_api.services.employees import (
     complete_account_setup,
     complete_password_reset,
     record_employee_login_async,
-    start_password_reset,
 )
 from caseops_api.services.identity import (
     SessionContext,
@@ -41,6 +44,12 @@ from caseops_api.services.identity import (
     get_session_context,
     issue_auth_session_under_fence,
     refresh_auth_session,
+)
+from caseops_api.services.password_reset import (
+    complete_password_reset_challenge,
+    get_password_reset_challenge_status,
+    password_reset_options,
+    start_password_reset_challenge,
 )
 from caseops_api.services.security import (
     complete_step_up,
@@ -139,10 +148,19 @@ def account_setup_complete(
     return auth
 
 
+@router.get(
+    "/password-reset/options",
+    response_model=PasswordResetOptionsResponse,
+    summary="Report available self-service password reset channels (Email / WhatsApp)",
+)
+def get_password_reset_options() -> PasswordResetOptionsResponse:
+    return password_reset_options()
+
+
 @router.post(
     "/password-reset/start",
     response_model=PasswordResetStartResponse,
-    summary="Request a password-reset link without revealing account existence",
+    summary="Start a password reset via Email or WhatsApp without revealing account existence",
 )
 @limiter.limit(login_rate_limit)
 def password_reset_start(
@@ -150,11 +168,58 @@ def password_reset_start(
     payload: PasswordResetStartRequest,
     session: DbSession,
 ) -> PasswordResetStartResponse:
-    return start_password_reset(
+    return start_password_reset_challenge(
         session,
+        channel=payload.channel,
         company_slug=payload.company_slug,
-        email=str(payload.email),
+        email=str(payload.email) if payload.email is not None else None,
+        phone_number=payload.phone_number,
     )
+
+
+@router.post(
+    "/password-reset/status",
+    response_model=PasswordResetStatusResponse,
+    summary="Check whether a WhatsApp password reset verification has been confirmed",
+)
+@limiter.limit(login_rate_limit)
+def password_reset_status(
+    request: Request,
+    payload: PasswordResetStatusRequest,
+    session: DbSession,
+) -> PasswordResetStatusResponse:
+    return get_password_reset_challenge_status(
+        session,
+        challenge_id=payload.challenge_id,
+        poll_key=payload.poll_key,
+    )
+
+
+@router.post(
+    "/password-reset/complete-challenge",
+    response_model=AuthSessionResponse,
+    summary="Complete a password reset using an Email/WhatsApp code or verified WhatsApp challenge",
+)
+@limiter.limit(login_rate_limit)
+def password_reset_complete_challenge(
+    request: Request,
+    response: Response,
+    payload: PasswordResetCompleteChallengeRequest,
+    session: DbSession,
+) -> AuthSessionResponse:
+    context = complete_password_reset_challenge(session, payload=payload)
+    auth = issue_auth_session_under_fence(
+        session,
+        company_id=context.company.id,
+        membership_id=context.membership.id,
+    )
+    issue_session_cookies(
+        response,
+        access_token=auth.access_token,
+        ttl_seconds=_ttl_seconds(),
+        env=get_settings().env,
+    )
+    return auth
 
 
 @router.post(

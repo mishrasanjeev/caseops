@@ -46,11 +46,13 @@ from caseops_api.db.models import (
 )
 from caseops_api.schemas.phone_channels import (
     E164_PATTERN,
+    MAX_PHONE_CONTACTS_PER_MEMBER,
     PHONE_CONSENT_TEXT_VERSION,
     PhoneChannelAdminRecord,
     PhoneChannelAdminResponse,
     PhoneChannelConsentRecord,
     PhoneConsentRequest,
+    PhoneContactRecord,
     PhoneContactStatusResponse,
     PhoneSendResult,
     PhoneTemplateMessage,
@@ -90,6 +92,10 @@ _COST_CATEGORY = {"sms": ProviderCostCategory.SMS, "whatsapp": ProviderCostCateg
 _STOP_WORDS = frozenset({"stop", "stop all", "unsubscribe", "opt out", "optout", "cancel"})
 _INBOUND_VERIFY_PATTERN = re.compile(
     r"^\s*(?:caseops\s+)?verify\s*[:#-]?\s*([0-9]{6})\s*$",
+    re.IGNORECASE,
+)
+_INBOUND_RESET_PATTERN = re.compile(
+    r"^\s*(?:caseops\s+)?reset\s*[:#-]?\s*([0-9]{6})\s*$",
     re.IGNORECASE,
 )
 
@@ -154,10 +160,36 @@ def tenant_phone_channel_enabled(session: Session, *, company_id: str, channel: 
     return isinstance(channels, dict) and channels.get(channel) is True
 
 
-def _contact(
+def _contacts(
     session: Session, *, company_id: str, membership_id: str, lock: bool = False
+) -> list[NotificationPhoneContact]:
+    query = (
+        select(NotificationPhoneContact)
+        .where(
+            NotificationPhoneContact.company_id == company_id,
+            NotificationPhoneContact.membership_id == membership_id,
+        )
+        .order_by(
+            NotificationPhoneContact.is_primary.desc(),
+            NotificationPhoneContact.created_at.asc(),
+            NotificationPhoneContact.id.asc(),
+        )
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list(session.scalars(query).all())
+
+
+def _contact_by_id(
+    session: Session,
+    *,
+    company_id: str,
+    membership_id: str,
+    contact_id: str,
+    lock: bool = False,
 ) -> NotificationPhoneContact | None:
     query = select(NotificationPhoneContact).where(
+        NotificationPhoneContact.id == contact_id,
         NotificationPhoneContact.company_id == company_id,
         NotificationPhoneContact.membership_id == membership_id,
     )
@@ -166,11 +198,86 @@ def _contact(
     return session.scalar(query)
 
 
+def _contact(
+    session: Session, *, company_id: str, membership_id: str, lock: bool = False
+) -> NotificationPhoneContact | None:
+    contacts = _contacts(session, company_id=company_id, membership_id=membership_id, lock=lock)
+    if not contacts:
+        return None
+    for row in contacts:
+        if row.is_primary and row.verified_at is not None:
+            return row
+    for row in contacts:
+        if row.verified_at is not None:
+            return row
+    return contacts[0]
+
+
+def _clean_label(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = " ".join(str(value).split()).strip()
+    return cleaned[:80] if cleaned else None
+
+
 @dataclass(frozen=True, slots=True)
 class PhoneAdmission:
     allowed: bool
     reason: str | None
     phone_number: str | None
+
+
+def _contact_admission(
+    session: Session,
+    *,
+    company_id: str,
+    contact: NotificationPhoneContact | None,
+    channel: str,
+) -> PhoneAdmission:
+    readiness = phone_channel_readiness(channel)
+    if not readiness.ready:
+        return PhoneAdmission(False, readiness.reason, None)
+    if not tenant_phone_channel_enabled(session, company_id=company_id, channel=channel):
+        return PhoneAdmission(False, "workspace_channel_disabled", None)
+    if contact is None:
+        return PhoneAdmission(False, "phone_not_registered", None)
+    if contact.verified_at is None:
+        return PhoneAdmission(False, "phone_not_verified", None)
+    consent_field, opt_out_field = _consent_fields(channel)
+    if getattr(contact, opt_out_field) is not None:
+        return PhoneAdmission(False, "phone_opted_out", None)
+    if getattr(contact, consent_field) is None:
+        return PhoneAdmission(False, "phone_consent_missing", None)
+    if channel == "sms" and not contact.phone_number.startswith("+91"):
+        return PhoneAdmission(False, "sms_requires_indian_number", None)
+    return PhoneAdmission(True, None, contact.phone_number)
+
+
+def phone_admissions(
+    session: Session,
+    *,
+    company_id: str,
+    membership_id: str | None,
+    channel: str,
+) -> list[PhoneAdmission]:
+    """Return every verified, consented number admitted for ``channel``."""
+
+    readiness = phone_channel_readiness(channel)
+    if not readiness.ready:
+        return []
+    if not tenant_phone_channel_enabled(session, company_id=company_id, channel=channel):
+        return []
+    if membership_id is None:
+        return []
+    contacts = _contacts(session, company_id=company_id, membership_id=membership_id)
+    admitted: list[PhoneAdmission] = []
+    for contact in contacts:
+        result = _contact_admission(
+            session, company_id=company_id, contact=contact, channel=channel
+        )
+        if result.allowed and result.phone_number is not None:
+            admitted.append(result)
+    return admitted
 
 
 def phone_admission(
@@ -189,36 +296,35 @@ def phone_admission(
         return PhoneAdmission(False, "workspace_channel_disabled", None)
     if membership_id is None:
         return PhoneAdmission(False, "phone_requires_workspace_member", None)
-    contact = _contact(session, company_id=company_id, membership_id=membership_id)
-    if contact is None:
+    contacts = _contacts(session, company_id=company_id, membership_id=membership_id)
+    if not contacts:
         return PhoneAdmission(False, "phone_not_registered", None)
-    if contact.verified_at is None:
-        return PhoneAdmission(False, "phone_not_verified", None)
-    consent_field, opt_out_field = _consent_fields(channel)
-    if getattr(contact, opt_out_field) is not None:
-        return PhoneAdmission(False, "phone_opted_out", None)
-    if getattr(contact, consent_field) is None:
-        return PhoneAdmission(False, "phone_consent_missing", None)
-    if channel == "sms" and not contact.phone_number.startswith("+91"):
-        return PhoneAdmission(False, "sms_requires_indian_number", None)
-    return PhoneAdmission(True, None, contact.phone_number)
+    first_blocked: PhoneAdmission | None = None
+    for contact in contacts:
+        result = _contact_admission(
+            session, company_id=company_id, contact=contact, channel=channel
+        )
+        if result.allowed:
+            return result
+        if first_blocked is None or (
+            first_blocked.reason == "phone_not_verified" and result.reason != "phone_not_verified"
+        ):
+            first_blocked = result
+    return first_blocked or PhoneAdmission(False, "phone_not_registered", None)
 
 
 # ---------------------------------------------------------------- status reads
 
 
-def _channel_record(
+def _contact_channel_record(
     session: Session,
     *,
     company_id: str,
-    membership_id: str,
     contact: NotificationPhoneContact | None,
     channel: str,
 ) -> PhoneChannelConsentRecord:
     consent_field, opt_out_field = _consent_fields(channel)
-    admission = phone_admission(
-        session, company_id=company_id, membership_id=membership_id, channel=channel
-    )
+    admission = _contact_admission(session, company_id=company_id, contact=contact, channel=channel)
     return PhoneChannelConsentRecord(
         channel=channel,  # type: ignore[arg-type]
         opted_in=consent_active(contact, channel),
@@ -234,14 +340,46 @@ def _channel_record(
     )
 
 
-def phone_contact_status(
+def _channel_record(
     session: Session,
     *,
-    context: SessionContext,
+    company_id: str,
+    membership_id: str,
+    contacts: list[NotificationPhoneContact],
+    channel: str,
+) -> PhoneChannelConsentRecord:
+    consent_field, opt_out_field = _consent_fields(channel)
+    admission = phone_admission(
+        session, company_id=company_id, membership_id=membership_id, channel=channel
+    )
+    opted_contacts = [row for row in contacts if consent_active(row, channel)]
+    representative = opted_contacts[0] if opted_contacts else (contacts[0] if contacts else None)
+    return PhoneChannelConsentRecord(
+        channel=channel,  # type: ignore[arg-type]
+        opted_in=bool(opted_contacts),
+        consent_at=getattr(representative, consent_field) if representative else None,
+        opted_out_at=(
+            None
+            if opted_contacts
+            else (getattr(representative, opt_out_field) if representative else None)
+        ),
+        opt_out_source=(
+            None if opted_contacts else (representative.opt_out_source if representative else None)
+        ),
+        tenant_enabled=tenant_phone_channel_enabled(
+            session, company_id=company_id, channel=channel
+        ),
+        provider_ready=phone_channel_readiness(channel).ready,
+        deliverable=admission.allowed,
+        blocked_reason=admission.reason,
+    )
+
+
+def _verification_metadata(
+    contact: NotificationPhoneContact | None,
+    *,
     inbound_code: str | None = None,
-) -> PhoneContactStatusResponse:
-    company_id, membership_id = context.company.id, context.membership.id
-    contact = _contact(session, company_id=company_id, membership_id=membership_id)
+) -> tuple[bool, str | None, datetime | None, str | None, str | None, str | None]:
     expires_at = _as_utc(contact.verification_expires_at) if contact else None
     pending = bool(
         contact is not None
@@ -270,29 +408,147 @@ def phone_contact_status(
                     )
         else:
             verification_mode = "outbound_code"
-    return PhoneContactStatusResponse(
-        phone_masked=mask_phone_number(contact.phone_number if contact else None),
-        verified=bool(contact and contact.verified_at),
-        verified_at=contact.verified_at if contact else None,
+    return (
+        pending,
+        verification_mode,
+        expires_at if pending else None,
+        verification_inbound_code,
+        verification_whatsapp_url,
+        verification_whatsapp_display_number,
+    )
+
+
+def _contact_record(
+    session: Session,
+    *,
+    company_id: str,
+    contact: NotificationPhoneContact,
+    inbound_code: str | None = None,
+) -> PhoneContactRecord:
+    (
+        pending,
+        verification_mode,
+        expires_at,
+        verification_inbound_code,
+        verification_whatsapp_url,
+        verification_whatsapp_display_number,
+    ) = _verification_metadata(contact, inbound_code=inbound_code)
+    return PhoneContactRecord(
+        id=contact.id,
+        label=contact.label,
+        phone_masked=mask_phone_number(contact.phone_number) or "",
+        is_primary=bool(contact.is_primary),
+        verified=bool(contact.verified_at),
+        verified_at=contact.verified_at,
         verification_pending=pending,
         verification_channel=(
             contact.verification_channel if pending else None  # type: ignore[arg-type]
         ),
         verification_mode=verification_mode,  # type: ignore[arg-type]
-        verification_expires_at=expires_at if pending else None,
+        verification_expires_at=expires_at,
         verification_inbound_code=verification_inbound_code,
         verification_whatsapp_url=verification_whatsapp_url,
         verification_whatsapp_display_number=verification_whatsapp_display_number,
         channels={
-            channel: _channel_record(
+            channel: _contact_channel_record(
                 session,
                 company_id=company_id,
-                membership_id=membership_id,
                 contact=contact,
                 channel=channel,
             )
             for channel in PHONE_CHANNELS
         },
+    )
+
+
+def phone_contact_status(
+    session: Session,
+    *,
+    context: SessionContext,
+    inbound_code: str | None = None,
+    inbound_contact_id: str | None = None,
+) -> PhoneContactStatusResponse:
+    company_id, membership_id = context.company.id, context.membership.id
+    contacts = _contacts(session, company_id=company_id, membership_id=membership_id)
+    contact_records = [
+        _contact_record(
+            session,
+            company_id=company_id,
+            contact=row,
+            inbound_code=(
+                inbound_code
+                if (inbound_contact_id is None and len(contacts) == 1)
+                or row.id == inbound_contact_id
+                else None
+            ),
+        )
+        for row in contacts
+    ]
+    focused: NotificationPhoneContact | None = None
+    if inbound_contact_id is not None:
+        focused = next((row for row in contacts if row.id == inbound_contact_id), None)
+    if focused is None:
+        pending_rows = [
+            row
+            for row, rec in zip(contacts, contact_records, strict=False)
+            if rec.verification_pending
+        ]
+        verified_rows = [row for row in contacts if row.verified_at is not None]
+        if verified_rows:
+            focused = next((row for row in verified_rows if row.is_primary), verified_rows[0])
+        elif pending_rows:
+            focused = pending_rows[-1]
+        elif contacts:
+            focused = contacts[0]
+    pending_focus = next(
+        (rec for rec in contact_records if rec.verification_pending),
+        None,
+    )
+    if inbound_contact_id is not None:
+        pending_focus = next(
+            (
+                rec
+                for rec in contact_records
+                if rec.id == inbound_contact_id and rec.verification_pending
+            ),
+            pending_focus,
+        )
+    any_verified = any(row.verified_at is not None for row in contacts)
+    primary_verified = next((row for row in contacts if row.is_primary and row.verified_at), None)
+    display_contact = primary_verified or focused
+    return PhoneContactStatusResponse(
+        phone_masked=mask_phone_number(display_contact.phone_number if display_contact else None),
+        verified=any_verified,
+        verified_at=(
+            primary_verified.verified_at
+            if primary_verified is not None
+            else (focused.verified_at if focused is not None else None)
+        ),
+        verification_pending=bool(pending_focus),
+        verification_channel=(pending_focus.verification_channel if pending_focus else None),
+        verification_mode=(pending_focus.verification_mode if pending_focus else None),
+        verification_expires_at=(pending_focus.verification_expires_at if pending_focus else None),
+        verification_inbound_code=(
+            pending_focus.verification_inbound_code if pending_focus else None
+        ),
+        verification_whatsapp_url=(
+            pending_focus.verification_whatsapp_url if pending_focus else None
+        ),
+        verification_whatsapp_display_number=(
+            pending_focus.verification_whatsapp_display_number if pending_focus else None
+        ),
+        channels={
+            channel: _channel_record(
+                session,
+                company_id=company_id,
+                membership_id=membership_id,
+                contacts=contacts,
+                channel=channel,
+            )
+            for channel in PHONE_CHANNELS
+        },
+        contacts=contact_records,
+        max_contacts=MAX_PHONE_CONTACTS_PER_MEMBER,
     )
 
 
@@ -303,7 +559,18 @@ def phone_channel_admin_status(
     for channel in PHONE_CHANNELS:
         readiness = phone_channel_readiness(channel)
         consent_field, opt_out_field = _consent_fields(channel)
-        opted_in = int(
+        opted_in_members = int(
+            session.scalar(
+                select(func.count(func.distinct(NotificationPhoneContact.membership_id))).where(
+                    NotificationPhoneContact.company_id == context.company.id,
+                    NotificationPhoneContact.verified_at.is_not(None),
+                    getattr(NotificationPhoneContact, consent_field).is_not(None),
+                    getattr(NotificationPhoneContact, opt_out_field).is_(None),
+                )
+            )
+            or 0
+        )
+        opted_in_numbers = int(
             session.scalar(
                 select(func.count(NotificationPhoneContact.id)).where(
                     NotificationPhoneContact.company_id == context.company.id,
@@ -325,7 +592,8 @@ def phone_channel_admin_status(
             transport=readiness.transport,  # type: ignore[arg-type]
             missing_configuration=list(readiness.missing),
             not_ready_reason=readiness.reason,
-            opted_in_members=opted_in,
+            opted_in_members=opted_in_members,
+            opted_in_numbers=opted_in_numbers,
         )
     return PhoneChannelAdminResponse(channels=records)  # type: ignore[arg-type]
 
@@ -388,15 +656,10 @@ def _record_phone_usage(
 # ------------------------------------------------------- verification flow
 
 
-def _code_hash(
-    contact: NotificationPhoneContact, code: str, *, mode: str = "outbound"
-) -> str:
+def _code_hash(contact: NotificationPhoneContact, code: str, *, mode: str = "outbound") -> str:
     secret = get_settings().auth_secret.encode("utf-8")
     prefix = "inbound|" if mode == "inbound" else ""
-    message = (
-        f"{prefix}{contact.company_id}|{contact.membership_id}|"
-        f"{contact.phone_number}|{code}"
-    )
+    message = f"{prefix}{contact.company_id}|{contact.membership_id}|{contact.phone_number}|{code}"
     return hmac.new(secret, message.encode("utf-8"), sha256).hexdigest()
 
 
@@ -464,35 +727,72 @@ def start_phone_verification(
             transport_is_mocked=phone_transport_is_injected(),
         )
 
-    contact = _contact(
+    existing_contacts = _contacts(
         session, company_id=context.company.id, membership_id=context.membership.id, lock=True
     )
     now = _now()
-    if contact is None:
-        contact = NotificationPhoneContact(
-            company_id=context.company.id,
-            membership_id=context.membership.id,
-            phone_number=phone,
-            verification_attempts=0,
-        )
-        session.add(contact)
-        session.flush()
-    elif contact.phone_number != phone:
-        # A new number is a new destination: it needs its own verification and
-        # fresh consent before any reminder may go to it.
-        contact.phone_number = phone
-        contact.verified_at = None
-        contact.sms_consent_at = None
-        contact.whatsapp_consent_at = None
-        contact.sms_opted_out_at = None
-        contact.whatsapp_opted_out_at = None
-        contact.opt_out_source = None
+    clean_label = _clean_label(payload.label)
+    contact: NotificationPhoneContact | None = None
+    if payload.contact_id:
+        contact = next((row for row in existing_contacts if row.id == payload.contact_id), None)
+        if contact is None:
+            raise _problem(
+                status.HTTP_404_NOT_FOUND,
+                "phone_contact_not_found",
+                "That mobile number was not found.",
+            )
+        if contact.phone_number != phone:
+            duplicate = next(
+                (
+                    row
+                    for row in existing_contacts
+                    if row.phone_number == phone and row.id != contact.id
+                ),
+                None,
+            )
+            if duplicate is not None:
+                raise _problem(
+                    status.HTTP_409_CONFLICT,
+                    "phone_number_already_added",
+                    "This mobile number is already added to your workspace settings.",
+                )
+            contact.phone_number = phone
+            contact.verified_at = None
+            contact.sms_consent_at = None
+            contact.whatsapp_consent_at = None
+            contact.sms_opted_out_at = None
+            contact.whatsapp_opted_out_at = None
+            contact.opt_out_source = None
+        if clean_label is not None:
+            contact.label = clean_label
+    else:
+        contact = next((row for row in existing_contacts if row.phone_number == phone), None)
+        if contact is None:
+            if len(existing_contacts) >= MAX_PHONE_CONTACTS_PER_MEMBER:
+                raise _problem(
+                    status.HTTP_409_CONFLICT,
+                    "phone_contacts_limit_reached",
+                    f"You can add up to {MAX_PHONE_CONTACTS_PER_MEMBER} mobile numbers. "
+                    "Remove an unused number before adding another.",
+                )
+            contact = NotificationPhoneContact(
+                company_id=context.company.id,
+                membership_id=context.membership.id,
+                phone_number=phone,
+                label=clean_label,
+                is_primary=len(existing_contacts) == 0,
+                verification_attempts=0,
+            )
+            session.add(contact)
+            session.flush()
+        elif clean_label is not None:
+            contact.label = clean_label
     sent_at = _as_utc(contact.verification_sent_at)
     if sent_at is not None and now - sent_at < VERIFICATION_RESEND_COOLDOWN:
         raise _problem(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "verification_resend_cooldown",
-            "Wait a minute before requesting another code.",
+            "Wait a minute before requesting another code for this number.",
         )
 
     if inbound_whatsapp:
@@ -515,8 +815,11 @@ def start_phone_verification(
             mode="inbound_message",
             provider=readiness.provider_key,
         )
+        contact_id = contact.id
         session.commit()
-        return phone_contact_status(session, context=context, inbound_code=code)
+        return phone_contact_status(
+            session, context=context, inbound_code=code, inbound_contact_id=contact_id
+        )
 
     reservation_id: str | None = None
     cost_minor: int | None = None
@@ -554,6 +857,7 @@ def start_phone_verification(
     contact.verification_attempts = 0
     contact.verification_sent_at = now
     session.add(contact)
+    contact_id = contact.id
     # No database transaction stays open across provider I/O.
     session.commit()
 
@@ -562,7 +866,7 @@ def start_phone_verification(
         to=phone,
         template="otp",
         variables=(code,),
-        idempotency_key=sha256(f"{contact.id}|{now.isoformat()}".encode()).hexdigest(),
+        idempotency_key=sha256(f"{contact_id}|{now.isoformat()}".encode()).hexdigest(),
     )
     try:
         result = send_phone_template(message)
@@ -573,8 +877,12 @@ def start_phone_verification(
             error_code="adapter_exception",
             detail=type(exc).__name__,
         )
-    contact = _contact(
-        session, company_id=context.company.id, membership_id=context.membership.id, lock=True
+    contact = _contact_by_id(
+        session,
+        company_id=context.company.id,
+        membership_id=context.membership.id,
+        contact_id=contact_id,
+        lock=True,
     )
     if contact is None:
         raise _problem(status.HTTP_409_CONFLICT, "phone_removed", "The number was removed.")
@@ -602,7 +910,7 @@ def start_phone_verification(
             dlt_template_id=reference.get("dlt_template_id"),
         )
         session.commit()
-        return phone_contact_status(session, context=context)
+        return phone_contact_status(session, context=context, inbound_contact_id=contact_id)
     if result.outcome == "outcome_unknown":
         # The code may still arrive. Keep it valid and keep the budget hold.
         _audit_user(
@@ -616,7 +924,7 @@ def start_phone_verification(
             error_code=result.error_code,
         )
         session.commit()
-        return phone_contact_status(session, context=context)
+        return phone_contact_status(session, context=context, inbound_contact_id=contact_id)
     contact.verification_code_hash = None
     contact.verification_expires_at = None
     contact.verification_sent_at = None
@@ -649,9 +957,18 @@ def confirm_phone_verification(
     context: SessionContext,
     payload: PhoneVerificationConfirmRequest,
 ) -> PhoneContactStatusResponse:
-    contact = _contact(
+    contacts = _contacts(
         session, company_id=context.company.id, membership_id=context.membership.id, lock=True
     )
+    if payload.contact_id:
+        contact = next((row for row in contacts if row.id == payload.contact_id), None)
+    else:
+        pending = [row for row in contacts if row.verification_code_hash]
+        pending.sort(
+            key=lambda row: _as_utc(row.verification_sent_at) or datetime.min.replace(tzinfo=UTC),
+            reverse=True,
+        )
+        contact = pending[0] if pending else (contacts[0] if contacts else None)
     expires_at = _as_utc(contact.verification_expires_at) if contact else None
     if (
         contact is None
@@ -691,6 +1008,8 @@ def confirm_phone_verification(
     contact.verification_code_hash = None
     contact.verification_expires_at = None
     contact.verification_attempts = 0
+    if not any(row.is_primary and row.verified_at is not None for row in contacts):
+        contact.is_primary = True
     session.add(contact)
     _audit_user(
         session,
@@ -710,11 +1029,20 @@ def set_phone_channel_consent(
     payload: PhoneConsentRequest,
     source: str = "user",
 ) -> PhoneContactStatusResponse:
-    contact = _contact(
+    contacts = _contacts(
         session, company_id=context.company.id, membership_id=context.membership.id, lock=True
     )
     consent_field, opt_out_field = _consent_fields(payload.channel)
     if payload.opted_in:
+        if payload.contact_id:
+            contact = next((row for row in contacts if row.id == payload.contact_id), None)
+        else:
+            verified = [row for row in contacts if row.verified_at is not None]
+            contact = (
+                next((row for row in verified if row.is_primary), verified[0])
+                if verified
+                else (contacts[0] if contacts else None)
+            )
         if contact is None or contact.verified_at is None:
             raise _problem(
                 status.HTTP_409_CONFLICT,
@@ -732,37 +1060,73 @@ def set_phone_channel_consent(
         setattr(contact, opt_out_field, None)
         contact.consent_text_version = PHONE_CONSENT_TEXT_VERSION
         contact.opt_out_source = None
-        action = "notification_phone.consent_granted"
+        session.add(contact)
+        _audit_user(
+            session,
+            context,
+            action="notification_phone.consent_granted",
+            contact=contact,
+            channel=payload.channel,
+            consent_text_version=contact.consent_text_version,
+            source=source,
+        )
     else:
-        if contact is None:
+        targets = (
+            [row for row in contacts if row.id == payload.contact_id]
+            if payload.contact_id
+            else contacts
+        )
+        if not targets:
             return phone_contact_status(session, context=context)
-        setattr(contact, opt_out_field, _now())
-        contact.opt_out_source = source
-        action = "notification_phone.consent_withdrawn"
-    session.add(contact)
-    _audit_user(
-        session,
-        context,
-        action=action,
-        contact=contact,
-        channel=payload.channel,
-        consent_text_version=contact.consent_text_version,
-        source=source,
-    )
+        now = _now()
+        for contact in targets:
+            setattr(contact, opt_out_field, now)
+            contact.opt_out_source = source
+            session.add(contact)
+            _audit_user(
+                session,
+                context,
+                action="notification_phone.consent_withdrawn",
+                contact=contact,
+                channel=payload.channel,
+                consent_text_version=contact.consent_text_version,
+                source=source,
+            )
     session.commit()
     return phone_contact_status(session, context=context)
 
 
 def remove_phone_contact(
-    session: Session, *, context: SessionContext
+    session: Session,
+    *,
+    context: SessionContext,
+    contact_id: str | None = None,
 ) -> PhoneContactStatusResponse:
-    contact = _contact(
+    contacts = _contacts(
         session, company_id=context.company.id, membership_id=context.membership.id, lock=True
     )
-    if contact is not None:
-        # Consent history survives in the audit trail (without the number).
-        _audit_user(session, context, action="notification_phone.removed", contact=contact)
-        session.delete(contact)
+    if contact_id:
+        target = next((row for row in contacts if row.id == contact_id), None)
+        if target is None:
+            return phone_contact_status(session, context=context)
+        was_primary = bool(target.is_primary)
+        _audit_user(session, context, action="notification_phone.removed", contact=target)
+        session.delete(target)
+        remaining = [row for row in contacts if row.id != contact_id]
+        if was_primary and remaining:
+            next_primary = next(
+                (row for row in remaining if row.verified_at is not None),
+                remaining[0],
+            )
+            next_primary.is_primary = True
+            session.add(next_primary)
+        session.commit()
+        return phone_contact_status(session, context=context)
+    if contacts:
+        for contact in contacts:
+            # Consent history survives in the audit trail (without the number).
+            _audit_user(session, context, action="notification_phone.removed", contact=contact)
+            session.delete(contact)
         session.commit()
     return phone_contact_status(session, context=context)
 
@@ -858,8 +1222,10 @@ def template_for_intent(
     """Choose the approved template and its minimal variables for an intent."""
 
     matter = intent.matter
-    reference = matter.matter_code if matter is not None else (
-        "IP matter" if intent.ip_docket_id else "CaseOps"
+    reference = (
+        matter.matter_code
+        if matter is not None
+        else ("IP matter" if intent.ip_docket_id else "CaseOps")
     )
     if intent.source_type == "hearing_reminder" and intent.schedule_source_type == "matter_hearing":
         hearing = session.scalar(
@@ -996,16 +1362,23 @@ def dispatch_phone_intent(
 
     channel = str(intent.channel)
     provider_key = PROVIDER_KEY_BY_CHANNEL[channel]
-    admission = phone_admission(
+    admitted = phone_admissions(
         session,
         company_id=company_id,
         membership_id=intent.recipient_membership_id,
         channel=channel,
     )
-    if not admission.allowed or admission.phone_number is None:
+    if not admitted:
+        admission = phone_admission(
+            session,
+            company_id=company_id,
+            membership_id=intent.recipient_membership_id,
+            channel=channel,
+        )
         return _block(session, intent=intent, reason=str(admission.reason), context=context)
+    recipient_numbers = [adm.phone_number for adm in admitted if adm.phone_number is not None]
     readiness = phone_channel_readiness(channel)
-    reservation_id: str | None = None
+    reservations: list[tuple[str, str | None]] = []
     cost_minor: int | None = None
     if readiness.live:
         company = session.get(Company, company_id)
@@ -1034,23 +1407,35 @@ def dispatch_phone_intent(
             return _block(
                 session, intent=intent, reason="provider_cost_unverified", context=context
             )
-        try:
-            reservation_id = reserve_provider_spend_in_session(
-                session,
-                company_id=company_id,
-                actor_membership_id=intent.recipient_membership_id,
-                provider_key=provider_key,
-                operation_key=f"phone_{channel}_{intent.id}",
-                amount_minor=cost_minor,
+        for idx, number in enumerate(recipient_numbers):
+            op_key = (
+                f"phone_{channel}_{intent.id}" if idx == 0 else f"phone_{channel}_{intent.id}_{idx}"
             )
-        except HTTPException as exc:
-            if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
-                return _block(
-                    session, intent=intent, reason="provider_budget_exhausted", context=context
+            try:
+                reservation_id = reserve_provider_spend_in_session(
+                    session,
+                    company_id=company_id,
+                    actor_membership_id=intent.recipient_membership_id,
+                    provider_key=provider_key,
+                    operation_key=op_key,
+                    amount_minor=cost_minor,
                 )
-            raise
-        # Hold the budget through worker loss: a lost response is not a refund.
-        dispatch_provider_spend(session, reservation_id=reservation_id, company_id=company_id)
+            except HTTPException as exc:
+                if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                    if not reservations:
+                        return _block(
+                            session,
+                            intent=intent,
+                            reason="provider_budget_exhausted",
+                            context=context,
+                        )
+                    break
+                raise
+            # Hold the budget through worker loss: a lost response is not a refund.
+            dispatch_provider_spend(session, reservation_id=reservation_id, company_id=company_id)
+            reservations.append((number, reservation_id))
+    else:
+        reservations = [(number, None) for number in recipient_numbers]
 
     template, variables = template_for_intent(session, intent=intent)
     reference = template_reference(channel, template)
@@ -1075,28 +1460,58 @@ def dispatch_phone_intent(
             "provider_template_id": reference.get("provider_template_id"),
             "dlt_template_id": reference.get("dlt_template_id"),
             "transport": readiness.transport,
+            "recipient_numbers_count": len(reservations),
         },
     )
     intent_id = intent.id
-    message = PhoneTemplateMessage(
-        channel=channel,  # type: ignore[arg-type]
-        to=admission.phone_number,
-        template=template,  # type: ignore[arg-type]
-        variables=variables,
-        idempotency_key=sha256(f"{intent.idempotency_key}|{attempt}".encode()).hexdigest(),
-    )
+    messages: list[tuple[str, str | None, PhoneTemplateMessage]] = []
+    for idx, (number, reservation_id) in enumerate(reservations):
+        idem_seed = (
+            f"{intent.idempotency_key}|{attempt}"
+            if idx == 0
+            else f"{intent.idempotency_key}|{attempt}|{number}"
+        )
+        messages.append(
+            (
+                number,
+                reservation_id,
+                PhoneTemplateMessage(
+                    channel=channel,  # type: ignore[arg-type]
+                    to=number,
+                    template=template,  # type: ignore[arg-type]
+                    variables=variables,
+                    idempotency_key=sha256(idem_seed.encode()).hexdigest(),
+                ),
+            )
+        )
     # The claim commit is the disclosure winner point; no SQL transaction
     # remains open over provider I/O.
     session.commit()
-    try:
-        result = send_phone_template(message)
-    except Exception as exc:  # noqa: BLE001 - provider/network boundary
-        result = PhoneSendResult(
-            outcome="outcome_unknown",
-            provider=provider_key,  # type: ignore[arg-type]
-            error_code="adapter_exception",
-            detail=type(exc).__name__,
-        )
+    outcomes: list[tuple[str, str | None, PhoneSendResult]] = []
+    for number, reservation_id, message in messages:
+        try:
+            send_result = send_phone_template(message)
+        except Exception as exc:  # noqa: BLE001 - provider/network boundary
+            send_result = PhoneSendResult(
+                outcome="outcome_unknown",
+                provider=provider_key,  # type: ignore[arg-type]
+                error_code="adapter_exception",
+                detail=type(exc).__name__,
+            )
+        outcomes.append((number, reservation_id, send_result))
+
+    accepted_outcomes = [item for item in outcomes if item[2].outcome == "accepted"]
+    unknown_outcomes = [item for item in outcomes if item[2].outcome == "outcome_unknown"]
+    rejected_outcomes = [
+        item
+        for item in outcomes
+        if item[2].outcome in {"retryable_rejection", "permanent_rejection"}
+    ]
+    primary_number, _, result = (
+        accepted_outcomes[0]
+        if accepted_outcomes
+        else (unknown_outcomes[0] if unknown_outcomes else outcomes[0])
+    )
 
     intent = session.scalar(
         select(NotificationDeliveryIntent)
@@ -1119,6 +1534,8 @@ def dispatch_phone_intent(
         "provider_template_id": reference.get("provider_template_id"),
         "dlt_template_id": reference.get("dlt_template_id"),
         "transport_provider": result.provider,
+        "recipient_numbers_count": len(outcomes),
+        "accepted_numbers_count": len(accepted_outcomes),
     }
     if intent.status != NotificationDeliveryStatus.SENT or intent.provider_event_id != claim_marker:
         _record_delivery_event(
@@ -1133,16 +1550,30 @@ def dispatch_phone_intent(
         )
         session.commit()
         return _delivery_result(intent)
-    _system_audit(
-        session,
-        intent=intent,
-        action="notification_delivery.phone.attempted",
-        result=AuditResult.SUCCESS if result.outcome == "accepted" else AuditResult.FAILED,
-        provider=provider_key,
-        phone_ref=phone_fingerprint(admission.phone_number),
-        **attempt_metadata,
-    )
-    if result.outcome == "accepted":
+    for number, _, one_res in outcomes:
+        _system_audit(
+            session,
+            intent=intent,
+            action="notification_delivery.phone.attempted",
+            result=AuditResult.SUCCESS if one_res.outcome == "accepted" else AuditResult.FAILED,
+            provider=provider_key,
+            phone_ref=phone_fingerprint(number),
+            attempt=attempt,
+            outcome=one_res.outcome,
+            http_status=one_res.http_status,
+            error_code=one_res.error_code,
+            template=template,
+            provider_template_id=reference.get("provider_template_id"),
+            dlt_template_id=reference.get("dlt_template_id"),
+            transport_provider=one_res.provider,
+        )
+    # Release reservations confirmed not charged on any rejected number.
+    for _, reservation_id, _ in rejected_outcomes:
+        if reservation_id is not None:
+            release_provider_spend_in_session(
+                session, reservation_id=reservation_id, confirmed_no_charge=True
+            )
+    if accepted_outcomes:
         intent.provider_event_id = result.provider_message_id
         intent.dispatch_owner = "durable_intent"
         intent.next_attempt_at = None
@@ -1158,18 +1589,19 @@ def dispatch_phone_intent(
             ),
             metadata=attempt_metadata,
         )
-        if reservation_id is not None and cost_minor is not None:
-            _record_phone_usage(
-                session,
-                company_id=company_id,
-                membership_id=intent.recipient_membership_id,
-                channel=channel,
-                cost_minor=cost_minor,
-                source_type="notification_delivery_intent",
-                source_id=intent.id,
-                matter_id=intent.matter_id,
-            )
-            settle_provider_spend(session, reservation_id=reservation_id)
+        for idx, (_, reservation_id, _) in enumerate(accepted_outcomes):
+            if reservation_id is not None and cost_minor is not None:
+                _record_phone_usage(
+                    session,
+                    company_id=company_id,
+                    membership_id=intent.recipient_membership_id,
+                    channel=channel,
+                    cost_minor=cost_minor,
+                    source_type="notification_delivery_intent",
+                    source_id=intent.id if idx == 0 else f"{intent.id}:{idx}",
+                    matter_id=intent.matter_id,
+                )
+                settle_provider_spend(session, reservation_id=reservation_id)
         session.add(intent)
         session.commit()
         return _delivery_result(intent)
@@ -1185,7 +1617,7 @@ def dispatch_phone_intent(
         error=result.detail or result.error_code,
         metadata=attempt_metadata,
     )
-    if result.outcome == "outcome_unknown":
+    if unknown_outcomes:
         # The provider may have accepted it. Never resend automatically; the
         # budget hold stays in place because the charge may be real.
         intent.status = NotificationDeliveryStatus.DEAD_LETTER
@@ -1197,15 +1629,13 @@ def dispatch_phone_intent(
         _ensure_in_app_fallback(session, intent=intent, context=context)
         session.commit()
         return _delivery_result(intent)
-    release_provider_spend_in_session(
-        session, reservation_id=reservation_id, confirmed_no_charge=True
-    )
     intent.attempts -= 1
+    retryable = any(item[2].outcome == "retryable_rejection" for item in rejected_outcomes)
     outcome = record_notification_delivery_failure(
         session,
         intent=intent,
         raw_error=f"{provider_key} {result.error_code}",
-        retryable=result.outcome == "retryable_rejection",
+        retryable=retryable,
     )
     if outcome.dead_lettered:
         _ensure_in_app_fallback(session, intent=intent, context=context)
@@ -1262,13 +1692,14 @@ def send_phone_test_message(
                 "The message cost has no verified price; no test message was sent.",
             )
 
-    # Serialize cooldown checks on the member's phone contact, then commit the
+    # Serialize cooldown checks on the member's phone contacts, then commit the
     # durable intent before process_notification_delivery_intent acquires its
     # canonical Company -> Membership -> Intent locks.
-    contact = _contact(
+    member_contacts = _contacts(
         session, company_id=context.company.id, membership_id=context.membership.id, lock=True
     )
-    if contact is None or contact.verified_at is None:
+    contact = next((row for row in member_contacts if row.verified_at is not None), None)
+    if contact is None:
         raise _problem(
             status.HTTP_409_CONFLICT,
             "phone_not_verified",
@@ -1537,6 +1968,19 @@ def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]
                         )
                         counts["opt_outs"] += 1
                     continue
+                reset_match = _INBOUND_RESET_PATTERN.fullmatch(text)
+                if reset_match:
+                    from caseops_api.services.password_reset_challenges import (
+                        verify_inbound_whatsapp_password_reset,
+                    )
+
+                    if verify_inbound_whatsapp_password_reset(
+                        session,
+                        sender_e164=sender,
+                        code=reset_match.group(1),
+                    ):
+                        counts["verifications"] += 1
+                    continue
                 verify_match = _INBOUND_VERIFY_PATTERN.fullmatch(text)
                 if not verify_match:
                     continue
@@ -1682,6 +2126,7 @@ __all__ = [
     "mask_phone_number",
     "normalize_phone_number",
     "phone_admission",
+    "phone_admissions",
     "phone_channel_admin_status",
     "phone_contact_status",
     "remove_phone_contact",

@@ -66,6 +66,8 @@ function status(overrides: Partial<PhoneContactStatusResponse> = {}): PhoneConta
     verification_expires_at: null,
     consent_text_version: "2026-11-22",
     channels: { sms: channel("sms"), whatsapp: channel("whatsapp") },
+    contacts: [],
+    max_contacts: 10,
     ...overrides,
   };
 }
@@ -251,6 +253,87 @@ describe("PhoneChannelPreferences", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Check status" }));
     expect(await screen.findByText("Verified")).toBeInTheDocument();
+  });
+
+  it("allows adding a second WhatsApp number without replacing the first verified number", async () => {
+    const user = userEvent.setup();
+    const twoContacts = status({
+      phone_masked: "+91 ••••• 5678",
+      verified: true,
+      contacts: [
+        {
+          id: "c-1",
+          label: "Primary",
+          phone_masked: "+91 ••••• 5678",
+          is_primary: true,
+          verified: true,
+          verified_at: "2026-12-27T10:00:00Z",
+          verification_pending: false,
+          verification_channel: null,
+          verification_mode: null,
+          verification_expires_at: null,
+          verification_inbound_code: null,
+          verification_whatsapp_url: null,
+          verification_whatsapp_display_number: null,
+          channels: {
+            sms: channel("sms", { provider_ready: false, blocked_reason: "provider_disabled" }),
+            whatsapp: channel("whatsapp", { opted_in: true, deliverable: true, blocked_reason: null }),
+          },
+        },
+      ],
+      channels: {
+        sms: channel("sms", { provider_ready: false, blocked_reason: "provider_disabled" }),
+        whatsapp: channel("whatsapp", { opted_in: true, deliverable: true, blocked_reason: null }),
+      },
+    });
+    fetchPhoneContactMock.mockResolvedValueOnce(twoContacts);
+    startPhoneVerificationMock.mockResolvedValueOnce({
+      ...twoContacts,
+      verification_pending: true,
+      verification_channel: "whatsapp",
+      verification_mode: "inbound_whatsapp",
+      verification_inbound_code: "991122",
+      verification_whatsapp_url: "https://wa.me/911140001234?text=VERIFY%20991122",
+      verification_whatsapp_display_number: "+911140001234",
+      contacts: [
+        ...twoContacts.contacts,
+        {
+          id: "c-2",
+          label: "Court clerk",
+          phone_masked: "+91 ••••• 9999",
+          is_primary: false,
+          verified: false,
+          verified_at: null,
+          verification_pending: true,
+          verification_channel: "whatsapp",
+          verification_mode: "inbound_whatsapp",
+          verification_expires_at: "2026-12-27T10:10:00Z",
+          verification_inbound_code: "991122",
+          verification_whatsapp_url: "https://wa.me/911140001234?text=VERIFY%20991122",
+          verification_whatsapp_display_number: "+911140001234",
+          channels: {
+            sms: channel("sms", { provider_ready: false, blocked_reason: "provider_disabled" }),
+            whatsapp: channel("whatsapp", { blocked_reason: "phone_not_verified" }),
+          },
+        },
+      ],
+    });
+
+    render(withClient(<PhoneChannelPreferences />));
+    expect(await screen.findByTestId("phone-contact-row-c-1")).toBeInTheDocument();
+    await user.click(screen.getByTestId("add-another-phone-button"));
+    await user.type(screen.getByLabelText("Mobile number"), "98123 99999");
+    await user.type(screen.getByLabelText("Label (optional)"), "Court clerk");
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+
+    expect(startPhoneVerificationMock).toHaveBeenCalledWith({
+      phoneNumber: "98123 99999",
+      channel: "whatsapp",
+      label: "Court clerk",
+    });
+    expect(await screen.findByTestId("phone-contact-row-c-1")).toBeInTheDocument();
+    expect(await screen.findByTestId("phone-contact-row-c-2")).toBeInTheDocument();
+    expect(screen.getByText("VERIFY 991122")).toBeInTheDocument();
   });
 
   it("sends self-service alert and hearing reminder template tests for deliverable WhatsApp channels", async () => {

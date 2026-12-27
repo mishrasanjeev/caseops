@@ -8,6 +8,7 @@ The hand-rolled ``if role not in (...)`` pattern the codebase used to
 ship is a correctness footgun — one forgotten guard is a permission
 leak at enterprise scale. This lint is the single source of truth.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -53,6 +54,11 @@ PUBLIC_MUTATING_ROUTES: set[tuple[str, str]] = {
     # limited, returning the same shape on hit/miss.
     ("POST", "/api/auth/account-setup/complete"),
     ("POST", "/api/auth/password-reset/start"),
+    # Poll & challenge-based completion for Email 6-digit code and WhatsApp
+    # 1-tap reset; both are rate-limited and verify HMAC-keyed poll_key +
+    # single-use challenge state with zero PII/enumeration on miss.
+    ("POST", "/api/auth/password-reset/status"),
+    ("POST", "/api/auth/password-reset/complete-challenge"),
     ("POST", "/api/auth/password-reset/complete"),
     # P0 paid-production safety (2026-06-09) - MFA self-service routes
     # are guarded by get_current_context plus per-user TOTP/recovery-code
@@ -158,22 +164,24 @@ PUBLIC_MUTATING_ROUTES: set[tuple[str, str]] = {
 # Tenant role dependencies would authenticate the wrong realm. Runtime denial
 # coverage is in test_platform_console's complete route matrix, supplemented
 # below with matching CSRF but no report-session authority. Never prefix-match.
-CONSOLE_OWN_AUTH_MUTATING_ROUTES = frozenset({
-    ("POST", "/api/platform-console/auth/login"),
-    ("POST", "/api/platform-console/auth/mfa/enroll"),
-    ("POST", "/api/platform-console/auth/mfa/verify"),
-    ("POST", "/api/platform-console/auth/logout"),
-    ("POST", "/api/platform-console/auth/invitations/complete"),
-    ("POST", "/api/platform-console/auth/invitations/inspect"),
-    ("POST", "/api/platform-console/auth/password-reset/start"),
-    ("POST", "/api/platform-console/auth/invitations/resend"),
-    ("POST", "/api/platform-console/auth/password-reset/complete"),
-    ("POST", "/api/platform-console/admins/invitations"),
-    ("POST", "/api/platform-console/admins/{admin_id}/revoke"),
-    ("POST", "/api/platform-console/admins/{admin_id}/remove"),
-    ("POST", "/api/platform-console/admins/{admin_id}/invitations/resend"),
-    ("POST", "/api/platform-console/trials/{company_id}/extend"),
-})
+CONSOLE_OWN_AUTH_MUTATING_ROUTES = frozenset(
+    {
+        ("POST", "/api/platform-console/auth/login"),
+        ("POST", "/api/platform-console/auth/mfa/enroll"),
+        ("POST", "/api/platform-console/auth/mfa/verify"),
+        ("POST", "/api/platform-console/auth/logout"),
+        ("POST", "/api/platform-console/auth/invitations/complete"),
+        ("POST", "/api/platform-console/auth/invitations/inspect"),
+        ("POST", "/api/platform-console/auth/password-reset/start"),
+        ("POST", "/api/platform-console/auth/invitations/resend"),
+        ("POST", "/api/platform-console/auth/password-reset/complete"),
+        ("POST", "/api/platform-console/admins/invitations"),
+        ("POST", "/api/platform-console/admins/{admin_id}/revoke"),
+        ("POST", "/api/platform-console/admins/{admin_id}/remove"),
+        ("POST", "/api/platform-console/admins/{admin_id}/invitations/resend"),
+        ("POST", "/api/platform-console/trials/{company_id}/extend"),
+    }
+)
 
 
 def _is_guarded(route: APIRoute) -> bool:
@@ -182,10 +190,7 @@ def _is_guarded(route: APIRoute) -> bool:
         call = getattr(dep, "call", None)
         if call is None:
             continue
-        if (
-            route.methods == {"POST"}
-            and call is MACHINE_AUTH_MUTATING_ROUTES.get(route.path)
-        ):
+        if route.methods == {"POST"} and call is MACHINE_AUTH_MUTATING_ROUTES.get(route.path):
             return True
         # Both require_role and require_capability return an inner
         # closure named `_dep`. Identify them by their __closure__
@@ -264,8 +269,7 @@ def test_every_mutating_api_route_is_role_or_capability_guarded(_app) -> None:
     assert not missing, (
         "The following /api mutating routes have no recognized authorization "
         "dependency. Either gate them or add them to "
-        "PUBLIC_MUTATING_ROUTES with a written justification:\n  - "
-        + "\n  - ".join(missing)
+        "PUBLIC_MUTATING_ROUTES with a written justification:\n  - " + "\n  - ".join(missing)
     )
 
 
@@ -397,8 +401,7 @@ def test_guard_detection_recognises_machine_evidence_auth_dependency(_app):
     route = next(
         route
         for route in _app.routes
-        if isinstance(route, APIRoute)
-        and route.path == "/api/internal/machine-readiness/evidence"
+        if isinstance(route, APIRoute) and route.path == "/api/internal/machine-readiness/evidence"
     )
     assert _is_guarded(route)
 
@@ -406,7 +409,8 @@ def test_guard_detection_recognises_machine_evidence_auth_dependency(_app):
 def test_exact_machine_auth_inventory_matches_current_routes(_app):
     actual = {
         route.path: dep.call
-        for route in _app.routes if isinstance(route, APIRoute)
+        for route in _app.routes
+        if isinstance(route, APIRoute)
         for dep in route.dependant.dependencies
         if dep.call in MACHINE_AUTH_MUTATING_ROUTES.values()
     }
@@ -417,7 +421,8 @@ def test_exact_machine_auth_inventory_matches_current_routes(_app):
 
 @pytest.mark.parametrize("boundary", list(MACHINE_AUTH_MUTATING_ROUTES))
 @pytest.mark.parametrize(
-    "mode", ["exact", "unsigned", "lookalike", "sibling", "method", "other-key"],
+    "mode",
+    ["exact", "unsigned", "lookalike", "sibling", "method", "other-key"],
 )
 def test_machine_auth_recognition_is_exact_not_a_public_exemption(boundary, mode):
     async def lookalike():
@@ -426,16 +431,19 @@ def test_machine_auth_recognition_is_exact_not_a_public_exemption(boundary, mode
     expected = MACHINE_AUTH_MUTATING_ROUTES[boundary]
     lookalike.__name__ = expected.__name__
     guard = (
-        lookalike if mode == "lookalike"
+        lookalike
+        if mode == "lookalike"
         else next(value for value in MACHINE_AUTH_MUTATING_ROUTES.values() if value is not expected)
-        if mode == "other-key" else expected
+        if mode == "other-key"
+        else expected
     )
 
     def endpoint():
         return {}
 
     route = APIRoute(
-        boundary + ("/unreviewed" if mode == "sibling" else ""), endpoint,
+        boundary + ("/unreviewed" if mode == "sibling" else ""),
+        endpoint,
         methods=["DELETE" if mode == "method" else "POST"],
         dependencies=[] if mode == "unsigned" else [Depends(guard)],
     )

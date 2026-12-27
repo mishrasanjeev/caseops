@@ -352,13 +352,47 @@ class AccountSetupCompleteRequest(BaseModel):
 
 
 class PasswordResetStartRequest(BaseModel):
-    company_slug: str = Field(min_length=2, max_length=80)
-    email: EmailStr
+    channel: Literal["email", "whatsapp"] = "email"
+    company_slug: str | None = Field(default=None, min_length=2, max_length=80)
+    email: EmailStr | None = None
+    phone_number: str | None = Field(default=None, min_length=8, max_length=24)
 
 
 class PasswordResetStartResponse(BaseModel):
     delivered: bool = True
+    channel: Literal["email", "whatsapp"] = "email"
+    verification_mode: Literal["outbound_code", "inbound_whatsapp"] = "outbound_code"
+    challenge_id: str | None = None
+    poll_key: str | None = None
+    expires_at: datetime | None = None
+    whatsapp_code: str | None = None
+    whatsapp_url: str | None = None
+    whatsapp_display_number: str | None = None
     debug_token: str | None = None
+    debug_code: str | None = None
+
+
+class PasswordResetOptionsResponse(BaseModel):
+    email_enabled: bool = True
+    whatsapp_enabled: bool = False
+    whatsapp_mode: Literal["outbound_code", "inbound_whatsapp"] | None = None
+
+
+class PasswordResetStatusRequest(BaseModel):
+    challenge_id: str = Field(min_length=8, max_length=64)
+    poll_key: str = Field(min_length=16, max_length=128)
+
+
+class PasswordResetStatusResponse(BaseModel):
+    status: Literal["pending", "verified", "expired"]
+    expires_at: datetime | None = None
+
+
+class PasswordResetCompleteChallengeRequest(BaseModel):
+    challenge_id: str = Field(min_length=8, max_length=64)
+    poll_key: str = Field(min_length=16, max_length=128)
+    password: str = Field(min_length=12, max_length=128)
+    code: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
 
 
 # BUG-048 (Hari 2026-05-11): admin UI for matter-level access control.
