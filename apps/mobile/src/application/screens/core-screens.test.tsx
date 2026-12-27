@@ -638,36 +638,45 @@ test("Wave 5 Track B: WorkScreen native draft copy, MatterScreen backHandler + m
   await matterTree.flush(8);
   assert.equal(matterBack.current?.(), false);
 
-  await matterTree.press("matter-more-modules");
-  await matterTree.flush(4);
-  assert.match(matterTree.textContent(), /Matter modules/);
-  assert.equal(matterBack.current?.(), true);
-  await matterTree.flush(4);
-  assert.doesNotMatch(matterTree.textContent(), /Jump to any module in this matter cockpit/);
-
-  await matterTree.press("matter-more-modules");
-  await matterTree.flush(4);
-  const billingBtn = matterTree.findPressableByLabel(/Billing & Time/i);
-  assert.ok(billingBtn);
-  await matterTree.press(billingBtn);
+  // Overview Statutes action opens inline Statutes view and backHandler closes it.
+  await matterTree.press("matter-overview-statutes");
   await matterTree.flush(6);
-  assert.ok(matterTree.queryByTestId("matter-extended-back"));
-  assert.match(matterTree.textContent(), /Back to matter overview/);
-
-  // Back exits extended module back to overview
+  assert.ok(matterTree.queryByTestId("matter-statutes-back"));
   assert.equal(matterBack.current?.(), true);
   await matterTree.flush(4);
-  assert.equal(matterTree.queryByTestId("matter-extended-back"), null);
+  assert.equal(matterTree.queryByTestId("matter-statutes-back"), null);
   assert.equal(matterBack.current?.(), false);
 
-  // Explicit matter-extended-back chip also exits extended module
-  await matterTree.press("matter-more-modules");
-  await matterTree.flush(4);
-  await matterTree.press("matter-module-timeline");
+  // Explicit matter-statutes-back chip also exits Statutes back to Overview.
+  await matterTree.press("matter-overview-statutes");
   await matterTree.flush(6);
-  await matterTree.press("matter-extended-back");
+  await matterTree.press("matter-statutes-back");
   await matterTree.flush(4);
-  assert.equal(matterTree.queryByTestId("matter-extended-back"), null);
+  assert.equal(matterTree.queryByTestId("matter-statutes-back"), null);
+
+  // All 7 flat sections + Activity sub-views switch cleanly.
+  for (const tabId of [
+    "matter-hearings",
+    "matter-files",
+    "matter-work",
+    "matter-billing",
+    "matter-insights",
+    "matter-activity",
+  ]) {
+    await matterTree.press(tabId);
+    await matterTree.flush(6);
+  }
+  for (const subId of [
+    "matter-activity-timeline",
+    "matter-activity-notices",
+    "matter-activity-comms",
+    "matter-activity-feed",
+  ]) {
+    await matterTree.press(subId);
+    await matterTree.flush(4);
+  }
+  await matterTree.press("matter-overview");
+  await matterTree.flush(4);
   matterTree.unmount();
 
   // 3. ReadthroughScreen step-by-step backHandler (options -> recommendation -> list -> false)

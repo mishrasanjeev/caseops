@@ -874,7 +874,7 @@ test("Dec 21-22 MatterScreen New Draft, CauseList Clear Note, QuickWorkEditor VC
         parity={api.parity}
         dec22={api.dec22Parity}
         matterId={TEST_MATTER_ID}
-        initialSection="Work"
+        initialSection="Documents"
         canWrite
         capabilities={[...FULL_CAPABILITIES, "drafts:create", "drafts:edit"]}
         addNote={() => {}}

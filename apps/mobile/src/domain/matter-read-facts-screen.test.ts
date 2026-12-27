@@ -78,6 +78,7 @@ function screen(respond: () => unknown) {
     StatusMarker: ({ status, label }: any) => ({ type: "Text", props: { children: label ?? status ?? "" } }),
     ActionChip: "ActionChip",
     FilterChipRow: "FilterChipRow",
+    HorizontalTabStrip: "HorizontalTabStrip",
     ChamberIcon: "ChamberIcon",
     SkeletonRows: "SkeletonRows",
     SheetModal: ({ visible, children }: any) => (visible ? { type: "View", props: { children } } : null),

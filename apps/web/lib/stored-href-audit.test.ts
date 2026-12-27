@@ -22,6 +22,8 @@ const ALLOWED: Record<string, string> = {
     "The Admin page's groups are fixed lists of in-app admin paths written in that page.",
   "components/app/Sidebar.tsx :: item.href":
     "Sidebar entries come from the static navigation table in this component.",
+  "components/app/MatterCockpitNav.tsx :: group.href":
+    "Primary cockpit tabs are built in this component from the Matter id and a static tab-group list.",
   "components/app/MatterCockpitNav.tsx :: tab.href":
     "Cockpit tabs are built in this component from the Matter id and a static tab list.",
   "components/app/ScheduleViews.tsx :: view.href":
