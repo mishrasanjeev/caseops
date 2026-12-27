@@ -14,7 +14,7 @@ import {
 } from "@/lib/api/ai-feedback";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 type AIFeedbackListResponse = Awaited<ReturnType<typeof listAIFeedback>>;
@@ -196,7 +196,7 @@ function FeedbackRow({
           </p>
           {item.comment ? <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[var(--color-mute)]">{item.comment}</p> : null}
           <p className="mt-2 break-all text-xs text-[var(--color-mute)]">
-            {codeLabel(item.target_type)} · {item.target_id} · {formatDate(item.created_at)}
+            {enumLabel(item.target_type)} · {item.target_id} · {formatDate(item.created_at)}
           </p>
         </div>
 

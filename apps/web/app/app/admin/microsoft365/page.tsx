@@ -181,10 +181,10 @@ export default function Microsoft365AdminPage() {
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
               <Badge tone={config.configured ? "success" : "warning"}>
-                {config.configured ? "values saved" : "setup needed"}
+                {config.configured ? "Values saved" : "Setup needed"}
               </Badge>
               <Badge tone={config.enabled ? "success" : "neutral"}>
-                {config.enabled ? "enabled" : "disabled"}
+                {config.enabled ? "Enabled" : "Disabled"}
               </Badge>
               <Badge tone={config.last_test_status === "passed" ? "success" : "neutral"}>
                 Test: {enumLabel(config.last_test_status)}

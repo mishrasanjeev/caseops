@@ -183,7 +183,7 @@ describe("IpDocumentWorkspace retirement", () => {
     const panel = await screen.findByRole("region", { name: "Retire Executed deed" });
     const list = await within(panel).findByTestId("ip-document-retirement-blockers");
     expect(within(panel).getByText(/2 records still rely on this document/)).toBeInTheDocument();
-    expect(within(list).getByText("Assignment recordal · draft")).toBeInTheDocument();
+    expect(within(list).getByText("Assignment recordal · Draft")).toBeInTheDocument();
     expect(within(list).getByText("On ASTER trademark")).toBeInTheDocument();
     expect(within(list).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/app/ip/recordals");
     expect(within(list).getByText("A record you cannot open")).toBeInTheDocument();
@@ -214,7 +214,7 @@ describe("IpDocumentWorkspace retirement", () => {
       }],
     });
     fireEvent.click(within(panel).getByRole("button", { name: "Retire document" }));
-    expect(await within(panel).findByText("Assignment recordal · draft")).toBeInTheDocument();
+    expect(await within(panel).findByText("Assignment recordal · Draft")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Retire document" })).toBeDisabled();
   });
 

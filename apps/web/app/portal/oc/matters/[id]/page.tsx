@@ -67,7 +67,13 @@ import {
   type PortalOcInvoice,
 } from "@/lib/api/portal";
 import { formatLegalDate, formatLegalDateTime, todayLocalDateInput } from "@/lib/dates";
-import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
+import {
+  codeLabel,
+  enumLabel,
+  FORUM_LEVEL_LABELS,
+  INVOICE_STATUS_LABELS,
+  MATTER_STATUS_LABELS,
+} from "@/lib/display-labels";
 import { gstinError, panError } from "@/lib/tax-identifiers";
 
 type ExtendedPortalInvoice = PortalOcInvoice & {
@@ -228,7 +234,7 @@ function OverviewCard({
             />
           }
         />
-        <Row label="Forum level" value={matter.forum_level ? codeLabel(matter.forum_level) : "—"} />
+        <Row label="Forum level" value={matter.forum_level ? enumLabel(matter.forum_level, FORUM_LEVEL_LABELS) : "—"} />
         <Row
           label="Next hearing"
           value={
@@ -324,7 +330,7 @@ function AssignedTasksCard({
                               : undefined
                           }
                         >
-                          {codeLabel(task.priority)}
+                          {enumLabel(task.priority)}
                         </Badge>
                         {task.is_overdue ? (
                           <span data-testid={`portal-oc-task-overdue-${task.id}`}>
@@ -885,7 +891,7 @@ function WorkProductCard({
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            <Badge tone="neutral">{codeLabel(f.review_status)}</Badge>
+                            <Badge tone="neutral">{enumLabel(f.review_status)}</Badge>
                             <IconButton
                               type="button"
                               size="sm"
@@ -1428,7 +1434,7 @@ function InvoicesCard({
                           : ""}
                       </span>
                     </div>
-                    <Badge tone="neutral">{codeLabel(inv.status)}</Badge>
+                    <Badge tone="neutral">{enumLabel(inv.status, INVOICE_STATUS_LABELS)}</Badge>
                   </div>
                   {inv.rejection_reason ? (
                     <p className="text-xs text-[var(--color-danger-text)]">

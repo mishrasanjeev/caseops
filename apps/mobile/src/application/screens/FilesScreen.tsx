@@ -9,6 +9,7 @@ import { Alert, AppState, Linking, Text, View } from "react-native";
 import type { RefObject } from "react";
 import type { LeaveGuard } from "../types";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { formatEnumLabel } from "../../components/BoundRegister";
 import { NativeButton, NativeProgress } from "../../components/NativeControls";
 import { Fact } from "../../components/Content";
 import { colors, styles } from "../../components/theme";
@@ -321,7 +322,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                 {workspace.matter.matter_code}
               </Text>
               <Text testID="files-matter-status" style={styles.status}>
-                {workspace.matter.status}
+                {formatEnumLabel(workspace.matter.status)}
               </Text>
             </View>
             <Text testID="files-matter-title" style={styles.heading}>
@@ -703,8 +704,14 @@ function FileRow({
               onPress={reportUploader}
             />
           ) : null}
-          <Fact label="Document type" value={file.document_type} />
-          <Fact label="Lifecycle stage" value={file.lifecycle_stage} />
+          <Fact
+            label="Document type"
+            value={file.document_type ? formatEnumLabel(file.document_type) : null}
+          />
+          <Fact
+            label="Lifecycle stage"
+            value={file.lifecycle_stage ? formatEnumLabel(file.lifecycle_stage) : null}
+          />
           <Fact label="Document date" value={file.document_date} />
           <Fact
             label="Linked court order ID"

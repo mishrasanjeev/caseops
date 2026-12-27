@@ -201,7 +201,7 @@ export default function AdminOutlookConfigurationPage() {
             />
             <StatusTile
               label="Source"
-              value={status.config_source.replaceAll("_", " ")}
+              value={enumLabel(status.config_source)}
               tone={status.config_source === "missing" ? "warning" : "neutral"}
             />
             <StatusTile
@@ -394,7 +394,7 @@ export default function AdminOutlookConfigurationPage() {
                 Last test: {formatDateTime(status.last_tested_at)}
                 {" - "}
                 <Badge tone={statusTone(status.last_test_status)}>
-                  {status.last_test_status.replaceAll("_", " ")}
+                  {enumLabel(status.last_test_status)}
                 </Badge>
               </div>
               {status.last_error_redacted ? (
@@ -458,7 +458,7 @@ function StatusTile({
         <span className="truncate text-base font-semibold text-[var(--color-ink)]">
           {value}
         </span>
-        <Badge tone={tone}>{tone}</Badge>
+        <Badge tone={tone}>{enumLabel(tone)}</Badge>
       </div>
     </div>
   );
@@ -543,7 +543,7 @@ function Checklist({
             >
               <span>{item.name}</span>
               <Badge tone={item.configured ? "success" : "warning"}>
-                {item.configured ? "set" : "missing"}
+                {item.configured ? "Set" : "Missing"}
               </Badge>
             </li>
           ))}
@@ -561,7 +561,7 @@ function Checklist({
             >
               <span>{item.label}</span>
               <Badge tone={item.approved ? "success" : "warning"}>
-                {item.approved ? "approved" : "pending"}
+                {item.approved ? "Approved" : "Pending"}
               </Badge>
             </li>
           ))}

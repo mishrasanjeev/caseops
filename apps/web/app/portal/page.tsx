@@ -39,7 +39,7 @@ import {
   type PortalIpRecord,
 } from "@/lib/api/portal";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
+import { codeLabel, enumLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 import { apiOrExternalHref, internalAppHref } from "@/lib/safe-href";
 
 export default function PortalLandingPage() {
@@ -267,11 +267,11 @@ export default function PortalLandingPage() {
                     <Link href={recordHref} className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold">{record.title}</span>
                       <span className="block truncate text-xs text-[var(--color-mute)]">
-                        {record.primary_identifier ?? record.identifiers[0] ?? codeLabel(record.record_type)}
+                        {record.primary_identifier ?? record.identifiers[0] ?? enumLabel(record.record_type)}
                       </span>
                     </Link>
                     <div className="flex items-center gap-2">
-                      {record.status ? <Badge tone="brand">{codeLabel(record.status)}</Badge> : null}
+                      {record.status ? <Badge tone="brand">{enumLabel(record.status)}</Badge> : null}
                       <Button href={recordHref} size="sm" variant="outline">
                         Open <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
                       </Button>
@@ -314,9 +314,9 @@ export default function PortalLandingPage() {
                     ? apiOrExternalHref(`/api/portal/publications/${encodeURIComponent(publication.id)}/document`)
                     : null;
                 const subtitle = [
-                  codeLabel(publication.publication_kind),
+                  enumLabel(publication.publication_kind),
                   primaryTarget?.docket_title,
-                  codeLabel(publication.delivery_status) || "Delivery pending",
+                  enumLabel(publication.delivery_status) || "Delivery pending",
                 ]
                   .filter(Boolean)
                   .join(" · ");
@@ -347,7 +347,7 @@ export default function PortalLandingPage() {
                     )}
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={publication.access_state === "available" ? "success" : "warning"}>
-                        {publication.access_state.replaceAll("_", " ")}
+                        {enumLabel(publication.access_state)}
                       </Badge>
                       {documentHref && publication.document_filename ? (
                         <a

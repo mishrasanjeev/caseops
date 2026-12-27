@@ -5,6 +5,7 @@ import { AccountDeviceSessions } from "../../components/AccountDeviceSessions";
 import { AccountHelp } from "../../components/AccountHelp";
 import { AccountPrivacyRequests } from "../../components/AccountPrivacyRequests";
 import { NativeButton } from "../../components/NativeControls";
+import { formatEnumLabel } from "../../components/BoundRegister";
 import { Fact } from "../../components/Content";
 import { colors, styles } from "../../components/theme";
 import { cameraLicences } from "../../files/camera-notices";
@@ -15,9 +16,7 @@ import type { MobileApplicationProps } from "../types";
 import { WorkspaceUseRulesLink } from "../WorkspaceConductGate";
 
 function formatRoleLabel(role: string): string {
-  return role
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return formatEnumLabel(role);
 }
 
 export type AccountScreenProps = Pick<

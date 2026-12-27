@@ -92,7 +92,7 @@ import {
   type EmployeeRecordEnhanced,
 } from "@/lib/api/teams-workflow";
 import { useCapability, useRole } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 import { saveBlob } from "@/lib/download";
 import {
@@ -140,7 +140,7 @@ function formatDate(value: string | null | undefined): string {
 }
 
 function roleLabel(role: string): string {
-  return role.replace(/_/g, " ");
+  return enumLabel(role);
 }
 
 function deliveryFailureMessage(prefix: string, delivery: EmployeeTokenDelivery): string {
@@ -191,7 +191,7 @@ function textCell(value: unknown): string {
 }
 
 function actionLabel(action: string): string {
-  return action.replace(/^employee\./, "").replace(/_/g, " ").replace(/\./g, " ");
+  return enumLabel(action.replace(/^employee\./, "").replace(/\./g, "_"));
 }
 
 export default function EmployeesAdminPage() {
@@ -592,7 +592,7 @@ function EmployeeRow({
 }
 
 function objectLabel(value: string): string {
-  return value.replace(/_/g, " ");
+  return enumLabel(value);
 }
 
 function activeReplacementOptions(

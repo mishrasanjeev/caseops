@@ -452,7 +452,9 @@ export function MatterScreen({
                     value={
                       workspace.matter.next_hearing_source === "manual"
                         ? "Manual date"
-                        : workspace.matter.next_hearing_source || "Unknown"
+                        : workspace.matter.next_hearing_source
+                          ? formatEnumLabel(workspace.matter.next_hearing_source)
+                          : "Unknown"
                     }
                   />
                   <Text style={styles.label}>Source freshness unknown</Text>

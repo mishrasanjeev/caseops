@@ -6,6 +6,7 @@ import type {
   RenditionProviderReadiness,
   RenditionSummary,
 } from "@/lib/api/endpoints";
+import { enumLabel } from "@/lib/display-labels";
 
 export const RENDITION_LANGUAGES: Array<{ value: RenditionLanguage; label: string }> = [
   { value: "en", label: "English" },
@@ -261,8 +262,7 @@ const PROVIDER_ERRORS: Record<string, string> = {
 };
 
 function humanise(code: string): string {
-  const text = code.replace(/_/g, " ").trim();
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : code;
+  return enumLabel(code) || code;
 }
 
 export function pageReasonLabel(reason: string): string {

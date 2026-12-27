@@ -41,7 +41,7 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { downloadControlReviewManifest } from "@/lib/ip/control-review-manifest";
-import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
 const STAMP = { format: (value: Date) => formatLegalDateTime(value) };
@@ -809,7 +809,7 @@ function CalendarDriftCard({ canApprove }: { canApprove: boolean }) {
                   >
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">
-                        {DRIFT_LABEL[row.drift_status] ?? codeLabel(row.drift_status)}
+                        {DRIFT_LABEL[row.drift_status] ?? enumLabel(row.drift_status)}
                       </span>
                       {row.drift_status === "unknown" ? (
                         <Badge tone="neutral">Unverified</Badge>
@@ -921,7 +921,7 @@ function CalendarReconciliationCandidateRow({
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium">
-            {DRIFT_LABEL[candidate.drift_status] ?? codeLabel(candidate.drift_status)}
+            {DRIFT_LABEL[candidate.drift_status] ?? enumLabel(candidate.drift_status)}
           </p>
           <p className="mt-1 break-words text-sm text-[var(--color-mute)]">
             CaseOps {expectedDate ?? "date unavailable"}
@@ -1420,7 +1420,7 @@ function ControlReviewCard({
                       key={`${exception.docket_id}-${exception.kind}-${index}`}
                     >
                       <span>
-                        {EXCEPTION_KIND[exception.kind] ?? codeLabel(exception.kind)}
+                        {EXCEPTION_KIND[exception.kind] ?? enumLabel(exception.kind)}
                       </span>
                       {review.exception_decisions.some(
                         (decision) =>
@@ -1544,7 +1544,7 @@ function ControlReviewCard({
                     key={`${signature.sequence}-${signature.signer_membership_id}`}
                   >
                     {signature.sequence}. {signature.signer_label_snapshot} (
-                    {codeLabel(signature.signer_role)})
+                    {enumLabel(signature.signer_role)})
                   </li>
                 ))}
               </ol>

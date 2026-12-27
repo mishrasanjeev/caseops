@@ -33,7 +33,7 @@ import type {
   LegalKnowledgeGraphNode,
 } from "@/lib/api/schemas";
 import { cn } from "@/lib/cn";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 type NodeFilter = "all" | LegalKnowledgeGraphNode["node_type"];
 
@@ -614,7 +614,7 @@ export function KnowledgeGraphCanvas({
                 <option value="all">All node types ({nodes.length})</option>
                 {nodeTypeCounts.map(([type, count]) => (
                   <option key={type} value={type}>
-                    {codeLabel(type)} ({count})
+                    {enumLabel(type)} ({count})
                   </option>
                 ))}
               </select>
@@ -695,7 +695,7 @@ export function KnowledgeGraphCanvas({
                     style={{ backgroundColor: style.stroke }}
                     aria-hidden
                   />
-                  <span>{codeLabel(type)}</span>
+                  <span>{enumLabel(type)}</span>
                   <span className="tabular-nums text-xs">({count})</span>
                 </button>
               );
@@ -762,7 +762,7 @@ export function KnowledgeGraphCanvas({
                       edge.to_node_id === selection.id);
                   const emphasized = isSelected || isConnectedToSelectedNode;
                   const edgeLabelText = truncateLabel(
-                    edge.label || codeLabel(edge.edge_type),
+                    edge.label || enumLabel(edge.edge_type),
                     30,
                   );
                   const pillWidth = Math.max(76, edgeLabelText.length * 6.2 + 16);
@@ -776,7 +776,7 @@ export function KnowledgeGraphCanvas({
                       data-to-node-id={edge.to_node_id}
                       role="button"
                       tabIndex={0}
-                      aria-label={`Relationship ${edge.label || codeLabel(edge.edge_type)}`}
+                      aria-label={`Relationship ${edge.label || enumLabel(edge.edge_type)}`}
                       className="cursor-pointer focus:outline-none"
                       onClick={(event) => {
                         event.stopPropagation();
@@ -842,7 +842,7 @@ export function KnowledgeGraphCanvas({
                     (selectedEdge?.from_node_id === node.id ||
                       selectedEdge?.to_node_id === node.id);
                   const isPrimary = primaryNodeIds.has(node.id);
-                  const typeTag = codeLabel(node.node_type);
+                  const typeTag = enumLabel(node.node_type);
 
                   return (
                     <g
@@ -1008,12 +1008,12 @@ function NodeInspectorContent({
   return (
     <div className="space-y-3 text-xs" data-testid="knowledge-graph-inspector-node">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="brand">{codeLabel(node.node_type)}</Badge>
+        <Badge tone="brand">{enumLabel(node.node_type)}</Badge>
         {node.confidence_label ? (
-          <Badge tone="neutral">Confidence: {codeLabel(node.confidence_label)}</Badge>
+          <Badge tone="neutral">Confidence: {enumLabel(node.confidence_label)}</Badge>
         ) : null}
         {node.review_status ? (
-          <Badge tone="neutral">{codeLabel(node.review_status)}</Badge>
+          <Badge tone="neutral">{enumLabel(node.review_status)}</Badge>
         ) : null}
       </div>
 
@@ -1031,7 +1031,7 @@ function NodeInspectorContent({
           Source provenance
         </div>
         <div className="font-medium text-[var(--color-ink)]">
-          {codeLabel(node.source_type)}
+          {enumLabel(node.source_type)}
         </div>
         <div className="break-all tabular-nums text-xs text-[var(--color-mute)]">
           {node.source_id}
@@ -1091,7 +1091,7 @@ function NodeInspectorContent({
                     className="flex w-full items-center gap-1.5 text-left font-medium text-[var(--color-ink)] hover:text-[var(--color-brand-700)]"
                   >
                     <GitBranch className="h-3 w-3 shrink-0" aria-hidden />
-                    <span>{edge.label || codeLabel(edge.edge_type)}</span>
+                    <span>{edge.label || enumLabel(edge.edge_type)}</span>
                   </button>
                   {otherNode ? (
                     <button
@@ -1100,7 +1100,7 @@ function NodeInspectorContent({
                       className="mt-1 block text-left text-xs text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:underline"
                     >
                       {isOutgoing ? "→ " : "← "}
-                      {otherNode.label} ({codeLabel(otherNode.node_type)})
+                      {otherNode.label} ({enumLabel(otherNode.node_type)})
                     </button>
                   ) : null}
                 </li>
@@ -1137,10 +1137,10 @@ function EdgeInspectorContent({
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="brand">
           <GitBranch className="h-3.5 w-3.5" aria-hidden />
-          {codeLabel(edge.edge_type)}
+          {enumLabel(edge.edge_type)}
         </Badge>
         {edge.confidence_label ? (
-          <Badge tone="neutral">Confidence: {codeLabel(edge.confidence_label)}</Badge>
+          <Badge tone="neutral">Confidence: {enumLabel(edge.confidence_label)}</Badge>
         ) : null}
       </div>
 
@@ -1157,7 +1157,7 @@ function EdgeInspectorContent({
               onClick={() => onSelectNode(fromNode.id)}
               className="text-left font-medium text-[var(--color-brand-700)] hover:underline"
             >
-              From: {fromNode.label} ({codeLabel(fromNode.node_type)})
+              From: {fromNode.label} ({enumLabel(fromNode.node_type)})
             </button>
           ) : (
             <span className="text-[var(--color-mute)]">From: {edge.from_node_id}</span>
@@ -1168,7 +1168,7 @@ function EdgeInspectorContent({
               onClick={() => onSelectNode(toNode.id)}
               className="text-left font-medium text-[var(--color-brand-700)] hover:underline"
             >
-              To: {toNode.label} ({codeLabel(toNode.node_type)})
+              To: {toNode.label} ({enumLabel(toNode.node_type)})
             </button>
           ) : (
             <span className="text-[var(--color-mute)]">To: {edge.to_node_id}</span>
@@ -1181,7 +1181,7 @@ function EdgeInspectorContent({
           Source provenance
         </div>
         <div className="font-medium text-[var(--color-ink)]">
-          {codeLabel(edge.source_type)}
+          {enumLabel(edge.source_type)}
         </div>
         <div className="break-all tabular-nums text-xs text-[var(--color-mute)]">
           {edge.source_id}

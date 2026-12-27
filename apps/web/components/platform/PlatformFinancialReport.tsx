@@ -9,7 +9,7 @@ import type { ConsoleNamedReport } from "@/lib/platform/schemas";
 import { usePlatformLoad } from "@/lib/platform/use-load";
 
 import { PlatformPagination } from "./PlatformPagination";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 
 const date = (value: string) => formatLegalDate(value, { timeZone: "Asia/Kolkata" });
@@ -23,7 +23,7 @@ function ReportRows({ data, kind }: { data: ConsoleNamedReport; kind: string }) 
   if (!data.items.length) return <p className="py-8 text-sm text-[var(--color-mute)]">No recorded results for this page.</p>;
   return <div className="relative min-w-0 overflow-x-auto" tabIndex={0} aria-label="Scrollable report results" role="region">
     <table className="w-full min-w-[46rem] border-collapse text-left text-sm">
-      <caption className="sr-only">{data.coverage.replaceAll("_", " ")}</caption>
+      <caption className="sr-only">{enumLabel(data.coverage)}</caption>
       <thead className="border-y border-[var(--color-line)]">
         {data.coverage === "recorded_usage" ? <tr>{["Account", "Feature", "Quantity", "Credits", "Estimated internal cost"].map((label) => <th key={label} scope="col" className="p-3 font-bold">{label}</th>)}</tr>
           : data.coverage === "recorded_payments" ? <tr>{["Account", "Payment date", "Reference", "Paid", "Tax"].map((label) => <th key={label} scope="col" className="p-3 font-bold">{label}</th>)}</tr>
@@ -41,7 +41,7 @@ function ReportRows({ data, kind }: { data: ConsoleNamedReport; kind: string }) 
           <td className="min-w-60 p-3"><details><summary className="cursor-pointer font-medium">Cost breakdown</summary><dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">{Object.entries({ "Recognized revenue": row.recognized_revenue_minor, Tax: row.tax_minor, Discounts: row.discounts_minor, "Provider cost": row.payment_provider_cost_minor, "Gateway cost": row.payment_gateway_cost_minor, "Model cost": row.llm_cost_minor, Embeddings: row.embedding_cost_minor, "Case refresh": row.case_refresh_cost_minor, Documents: row.document_processing_cost_minor, Storage: row.storage_cost_minor, "Manual support": row.manual_support_cost_minor, "Manual research": row.manual_research_cost_minor }).map(([label, value]) => <div className="contents" key={label}><dt>{label}</dt><dd className="tabular-nums">{money(value)}</dd></div>)}</dl></details></td>
         </tr>;
         return <tr key={`${row.company_id}:${row.period_start}:${index}`} className="border-b border-[var(--color-line)] align-top">
-          <AccountCell id={row.company_id} name={row.company_name} /><td className="p-3">{date(row.period_start)} - {date(row.period_end)}</td><td className="p-3 tabular-nums">{formatMoneyMinor(row.gross_revenue_minor, "INR", 2)}</td><td className="p-3 tabular-nums">{formatMoneyMinor(row.total_variable_cost_minor, "INR", 2)}</td><td className="p-3 tabular-nums">{formatMoneyMinor(row.gross_profit_minor, "INR", 2)}</td><td className="p-3">{row.gross_margin_bps === null ? "Not available" : `${(row.gross_margin_bps / 100).toFixed(1)}%`}</td><td className="p-3">{codeLabel(row.status)}</td>
+          <AccountCell id={row.company_id} name={row.company_name} /><td className="p-3">{date(row.period_start)} - {date(row.period_end)}</td><td className="p-3 tabular-nums">{formatMoneyMinor(row.gross_revenue_minor, "INR", 2)}</td><td className="p-3 tabular-nums">{formatMoneyMinor(row.total_variable_cost_minor, "INR", 2)}</td><td className="p-3 tabular-nums">{formatMoneyMinor(row.gross_profit_minor, "INR", 2)}</td><td className="p-3">{row.gross_margin_bps === null ? "Not available" : `${(row.gross_margin_bps / 100).toFixed(1)}%`}</td><td className="p-3">{enumLabel(row.status)}</td>
           <td className="min-w-60 p-3"><details><summary className="cursor-pointer font-medium">Cost breakdown</summary><dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">
             {Object.entries({ "Recognized revenue": row.recognized_revenue_minor, Tax: row.tax_minor, "Tax collected": row.tax_collected_minor, Discounts: row.discounts_minor, "Discount rollup": row.discount_minor, "Provider cost": row.payment_provider_cost_minor, "Gateway cost": row.payment_gateway_cost_minor, "Model cost": row.llm_cost_minor, Embeddings: row.embedding_cost_minor, "Case refresh": row.case_refresh_cost_minor, Documents: row.document_processing_cost_minor, Storage: row.storage_cost_minor, "Manual support": row.manual_support_cost_minor, "Manual research": row.manual_research_cost_minor }).map(([label, value]) => <div className="contents" key={label}><dt>{label}</dt><dd className="tabular-nums">{formatMoneyMinor(value, "INR", 2)}</dd></div>)}
           </dl></details></td>

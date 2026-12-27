@@ -347,12 +347,12 @@ for (const phone of [false, true]) {
       const relevance = page.getByRole("combobox", { name: "Relevance", exact: true });
       await relevance.press("Space");
       const relevanceOptions = page.getByRole("listbox", { name: "Relevance", exact: true });
-      await expect(relevanceOptions.getByRole("option", { name: "cited (we rely on it)", exact: true })).toBeFocused();
+      await expect(relevanceOptions.getByRole("option", { name: "Cited (we rely on it)", exact: true })).toBeFocused();
       await page.keyboard.press("End");
-      await expect(relevanceOptions.getByRole("option", { name: "context (in scope but not load-bearing)", exact: true })).toBeFocused();
+      await expect(relevanceOptions.getByRole("option", { name: "Context (in scope but not load-bearing)", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(relevance).toBeFocused();
-      await expect(relevance).toContainText("context");
+      await expect(relevance).toContainText("Context");
       const submit = page.getByTestId("matter-statute-add-submit");
       await expect(submit).toBeEnabled();
       await submit.scrollIntoViewIfNeeded();

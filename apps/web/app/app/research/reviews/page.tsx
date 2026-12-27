@@ -70,7 +70,7 @@ import {
 import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { can, type Capability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 import { authorityViewerHref } from "@/lib/safe-href";
 import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
 
@@ -365,7 +365,7 @@ export default function IntelligentReviewsPage() {
                         disabledReason={(matter) =>
                           OPERATIONAL_MATTER_STATUSES.has(matter.status)
                             ? null
-                            : `${matter.status.replaceAll("_", " ")} Matters cannot be reviewed`
+                            : `${enumLabel(matter.status, MATTER_STATUS_LABELS)} Matters cannot be reviewed`
                         }
                       />
                     </TabsContent>
@@ -598,7 +598,7 @@ export default function IntelligentReviewsPage() {
                 <option value="">All statuses</option>
                 {REVIEW_STATUS_OPTIONS.map((st) => (
                   <option key={st} value={st}>
-                    {codeLabel(st)}
+                    {enumLabel(st)}
                   </option>
                 ))}
               </select>

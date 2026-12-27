@@ -88,7 +88,7 @@ describe("PortalLandingPage", () => {
 
     const pubRow = screen.getByTestId("portal-publication-pub-1");
     expect(within(pubRow).getByText("Opposition status")).toBeInTheDocument();
-    expect(within(pubRow).getByText("available")).toBeInTheDocument();
+    expect(within(pubRow).getByText("Available")).toBeInTheDocument();
     expect(
       within(pubRow).getByRole("link", { name: /Opposition status/i }),
     ).toHaveAttribute("href", "/portal/ip/docket-1");

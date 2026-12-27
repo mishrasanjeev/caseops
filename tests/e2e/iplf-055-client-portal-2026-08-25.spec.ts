@@ -239,7 +239,7 @@ test("IPLF-055 completes UJ-27 grant, report, instruction, acknowledgement, and 
     "Current proceeding and registry evidence reviewed by the firm.",
   );
   await page.getByRole("button", { name: "Accept" }).click();
-  await expect(page.getByText("accepted", { exact: true })).toBeVisible();
+  await expect(page.getByText("Accepted", { exact: true })).toBeVisible();
 
   await page.getByLabel("Revocation reason for Aster Client Contact").fill("Client access scope completed.");
   await page.getByRole("button", { name: "Revoke", exact: true }).click();

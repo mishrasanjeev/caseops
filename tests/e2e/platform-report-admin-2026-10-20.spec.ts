@@ -356,7 +356,7 @@ async function changeViewerAccess(page: Page, target: Origins, email: string, id
   expect(response.request().postDataJSON()).toEqual({ reason: `Synthetic browser ${action} proof`, expected_version: before!.version });
   expect((await json<Admin>(response, 200, `Viewer ${action}`)).id).toBe(id);
   if (action === "revoke") {
-    await expect(row).toContainText("revoked");
+    await expect(row).toContainText("Revoked");
     expect((await managedAdmin(page, target, id))!.version).toBeGreaterThan(before!.version);
   } else {
     await expect(row).toHaveCount(0);
@@ -445,7 +445,7 @@ async function journey(page: Page, browser: Browser, baseURL: string | undefined
     expect(invitation.admin.email).toBe(email);
     expect(invitation.admin.role).toBe("viewer");
     expect(invitation.delivery_status).toBe("accepted");
-    await expect(page.getByRole("row").filter({ has: page.getByText(email, { exact: true }) })).toContainText("pending");
+    await expect(page.getByRole("row").filter({ has: page.getByText(email, { exact: true }) })).toContainText("Pending");
     await localScreenshot(page, target, testInfo, "administrator-invited");
     const originalViewerLink = await capturedLink(api, target, fixture, email, "invite");
     const firstMail = (await mailLedger(api, target, fixture)).filter(row => row.recipient_email === email && row.purpose === "invite");
@@ -519,7 +519,7 @@ async function journey(page: Page, browser: Browser, baseURL: string | undefined
     const reinvited = await json<{ admin: Admin; delivery_status: string }>(reinvitedResponse, 200, "Never-opened revoked invitation recovery");
     expect(reinvited.admin.id).toBe(invitation.admin.id);
     expect(reinvited.delivery_status).toBe("accepted");
-    await expect(viewerRow).toContainText("pending");
+    await expect(viewerRow).toContainText("Pending");
     const link = await capturedLink(api, target, fixture, email, "invite", beforeReinvite);
     expect(link === originalViewerLink || link === resentViewerLink).toBe(false);
     expect((await safePost(api, `${target.api.origin}${CONSOLE}/auth/invitations/complete`, {
@@ -619,7 +619,7 @@ async function journey(page: Page, browser: Browser, baseURL: string | undefined
     await viewer.reload();
     await expect(viewer.getByRole("heading", { name: "Sign in required", exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("row").filter({ has: page.getByText(email, { exact: true }) })).toContainText("revoked");
+    await expect(page.getByRole("row").filter({ has: page.getByText(email, { exact: true }) })).toContainText("Revoked");
     await localScreenshot(page, target, testInfo, "administrator-revoked-reloaded");
     await changeViewerAccess(page, target, email, invitation.admin.id, "remove");
     await page.reload();
@@ -637,7 +637,7 @@ async function journey(page: Page, browser: Browser, baseURL: string | undefined
     const readmitted = await json<{ admin: Admin; delivery_status: string }>(await readmitting, 200, "Manual same-email readmission");
     expect(readmitted.admin.id).toBe(invitation.admin.id);
     expect(readmitted.delivery_status).toBe("accepted");
-    await expect(viewerRow).toContainText("pending");
+    await expect(viewerRow).toContainText("Pending");
     const readmissionLink = await capturedLink(api, target, fixture, email, "invite", beforeReadmission);
     expect((await safeGet(viewer.request, `${target.api.origin}${CONSOLE}/auth/session`)).status()).toBe(401);
     expect((await safePost(api, `${target.api.origin}${CONSOLE}/auth/invitations/complete`, {

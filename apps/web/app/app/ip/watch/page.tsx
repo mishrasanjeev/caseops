@@ -1270,7 +1270,7 @@ function RecordedEntries({ publications, total, more }: { publications: IpJourna
           <ul className="divide-y divide-[var(--color-line)]" aria-label="Recorded journal entries">
             {publications.map((item) => (
               <li key={item.id} className="min-w-0 px-5 py-3 text-sm" data-testid={`journal-entry-${item.id}`}>
-                <div className="flex flex-wrap items-center gap-2"><strong className="break-words">{item.mark_text || "Device mark"}</strong><Badge tone={tone(item.source_status)}>{codeLabel(item.source_status)}</Badge>{item.publication_kind !== "advertisement" ? <Badge tone="warning">{codeLabel(item.publication_kind)}</Badge> : null}</div>
+                <div className="flex flex-wrap items-center gap-2"><strong className="break-words">{item.mark_text || "Device mark"}</strong><Badge tone={tone(item.source_status)}>{enumLabel(item.source_status)}</Badge>{item.publication_kind !== "advertisement" ? <Badge tone="warning">{enumLabel(item.publication_kind)}</Badge> : null}</div>
                 <p className="mt-1 break-words text-[var(--color-mute)]">Journal {item.journal_number} · {formatLegalDate(item.journal_date)} · Application {item.application_number} · Classes {item.class_numbers_json.join(", ")} · {evidenceSummary(item.raw_evidence_json ?? {})}</p>
               </li>
             ))}

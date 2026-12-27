@@ -8,7 +8,7 @@ import type { CalendarEventRecord } from "@/lib/api/schemas";
 import { DISPLAY_META, MONTH_NAMES, WEEKDAY_LABELS, displayTypeForEvent, parseIsoDate } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
 import { formatLegalDate, hearingTimeLabel } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel, PRIORITY_LABELS, TASK_STATUS_LABELS } from "@/lib/display-labels";
 
 export function deepLinkForCalendarEvent(event: CalendarEventRecord): string {
   switch (event.kind) {
@@ -157,12 +157,12 @@ export function AgendaView({
                                           : "bg-[var(--color-line-1)] text-[var(--color-mute)]",
                                     )}
                                   >
-                                    {codeLabel(event.status)}
+                                    {enumLabel(event.status, TASK_STATUS_LABELS)}
                                   </span>
                                 ) : null}
                                 {event.priority ? (
                                   <span className="rounded border border-[var(--color-line-2)] px-1.5 py-0.5 text-xs text-[var(--color-mute)]">
-                                    {codeLabel(event.priority)} priority
+                                    {enumLabel(event.priority, PRIORITY_LABELS)}
                                   </span>
                                 ) : null}
                               </div>

@@ -311,8 +311,8 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
       name: "aadhaar-masked-first.pdf", mimeType: "application/pdf",
       buffer: syntheticPdf("Synthetic QA masked Aadhaar XXXX XXXX 0000"),
     });
-    await expect(panel.getByTestId("kyc-requirement-pan")).toContainText("on file");
-    await expect(panel.getByTestId("kyc-requirement-identity_address_proof")).toContainText("on file");
+    await expect(panel.getByTestId("kyc-requirement-pan")).toContainText("On file");
+    await expect(panel.getByTestId("kyc-requirement-identity_address_proof")).toContainText("On file");
     const submitted = page.waitForResponse(isRequest("POST", new RegExp(`^/api/clients/${clientId}/kyc/submit$`)));
     await panel.getByTestId("kyc-submit").click();
     expect((await json<{ kyc_status: string }>(await submitted, "Submit for review")).kyc_status).toBe("submitted");
@@ -380,7 +380,7 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
     expect((verifyResponse.request().postDataJSON() as { reviewed_document_ids: string[] }).reviewed_document_ids
       .sort()).toEqual([pan.id, aadhaar.id].sort());
     expect((await json<{ kyc_status: string }>(verifyResponse, "Approve")).kyc_status).toBe("verified");
-    await expect(panel.getByText("verified", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Verified", { exact: true })).toBeVisible();
 
     // Server oracle: the approved pack is exactly the two reviewed files.
     const after = await kycList(request, rt, clientId);
@@ -390,7 +390,7 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
     ].sort());
     await page.reload();
     await expect(panel.locator('[data-testid="kyc-document-row"]')).toHaveCount(2);
-    await expect(panel.getByTestId("kyc-documents").getByText("approved")).toHaveCount(2);
+    await expect(panel.getByTestId("kyc-documents").getByText("Approved", { exact: true })).toHaveCount(2);
     await info.attach("positive-bug003-kyc-approved", {
       body: JSON.stringify({ positive_executed: true, client_id: clientId, local: rt.local }, null, 2),
       contentType: "application/json",

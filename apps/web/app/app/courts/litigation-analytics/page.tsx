@@ -54,7 +54,7 @@ import {
   parseTribunalOrder,
   resolveCitationAlias,
 } from "@/lib/api/research-intel";
-import { codeLabel } from "@/lib/display-labels";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
 import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
 
 const SAMPLE_TRIBUNAL_ORDER = `NATIONAL COMPANY LAW TRIBUNAL, MUMBAI BENCH
@@ -532,7 +532,7 @@ export default function LitigationAnalyticsPage() {
                               <footer className="mt-1 text-[var(--color-mute)]">
                                 {q.case_title} ·{" "}
                                 <span className="tabular-nums">{q.pinpoint_label}</span> ·{""}
-                                {codeLabel(q.doctrine_tag)}
+                                {enumLabel(q.doctrine_tag)}
                               </footer>
                             </blockquote>
                           ))}

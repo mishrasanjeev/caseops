@@ -1,3 +1,5 @@
+import { enumLabel } from "@/lib/display-labels";
+
 export function formatMoneyMinor(
   amountMinor: number | null | undefined,
   currency = "INR",
@@ -32,7 +34,7 @@ export function formatLimit(value: unknown, suffix = ""): string {
   if (typeof value === "number") {
     return `${new Intl.NumberFormat("en-IN").format(value)}${suffix}`;
   }
-  return String(value).replaceAll("_", " ");
+  return enumLabel(String(value));
 }
 
 export function ratioPercent(used: number, limit: number | null | undefined): number {

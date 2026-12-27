@@ -40,6 +40,7 @@ import {
 } from "@/lib/api/endpoints";
 import { kycStatusLabel } from "@/lib/api/matters-ext";
 import { formatLegalDateTime } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 import { nameWithExtension, saveBlob } from "@/lib/download";
 import { meaningfulTextError } from "@/lib/field-validation";
 
@@ -500,7 +501,7 @@ export function RequirementList({ list }: { list: ClientKycDocumentList }) {
               <XCircle className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
             )}
             <span className="text-[var(--color-ink-2)]">{r.label}</span>
-            <span className="text-[var(--color-mute)]">{r.satisfied ? "on file" : "missing"}</span>
+            <span className="text-[var(--color-mute)]">{r.satisfied ? "On file" : "Missing"}</span>
           </li>
         ))}
       </ul>
@@ -614,10 +615,10 @@ function DocumentTable({
                     </label>
                   ) : doc.review_decision ? (
                     <Badge tone={doc.review_decision === "approved" ? "success" : "warning"}>
-                      {doc.review_decision}
+                      {enumLabel(doc.review_decision)}
                     </Badge>
                   ) : (
-                    <span className="text-[var(--color-mute)]">not reviewed</span>
+                    <span className="text-[var(--color-mute)]">Not reviewed</span>
                   )}
                 </div>
                 <div className="min-w-0">

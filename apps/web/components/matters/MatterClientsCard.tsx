@@ -23,7 +23,7 @@ import {
 } from "@/lib/api/endpoints";
 import { CLIENT_KYC_LINK_REQUIRED_MESSAGE } from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { meaningfulTextError } from "@/lib/field-validation";
 import { safeMailtoHref } from "@/lib/safe-href";
 
@@ -404,7 +404,7 @@ function LinkedClientRow({
           <Badge tone={kycTone(client.status)}>
             {client.status === "required"
               ? "Verification required"
-              : `KYC ${client.status.replace(/_/g, " ")}`}
+              : `KYC ${enumLabel(client.status).toLowerCase()}`}
           </Badge>
           {client.client_is_active ? null : <Badge tone="warning">Archived</Badge>}
         </div>
@@ -422,7 +422,7 @@ function LinkedClientRow({
           </Button>
         )}
       </div>
-      <p className="text-xs text-[var(--color-mute)]">{codeLabel(client.client_type)}</p>
+      <p className="text-xs text-[var(--color-mute)]">{enumLabel(client.client_type)}</p>
       <ClientContactDetails client={client} />
       {confirming ? (
         <div

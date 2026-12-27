@@ -65,7 +65,7 @@ describe("Legal hold commands", () => {
   });
   it("keeps whole-workspace release unavailable and displays the preserved authority", async () => {
     mocks.list.mockResolvedValue({ holds: [{ ...hold, scope: "company", status: "active", data_class_ids: [] }], has_more: false, next_before_id: null });
-    mount(); fireEvent.click(await screen.findByRole("button", { name: "Synthetic preservation: active" }));
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Synthetic preservation: Active" }));
     expect(await screen.findByText("Release unavailable: the complete workspace data inventory is not certified.")).toBeVisible();
     expect(screen.getByText("fixture://authority")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Request release" })).not.toBeInTheDocument();
@@ -108,7 +108,7 @@ describe("Legal hold commands", () => {
     mocks.proposals.mockResolvedValue({ proposals: [proposal], has_more: false, next_before_id: null });
     if (success) mocks.approve.mockResolvedValue(released);
     else mocks.approve.mockRejectedValue(new Error("Preservation evidence changed"));
-    mount(); fireEvent.click(await screen.findByRole("button", { name: "Synthetic preservation: active" }));
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Synthetic preservation: Active" }));
     expect(await screen.findByText(proposal.reason_reference)).toBeVisible();
     if (success) mocks.list.mockResolvedValue({ holds: [released], has_more: false, next_before_id: null });
     fireEvent.click(await screen.findByRole("button", { name: "Approve release" }));
@@ -120,14 +120,14 @@ describe("Legal hold commands", () => {
       expect(await screen.findByText("Hold released. No records were deleted.")).toBeVisible();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Synthetic preservation: released" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Synthetic preservation: Released" })).toBeVisible();
     } else {
       expect(await screen.findByRole("alert")).toHaveTextContent("Preservation evidence changed");
       expect(screen.getByRole("alertdialog")).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
       expect(screen.getByText(proposal.reason_reference)).toBeVisible();
-      expect(screen.getByRole("button", { name: "Synthetic preservation: active" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Synthetic preservation: Active" })).toBeVisible();
       expect(screen.queryByText("Hold released. No records were deleted.")).not.toBeInTheDocument();
     }
   });
@@ -137,20 +137,20 @@ describe("Legal hold commands", () => {
       ? Promise.reject(new Error("Continuation unavailable"))
       : Promise.resolve({ holds: [hold], has_more: true, next_before_id: hold.id }));
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Synthetic preservation: draft" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Synthetic preservation: Draft" }));
     fireEvent.click(screen.getByRole("button", { name: "Older holds" }));
     expect(await screen.findByText("Could not load legal holds")).toBeVisible();
     expect(screen.getByRole("button", { name: "Record draft" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Older holds" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Newer holds" }));
-    await screen.findByRole("button", { name: "Synthetic preservation: draft" });
+    await screen.findByRole("button", { name: "Synthetic preservation: Draft" });
     mocks.list.mockImplementation((_signal: AbortSignal, cursor: string | null) => Promise.resolve(cursor
       ? { holds: [older], has_more: false, next_before_id: null }
       : { holds: [hold], has_more: true, next_before_id: hold.id }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Older holds" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Older holds" }));
-    expect(await screen.findByRole("button", { name: "Older preservation: draft" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Synthetic preservation: draft" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Older preservation: Draft" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Synthetic preservation: Draft" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
   it("returns a newly created hold to the first page instead of losing the successful record", async () => {
@@ -159,16 +159,16 @@ describe("Legal hold commands", () => {
       ? { holds: [older], has_more: false, next_before_id: null }
       : { holds: [hold], has_more: true, next_before_id: hold.id }));
     mount();
-    await screen.findByRole("button", { name: "Synthetic preservation: draft" });
+    await screen.findByRole("button", { name: "Synthetic preservation: Draft" });
     fireEvent.click(screen.getByRole("button", { name: "Older holds" }));
-    await screen.findByRole("button", { name: "Older preservation: draft" });
+    await screen.findByRole("button", { name: "Older preservation: Draft" });
     fillDraft();
     const created = { ...hold, id: "created", title: "New preservation" };
     mocks.create.mockResolvedValue(created);
     mocks.list.mockResolvedValue({ holds: [created, hold], has_more: true, next_before_id: hold.id });
     fireEvent.click(screen.getByRole("button", { name: "Record draft" }));
     expect(await screen.findByText("Preservation draft recorded.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "New preservation: draft" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "New preservation: Draft" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Newer holds" })).toBeDisabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -182,12 +182,12 @@ describe("Legal hold commands", () => {
     mocks.proposals.mockImplementation((_id: string, _signal: AbortSignal, cursor: string | null) => Promise.resolve(cursor
       ? { proposals: [{ ...proposal, id: "older-proposal", reason_reference: "fixture://release-two" }], has_more: false, next_before_id: null }
       : { proposals: [proposal], has_more: true, next_before_id: proposal.id }));
-    mount(); fireEvent.click(await screen.findByRole("button", { name: "Synthetic preservation: active" }));
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Synthetic preservation: Active" }));
     await screen.findByText("fixture://release-one");
     fireEvent.click(screen.getByRole("button", { name: "Older release requests" }));
     expect(await screen.findByText("fixture://release-two")).toBeVisible();
     expect(screen.queryByText("fixture://release-one")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Other preservation: active" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other preservation: Active" }));
     await screen.findByText("fixture://release-one");
     expect(mocks.proposals).toHaveBeenLastCalledWith("other", expect.any(AbortSignal), null);
     expect(screen.getByRole("button", { name: "Newer release requests" })).toBeDisabled();

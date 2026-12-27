@@ -45,7 +45,7 @@ import type {
 } from "@/lib/api/schemas";
 import { cn } from "@/lib/cn";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 
 const STATUS_LABEL: Record<string, string> = {
   supported: "Supported",
@@ -456,7 +456,7 @@ function BenchContextPanel({
         <div className="grid gap-2 text-xs md:grid-cols-4">
           <CompactMetric
             label="Court/forum"
-            value={scope.court_name ?? (scope.forum_level ? codeLabel(scope.forum_level) : "Not set")}
+            value={scope.court_name ?? (scope.forum_level ? enumLabel(scope.forum_level, FORUM_LEVEL_LABELS) : "Not set")}
           />
           <CompactMetric label="Bench" value={scope.bench_name ?? "Not resolved"} />
           <CompactMetric
@@ -854,7 +854,7 @@ function FeatureRow({ feature }: { feature: PredictionFeatureContribution }) {
           {feature.label}
         </span>
         <span className="rounded-full bg-[var(--color-bg)] px-2 py-0.5 text-xs font-medium text-[var(--color-mute)]">
-          {codeLabel(feature.direction)}
+          {enumLabel(feature.direction)}
         </span>
       </div>
       <p className="mt-1 text-xs leading-relaxed text-[var(--color-mute)]">
@@ -1074,11 +1074,7 @@ function sourceTypeLabel(value: PredictiveEvidence["source_type"]): string {
 }
 
 function formatSignalType(value: string): string {
-  return value
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+  return enumLabel(value);
 }
 
 function titleCase(value: string): string {

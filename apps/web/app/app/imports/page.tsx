@@ -31,6 +31,7 @@ import {
 } from "@/lib/api/endpoints";
 import { cn } from "@/lib/cn";
 import { saveBlob } from "@/lib/download";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 const DOMAIN_LABELS: Record<BulkImportDomain, string> = {
@@ -251,7 +252,7 @@ export default function ImportActivityPage() {
                 <dt className="text-[var(--color-mute)]">Workflow</dt>
                 <dd>{DOMAIN_LABELS[manifest.data.job.domain]}</dd>
                 <dt className="text-[var(--color-mute)]">Source status</dt>
-                <dd>{manifest.data.job.source_status.replace(/_/g, " ")}</dd>
+                <dd>{enumLabel(manifest.data.job.source_status)}</dd>
                 <dt className="text-[var(--color-mute)]">Checksum</dt>
                 <dd className="break-all tabular-nums text-xs">{manifest.data.job.source_sha256 ?? "Not recorded"}</dd>
                 <dt className="text-[var(--color-mute)]">Format</dt>

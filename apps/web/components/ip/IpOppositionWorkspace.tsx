@@ -35,6 +35,7 @@ import {
   type IpOppositionProfile,
 } from "@/lib/api/endpoints";
 import { todayLocalDateInput } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 import {
   evidenceReferenceError,
   ipIdentifierError,
@@ -161,7 +162,7 @@ function csvRefsError(
 }
 
 function readable(value: string): string {
-  return value.replaceAll("_", " ");
+  return enumLabel(value);
 }
 
 export function IpOppositionWorkspace({
@@ -202,7 +203,7 @@ export function IpOppositionWorkspace({
   );
   const [selectedId, setSelectedId] = useState(initialProceedingId ?? "");
   const oppositionOptions = oppositions.map(row => ({ value: row.id,
-    label: `${row.side} · ${readable(row.stage)} · ${row.office}` }));
+    label: `${readable(row.side)} · ${readable(row.stage)} · ${row.office}` }));
   const selectedOpposition = oppositions.find((row) => row.id === selectedId) ?? null;
   const pleadingProceedingId = selectedOpposition?.id ?? (
     selectedId === initialProceedingId ? initialProceedingId : null

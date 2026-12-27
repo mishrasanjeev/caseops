@@ -389,7 +389,7 @@ describe("IpPortfolioImportsPage", () => {
     render(withClient(<IpPortfolioImportsPage />));
     await userEvent.click(await screen.findByRole("button", { name: /trademarks.csv/i }));
     const issues = await screen.findByRole("group", { name: "Blocking issues for row 1" });
-    expect(within(issues).getByText("Class: out of range")).toBeVisible();
+    expect(within(issues).getByText("Class: Out of range")).toBeVisible();
     expect(screen.getByRole("button", { name: "Refresh preview" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Commit to portfolio" })).toBeDisabled();
     expect(revalidateMock).not.toHaveBeenCalled();

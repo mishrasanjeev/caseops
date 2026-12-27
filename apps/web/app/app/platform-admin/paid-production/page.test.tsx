@@ -58,12 +58,12 @@ describe("PaidProductionReadinessPage", () => {
     expect(screen.getByText("Machine-verified billing checks")).toBeInTheDocument();
     expect(screen.getByText("webhook secret")).toBeInTheDocument();
     expect(await screen.findByText("Tampered webhook")).toBeInTheDocument();
-    expect(screen.getByText("activation blocked")).toBeInTheDocument();
+    expect(screen.getByText("Activation blocked")).toBeInTheDocument();
     expect(screen.getByText("Activation blockers")).toBeInTheDocument();
     expect(screen.getAllByText(/production payments are not enabled/i).length).toBeGreaterThan(0);
     expect(screen.getByText("Password reset readiness")).toBeInTheDocument();
     expect(screen.getByText("app.caseops.ai")).toBeInTheDocument();
-    expect(screen.getByText("amount_mismatch")).toBeInTheDocument();
+    expect(screen.getByText("Amount mismatch")).toBeInTheDocument();
     expect(screen.getByText("Delhi High Court")).toBeInTheDocument();
 
     expect(screen.queryByRole("button", { name: /^pass$/i })).not.toBeInTheDocument();

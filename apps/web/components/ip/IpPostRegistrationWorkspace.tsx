@@ -34,6 +34,7 @@ import {
   type IpPostRegistrationKind,
 } from "@/lib/api/endpoints";
 import { formatLegalDateTime, todayLocalDateInput } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 import { apiErrorMessage, apiFieldErrors } from "@/lib/api/config";
 import {
   evidenceReferenceError,
@@ -90,9 +91,7 @@ const DISPOSITIONS: Record<
 };
 
 function readable(value: string) {
-  return value
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return enumLabel(value);
 }
 
 function refs(value: string) {

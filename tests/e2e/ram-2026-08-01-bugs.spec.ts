@@ -286,7 +286,7 @@ test.describe("Ram 2026-08-01 IP law firm slices", () => {
     await expect(prosecution.getByTestId("ip-event-preview")).toContainText("Preview only");
     await prosecution.getByRole("button", { name: "Record prosecution event" }).click();
     await expect(page.getByText("Prosecution event recorded in the immutable timeline.")).toBeVisible();
-    await expect(prosecution.getByRole("list", { name: "Prosecution event timeline" })).toContainText("formalities");
+    await expect(prosecution.getByRole("list", { name: "Prosecution event timeline" })).toContainText("Formalities");
 
     // 2026-08-15 (IPLF-039C): "Transfer covered deadlines" is now "Offer covered
     // deadlines". A routine coverage transfer became a proposal that the named
@@ -316,7 +316,7 @@ test.describe("Ram 2026-08-01 IP law firm slices", () => {
     await lifecycle.getByLabel("Outcome").fill("closed");
     await lifecycle.getByLabel("Evidence reference").fill("qa:synthetic-close-proof");
     await lifecycle.getByRole("button", { name: "Preview lifecycle impact" }).click();
-    await expect(lifecycle.getByTestId("ip-lifecycle-preview")).toContainText("ready → closed");
+    await expect(lifecycle.getByTestId("ip-lifecycle-preview")).toContainText("Ready → Closed");
     await lifecycle.getByRole("button", { name: "Apply lifecycle transition" }).click();
     await expect(page.getByText("Docket lifecycle transition recorded.")).toBeVisible();
   });

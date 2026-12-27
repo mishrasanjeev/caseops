@@ -40,7 +40,7 @@ import {
   type RelatedMattersSearchResponse,
 } from "@/lib/api/endpoints";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel, RESEARCH_SOURCE_LABELS } from "@/lib/display-labels";
 import { caseNumberError, personOrOrgNameError } from "@/lib/field-validation";
 import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
@@ -943,7 +943,7 @@ export function RelatedMattersSearchPanel({
                               </p>
                             ) : null}
                             <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--color-mute)]">
-                              <span>Source: {codeLabel(rec.source)}</span>
+                              <span>Source: {enumLabel(rec.source, RESEARCH_SOURCE_LABELS)}</span>
                               {recSourceUrl ? (
                                 <a
                                   href={recSourceUrl}

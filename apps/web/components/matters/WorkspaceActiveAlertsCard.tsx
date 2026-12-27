@@ -46,7 +46,7 @@ import {
   type WorkspaceActiveAlertsFilter,
 } from "@/lib/api/endpoints";
 import { formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { safeDownloadName, saveBlob } from "@/lib/download";
 import { meaningfulTextError } from "@/lib/field-validation";
 import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
@@ -610,10 +610,10 @@ export function WorkspaceActiveAlertsCard({
                               />
                             ) : null}
                             <Badge tone={alert.severity === "high" ? "warning" : "neutral"}>
-                              {ALERT_TYPE_LABEL[alert.alert_type] ?? codeLabel(alert.alert_type)}
+                              {enumLabel(alert.alert_type, ALERT_TYPE_LABEL)}
                             </Badge>
                             <Badge tone="neutral">
-                              {SOURCE_LABEL[alert.source] ?? codeLabel(alert.source)}
+                              {enumLabel(alert.source, SOURCE_LABEL)}
                             </Badge>
                             {alert.match_confidence ? (
                               <Badge

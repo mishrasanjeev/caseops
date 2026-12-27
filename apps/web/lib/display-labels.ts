@@ -207,10 +207,12 @@ const ENUM_SHAPE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
 /** Words inside a code that are written in capitals. */
 const ACRONYMS = new Set([
-  "ai", "api", "bns", "bnss", "bsa", "cnr", "cpc", "drat", "drt", "fema", "fir",
-  "gst", "gstin", "hc", "hsn", "id", "inr", "ip", "ipc", "kyc", "mfa", "msa",
-  "nclat", "nclt", "nda", "ocr", "otp", "pan", "pdf", "pil", "pmla", "rti",
-  "sac", "sc", "slp", "sms", "sow", "sso", "tds", "url", "wipo",
+  "ai", "api", "bns", "bnss", "bsa", "cnr", "cpc", "csv", "docx", "drat", "drt",
+  "fema", "fir", "gst", "gstin", "hc", "hsn", "html", "id", "imap", "inr", "ip",
+  "ipc", "json", "kyc", "mfa", "msa", "nclat", "nclt", "nda", "ocr", "oidc",
+  "ooxml", "otp", "pan", "pdf", "pil", "pmla", "pptx", "rti", "sac", "saml",
+  "sc", "scim", "slp", "sms", "smtp", "sow", "sso", "tat", "tds", "uat", "url",
+  "vc", "wipo", "xlsx", "xml",
 ]);
 
 /** Tokens with fixed mixed casing preserved by sentenceCase and plainWords. */
@@ -218,8 +220,13 @@ const MIXED_CASE_TOKENS: Record<string, string> = {
   crpc: "CrPC",
   caseops: "CaseOps",
   ecourts: "eCourts",
-  whatsapp: "WhatsApp",
+  gmail: "Gmail",
+  microsoft365: "Microsoft 365",
+  onedrive: "OneDrive",
   outlook: "Outlook",
+  sendgrid: "SendGrid",
+  sharepoint: "SharePoint",
+  whatsapp: "WhatsApp",
 };
 
 /** Multi-word proper nouns restored after sentence-casing individual words. */
@@ -292,7 +299,8 @@ export function sentenceCase(value: string): string {
 }
 
 function wordsOf(code: string): string {
-  const words = code.split("_").map((word) => {
+  const rawParts = code.split("_");
+  const words = rawParts.map((word) => {
     if (Object.prototype.hasOwnProperty.call(MIXED_CASE_TOKENS, word)) {
       return MIXED_CASE_TOKENS[word];
     }
@@ -300,12 +308,17 @@ function wordsOf(code: string): string {
   });
   const first = words[0];
   if (
-    !ACRONYMS.has(code.split("_")[0]) &&
-    !Object.prototype.hasOwnProperty.call(MIXED_CASE_TOKENS, code.split("_")[0])
+    first &&
+    !ACRONYMS.has(rawParts[0]) &&
+    !Object.prototype.hasOwnProperty.call(MIXED_CASE_TOKENS, rawParts[0])
   ) {
     words[0] = first.charAt(0).toUpperCase() + first.slice(1);
   }
-  return words.join(" ");
+  let result = words.join(" ");
+  for (const [pattern, replacement] of PROPER_NOUN_PHRASES) {
+    result = result.replace(pattern, replacement);
+  }
+  return result;
 }
 
 /** A code as words with a leading capital; anything else is returned unchanged. */

@@ -82,7 +82,7 @@ describe("PlatformCostsPage", () => {
 
     expect(await screen.findByText("Founder smoke margin")).toBeInTheDocument();
     await user.click(screen.getAllByRole("combobox")[0]);
-    await user.click(screen.getByRole("option", { name: "legal source search" }));
+    await user.click(screen.getByRole("option", { name: "Legal source search" }));
 
     expect(screen.getByLabelText("Provider")).toHaveValue("indian-kanoon");
     expect(screen.getByLabelText("Unit minor")).toHaveValue("50");

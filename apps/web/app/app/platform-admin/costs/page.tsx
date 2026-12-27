@@ -38,7 +38,7 @@ import {
 import type { MarginSimulationRecord, ProviderCostProfileRecord } from "@/lib/api/schemas";
 import { formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 const costCategories: ProviderCostProfileInput["category"][] = [
@@ -94,7 +94,7 @@ const requiredScenarios = [
 ];
 
 function label(value: string): string {
-  return value.replaceAll("_", " ");
+  return enumLabel(value);
 }
 
 function parseOptionalInt(value: string): number | null {
@@ -105,7 +105,7 @@ function parseOptionalInt(value: string): number | null {
 }
 
 function marginLabel(value: unknown): string {
-  return typeof value === "number" ? `${(value / 100).toFixed(1)}%` : "n/a";
+  return typeof value === "number" ? `${(value / 100).toFixed(1)}%` : "N/A";
 }
 
 function ProfilesTable({ profiles }: { profiles: ProviderCostProfileRecord[] }) {
@@ -133,10 +133,10 @@ function ProfilesTable({ profiles }: { profiles: ProviderCostProfileRecord[] }) 
                   ? `${profile.unit_amount_bps} bps`
                   : formatMoneyMinor(profile.unit_amount_minor ?? 0)}
               </td>
-              <td className="py-3 pr-4">{profile.source ?? "manual"}</td>
+              <td className="py-3 pr-4">{profile.source ?? "Manual"}</td>
               <td className="py-3 pr-4">
                 <Badge tone={profile.cost_basis === "actual" ? "success" : "warning"}>
-                  {profile.cost_basis}
+                  {enumLabel(profile.cost_basis)}
                 </Badge>
               </td>
               <td className="py-3 pr-4">
@@ -152,13 +152,13 @@ function ProfilesTable({ profiles }: { profiles: ProviderCostProfileRecord[] }) 
                 >
                   {profile.provider === "indian-kanoon" &&
                   indianKanoonCostFor(profile.category) !== null
-                    ? "machine verified"
-                    : codeLabel(profile.founder_approval_status)}
+                    ? "Machine verified"
+                    : enumLabel(profile.founder_approval_status)}
                 </Badge>
               </td>
               <td className="py-3 pr-4">
                 <Badge tone={profile.status === "active" ? "success" : "neutral"}>
-                  {codeLabel(profile.status)}
+                  {enumLabel(profile.status)}
                 </Badge>
               </td>
             </tr>
@@ -410,8 +410,8 @@ export default function PlatformCostsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="estimated">estimated</SelectItem>
-                    <SelectItem value="actual">actual</SelectItem>
+                    <SelectItem value="estimated">Estimated</SelectItem>
+                    <SelectItem value="actual">Actual</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -425,9 +425,9 @@ export default function PlatformCostsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="low">low</SelectItem>
-                    <SelectItem value="medium">medium</SelectItem>
-                    <SelectItem value="high">high</SelectItem>
+                    <SelectItem value="low">Low</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="high">High</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -451,9 +451,9 @@ export default function PlatformCostsPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="pending">pending</SelectItem>
-                      <SelectItem value="approved">approved</SelectItem>
-                      <SelectItem value="rejected">rejected</SelectItem>
+                      <SelectItem value="pending">Pending</SelectItem>
+                      <SelectItem value="approved">Approved</SelectItem>
+                      <SelectItem value="rejected">Rejected</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

@@ -505,7 +505,7 @@ describe("EmployeesAdminPage", () => {
 
     await user.click(screen.getByTestId("employee-edit-asha@example.com"));
     expect(await screen.findByText("Employee history")).toBeInTheDocument();
-    expect(await screen.findByText("offboarding committed")).toBeInTheDocument();
+    expect(await screen.findByText("Offboarding committed")).toBeInTheDocument();
     expect(listEmployeeAuditMock).toHaveBeenCalledWith("m1");
     const department = screen.getByTestId("edit-employee-department");
     await user.clear(department);

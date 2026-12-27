@@ -30,7 +30,7 @@ import {
   updateTenantPlaybookRule,
 } from "@/lib/api/contracts";
 import { CONTRACT_TYPE_OPTIONS } from "@/lib/api/endpoints";
-import { codeLabel, CONTRACT_TYPE_LABELS } from "@/lib/display-labels";
+import { codeLabel, CONTRACT_TYPE_LABELS, enumLabel } from "@/lib/display-labels";
 import { meaningfulTextError } from "@/lib/field-validation";
 
 /**
@@ -435,7 +435,7 @@ function PlaybookDetail({ playbookId, onChanged }: { playbookId: string; onChang
                       <div className="min-w-0 break-words">
                         <div className="font-medium">{rule.rule_name}</div>
                         <div className="text-xs text-[var(--color-mute)]">
-                          <span className="tabular-nums">{rule.clause_type}</span> · {codeLabel(rule.severity)} severity
+                          <span className="tabular-nums">{rule.clause_type}</span> · {enumLabel(rule.severity)} severity
                           {rule.keyword_pattern ? <> · expects &ldquo;{rule.keyword_pattern}&rdquo;</> : null}
                           {rule.is_archived ? " · archived" : ""}
                         </div>
@@ -715,7 +715,7 @@ function RuleEditorForm({
             ) : null}
             {EXTRACTED_CLAUSE_TYPES.map((type) => (
               <option className="bg-white text-[var(--color-ink)]" key={type} value={type}>
-                {codeLabel(type)}
+                {enumLabel(type)}
               </option>
             ))}
           </select>

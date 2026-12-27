@@ -33,6 +33,7 @@ import {
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchAppealStrength } from "@/lib/api/endpoints";
+import { enumLabel } from "@/lib/display-labels";
 
 export function AppealStrengthPanel({ matterId }: { matterId: string }) {
   const q = useQuery({
@@ -86,7 +87,7 @@ export function AppealStrengthPanel({ matterId }: { matterId: string }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <FileText className="h-4 w-4" /> Appeal strength
-          <Badge tone={overallTone}>{rep.overall_strength}</Badge>
+          <Badge tone={overallTone}>{enumLabel(rep.overall_strength)}</Badge>
           {isPredictive ? (
             <Badge tone="warning" data-testid="appeal-strength-mode-predictive">
               Predictive
@@ -160,7 +161,7 @@ export function AppealStrengthPanel({ matterId }: { matterId: string }) {
                       <span className="text-sm font-medium text-[var(--color-ink)]">
                         Ground {g.ordinal}
                       </span>
-                      <Badge tone={tone}>{g.citation_coverage}</Badge>
+                      <Badge tone={tone}>{enumLabel(g.citation_coverage)}</Badge>
                     </div>
                     {g.supporting_authorities.length > 0 ? (
                       <span className="tabular text-xs text-[var(--color-mute)]">

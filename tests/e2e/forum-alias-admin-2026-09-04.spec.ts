@@ -178,7 +178,7 @@ test.describe("2026-09-04 governed forum alias registry", () => {
     await expectStatus(unresolved, 200, "deactivated alias resolution");
     expect((await unresolved.json()).status).toBe("not_found");
     await page.reload();
-    await expect(page.getByTestId(`forum-alias-row-${createdAlias.id}`)).toContainText("inactive");
+    await expect(page.getByTestId(`forum-alias-row-${createdAlias.id}`)).toContainText("Inactive");
     for (const viewportWidth of [360, 767, 768, 769, 1024, 1280]) {
       await page.setViewportSize({ width: viewportWidth, height: 800 });
       const layout = await page.evaluate(() => {

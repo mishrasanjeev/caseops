@@ -57,7 +57,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { meaningfulTextError } from "@/lib/field-validation";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 type TaskForm = {
   title: string;
@@ -910,11 +910,11 @@ function TaskRow({
           </div>
           <p className="mt-1 text-xs text-[var(--color-mute)]">
             {formatDate(task.due_on)} - {task.owner_name ?? "Unassigned"} -{" "}
-            {codeLabel(task.priority)}
+            {enumLabel(task.priority)}
           </p>
           <p className="mt-1 text-xs text-[var(--color-mute-2)]">
             {sourceLabel(task)}
-            {task.source_label ? ` - ${task.source_label.replaceAll("_", " ")}` : ""}
+            {task.source_label ? ` - ${enumLabel(task.source_label)}` : ""}
           </p>
           {!isDisposed && !cancelled && !completed ? (
             isOverdue ? (
@@ -1023,11 +1023,11 @@ function DeadlineRow({
             <StatusBadge status={deadline.status} />
           </div>
           <p className="mt-1 text-xs text-[var(--color-mute)]">
-            {formatDate(deadline.due_on)} - {codeLabel(deadline.kind)}
+            {formatDate(deadline.due_on)} - {enumLabel(deadline.kind)}
           </p>
           <p className="mt-1 text-xs text-[var(--color-mute-2)]">
             {sourceLabel(deadline)}
-            {deadline.source_ref_type ? ` - ${codeLabel(deadline.source_ref_type)}` : ""}
+            {deadline.source_ref_type ? ` - ${enumLabel(deadline.source_ref_type)}` : ""}
           </p>
         </div>
         {!cancelled ? (

@@ -61,8 +61,8 @@ describe("MatterBulkUpdatePage", () => {
     render(withClient(<MatterBulkUpdatePage />));
 
     fireEvent.click(await screen.findByRole("button", { name: /^View results for updates\.csv uploaded / }));
-    expect(screen.getByText(/Row 2: VISIBLE-1 — applied/)).toBeTruthy();
-    expect(screen.getByText(/Row 3: Restricted matter — redacted/)).toBeTruthy();
+    expect(screen.getByText(/Row 2: VISIBLE-1 — Applied/)).toBeTruthy();
+    expect(screen.getByText(/Row 3: Restricted matter — Redacted/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Download results for updates\.csv uploaded / }));
     expect(createObjectURL).toHaveBeenCalledOnce();
     // Bug-006 sweep: an attached anchor, and no revoke in the same tick as click().
@@ -120,11 +120,11 @@ describe("MatterBulkUpdatePage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
 
-    const label = await screen.findByText("claim amount");
+    const label = await screen.findByText("Claim amount");
     const change = label.parentElement as HTMLElement;
-    expect(change).toHaveTextContent("claim amount500 → 1250000.50");
+    expect(change).toHaveTextContent("Claim amount500 → 1250000.50");
     expect(change).not.toHaveTextContent("125000050");
-    expect(screen.getByText("claim currency").parentElement).toHaveTextContent("INR → USD");
+    expect(screen.getByText("Claim currency").parentElement).toHaveTextContent("INR → USD");
   });
 
   it("2026-09-25 prod shape: a retained same-name upload and a stale history read cannot hide this upload's results", async () => {
@@ -188,8 +188,8 @@ describe("MatterBulkUpdatePage", () => {
     fireEvent.click(within(currentRow).getByRole("button", { name: /^View results for / }));
     const results = screen.getByTestId("bulk-update-operation-results-operation-current");
     expect(within(results).getAllByRole("listitem")).toHaveLength(2);
-    expect(results).toHaveTextContent("Row 2: BULK-CURRENT — applied (title)");
-    expect(results).toHaveTextContent("Row 3: BULK-UNKNOWN — invalid");
+    expect(results).toHaveTextContent("Row 2: BULK-CURRENT — Applied (title)");
+    expect(results).toHaveTextContent("Row 3: BULK-UNKNOWN — Invalid");
     expect(results).not.toHaveTextContent("BULK-RETAINED");
     expect(screen.queryByTestId("bulk-update-operation-results-operation-retained")).toBeNull();
   });

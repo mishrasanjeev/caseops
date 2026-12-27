@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import { formatLegalDate } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 import {
   datetimeLocalError,
   evidenceReferenceError,
@@ -112,7 +113,7 @@ function safeDateTimeIso(value: string): string {
 }
 
 function readable(value: string) {
-  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return enumLabel(value);
 }
 
 function localDateTime() {

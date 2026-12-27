@@ -73,7 +73,7 @@ import {
 } from "@/lib/api/outside-counsel-workflow";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { safeExternalHttpsUrl } from "@/lib/safe-href";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import type { WorkspaceInvoice, WorkspaceTimeEntry } from "@/lib/api/workspace-types";
@@ -345,7 +345,7 @@ export default function MatterBillingPage() {
     .reduce((acc, t) => acc + t.duration_minutes, 0);
   const resolvedRates = data.time_entries
     .filter((entry) => entry.billable && entry.rate_amount_minor)
-    .map((entry) => `${formatHourlyRate(entry)} (${codeLabel(entry.rate_source) || "configured"})`);
+    .map((entry) => `${formatHourlyRate(entry)} (${enumLabel(entry.rate_source) || "configured"})`);
   const rateSummary = [...new Set(resolvedRates)].slice(0, 3).join(", ") || "No rates applied yet";
 
   return (
@@ -450,7 +450,7 @@ export default function MatterBillingPage() {
                             {ext.payments.map((p) => (
                               <span key={p.id}>
                                 Paid {formatMoney(p.amount_minor, p.currency)} via{" "}
-                                {codeLabel(p.payment_mode)} on {formatLegalDate(p.paid_on)}
+                                {enumLabel(p.payment_mode)} on {formatLegalDate(p.paid_on)}
                                 {p.payment_reference ? ` (${p.payment_reference})` : ""}
                               </span>
                             ))}
@@ -1503,7 +1503,7 @@ function InvoiceEmailHistoryDialog({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Badge tone="brand">
-                      {INVOICE_EMAIL_EVENT_LABELS[entry.event_type] ?? codeLabel(entry.event_type)}
+                      {INVOICE_EMAIL_EVENT_LABELS[entry.event_type] ?? enumLabel(entry.event_type)}
                     </Badge>
                     <StatusBadge status={entry.status} />
                     {entry.has_pdf_attachment ? (

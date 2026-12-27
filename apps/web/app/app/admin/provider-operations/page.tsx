@@ -42,7 +42,7 @@ import type {
   ProviderReadinessRecord,
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 function toneForStatus(status: string): "success" | "warning" | "neutral" | "brand" {
@@ -480,25 +480,25 @@ function ReadinessTile({ provider }: { provider: ProviderReadinessRecord }) {
           </h3>
         </div>
         <Badge tone={toneForStatus(provider.state)}>
-          {codeLabel(provider.state)}
+          {enumLabel(provider.state)}
         </Badge>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
         <Badge tone={provider.enabled ? "success" : "neutral"}>
-          {provider.enabled ? "enabled" : "disabled"}
+          {provider.enabled ? "Enabled" : "Disabled"}
         </Badge>
         <Badge tone={provider.external_calls_enabled ? "success" : "warning"}>
-          {provider.external_calls_enabled ? "external calls on" : "external calls off"}
+          {provider.external_calls_enabled ? "External calls on" : "External calls off"}
         </Badge>
         <Badge tone={provider.durable_workflow_available ? "success" : "neutral"}>
-          {provider.durable_workflow_available ? "workflow ready" : "workflow gated"}
+          {provider.durable_workflow_available ? "Workflow ready" : "Workflow gated"}
         </Badge>
       </div>
       {provider.adapter_contract ? (
         <div className="mt-3 text-xs text-[var(--color-mute)]">
           <div>
-            {codeLabel(provider.adapter_contract.domain)} · {" "}
-            {codeLabel(provider.adapter_contract.adapter_status)} · {" "}
+            {enumLabel(provider.adapter_contract.domain)} · {" "}
+            {enumLabel(provider.adapter_contract.adapter_status)} · {" "}
             {provider.adapter_contract.implemented_capabilities.length}/
             {provider.adapter_contract.required_capabilities.length} capabilities
           </div>
@@ -543,24 +543,24 @@ function OperationRow({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={toneForStatus(operation.status)}>
-              {codeLabel(operation.status)}
+              {enumLabel(operation.status)}
             </Badge>
             <Badge tone={operation.operator_state === "open" ? "brand" : "neutral"}>
-              {codeLabel(operation.operator_state)}
+              {enumLabel(operation.operator_state)}
             </Badge>
             <Badge tone={operation.freshness_state === "fresh" ? "success" : "warning"}>
-              {codeLabel(operation.freshness_state)}
+              {enumLabel(operation.freshness_state)}
             </Badge>
             <Badge tone={operation.response_class === "success" ? "success" : "neutral"}>
-              {codeLabel(operation.response_class)}
+              {enumLabel(operation.response_class)}
             </Badge>
             <span className="text-sm font-medium text-[var(--color-ink)]">
-              {codeLabel(operation.job_kind)}
+              {enumLabel(operation.job_kind)}
             </span>
           </div>
           <div className="mt-1 text-xs text-[var(--color-mute)]">
             {operation.provider}
-            {operation.source_type ? ` - ${codeLabel(operation.source_type)}` : ""}
+            {operation.source_type ? ` - ${enumLabel(operation.source_type)}` : ""}
             {operation.source_ref ? ` - ${operation.source_ref}` : ""}
             {" - "}
             attempts {operation.attempts}/{operation.max_attempts}
@@ -583,7 +583,7 @@ function OperationRow({
               operation.estimated_cost_minor / 100
             ).toFixed(2)}
             {" - "}
-            {codeLabel(operation.estimated_cost_basis)}
+            {enumLabel(operation.estimated_cost_basis)}
           </div>
           {operation.error_redacted ? (
             <div className="mt-1 text-xs text-[var(--color-warn-700,#a55400)]">

@@ -117,7 +117,7 @@ describe("DataGovernancePage", () => {
   it("shows unavailable controls as unavailable, not healthy", async () => {
     render(withClient(<DataGovernancePage />));
     expect(await screen.findByTestId("governance-check-expired_unpurged")).toHaveTextContent(
-      "unavailable",
+      "Unavailable",
     );
     expect(screen.getByText("Blocked by: DATA-GOV-02")).toBeInTheDocument();
   });
@@ -165,7 +165,7 @@ describe("DataGovernancePage", () => {
   it("shows aggregate legal-hold preservation without hold content", async () => {
     render(withClient(<DataGovernancePage />));
     const summary = await screen.findByTestId("legal-hold-summary");
-    expect(summary).toHaveTextContent("preservation effective");
+    expect(summary).toHaveTextContent("Preservation effective");
     expect(summary).toHaveTextContent("Active holds");
     expect(summary).toHaveTextContent("7");
     expect(

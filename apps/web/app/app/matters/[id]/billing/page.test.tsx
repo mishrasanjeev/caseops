@@ -175,7 +175,7 @@ describe("MatterBillingPage", () => {
 
     expect(screen.getByText("Billing setup")).toBeInTheDocument();
     expect(screen.getByText("profile-gba")).toBeInTheDocument();
-    expect(screen.getByText(/default/)).toBeInTheDocument();
+    expect(screen.getByText(/Default/)).toBeInTheDocument();
     expect(screen.getByText(/Draft compliance note/)).toBeInTheDocument();
   });
 

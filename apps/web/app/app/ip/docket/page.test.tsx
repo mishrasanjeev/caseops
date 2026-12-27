@@ -827,7 +827,7 @@ describe("IpDailyDocketPage", () => {
 
     const card = await screen.findByTestId("ip-docket-control-review");
     expect(await within(card).findByTestId("ip-docket-review-sample")).toBeVisible();
-    expect(within(card).getByText(/Priya Raghavan \(preparer\)/)).toBeVisible();
+    expect(within(card).getByText(/Priya Raghavan \(Preparer\)/)).toBeVisible();
     expect(within(card).queryByRole("button", { name: "Generate control review" })).toBeNull();
   });
 

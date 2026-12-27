@@ -87,7 +87,7 @@ import type {
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
 import { formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 
 const STRATEGY_TITLE_ALLOWED_RE = /^[A-Za-z0-9\s.\-]+$/;
@@ -936,7 +936,7 @@ function StrategyEntryRow({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={entry.status === "active" ? "success" : "neutral"}>
-            {codeLabel(entry.entry_type)}
+            {enumLabel(entry.entry_type)}
           </Badge>
           <StatusBadge status={entry.status} />
           <span className="text-xs text-[var(--color-mute-2)]">
@@ -1032,9 +1032,9 @@ function RouteCard({
         </h4>
         <div className="flex items-center gap-1.5">
           {primary ? <Badge tone="brand">Primary</Badge> : null}
-          <Badge tone="neutral">{route.confidence}</Badge>
+          <Badge tone="neutral">{enumLabel(route.confidence)}</Badge>
           <Badge tone={route.availability === "available" ? "brand" : "warning"}>
-            {route.availability.replace("_", " ")}
+            {enumLabel(route.availability)}
           </Badge>
         </div>
       </div>
@@ -1091,7 +1091,7 @@ function ForumSequenceTimeline({ steps }: { steps: ForumStep[] }) {
                 {step.stage_label}
               </h4>
               <Badge tone="neutral">
-                {FORUM_LEVEL_LABEL[step.forum_level] ?? codeLabel(step.forum_level)}
+                {FORUM_LEVEL_LABEL[step.forum_level] ?? enumLabel(step.forum_level)}
               </Badge>
               {step.forum_name ? (
                 <span className="text-xs text-[var(--color-mute)]">
@@ -1207,7 +1207,7 @@ function LimitationFlagRow({ flag }: { flag: LimitationFlag }) {
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="font-semibold">{flag.label}</span>
         <Badge tone={flag.severity === "critical" ? "warning" : "neutral"}>
-          {codeLabel(flag.severity)}
+          {enumLabel(flag.severity)}
         </Badge>
         {flag.deadline_iso ? (
           <span className="text-xs">Deadline: {flag.deadline_iso}</span>
@@ -1248,7 +1248,7 @@ function RiskRow({ risk }: { risk: StrategyRisk }) {
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="font-semibold">{risk.label}</span>
         <Badge tone={risk.severity === "high" ? "warning" : "neutral"}>
-          {codeLabel(risk.severity)}
+          {enumLabel(risk.severity)}
         </Badge>
         {risk.unverified ? (
           <span

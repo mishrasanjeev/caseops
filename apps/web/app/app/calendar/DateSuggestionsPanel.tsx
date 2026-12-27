@@ -18,7 +18,7 @@ import type {
 } from "@/lib/api/schemas";
 import { cn } from "@/lib/cn";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { internalAppHref } from "@/lib/safe-href";
 
 const SOURCE_TABS: Array<{ id: CalendarDateSuggestionSource | "all"; label: string }> = [
@@ -183,7 +183,7 @@ export function DateSuggestionsPanel({
                             Review required
                           </span>
                           <span className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 text-xs text-[var(--color-ink-2)]">
-                            {codeLabel(item.source_kind)}
+                            {enumLabel(item.source_kind)}
                           </span>
                         </div>
                         <div className="text-[var(--color-mute)]">

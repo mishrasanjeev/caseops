@@ -8,6 +8,7 @@ import * as privacy from "./privacy-requests.ts";
 import * as publisher from "./publisher-contact.ts";
 import * as conduct from "./workspace-conduct.ts";
 import { createPrivacyPolicyOpener } from "./privacy-policy.ts";
+import { formatEnumLabel } from "./display-labels.ts";
 import { cameraLicences } from "../files/camera-notices.ts";
 import { viewerLicences } from "../viewer/viewer-notices.ts";
 import { FONT_LICENSE_NOTICE } from "../components/font-notices.ts";
@@ -475,6 +476,7 @@ function componentHost() {
       AccountDeviceSessions: "AccountDeviceSessions",
     },
     "../../components/AccountHelp": { AccountHelp: help },
+    "../../components/BoundRegister": { formatEnumLabel },
     "../../components/NativeControls": controls,
     "../../components/Content": content,
     "../../components/theme": theme,

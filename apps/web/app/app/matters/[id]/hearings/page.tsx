@@ -112,6 +112,7 @@ import { externalHref, internalAppHref } from "@/lib/safe-href";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import {
   codeLabel,
+  enumLabel,
   CALENDAR_PROVIDER_LABELS,
   CALENDAR_SYNC_STATUS_LABELS,
   HEARING_DATE_HOLD_LABELS,
@@ -762,7 +763,7 @@ export default function MatterHearingsPage() {
                       {h.forum_name ? ` · ${h.forum_name}` : ""}
                       {h.judge_name ? ` · ${h.judge_name}` : ""}
                       {h.hearing_mode && h.hearing_mode !== "unknown"
-                        ? ` · ${codeLabel(h.hearing_mode)}`
+                        ? ` · ${enumLabel(h.hearing_mode)}`
                         : ""}
                     </div>
                     <HearingVcLinkBadge
@@ -2083,7 +2084,7 @@ function ComplianceExtractionRuns({
                       ? "Uploaded order document (source document removed)"
                       : "Uploaded order document"
                     : "Court order"}{" "}
-                  - {codeLabel(run.status)}
+                  - {enumLabel(run.status)}
                 </div>
                 <div className="text-[var(--color-mute)]">
                   {run.skip_reason
@@ -2289,7 +2290,7 @@ function ProceedingSignalRow({
       </td>
       <td data-label="Direction" className="border-b border-[var(--color-line)] px-3 py-3 align-top">
         <div className="font-medium text-[var(--color-ink)]">
-          {PROCEEDING_SIGNAL_LABELS[signal.signal_type] ?? codeLabel(signal.signal_type)}
+          {enumLabel(signal.signal_type, PROCEEDING_SIGNAL_LABELS)}
         </div>
         <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--color-mute)]">
           {signal.source_snippet}
@@ -2300,7 +2301,7 @@ function ProceedingSignalRow({
       </td>
       <td data-label="Review" className="border-b border-[var(--color-line)] px-3 py-3 align-top">
         <div className="flex flex-col gap-1">
-          <StatusBadge status={signal.review_status.replaceAll("_", " ")} />
+          <StatusBadge status={signal.review_status} />
           <span className="text-xs text-[var(--color-mute)]">
             Confidence {signal.confidence_label}
           </span>
@@ -3159,7 +3160,7 @@ function HearingReminderStrip({
           {g.when}
           {g.channels.length ? ` · ${g.channels.join(" & ")}` : ""}
           {" · "}
-          {codeLabel(g.status)}
+          {enumLabel(g.status)}
         </span>
       ))}
     </div>

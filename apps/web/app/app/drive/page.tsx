@@ -55,6 +55,7 @@ import {
 } from "@/lib/api/mailbox-drive-preview";
 import type { DriveCandidateRecord, Matter } from "@/lib/api/schemas";
 import { formatLegalDateTime } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 import {
   fileNameFromDisposition,
   nameWithExtension,
@@ -122,8 +123,8 @@ function CandidateRow({
           <span className="truncate text-sm font-semibold text-[var(--color-ink)]">
             {row.name}
           </span>
-          <Badge tone={tone(row.status)}>{row.status.replaceAll("_", " ")}</Badge>
-          <Badge tone="neutral">{row.provider.replaceAll("_", " ")}</Badge>
+          <Badge tone={tone(row.status)}>{enumLabel(row.status)}</Badge>
+          <Badge tone="neutral">{enumLabel(row.provider)}</Badge>
         </div>
         <div className="mt-1 text-xs text-[var(--color-mute)]">
           {row.mime_type ?? "file"} · {size(row.size_bytes)}

@@ -93,7 +93,7 @@ describe("PortfolioPage", () => {
     expect(rows).toEqual(["Commercial1,224 · 100%", "Unspecified5 · 0%"]);
     const forum = screen.getByRole("heading", { name: "By forum" }).closest("div[class]")!.parentElement!;
     expect(Array.from(forum.querySelectorAll("li")).map((row) => row.textContent)).toEqual([
-      "high court1,228 · 100%",
+      "High Court1,228 · 100%",
       "—1 · 0%",
     ]);
   });

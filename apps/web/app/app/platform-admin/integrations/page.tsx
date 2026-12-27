@@ -58,19 +58,19 @@ function PlatformConnectorTile({ connector }: { connector: ConnectorRecord }) {
           </div>
         </div>
         <Badge tone={toneForStatus(connector.status)}>
-          {connector.status.replaceAll("_", " ")}
+          {enumLabel(connector.status)}
         </Badge>
       </div>
 
       <div className="mt-3 flex flex-wrap gap-1.5">
         <Badge tone={connector.enabled ? "success" : "neutral"}>
-          {connector.enabled ? "enabled" : "disabled"}
+          {connector.enabled ? "Enabled" : "Disabled"}
         </Badge>
         <Badge tone={connector.configured ? "success" : "warning"}>
-          {connector.configured ? "configured" : "config needed"}
+          {connector.configured ? "Configured" : "Config needed"}
         </Badge>
         <Badge tone={connector.blocked ? "warning" : "success"}>
-          {connector.blocked ? "blocked" : "unblocked"}
+          {connector.blocked ? "Blocked" : "Unblocked"}
         </Badge>
         {connector.webhook_status ? (
           <Badge tone={connector.webhook_status === "configured" ? "success" : "neutral"}>
@@ -130,10 +130,10 @@ function PlatformHealthRow({ row }: { row: ConnectorHealthRecord }) {
       </div>
       <div className="flex flex-wrap gap-1.5">
         <Badge tone={toneForStatus(row.configured_state)}>
-          {row.configured_state.replaceAll("_", " ")}
+          {enumLabel(row.configured_state)}
         </Badge>
         <Badge tone={toneForStatus(row.connected_state)}>
-          {row.connected_state.replaceAll("_", " ")}
+          {enumLabel(row.connected_state)}
         </Badge>
       </div>
       <div className="text-xs text-[var(--color-mute)]">

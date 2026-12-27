@@ -27,7 +27,7 @@ import { safeDownloadName, saveBlob } from "@/lib/download";
 import { internalAppHref } from "@/lib/safe-href";
 
 import { ResearchAnswerView, researchAnswerToHtml, researchAnswerToText } from "./ResearchAnswerView";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 const POLL_MS = 2_000;
 
@@ -497,7 +497,7 @@ export function ResearchAnswerPanel({
                       {item.query.length > 110 ? `${item.query.slice(0, 110)}...` : item.query}
                     </Link>
                     <span className="text-[var(--color-mute-2)]">
-                      {formatLegalDate(item.created_at.slice(0, 10))} · {codeLabel(item.status)}
+                      {formatLegalDate(item.created_at.slice(0, 10))} · {enumLabel(item.status)}
                     </span>
                   </li>
                 ))}

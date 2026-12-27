@@ -213,7 +213,7 @@ async function recordalSteps(page: Page, rt: TesterRuntime, info: TestInfo, mobi
 
   // Listed, selected by server identity, and citing the uploaded instrument by title.
   const row = page.locator(`[data-recordal-id="${recordal.id}"]`);
-  await expect(row).toContainText("assignment");
+  await expect(row).toContainText("Assignment");
   await expect(row).toContainText(docket.title);
   await expect(row).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(`assignor · ${deedTitle}`)).toBeVisible();

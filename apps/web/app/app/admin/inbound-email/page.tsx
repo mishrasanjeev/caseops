@@ -56,7 +56,7 @@ import type {
   Matter,
 } from "@/lib/api/schemas";
 import { formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { emailError, meaningfulTextError } from "@/lib/field-validation";
 
 const DOMAIN_RE =
@@ -448,9 +448,9 @@ export default function InboundEmailAdminPage() {
                       {alias.alias_address}
                     </span>
                     <Badge tone={alias.status === "enabled" ? "success" : "neutral"}>
-                      {codeLabel(alias.status)}
+                      {enumLabel(alias.status)}
                     </Badge>
-                    <Badge tone="neutral">{codeLabel(alias.alias_type)}</Badge>
+                    <Badge tone="neutral">{enumLabel(alias.alias_type)}</Badge>
                   </div>
                   {alias.matter_id ? (
                     <div className="text-xs text-[var(--color-ink-2)]">
@@ -458,7 +458,7 @@ export default function InboundEmailAdminPage() {
                     </div>
                   ) : null}
                   <div className="text-xs text-[var(--color-mute)]">
-                    {codeLabel(alias.spam_security_status)} · Retention {alias.retention_days} days
+                    {enumLabel(alias.spam_security_status)} · Retention {alias.retention_days} days
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-mute)]">
                     <span>
@@ -602,9 +602,9 @@ export default function InboundEmailAdminPage() {
                             {event.subject || "(no subject)"}
                           </span>
                           <Badge tone={eventStatusTone(event.status)}>
-                            {event.status.replaceAll("_", " ")}
+                            {enumLabel(event.status)}
                           </Badge>
-                          <Badge tone="neutral">{codeLabel(event.provider)}</Badge>
+                          <Badge tone="neutral">{enumLabel(event.provider)}</Badge>
                         </div>
                         <div className="text-xs text-[var(--color-mute)]">
                           From: {event.from_display || "Unknown sender"} · Received:{" "}

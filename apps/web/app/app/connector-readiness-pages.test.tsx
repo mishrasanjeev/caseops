@@ -396,7 +396,7 @@ describe("connector readiness pages", () => {
   it("saves Microsoft 365 setup without rendering the secret", async () => {
     renderWithQuery(<Microsoft365AdminPage />);
 
-    expect(await screen.findByText("setup needed")).toBeInTheDocument();
+    expect(await screen.findByText("Setup needed")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Application (client) ID"), {
       target: { value: "0b6f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b" },
     });
@@ -504,7 +504,7 @@ describe("connector readiness pages", () => {
     expect(await screen.findByText("Channels")).toBeInTheDocument();
     // SMS and WhatsApp left this grid for the verified-number card, so only
     // email shows the blocked badge here.
-    expect(screen.getAllByText("external blocked")).toHaveLength(1);
+    expect(screen.getAllByText("External blocked")).toHaveLength(1);
     expect(screen.queryByRole("checkbox", { name: /sms|whatsapp/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 

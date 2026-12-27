@@ -138,7 +138,7 @@ async function readonlyRecoveryAndNames(page: Page, target: Origins, mocked: Awa
   await expect(page.getByRole("heading", { name: "Report administrators", exact: true })).toBeVisible();
   const row = (email: string) => page.getByRole("row").filter({ has: page.getByText(email, { exact: true }) });
   const pending = row(pendingViewer.email);
-  await expect(pending).toContainText("pending");
+  await expect(pending).toContainText("Pending");
   const resend = pending.getByRole("button", { name: `Resend invitation for ${pendingViewer.full_name}`, exact: true });
   await expect(resend).toBeEnabled();
   await controlBounds(resend, page);
@@ -167,7 +167,7 @@ async function readonlyRecoveryAndNames(page: Page, target: Origins, mocked: Awa
   await noOverflow(page);
   await page.getByRole("button", { name: "Reload administrators", exact: true }).click();
   await expect.poll(() => mocked.reads.filter(kind => kind === "managed").length).toBe(2);
-  await expect(pending).toContainText("pending");
+  await expect(pending).toContainText("Pending");
   await page.goto(`${target.web.origin}/platform/reports`);
   await expect(page.getByRole("region", { name: "Canonical account activity report", exact: true })).toBeVisible();
   for (const [tab, kind] of [["Overview", "overview"], ["Usage", "usage"], ["Profit", "profit"],

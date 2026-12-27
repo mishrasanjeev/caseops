@@ -24,7 +24,7 @@ import {
 } from "@/lib/api/dec22-enhancements";
 import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 /**
  * Case Tracking Bulk Order & Judgment Import Bar ("Download All Files", IMP-001).
@@ -226,7 +226,7 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
                 <CheckCircle2 className="h-4 w-4 text-[var(--color-success-600)]" aria-hidden />
               )}
               <span className="text-xs font-semibold text-[var(--color-ink)]">
-                Import {codeLabel(activeJob.status)}
+                Import {enumLabel(activeJob.status).toLowerCase()}
               </span>
               <Badge tone="success">{activeJob.imported_files} imported</Badge>
               {activeJob.duplicate_files > 0 ? (
@@ -294,7 +294,7 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
                           : "neutral"
                     }
                   >
-                    {codeLabel(item.status)}
+                    {enumLabel(item.status)}
                   </Badge>
                 </li>
               ))}
