@@ -102,7 +102,7 @@ async function positiveFinancial(page: Page, fixture: LocalFixture,
         expect(Date.parse(String(known[0].period_end))).toBe(Date.parse(f.period_end));
       } else expect(known[0]).toEqual(expect.objectContaining({ rollup_count: 1, loss_risk: false }));
       cells = [firm.name, endpoint === "profit" ? `${dateOnly(f.period_start)} - ${dateOnly(f.period_end)}` : "1",
-        money(120_000), money(25_000), money(75_000), "75.0%", endpoint === "profit" ? "estimated" : "No"];
+        money(120_000), money(25_000), money(75_000), "75.0%", endpoint === "profit" ? "Estimated" : "No"];
     }
     const account = row.getByRole("cell").first();
     for (const value of [firm.name, f.company_id]) {

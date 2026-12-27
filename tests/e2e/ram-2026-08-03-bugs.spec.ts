@@ -176,7 +176,7 @@ test.describe("Ram 2026-08-03 saved research source actions", () => {
     await expect(page.getByText(/2026:DHC:303/)).toBeVisible();
     await expect(page.getByTestId("source-action-unverified")).toBeVisible();
     await expect(page.getByTestId("source-action-unverified")).toHaveText(
-      "unverified",
+      "Unverified",
     );
     const reportButtons = page.getByTestId("source-action-report");
     await expect(reportButtons).toHaveCount(2);

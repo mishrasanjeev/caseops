@@ -420,7 +420,7 @@ test("BUG-003/004/005/006 [local-only] three people govern a rule end to end thr
   expect(activation.status()).toBe(200);
   expect(JSON.parse(activation.request().postData() ?? "{}")).toMatchObject({ reviewer_membership_id: reviewer.membershipId, supersede_overlapping: false });
   await expect(chetanRow).toContainText("Selected for company deadlines");
-  await expect(chetanCard.getByTestId(`ip-rule-policy-${rule.rule_set_id}`)).toContainText("Selected: v1 (active) · policy version 1");
+  await expect(chetanCard.getByTestId(`ip-rule-policy-${rule.rule_set_id}`)).toContainText("Selected: v1 (Active) · policy version 1");
 
   // 6. The opposition picker now lists the governed rule and calendar.
   const ready = await openOpponent(page, rt, target);

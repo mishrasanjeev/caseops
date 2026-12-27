@@ -232,7 +232,7 @@ async function recordalSteps(page: Page, rt: TesterRuntime, info: TestInfo, mobi
   const documentsTab = await page.context().newPage();
   await documentsTab.setViewportSize(page.viewportSize() ?? DESKTOP);
   await expectRetirementBlockedThroughUi(documentsTab, rt, deedId,
-    { label: "Assignment recordal", status: "draft", recordId: recordal.id }, { mobile });
+    { label: "Assignment recordal", status: "Draft", recordId: recordal.id }, { mobile });
   await documentsTab.close();
   await markPositive(info, "adj07-instrument-retirement-blocked-by-live-recordal", {
     local: rt.local, document_id: deedId, recordal_id: recordal.id, mobile,

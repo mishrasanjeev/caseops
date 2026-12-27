@@ -550,18 +550,18 @@ for (const width of [1280, 393]) {
     await page.getByRole("option", { name: "Skip row", exact: true }).click();
     await page.getByText("Source column mapping", { exact: true }).click();
     const expectedMappings = [
-      ["S.No.", "source_reference", "source metadata"], ["Trademark", "mark_text", "canonical"],
-      ["Trademark Image", "image_reference", "source metadata"], ["Application Date", "application_date", "canonical"],
-      ["Renewal Due Date", "renewal_due_date", "canonical"], ["Applicant Name(s)", "applicant_name", "canonical"],
-      ["Class", "class_number", "canonical"], ["Application No.", "application_number", "canonical"],
-      ["Status", "source_status", "canonical"], ["Comment", "comment", "source metadata"],
-      ["Takeover request", "takeover_request", "source metadata"], ["Name Change request", "name_change_request", "source metadata"],
-      ["Address Change request", "address_change_request", "source metadata"], ["Internal Remarks", "internal_remarks", "source metadata"],
+      ["S.No.", "source_reference", "Source metadata"], ["Trademark", "mark_text", "Canonical"],
+      ["Trademark Image", "image_reference", "Source metadata"], ["Application Date", "application_date", "Canonical"],
+      ["Renewal Due Date", "renewal_due_date", "Canonical"], ["Applicant Name(s)", "applicant_name", "Canonical"],
+      ["Class", "class_number", "Canonical"], ["Application No.", "application_number", "Canonical"],
+      ["Status", "source_status", "Canonical"], ["Comment", "comment", "Source metadata"],
+      ["Takeover request", "takeover_request", "Source metadata"], ["Name Change request", "name_change_request", "Source metadata"],
+      ["Address Change request", "address_change_request", "Source metadata"], ["Internal Remarks", "internal_remarks", "Source metadata"],
     ];
     for (const [source, target, handling] of expectedMappings) {
       await expect(page.getByText(`${source}: ${target} (${handling})`, { exact: true })).toBeVisible();
     }
-    await expect(page.getByText("Extra column: Unmapped (unmapped)", { exact: true })).toBeVisible();
+    await expect(page.getByText("Extra column: Unmapped (Unmapped)", { exact: true })).toBeVisible();
     await expect(page.getByRole("row").filter({ has: page.getByText(`${number}-C`, { exact: true }) })
       .getByText("Application date: Source date not recognized; it is not imported.", { exact: true })).toBeVisible();
     // Below the table's 900px container width each cell shows its column label
@@ -692,7 +692,7 @@ for (const width of [1280, 393]) {
     const sourceRow = (width >= 768 ? page.getByRole("row") : page.getByRole("article"))
       .filter({ has: page.getByText(number, { exact: true }) });
     await expect(sourceRow.getByText(toDmy(due), { exact: true }).first()).toBeVisible();
-    await expect(sourceRow.getByText("Alert: queued", { exact: true })).toBeVisible();
+    await expect(sourceRow.getByText("Alert: Queued", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await sourceRow.getByRole("link", { name: mark, exact: true }).click();
     await expect(page).toHaveURL(`${web.origin}/app/ip?docket=${saved.rows[0].created_docket_id}`);
@@ -734,14 +734,14 @@ for (const width of [1280, 393]) {
       if (nextDue) {
         await expect(sourceRow.getByText(toDmy(nextDue), { exact: true }).first()).toBeVisible();
         await expect(sourceRow.getByText(toDmy(due), { exact: true })).toHaveCount(0);
-        await expect(sourceRow.getByText("Alert: queued", { exact: true })).toBeVisible();
+        await expect(sourceRow.getByText("Alert: Queued", { exact: true })).toBeVisible();
         await page.reload();
         await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
         await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
         await expect(sourceRow.getByText(toDmy(nextDue), { exact: true }).first()).toBeVisible();
       } else {
         await expect(sourceRow.getByText(toDmy(correctedDue), { exact: true })).toHaveCount(0);
-        await expect(sourceRow.getByText("Alert: queued", { exact: true })).toHaveCount(0);
+        await expect(sourceRow.getByText("Alert: Queued", { exact: true })).toHaveCount(0);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
       await page.goto(`${web.origin}/app/ip/portfolio/imports`);
@@ -807,7 +807,7 @@ for (const width of [1280, 393]) {
     await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
     await expect(sourceRow.getByText(toDmy(tomorrow), { exact: true }).first()).toBeVisible();
-    await expect(sourceRow.getByText("Alert: delivered", { exact: true })).toBeVisible();
+    await expect(sourceRow.getByText("Alert: Delivered", { exact: true })).toBeVisible();
     await sourceRow.locator("summary").filter({ hasText: /^Renewal alert$/ }).click();
     await expect(sourceRow.getByTestId(`ip-source-renewal-alert-${docketId}`)).toHaveText(deliveredBody);
     await expect(sourceRow.getByTestId(`ip-source-renewal-alert-${docketId}`)).toBeVisible();
@@ -815,7 +815,7 @@ for (const width of [1280, 393]) {
     await page.reload();
     await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
-    await expect(sourceRow.getByText("Alert: delivered", { exact: true })).toBeVisible();
+    await expect(sourceRow.getByText("Alert: Delivered", { exact: true })).toBeVisible();
     await sourceRow.locator("summary").filter({ hasText: /^Renewal alert$/ }).click();
     await expect(sourceRow.getByTestId(`ip-source-renewal-alert-${docketId}`)).toHaveText(deliveredBody);
     await expect(sourceRow.getByTestId(`ip-source-renewal-alert-${docketId}`)).toBeVisible();
@@ -843,7 +843,7 @@ for (const width of [1280, 393]) {
     await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
     await expect(sourceRow.getByText(toDmy(due), { exact: true })).toHaveCount(0);
-    await expect(sourceRow.getByText("Alert: queued", { exact: true })).toHaveCount(0);
+    await expect(sourceRow.getByText("Alert: Queued", { exact: true })).toHaveCount(0);
     await expect(sourceRow.getByTestId(`ip-source-renewal-alert-${docketId}`)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     if (local) await test.info().attach(`ip-import-${width}px`, { body: await page.screenshot(), contentType: "image/png" });

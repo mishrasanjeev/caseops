@@ -703,7 +703,7 @@ function RuleProposalForm({
 
 function calendarStatusLabel(row: IpWorkingCalendarVersion): string {
   // A retired version nobody activated was withdrawn by its proposer.
-  return row.status === "retired" && !row.approved_at ? "withdrawn" : row.status;
+  return row.status === "retired" && !row.approved_at ? "Withdrawn" : enumLabel(row.status);
 }
 
 function CalendarVersionRow({ row, onSaved }: { row: IpWorkingCalendarVersion; onSaved: () => Promise<void> }) {

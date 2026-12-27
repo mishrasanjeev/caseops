@@ -50,7 +50,7 @@ test("IPLF-038B generates internal reports and exposes unavailable sources", asy
   await expect(page.getByLabel("Keyword")).toHaveCount(0);
   await page.getByRole("button", { name: "Generate" }).click();
   await expect(page.getByText("No matching records")).toBeVisible();
-  await expect(page.getByText(/Unavailable sources: Ip watch provider/)).toBeVisible();
+  await expect(page.getByText(/Unavailable sources: IP watch provider/)).toBeVisible();
   await expect(page.getByText("No retained journal-watch records match your access; automated journal coverage is unavailable.")).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });

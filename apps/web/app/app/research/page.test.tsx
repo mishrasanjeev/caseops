@@ -585,7 +585,7 @@ describe("ResearchPage", () => {
     fireEvent.click(screen.getByTestId("research-query-submit"));
     expect(await screen.findByText("Corpus unavailable")).toBeInTheDocument();
     expect(screen.getByTestId("research-corpus-coverage")).toHaveTextContent(
-      "index Unavailable",
+      "index unavailable",
     );
   });
 

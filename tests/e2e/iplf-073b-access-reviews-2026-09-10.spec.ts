@@ -129,7 +129,7 @@ test(`IPLF-073 ${kind} independent review revokes through canonical owner and re
     await noErrors(reviewer);
     await owner.reload();
     await owner.getByRole("button", { name: new RegExp(title) }).click();
-    await expect(owner.getByText(/Decision: revoke/)).toBeVisible();
+    await expect(owner.getByText(/Decision: Revoke/)).toBeVisible();
     await owner.getByRole("button", { name: "Finalize review" }).click();
     // Aishwarya 2026-12-03 sweep: finalizing applies the revocations, so it asks first.
     const finalizeDialog = owner.getByTestId("access-review-finalize-dialog");
@@ -140,8 +140,8 @@ test(`IPLF-073 ${kind} independent review revokes through canonical owner and re
     for (const page of [owner, reviewer]) {
       await page.reload();
       await page.getByRole("button", { name: new RegExp(title) }).click();
-      await expect(page.getByText("Status: finalized. Version 3.")).toBeVisible();
-      await expect(page.getByText(/Decision: revoke/)).toBeVisible();
+      await expect(page.getByText("Status: Finalized. Version 3.")).toBeVisible();
+      await expect(page.getByText(/Decision: Revoke/)).toBeVisible();
       await noErrors(page);
     }
     const retained = await (await ownerApi.get(accessUrl)).json();

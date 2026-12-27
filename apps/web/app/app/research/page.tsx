@@ -1305,7 +1305,7 @@ export default function ResearchPage() {
                   </span>{" "}
                   {corpusCoverage.scope_summary}.{" "}
                   {corpusCoverage.document_count.toLocaleString()} documents; index{" "}
-                  {enumLabel(corpusCoverage.index_state)}.
+                  {enumLabel(corpusCoverage.index_state).toLowerCase()}.
                   {corpusCoverage.last_ingested_at
                     ? ` Latest ingest ${formatLegalDate(corpusCoverage.last_ingested_at)}.`
                     : " No completed ingest timestamp is available."}
