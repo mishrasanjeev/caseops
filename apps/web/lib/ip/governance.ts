@@ -14,6 +14,7 @@ import type {
   IpGovernanceBlockReason,
   IpWorkingCalendarVersion,
 } from "@/lib/api/endpoints";
+import { enumLabel } from "@/lib/display-labels";
 
 export type GovernanceBlockCategory =
   | "Paused by CaseOps"
@@ -95,7 +96,7 @@ const EXCEPTION_LABELS: Record<IpDeadlineException["exception_kinds"][number], s
 
 /** The exception queue label a lawyer reads, never the raw code. */
 export function deadlineExceptionLabel(kind: IpDeadlineException["exception_kinds"][number]): string {
-  return EXCEPTION_LABELS[kind] ?? kind.replaceAll("_", " ");
+  return enumLabel(kind, EXCEPTION_LABELS);
 }
 
 export function governanceCategory(reason: IpGovernanceBlockReason): GovernanceBlockCategory {
@@ -172,7 +173,7 @@ export function isRuleScopeId(value: string | null): value is RuleScopeId {
 
 export function ruleScopeLabel(rule: Pick<IpDeadlineRuleVersion, "proceeding_kind" | "role" | "stage">): string {
   return ruleScopeFor(rule.proceeding_kind, rule.role, rule.stage)?.label
-    ?? [rule.proceeding_kind, rule.role, (rule.stage ?? "").replaceAll("_", " ")].filter(Boolean).join(" · ");
+    ?? [enumLabel(rule.proceeding_kind), enumLabel(rule.role), enumLabel(rule.stage)].filter(Boolean).join(" · ");
 }
 
 function ruleCitation(rule: IpDeadlineRuleVersion): string | null {

@@ -268,7 +268,7 @@ test("Calendar auto-candidate intake persists the suggested Matter without OAuth
         await expect(row.getByText(record.title, { exact: true })).toBeVisible();
         await expect(row.getByText(`Suggested: ${suggested}`, { exact: true })).toBeVisible();
         await expect(row.getByText(matter!.id)).toHaveCount(0);
-        await expect(row.getByText("new", { exact: true })).toBeVisible();
+        await expect(row.getByText("New", { exact: true })).toBeVisible();
         const accept = row.getByRole("button", { name: "Accept", exact: true });
         if (record.id === matched.id) await expect(accept).toBeEnabled();
         else await expect(accept).toBeDisabled();

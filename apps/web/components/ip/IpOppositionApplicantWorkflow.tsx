@@ -28,6 +28,7 @@ import {
   type IpOppositionWorkspace,
 } from "@/lib/api/endpoints";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 
 const TODAY = todayLocalDateInput();
 const SELECT_CLASS =
@@ -42,7 +43,7 @@ function refs(value: string): string[] {
 }
 
 function readable(value: string): string {
-  return value.replaceAll("_", " ");
+  return enumLabel(value);
 }
 
 export function IpOppositionApplicantWorkflow({

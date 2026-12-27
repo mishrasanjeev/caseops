@@ -311,7 +311,7 @@ test("IPLF-046B validates, corrects, files, rejects, refiles, and serves", async
   await workspace.getByLabel("Registry reference").fill("TM-O/046/SERVICE-1");
   await workspace.getByLabel("Service method").fill("registered-post");
   await clickTransition(page, "Mark served");
-  await expect(workspace.getByText("served", { exact: true })).toBeVisible();
+  await expect(workspace.getByText("Served", { exact: true })).toBeVisible();
   await workspace.getByText("Review and filing history", { exact: true }).click();
   await expect(workspace.getByText("file on revision 5", { exact: false })).toBeVisible();
   await expect(workspace.getByText("file on revision 6", { exact: false })).toBeVisible();

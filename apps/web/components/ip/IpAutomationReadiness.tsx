@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import type { IpFeatureBlockedReason, IpFeatureReadiness } from "@/lib/api/endpoints";
+import { enumLabel } from "@/lib/display-labels";
 
 /**
  * Why an IP feature is unavailable, grouped by who can change it (BUG-001).
@@ -142,8 +143,7 @@ const CAPABILITY_NAMES: Record<string, string> = {
 };
 
 function humanize(id: string): string {
-  const words = id.replace(/^ip:/, "").replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return enumLabel(id.replace(/^ip:/, ""));
 }
 
 export function featureName(featureId: string): string {

@@ -16,7 +16,7 @@ import { ApiError } from "@/lib/api/config";
 import { fetchIpDocket, type IpDocket } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import {
   isTerminalDocketStatus,
   lifecycleStatusBadgeLabel,
@@ -146,13 +146,13 @@ export default function TrademarkDocketDetailPage() {
         <Badge tone={isTerminal ? "warning" : "success"}>
           {isTerminal ? lifecycleStatusBadgeLabel(docket.status) : recordStatusLabel(docket.status)}
         </Badge>
-        <Badge tone="neutral">{codeLabel(docket.record_type) || "Trademark"}</Badge>
+        <Badge tone="neutral">{enumLabel(docket.record_type) || "Trademark"}</Badge>
         {particulars?.mark_kind ? (
-          <Badge tone="neutral">{codeLabel(particulars.mark_kind)}</Badge>
+          <Badge tone="neutral">{enumLabel(particulars.mark_kind)}</Badge>
         ) : null}
         {particulars?.readiness_status ? (
           <Badge tone="brand">
-            Readiness: {codeLabel(particulars.readiness_status)}
+            Readiness: {enumLabel(particulars.readiness_status)}
           </Badge>
         ) : null}
         {docket.restricted ? <Badge tone="warning">Restricted access</Badge> : null}
@@ -248,7 +248,7 @@ export default function TrademarkDocketDetailPage() {
                     <li key={`${party.role}-${party.name}-${index}`} className="flex gap-2">
                       <span className="font-medium text-[var(--color-ink)]">{party.name}</span>
                       <span className="text-[var(--color-mute)]">
-                        ({codeLabel(party.role)})
+                        ({enumLabel(party.role)})
                       </span>
                     </li>
                   ))}

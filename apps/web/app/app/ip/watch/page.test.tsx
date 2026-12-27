@@ -346,7 +346,7 @@ describe("IP journal watch page", () => {
     expect(within(panel).getByRole("link", { name: /Official PDF/ })).toHaveAttribute("href", FEED_PDF);
     const review = within(panel).getByTestId("journal-feed-review");
     expect(within(review).getByRole("link", { name: "Journal 2287, PDF pages 282-283" })).toHaveAttribute("href", `${FEED_PDF}#page=282`);
-    expect(review).toHaveTextContent("mark text unreliable");
+    expect(review).toHaveTextContent("Mark text unreliable");
   });
 
   it("B4-ADJ-05 states each list's total and reads the next page of hits, profiles and entries", async () => {

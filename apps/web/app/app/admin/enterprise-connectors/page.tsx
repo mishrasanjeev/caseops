@@ -604,7 +604,7 @@ export default function EnterpriseConnectorsAdminPage() {
                     {codeLabel(item.source_mime_type)}
                   </span>
                   <Badge tone="brand">
-                    {item.target_format} ({item.file_extension})
+                    {enumLabel(item.target_format)} ({item.file_extension})
                   </Badge>
                 </div>
               ))}

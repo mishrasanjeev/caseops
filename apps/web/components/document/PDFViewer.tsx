@@ -24,7 +24,7 @@ import "react-pdf/dist/Page/TextLayer.css";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 // Ram BUG-028 (2026-05-01) root-cause fix:
 //
@@ -373,7 +373,7 @@ export function PDFViewer({
           className="flex items-start justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink)]"
         >
           <div>
-            <span className="font-semibold">{codeLabel(activeAnnotation.kind)}: </span>
+            <span className="font-semibold">{enumLabel(activeAnnotation.kind)}: </span>
             <span>{activeAnnotation.body}</span>
           </div>
           <Button
@@ -451,7 +451,7 @@ export function PDFViewer({
                       key={a.id}
                       role="note"
                       tabIndex={interactive ? 0 : undefined}
-                      aria-label={a.body ?? codeLabel(a.kind)}
+                      aria-label={a.body ?? enumLabel(a.kind)}
                       title={a.body ?? undefined}
                       data-annotation-id={a.id}
                       onClick={

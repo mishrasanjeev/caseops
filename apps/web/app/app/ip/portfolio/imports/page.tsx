@@ -53,7 +53,7 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 
 type Decision = {
@@ -79,7 +79,7 @@ function validationMessage(issue: { field?: string; code?: string }, row: IpImpo
     applicant_name: "Applicant", mark_text: "Mark", application_date: "Application date",
     renewal_due_date: "Renewal due date", source_status: "Status", application_number: "Application number",
   };
-  const label = labels[field] ?? `${field.charAt(0).toUpperCase()}${field.slice(1).replaceAll("_", " ")}`;
+  const label = enumLabel(field, labels);
   let message: string;
   switch (issue.code) {
     case "workspace_context_required":
@@ -113,7 +113,7 @@ function validationMessage(issue: { field?: string; code?: string }, row: IpImpo
       message = "No renewal alert is scheduled for a mark the source says is no longer pending or registered.";
       break;
     default:
-      message = (issue.code ?? "invalid").replaceAll("_", " ");
+      message = enumLabel(issue.code ?? "invalid");
   }
   return `${label}: ${message}`;
 }
@@ -529,7 +529,7 @@ export default function IpPortfolioImportsPage() {
                   <span className="block truncate text-sm font-medium">{job.filename}</span>
                   <span className="block text-xs text-[var(--color-mute)]">{job.total_rows} rows · {job.creator_label_snapshot}</span>
                 </span>
-                <Badge tone={statusTone(job.status)}>{job.status.replaceAll("_", " ")}</Badge>
+                <Badge tone={statusTone(job.status)}>{enumLabel(job.status)}</Badge>
               </button>
                 ))}
               </CappedList>
@@ -572,7 +572,7 @@ export default function IpPortfolioImportsPage() {
               <summary className="cursor-pointer text-sm font-medium">Source column mapping</summary>
               <ul className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
                 {(preview.rows[0].normalized._column_mapping as Array<{ source: string; target: string | null; handling: string }>).map((column) => (
-                  <li key={column.source} className="break-words">{column.source}: {column.target ?? "Unmapped"} ({column.handling.replaceAll("_", " ")})</li>
+                  <li key={column.source} className="break-words">{column.source}: {column.target ?? "Unmapped"} ({enumLabel(column.handling)})</li>
                 ))}
               </ul>
             </details>
@@ -668,10 +668,10 @@ function ImportRow({ row, decision, disabled, canEditDate, onDecision }: { row: 
             : "Not recorded"}
         </span>
         {row.normalized.renewal_due_date ? <span className="text-xs text-[var(--color-mute)]">Source date, unverified</span> : null}
-        {row.normalized._renewal_reminder ? <span className="block text-xs text-[var(--color-mute)]">Alert: {String((row.normalized._renewal_reminder as { status: string }).status).replaceAll("_", " ")}</span> : null}
+        {row.normalized._renewal_reminder ? <span className="block text-xs text-[var(--color-mute)]">Alert: {enumLabel(String((row.normalized._renewal_reminder as { status: string }).status))}</span> : null}
       </td>
       <td data-label="Validation" className="min-w-[240px] max-w-sm break-words px-3 py-3">
-        <Badge tone={statusTone(row.validation_status)}>{codeLabel(row.validation_status)}</Badge>
+        <Badge tone={statusTone(row.validation_status)}>{enumLabel(row.validation_status)}</Badge>
         {row.errors.length ? (
           <div role="group" aria-label={`Blocking issues for row ${row.row_number}`} className="mt-2 text-xs text-[var(--color-danger-600)]">
             <p className="font-semibold">Blocking issues</p>

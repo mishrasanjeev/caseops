@@ -141,7 +141,7 @@ test("IPLF-050 registers adapters and blocks unapproved registry calls", async (
   await page.goto("/app/admin/provider-operations");
   await expect(page.getByTestId("readiness-ecourtsindia")).toContainText("Court tracking");
   await expect(page.getByTestId("readiness-ipindia-registry")).toContainText(
-    "external calls off",
+    "External calls off",
   );
   await api.dispose();
 });

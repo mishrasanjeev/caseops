@@ -210,7 +210,7 @@ describe("ConflictCheckCard historical evidence", () => {
     // Neither a kind nor a closeness is shown for it: both would say something about what matched.
     expect(hidden).not.toHaveTextContent(/similarity|matter ·|client ·/i);
     // The match the reader may see is drawn as before.
-    expect(screen.getByTestId("matter-conflict-card")).toHaveTextContent("client · Acme Private Limited");
+    expect(screen.getByTestId("matter-conflict-card")).toHaveTextContent("Client · Acme Private Limited");
     expect(screen.getByTestId("matter-conflict-card")).toHaveTextContent("similarity 100%");
 
     expect(screen.getByTestId("conflict-review-hidden-match")).toHaveTextContent(

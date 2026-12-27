@@ -17,7 +17,7 @@ import {
   type AssistedCaptureParseResponse,
   type AssistedCapturePortalKind,
 } from "@/lib/api/assisted-official-capture";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 const PORTAL_OPTIONS: Array<{
@@ -312,7 +312,7 @@ export function AssistedOfficialCaptureCard({
                 {Object.entries(parsed.extracted_fields).map(([key, val]) => (
                   <div key={key} className="rounded border border-[var(--color-line-2)] bg-white p-2">
                     <dt className="text-xs font-medium text-[var(--color-mute)]">
-                      {codeLabel(key)}
+                      {enumLabel(key)}
                     </dt>
                     <dd className="mt-0.5 break-words font-medium text-[var(--color-ink)]">
                       {String(val)}

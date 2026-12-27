@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/Badge";
+import { enumLabel } from "@/lib/display-labels";
 
 type OrderState = {
   order_kind?: string | null;
@@ -35,7 +36,7 @@ export function OrderBadges({ order }: { order: OrderState }) {
     <div className="flex flex-wrap items-center gap-1.5">
       {orderKind ? (
         <Badge tone="neutral" className="py-0.5">
-          {ORDER_KIND_LABELS[orderKind] ?? orderKind.replaceAll("_", " ")}
+          {enumLabel(orderKind, ORDER_KIND_LABELS)}
         </Badge>
       ) : null}
       {interim && orderKind !== "interim_order" ? (
@@ -45,7 +46,7 @@ export function OrderBadges({ order }: { order: OrderState }) {
       ) : null}
       {stayStatus ? (
         <Badge tone={stayStatus === "vacated" ? "neutral" : "warning"} className="py-0.5">
-          {STAY_LABELS[stayStatus] ?? `Stay ${stayStatus}`}
+          {STAY_LABELS[stayStatus] ?? `Stay ${enumLabel(stayStatus).toLowerCase()}`}
         </Badge>
       ) : null}
     </div>

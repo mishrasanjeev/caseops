@@ -85,8 +85,8 @@ import {
   useUnsavedChangesGuard,
 } from "@/lib/use-unsaved-changes-guard";
 import {
-  codeLabel,
   DISPOSED_MATTER_LABEL,
+  enumLabel,
   forumLevelLabel,
 } from "@/lib/display-labels";
 
@@ -118,7 +118,7 @@ function formatCourtOrderSource(source: string | null | undefined): string {
     return COURT_ORDER_SOURCE_LABELS[normalized];
   }
   const withoutLive = normalized.replace(/(?:_live|_orders|_judgments|_operational)+$/i, "");
-  return codeLabel(withoutLive || source);
+  return enumLabel(withoutLive || source);
 }
 
 /** Extract bare YYYY-MM-DD calendar date from a hearing's date fields. */
@@ -901,7 +901,7 @@ export default function MatterOverviewPage() {
                       >
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="text-sm font-medium text-[var(--color-ink)]">
-                            {h.purpose || codeLabel(h.hearing_type) || "Hearing"}
+                            {h.purpose || enumLabel(h.hearing_type) || "Hearing"}
                           </span>
                           <span
                             className="text-xs text-[var(--color-mute)]"
@@ -973,7 +973,7 @@ export default function MatterOverviewPage() {
                           >
                             <div className="flex min-w-0 flex-col gap-0.5">
                               <span className="text-sm font-medium text-[var(--color-ink)]">
-                                {h.purpose || codeLabel(h.hearing_type) || "Hearing"}
+                                {h.purpose || enumLabel(h.hearing_type) || "Hearing"}
                               </span>
                               <span
                                 className="text-xs text-[var(--color-mute)]"

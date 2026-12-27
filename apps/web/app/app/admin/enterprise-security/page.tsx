@@ -21,7 +21,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import {
   Card,
   CardContent,
@@ -1293,7 +1293,7 @@ export default function EnterpriseSecurityConsolePage() {
                               : "brand"
                         }
                       >
-                        {codeLabel(job.status)}
+                        {enumLabel(job.status)}
                       </Badge>
                     </div>
 

@@ -39,6 +39,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchBenchStrategyContext } from "@/lib/api/endpoints";
 import { formatLegalDate } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 
 export function BenchContextCard({ matterId }: { matterId: string }) {
   const ctxQuery = useQuery({
@@ -94,7 +95,7 @@ export function BenchContextCard({ matterId }: { matterId: string }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Gavel className="h-4 w-4" /> Bench history context
-          <Badge tone={qualityTone}>{ctx.context_quality}</Badge>
+          <Badge tone={qualityTone}>{enumLabel(ctx.context_quality)}</Badge>
           {isPredictive ? (
             <Badge tone="warning" data-testid="bench-context-mode-predictive">
               Predictive
@@ -289,7 +290,7 @@ export function BenchContextCard({ matterId }: { matterId: string }) {
                         </span>
                       ) : null}
                       {a.relevance === "practice_area" ? (
-                        <Badge tone="brand">practice-area match</Badge>
+                        <Badge tone="brand">Practice-area match</Badge>
                       ) : null}
                     </div>
                   </div>

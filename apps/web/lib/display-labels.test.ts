@@ -104,6 +104,21 @@ describe("enumLabel", () => {
     expect(enumLabel("ORDER_PROCESSED")).toBe("ORDER_PROCESSED");
     expect(enumLabel("constructor", NOTIFICATION_STATUS_LABELS)).toBe("Constructor");
   });
+
+  it("formats notification categories, channels, tech acronyms and proper nouns cleanly", () => {
+    expect(enumLabel("in_app", NOTIFICATION_CHANNEL_LABELS)).toBe("In-app");
+    expect(enumLabel("email", NOTIFICATION_CHANNEL_LABELS)).toBe("Email");
+    expect(enumLabel("hearing_updates")).toBe("Hearing updates");
+    expect(enumLabel("tracked_case_changes")).toBe("Tracked case changes");
+    expect(enumLabel("compliance_deadlines")).toBe("Compliance deadlines");
+    expect(enumLabel("billing_credit_warnings")).toBe("Billing credit warnings");
+    expect(enumLabel("connector_failures")).toBe("Connector failures");
+    expect(enumLabel("document_processing_failures")).toBe("Document processing failures");
+    expect(enumLabel("provider_operation_failures")).toBe("Provider operation failures");
+    expect(enumLabel("saml_oidc_scim")).toBe("SAML OIDC SCIM");
+    expect(enumLabel("sendgrid_webhook")).toBe("SendGrid webhook");
+    expect(enumLabel("supreme_court")).toBe("Supreme Court");
+  });
 });
 
 describe("label maps cover the values the backend writes", () => {

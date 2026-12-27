@@ -11,6 +11,7 @@
  */
 import type { IpCoreRecords, IpFeatureReadiness, IpIdentifier } from "@/lib/api/endpoints";
 import { formatLegalDate } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 
 export type RegistryIdentifierKind = IpIdentifier["identifier_kind"];
 
@@ -49,8 +50,7 @@ export type RegistryTarget = {
 };
 
 function humanize(value: string): string {
-  const text = value.replaceAll("_", " ").trim();
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+  return enumLabel(value) || value.trim();
 }
 
 /** Every legal record of one docket that a registry identity can attach to. */

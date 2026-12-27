@@ -48,8 +48,7 @@ export function lifecycleStatusBadgeLabel(status: string): string {
 }
 
 export function phaseLabel(phase: string): string {
-  const words = phase.replaceAll("_", " ");
-  return PHASE_LABELS[phase] ?? `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+  return enumLabel(phase, PHASE_LABELS);
 }
 
 export function sourceStatusIsAhead(row: StatusRow): boolean {
@@ -76,7 +75,7 @@ const RECORD_STATUS_LABELS: Record<string, string> = {
 
 /** The docket's own state, always labelled so it never reads as the mark's status. */
 export function recordStatusLabel(status: string): string {
-  return RECORD_STATUS_LABELS[status] ?? `Record: ${status.replaceAll("_", " ")}`;
+  return RECORD_STATUS_LABELS[status] ?? `Record: ${enumLabel(status).toLowerCase()}`;
 }
 
 /** Visible portfolio columns as export columns; Status exports with its record status. */

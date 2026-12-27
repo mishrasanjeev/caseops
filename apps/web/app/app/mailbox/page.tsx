@@ -57,7 +57,7 @@ import {
 } from "@/lib/api/mailbox-drive-preview";
 import type { MailboxMessageImportRecord, Matter } from "@/lib/api/schemas";
 import { formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { fileNameFromDisposition, nameWithExtension, saveBlob } from "@/lib/download";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
@@ -92,7 +92,7 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
 
 /** The same words the status filter offers, so a row and its filter agree. */
 function statusLabel(status: string): string {
-  return STATUS_OPTIONS.find((option) => option.value === status)?.label ?? codeLabel(status);
+  return STATUS_OPTIONS.find((option) => option.value === status)?.label ?? enumLabel(status);
 }
 
 function statusTone(status: string): "success" | "warning" | "neutral" | "brand" {
@@ -615,7 +615,7 @@ function MessageRow({
             {row.subject || "(no subject)"}
           </span>
           <Badge tone={statusTone(row.status)}>{statusLabel(row.status)}</Badge>
-          <Badge tone="neutral">{row.provider.replaceAll("_", " ")}</Badge>
+          <Badge tone="neutral">{enumLabel(row.provider)}</Badge>
         </div>
         <div className="mt-1 line-clamp-2 text-sm text-[var(--color-mute)]">
           {row.snippet || "No snippet"}
@@ -1107,7 +1107,7 @@ export default function MailboxPage() {
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             {att.status ? (
-                              <Badge tone="neutral">{codeLabel(att.status)}</Badge>
+                              <Badge tone="neutral">{enumLabel(att.status)}</Badge>
                             ) : null}
                             {canPreview ? (
                               <Button

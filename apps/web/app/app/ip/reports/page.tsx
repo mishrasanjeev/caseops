@@ -25,6 +25,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTimeInZone } from "@/lib/dates";
 import { displayCell, displayValue, isInternalIdKey, looksLikeInternalId, readableColumns } from "@/lib/display-value";
+import { enumLabel } from "@/lib/display-labels";
 import {
   fetchAdminPortalIpGrants,
   publishIpReportToPortal,
@@ -64,7 +65,7 @@ const RENEWAL_STATES = [
 const STAMP = { format: (value: Date) => formatLegalDateTimeInZone(value, "UTC") };
 
 function label(value: string) {
-  return value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
+  return enumLabel(value);
 }
 
 

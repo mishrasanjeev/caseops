@@ -856,7 +856,7 @@ export default function ContractDetailPage() {
                                 ) : null}
                                 {a.parent_attachment_id ? (
                                   <Badge tone="neutral">
-                                    linked to {attachmentName(attachments, a.parent_attachment_id)}
+                                    Linked to {attachmentName(attachments, a.parent_attachment_id)}
                                   </Badge>
                                 ) : null}
                                 {a.notes ? (
@@ -1042,7 +1042,7 @@ export default function ContractDetailPage() {
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <div className="text-xs text-[var(--color-mute)]">
-                              {c.clause_type.replace(/_/g, " ")}
+                              {enumLabel(c.clause_type)}
                             </div>
                             <h3 className="mt-1 text-sm font-semibold text-[var(--color-ink)]">
                               {c.title}
@@ -1731,7 +1731,7 @@ export default function ContractDetailPage() {
                             </span>
                             <StatusBadge status={reference.status} />
                             <span className="text-xs text-[var(--color-mute)]">
-                              {reference.source.replace(/_/g, " ")}
+                              {enumLabel(reference.source)}
                             </span>
                           </div>
                           <div className="mt-1 text-xs text-[var(--color-ink-2)]">
@@ -1875,7 +1875,7 @@ export default function ContractDetailPage() {
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="text-xs text-[var(--color-mute)]">
-                            {r.clause_type.replace(/_/g, " ")} · severity {codeLabel(r.severity)}
+                            {enumLabel(r.clause_type)} · Severity: {enumLabel(r.severity)}
                           </div>
                           <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
                             {r.rule_name}
@@ -2192,7 +2192,7 @@ function formatAttachmentRole(role: string): string {
   if (role === "unclassified") return "Unclassified";
   return (
     CONTRACT_ATTACHMENT_ROLE_OPTIONS.find((option) => option.value === role)?.label ??
-    role.replace(/_/g, " ")
+    enumLabel(role)
   );
 }
 
@@ -2315,7 +2315,7 @@ function PartyExtractionResultPanel({
                 className="text-sm text-[var(--color-warning-900)]"
               >
                 <div className="font-medium">
-                  {item.category.replace(/_/g, " ")} — {item.summary}
+                  {enumLabel(item.category)} — {item.summary}
                 </div>
                 <div className="text-xs italic">{item.ambiguity_reason}</div>
                 <PartySourceBadge source={item.source} />
@@ -2358,7 +2358,7 @@ function PartyItemList({
           className="text-sm text-[var(--color-ink-2)]"
         >
           <div className="font-medium text-[var(--color-ink)]">
-            {item.category.replace(/_/g, " ")} — {item.summary}
+            {enumLabel(item.category)} — {item.summary}
           </div>
           <PartySourceBadge source={item.source} />
         </li>
@@ -2411,25 +2411,25 @@ function TenantPlaybookCompareResultPanel({
           className="rounded bg-[var(--color-success-100)] px-2 py-0.5 text-[var(--color-success-900)]"
           data-testid="tpc-summary-matched"
         >
-          matched: {result.summary.matched}
+          Matched: {result.summary.matched}
         </span>
         <span
           className="rounded px-2 py-0.5 text-[var(--color-warning-700)]"
           data-testid="tpc-summary-deviation"
         >
-          deviation: {result.summary.deviation}
+          Deviation: {result.summary.deviation}
         </span>
         <span
           className="rounded px-2 py-0.5 text-[var(--color-danger-700)]"
           data-testid="tpc-summary-missing"
         >
-          missing: {result.summary.missing}
+          Missing: {result.summary.missing}
         </span>
         <span
           className="rounded bg-[var(--color-bg-3)] px-2 py-0.5 text-[var(--color-ink)]"
           data-testid="tpc-summary-needs-review"
         >
-          needs review: {result.summary.needs_review}
+          Needs review: {result.summary.needs_review}
         </span>
       </div>
       <ul className="flex flex-col gap-2">
@@ -2442,13 +2442,13 @@ function TenantPlaybookCompareResultPanel({
               <div className="text-sm font-medium text-[var(--color-ink)]">
                 {f.rule_name}{" "}
                 <span className="text-xs text-[var(--color-mute)]">
-                  ({f.clause_type.replace(/_/g, " ")})
+                  ({enumLabel(f.clause_type)})
                 </span>
               </div>
               <span
                 className={`rounded px-2 py-0.5 text-xs font-medium ${statusBadgeClass(f.status)}`}
               >
-                {f.status.replace(/_/g, " ")}
+                {enumLabel(f.status)}
               </span>
             </div>
             <p className="mt-1 text-xs text-[var(--color-mute-2)]">

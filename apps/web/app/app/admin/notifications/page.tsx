@@ -62,6 +62,7 @@ import type { Matter, NotificationRuleRecord } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import {
   codeLabel,
+  enumLabel,
   NOTIFICATION_CHANNEL_LABELS,
   NOTIFICATION_STATUS_LABELS,
 } from "@/lib/display-labels";
@@ -462,7 +463,7 @@ export default function AdminNotificationsPage() {
               onOpenChange={(open) => {
                 if (!open) setDeletingRule(null);
               }}
-              title={`Delete the ${codeLabel(deletingRule.event_type)} rule?`}
+              title={`Delete the ${enumLabel(deletingRule.event_type)} rule?`}
               description={`Its ${deletingRule.channels.map((channel) => codeLabel(channel, NOTIFICATION_CHANNEL_LABELS)).join(", ")} notifications stop. Turn it off with Disable instead if you may want it back; a deleted rule has to be set up again.`}
               confirmLabel="Delete rule"
               pendingLabel="Deleting…"
@@ -544,9 +545,9 @@ export default function AdminNotificationsPage() {
                   <div className="min-w-0">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <Badge tone={deliveryTone(intent.status)}>{codeLabel(intent.status, NOTIFICATION_STATUS_LABELS)}</Badge>
-                      {intent.critical ? <Badge tone="warning">critical</Badge> : null}
+                      {intent.critical ? <Badge tone="warning">Critical</Badge> : null}
                       <span className="break-words text-sm font-medium text-[var(--color-ink)]">
-                        {codeLabel(intent.event_type)}
+                        {enumLabel(intent.event_type)}
                       </span>
                     </div>
                     <p className="mt-1 break-all text-xs text-[var(--color-mute)]">
@@ -624,7 +625,7 @@ export default function AdminNotificationsPage() {
                     <div className="min-w-0">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <Badge tone={deliveryTone(intent.status)}>{codeLabel(intent.status, NOTIFICATION_STATUS_LABELS)}</Badge>
-                        {intent.critical ? <Badge tone="warning">critical</Badge> : null}
+                        {intent.critical ? <Badge tone="warning">Critical</Badge> : null}
                         <span className="break-all text-xs text-[var(--color-mute)]">
                           {codeLabel(intent.channel, NOTIFICATION_CHANNEL_LABELS)} · destination v{intent.destination_version}
                         </span>
@@ -700,7 +701,7 @@ export default function AdminNotificationsPage() {
                   <div className="min-w-0 text-xs text-[var(--color-mute)]">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={suppression.recovered_at ? "success" : "warning"}>
-                        {suppression.recovered_at ? "recovered" : suppression.category}
+                        {suppression.recovered_at ? "Recovered" : enumLabel(suppression.category)}
                       </Badge>
                       <span className="break-all">{suppression.affected_address}</span>
                     </div>
@@ -816,10 +817,10 @@ function NotificationRuleRow({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={rule.enabled ? "success" : "neutral"}>
-            {rule.enabled ? "enabled" : "disabled"}
+            {rule.enabled ? "Enabled" : "Disabled"}
           </Badge>
           <span className="text-sm font-medium text-[var(--color-ink)]">
-            {codeLabel(rule.event_type)}
+            {enumLabel(rule.event_type)}
           </span>
         </div>
         <div className="mt-1 text-xs text-[var(--color-mute)]">
@@ -833,7 +834,7 @@ function NotificationRuleRow({
           {" · "}
           {rule.channels.map((channel) => codeLabel(channel, NOTIFICATION_CHANNEL_LABELS)).join(", ")}
           {" · "}
-          {codeLabel(rule.durable_delivery)}
+          {enumLabel(rule.durable_delivery)}
         </div>
       </div>
       <div className="flex items-center gap-2">

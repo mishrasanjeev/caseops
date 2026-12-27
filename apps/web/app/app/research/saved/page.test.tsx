@@ -135,9 +135,9 @@ describe("SavedResearchPage", () => {
     });
     expect(screen.getByText("Parity precedent")).toBeInTheDocument();
     expect(screen.getByText("Delhi High Court")).toBeInTheDocument();
-    expect(screen.getByText("flag")).toBeInTheDocument();
+    expect(screen.getByText("Flag")).toBeInTheDocument();
     expect(screen.getByText(/2024:DHC:1111/)).toBeInTheDocument();
-    expect(screen.getByText(/Source: official/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: Official/)).toBeInTheDocument();
     expect(screen.getByTestId("source-action-open")).toHaveAttribute(
       "href",
       expect.stringContaining(

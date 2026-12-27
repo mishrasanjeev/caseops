@@ -30,7 +30,7 @@ import {
   overrideOfficialCauseListEntry,
 } from "@/lib/api/dec22-enhancements";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
@@ -106,7 +106,7 @@ export function OfficialCauseListDialog({
       await queryClient.invalidateQueries({ queryKey: ["official-cause-lists"] });
       if (res && typeof res.court_name === "string" && typeof res.version_number === "number") {
         toast.success(
-          `Checked ${res.court_name} (${codeLabel(String(res.list_type ?? "daily"))} v${res.version_number}).`,
+          `Checked ${res.court_name} (${enumLabel(String(res.list_type ?? "daily"))} v${res.version_number}).`,
         );
       } else {
         const notifications = (res?.notifications ?? {}) as {
@@ -188,7 +188,7 @@ export function OfficialCauseListDialog({
       setJudgeName("");
       await queryClient.invalidateQueries({ queryKey: ["official-cause-lists"] });
       toast.success(
-        `Ingested ${codeLabel(snapshot.list_type)} v${snapshot.version_number}: ${snapshot.matched_count} matched, ${snapshot.needs_review_count} need review.`,
+        `Ingested ${enumLabel(snapshot.list_type)} v${snapshot.version_number}: ${snapshot.matched_count} matched, ${snapshot.needs_review_count} need review.`,
       );
       onSynced?.();
     },
@@ -499,7 +499,7 @@ export function OfficialCauseListDialog({
                           {snap.court_name}
                         </span>
                         <Badge tone={snap.is_latest ? "brand" : "neutral"}>
-                          {codeLabel(snap.list_type)} v{snap.version_number}
+                          {enumLabel(snap.list_type)} v{snap.version_number}
                           {snap.is_latest ? " · Latest" : ""}
                         </Badge>
                         <Badge
@@ -511,7 +511,7 @@ export function OfficialCauseListDialog({
                                 : "neutral"
                           }
                         >
-                          {codeLabel(snap.connector_status)}
+                          {enumLabel(snap.connector_status)}
                         </Badge>
                       </div>
                       {portalHref ? (
@@ -563,7 +563,7 @@ export function OfficialCauseListDialog({
                                           : "neutral"
                                     }
                                   >
-                                    {codeLabel(entry.match_status)}
+                                    {enumLabel(entry.match_status)}
                                   </Badge>
                                   {entry.manual_override_fields.length > 0 ? (
                                     <Badge tone="brand">Manually overridden</Badge>

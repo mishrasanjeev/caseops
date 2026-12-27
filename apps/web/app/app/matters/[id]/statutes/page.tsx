@@ -46,6 +46,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { enumLabel } from "@/lib/display-labels";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import {
   Select,
@@ -231,7 +232,7 @@ function RefRow({
             {ref.statute_short_name} {ref.section_number}
           </Link>
           <Badge tone={RELEVANCE_TONE[ref.relevance as Relevance]}>
-            {ref.relevance}
+            {enumLabel(ref.relevance)}
           </Badge>
           {ref.legal_status === "repealed" ? (
             <Badge tone="neutral">Repealed</Badge>
@@ -654,12 +655,12 @@ function AddReferenceDialog({ matterId }: { matterId: string }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent aria-label="Relevance">
-                <SelectItem value="cited">cited (we rely on it)</SelectItem>
+                <SelectItem value="cited">Cited (we rely on it)</SelectItem>
                 <SelectItem value="opposing">
-                  opposing (other side relies on it)
+                  Opposing (other side relies on it)
                 </SelectItem>
                 <SelectItem value="context">
-                  context (in scope but not load-bearing)
+                  Context (in scope but not load-bearing)
                 </SelectItem>
               </SelectContent>
             </Select>

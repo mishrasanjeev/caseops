@@ -40,7 +40,7 @@ import {
   type IpRenewalWorkflow,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
 const STAMP = { format: (value: Date) => formatLegalDateTime(value) };
@@ -355,7 +355,7 @@ function RenewalWorkspace({ row, canWrite }: { row: IpRenewalWorkflow; canWrite:
             {row.state_reconciliation_required ? (
               <div className="sm:col-span-2 flex gap-2 border-l border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-900)]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                The calendar is in {codeLabel(row.calendar_phase)}; record the corresponding workflow transition.
+                The calendar is in {enumLabel(row.calendar_phase).toLowerCase()}; record the corresponding workflow transition.
               </div>
             ) : null}
           </CardContent>
@@ -463,8 +463,8 @@ function InstructionPanel({
         {current ? (
           <>
             <dl className="grid gap-3 sm:grid-cols-2">
-              <Datum label="Decision" value={current.decision.replaceAll("_", " ")} />
-              <Datum label="Review status" value={current.status.replaceAll("_", " ")} />
+              <Datum label="Decision" value={enumLabel(current.decision)} />
+              <Datum label="Review status" value={enumLabel(current.status)} />
               <Datum label="Authority" value={current.authority_name} />
               <Datum label="Reference" value={current.authority_reference ?? "Not recorded"} />
               <Datum label="Evidence" value={current.evidence_refs_json.join(", ")} wide />
@@ -636,7 +636,7 @@ const REFERENCE_SELECT =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 
 function eventOption(event: IpRenewalReferenceEvent) {
-  const kind = event.event_kind.replaceAll("_", " ");
+  const kind = enumLabel(event.event_kind);
   const detail = event.source_reference ?? event.reason ?? "no source reference";
   return { value: event.id, label: `${kind} · ${formatLegalDate(event.effective_at)} · ${detail}` };
 }

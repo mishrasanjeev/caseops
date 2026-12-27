@@ -251,7 +251,7 @@ test("IPLF-040B completes applicant and opponent opposition workspace baselines"
   await applicantStage.getByRole("button", { name: "Apply stage" }).click();
   expect((await stageResponse).status()).toBe(200);
   const stageSummary = applicant.getByText("Stage", { exact: true }).locator("..");
-  await expect(stageSummary.getByText("notice filed", { exact: true })).toBeVisible();
+  await expect(stageSummary.getByText("Notice filed", { exact: true })).toBeVisible();
 
   const opponent = await createOpposition(
     page,

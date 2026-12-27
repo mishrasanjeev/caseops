@@ -32,6 +32,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/api/config";
+import { enumLabel } from "@/lib/display-labels";
 import {
   fetchLegalKnowledgeGraph,
   materializeLegalKnowledgeGraph,
@@ -482,9 +483,7 @@ function LoadingState() {
 }
 
 function titleCase(value: string): string {
-  return value
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return enumLabel(value);
 }
 
 function statusLabel(value: string): string {

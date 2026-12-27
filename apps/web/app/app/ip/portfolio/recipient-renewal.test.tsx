@@ -107,7 +107,7 @@ describe("Recipient renewal content through the existing Portfolio HTTP client",
     "shows no alert body when the server denies content with status %s", async status => {
       current = response(null, status);
       mount();
-      await screen.findAllByText("Alert: " + status);
+      await screen.findAllByText(`Alert: ${status[0].toUpperCase()}${status.slice(1)}`);
       expect(screen.queryByTestId("ip-source-renewal-alert-" + DOCKET)).not.toBeInTheDocument();
       expect(screen.queryByText(BODY)).not.toBeInTheDocument();
     },

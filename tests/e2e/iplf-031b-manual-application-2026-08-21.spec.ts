@@ -266,7 +266,7 @@ test("IPLF-031B completes manual identity and duplicate exception paths", async 
   await expect(identity.getByText("ASTER ORIGINAL")).toBeVisible();
   await identity.getByLabel("Decision reason").fill("Registry evidence confirms a separate application.");
   await identity.getByRole("button", { name: "Confirm separate filing" }).click();
-  await expect(identity.getByText("confirmed")).toBeVisible();
+  await expect(identity.getByText("Confirmed")).toBeVisible();
   // 2026-12-03: filing operations are on, so Filed is never a phase choice;
   // it comes from the office's acceptance recorded in the filing record.
   const phase = identity.getByLabel("Filing phase");

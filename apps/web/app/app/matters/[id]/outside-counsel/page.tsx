@@ -69,7 +69,7 @@ import {
 } from "@/lib/api/outside-counsel-workflow";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import {
   ipIdentifierError,
   isoCurrencyCodeError,
@@ -496,7 +496,7 @@ function FirmMatterOcTasksCard({
                             : undefined
                         }
                       >
-                        {codeLabel(task.priority)}
+                        {enumLabel(task.priority)}
                       </Badge>
                       {task.is_overdue ? (
                         <Badge tone="warning" className="border-[var(--color-line)] text-[var(--color-danger-700)]">
@@ -550,7 +550,7 @@ function FirmMatterOcTasksCard({
                             {f.original_filename}
                           </span>{" "}
                           <span className="text-[var(--color-mute)]">
-                            · v{f.submission_version} · {codeLabel(f.review_status)}
+                            · v{f.submission_version} · {enumLabel(f.review_status)}
                           </span>
                         </div>
                         <Button
@@ -925,7 +925,7 @@ function FirmMatterOcSubmissionsCard({ matterId }: { matterId: string }) {
                 <div className="flex items-center gap-2">
                   {sub.review_status ? (
                     <Badge tone={sub.review_status === "approved" ? "success" : "neutral"}>
-                      {codeLabel(sub.review_status)}
+                      {enumLabel(sub.review_status)}
                     </Badge>
                   ) : null}
                 </div>

@@ -114,7 +114,7 @@ test.describe("Hari 2026-07-07 conflict-check bug regressions", () => {
       await expect(conflictCard.getByTestId("conflict-hold-banner")).toBeVisible();
       await expect(conflictCard.getByTestId("conflict-status-pending")).toBeVisible();
       await expect(conflictCard).toContainText(existingClient);
-      await expect(conflictCard).toContainText("client");
+      await expect(conflictCard).toContainText("Client");
 
       // Manual conflict scan remains usable on the conflict-held matter.
       await conflictCard.getByTestId("conflict-run-open").click();
@@ -128,7 +128,7 @@ test.describe("Hari 2026-07-07 conflict-check bug regressions", () => {
       expect((await runResponse).status()).toBe(200);
       await expect(conflictCard.getByTestId("conflict-status-pending")).toBeVisible();
       await expect(conflictCard).toContainText(existingClient);
-      await expect(conflictCard).toContainText("client");
+      await expect(conflictCard).toContainText("Client");
 
       // Direct activation via matter edit is blocked with 409 while on conflict hold.
       await page.getByTestId("matter-edit-open").click();

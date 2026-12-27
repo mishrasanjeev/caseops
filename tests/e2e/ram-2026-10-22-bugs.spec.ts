@@ -125,7 +125,7 @@ async function assertSaved(page: Page, runtime: Batch3ClientRuntime, expected: C
   expect(JSON.stringify(await batch3KycAudit(runtime, fixture.matterId)) === JSON.stringify(fixture.audit),
     "Every retained verification audit event must remain byte-equivalent after contact edits").toBe(true);
   const panel = page.getByRole("heading", { name: "KYC verification", exact: true }).locator("..").locator("..");
-  await expect(panel.getByText("verified", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Verified", { exact: true })).toBeVisible();
   for (const document of current.kyc_documents) await expect(panel).toContainText(document.name);
   for (const link of current.matters) {
     const linkedMatter = page.locator(`a[href="/app/matters/${link.matter_id}"]`);

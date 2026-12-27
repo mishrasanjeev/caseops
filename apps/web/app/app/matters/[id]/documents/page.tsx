@@ -90,7 +90,7 @@ import type {
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
 import { nameWithExtension, saveBlob } from "@/lib/download";
 import { validCalendarDateError } from "@/lib/field-validation";
 import { safeExternalHttpsUrl } from "@/lib/safe-href";
@@ -608,12 +608,7 @@ function GoogleDriveDocumentsPanel({
 }
 
 function compactLabel(value: string): string {
-  const parts = value.split("_");
-  return parts
-    .map((part, index) =>
-      index === 0 ? part.charAt(0).toUpperCase() + part.slice(1) : part.toLowerCase(),
-    )
-    .join(" ");
+  return enumLabel(value);
 }
 
 function affidavitViewHref(matterId: string, attachmentId: string): string {

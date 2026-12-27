@@ -5,6 +5,7 @@ import {
   NativeProgress,
   NativeSegments,
 } from "../../components/NativeControls";
+import { formatEnumLabel } from "../../components/BoundRegister";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import { colors, styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
@@ -317,7 +318,7 @@ function QueuePanel({
                 key={item.id}
                 title={item.title}
                 subtitle={`${item.matter.matter_code} · ${item.matter.title}`}
-                meta={`${item.due_on ? displayDay(item.due_on) : "No due date"} · ${item.status.replaceAll("_", " ")} · ${item.priority} priority · ${ownershipLabel[view.filter.ownership]}`}
+                meta={`${item.due_on ? displayDay(item.due_on) : "No due date"} · ${formatEnumLabel(item.status)} · ${formatEnumLabel(item.priority)} priority · ${ownershipLabel[view.filter.ownership]}`}
                 testID={`queue-task-${item.id}`}
                 onPress={() => {
                   if (live()) void controller.showTask(view, item);
@@ -362,9 +363,11 @@ function QueuePanel({
           </Text>
           <View style={styles.row}>
             <Text style={styles.status}>
-              {view.selected.status.replaceAll("_", " ")}
+              {formatEnumLabel(view.selected.status)}
             </Text>
-            <Text style={styles.status}>{view.selected.priority} priority</Text>
+            <Text style={styles.status}>
+              {formatEnumLabel(view.selected.priority)} priority
+            </Text>
           </View>
           <Fact
             testID="queue-task-matter"
@@ -380,12 +383,12 @@ function QueuePanel({
           <Fact
             testID="queue-task-status"
             label="Status"
-            value={view.selected.status.replaceAll("_", " ")}
+            value={formatEnumLabel(view.selected.status)}
           />
           <Fact
             testID="queue-task-priority"
             label="Priority"
-            value={view.selected.priority}
+            value={formatEnumLabel(view.selected.priority)}
           />
           <Fact
             testID="queue-task-due"

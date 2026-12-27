@@ -39,6 +39,7 @@ import {
   fetchDraftingPrefill,
   type TemplatePrefillResponse,
 } from "@/lib/api/drafting-enhancements";
+import { enumLabel } from "@/lib/display-labels";
 import {
   createDraft,
   fetchDraftingSuggestions,
@@ -1114,7 +1115,7 @@ function StepperInner({
               <Card key={group}>
                 <CardContent className="flex flex-col gap-4">
                   <h3 className="text-xs font-semibold text-[var(--color-mute-2)]">
-                    {group.replace(/_/g, " ")}
+                    {enumLabel(group)}
                   </h3>
                   {groupFields.length === 0 ? (
                     <p className="text-sm text-[var(--color-mute)]">
@@ -1274,7 +1275,7 @@ function StepperBreadcrumbs({
               aria-current={state === "active" ? "step" : undefined}
               data-testid={`step-${s}`}
             >
-              {i + 1}. {s.replace(/_/g, " ")}
+              {i + 1}. {enumLabel(s)}
             </button>
             {i < steps.length - 1 ? (
               <span className="text-[var(--color-mute-2)]" aria-hidden>

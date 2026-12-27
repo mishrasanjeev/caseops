@@ -30,7 +30,7 @@ import {
 } from "@/lib/api/endpoints";
 import type { MFASecurityStatusResponse } from "@/lib/api/schemas";
 import { formatLegalDateTime } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { internalAppHref } from "@/lib/safe-href";
 import { safePostLoginPath } from "@/lib/safe-next-path";
 
@@ -195,7 +195,7 @@ export function AccountSecurityWorkspace({
                 <div className="flex justify-between gap-3">
                   <span className="text-[var(--color-mute)]">MFA</span>
                   <span className="font-medium">
-                    {codeLabel(status.data.mfa_status)}
+                    {enumLabel(status.data.mfa_status)}
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">

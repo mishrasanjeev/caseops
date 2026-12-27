@@ -90,7 +90,7 @@ import {
   sourceStatusIsAhead,
   TERMINAL_DOCKET_STATUSES,
 } from "@/lib/ip/portfolio-status";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 const COLUMN_OPTIONS = [
   ["mark", "Mark"],
@@ -1107,7 +1107,7 @@ function PortfolioFamilies({
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {family.distinct_filing_phases.map((phase) => (
-                    <Badge key={phase}>{phase.replaceAll("_", " ")}</Badge>
+                    <Badge key={phase}>{enumLabel(phase)}</Badge>
                   ))}
                 </div>
               </div>
@@ -1135,7 +1135,7 @@ function PortfolioFamilies({
                       {[member.jurisdiction, member.office].filter(Boolean).join(" · ") || "Office pending"}
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-medium">{member.filing_phase.replaceAll("_", " ")}</span>
+                      <span className="font-medium">{enumLabel(member.filing_phase)}</span>
                       <span className="text-[var(--color-mute)]">v{member.lifecycle_version}</span>
                       <span className="text-[var(--color-mute)]">{member.open_deadline_count} open deadlines</span>
                     </div>
@@ -1379,7 +1379,7 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
           {row.source_renewal_due_on ? (
             <span className="mt-1 block text-xs text-[var(--color-warning-700)]">
               Renewal (unverified source): <time dateTime={row.source_renewal_due_on}>{formatLegalDate(row.source_renewal_due_on)}</time>
-              <span className="block">Alert: {codeLabel(row.source_renewal_alert_status) || "not scheduled"}</span>
+              <span className="block">Alert: {enumLabel(row.source_renewal_alert_status) || "Not scheduled"}</span>
               {row.source_renewal_alert_status === "delivered" && row.source_renewal_alert_body ? (
                 <details className="mt-2 min-w-0 text-[var(--color-ink)]">
                   <summary className="cursor-pointer text-xs font-medium">Renewal alert</summary>
@@ -1404,7 +1404,7 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
     case "registry_sync":
       return (
         <Badge tone={row.registry_sync_state === "current" ? "success" : "warning"}>
-          {codeLabel(row.registry_sync_state)}
+          {enumLabel(row.registry_sync_state)}
         </Badge>
       );
     case "created_at":

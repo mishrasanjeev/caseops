@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { formatEnumLabel } from "../../components/BoundRegister";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import { NativeButton } from "../../components/NativeControls";
 import { styles } from "../../components/theme";
@@ -225,7 +226,7 @@ export function ReadthroughScreen({
                       testID={`recommendation-${item.id}`}
                       title={item.record?.title || "Retained recommendation"}
                       subtitle={`Updated ${item.updated_at}`}
-                      meta={`${item.read_state} · ${item.id}`}
+                      meta={`${formatEnumLabel(item.read_state)} · ${item.id}`}
                       onPress={() =>
                         change({ kind: "recommendation", id: item.id })
                       }
@@ -318,7 +319,7 @@ export function ReadthroughScreen({
                   <Text style={styles.sectionLabel}>PAGE NAVIGATION</Text>
                   <Text style={styles.label}>
                     Page {history.length} · {page.items.length} returned records
-                    · {page.order}
+                    · {formatEnumLabel(page.order)}
                   </Text>
                   <NativeButton
                     label="Previous page"
@@ -369,7 +370,7 @@ function Scope({ scope }: { scope: ReadScope }) {
     <View style={styles.surfaceInset}>
       <Text style={styles.sectionLabel}>MATTER SCOPE</Text>
       <Text style={styles.label}>
-        Status {scope.matter_status} · Active flag{" "}
+        Status {formatEnumLabel(scope.matter_status)} · Active flag{" "}
         {scope.matter_is_active ? "Yes" : "No"} · Lifecycle version{" "}
         {scope.matter_lifecycle_version}
       </Text>
@@ -425,7 +426,7 @@ function Structured({ value }: { value: StoredJson }) {
       {Object.entries(value).map(([key, child]) => (
         <View key={key} style={{ gap: 4 }}>
           <Text style={[styles.body, { fontWeight: "600" }]}>
-            {key.replaceAll("_", " ")}
+            {formatEnumLabel(key)}
           </Text>
           <Structured value={child} />
         </View>
@@ -449,9 +450,18 @@ function Recommendation({ record }: { record: RecommendationDetail }) {
       </Text>
       <Fact label="Record" value={record.id} mono />
       <Fact label="Updated" value={record.updated_at} mono />
-      <Fact label="Recorded status" value={value.status} />
-      <Fact label="Recorded type" value={value.type} />
-      <Fact label="Recorded confidence" value={value.confidence} />
+      <Fact
+        label="Recorded status"
+        value={value.status ? formatEnumLabel(value.status) : null}
+      />
+      <Fact
+        label="Recorded type"
+        value={value.type ? formatEnumLabel(value.type) : null}
+      />
+      <Fact
+        label="Recorded confidence"
+        value={value.confidence ? formatEnumLabel(value.confidence) : null}
+      />
       <Fact
         label="Review required flag"
         value={value.review_required ? "Yes" : "No"}
@@ -502,7 +512,14 @@ function Option({ record }: { record: RecommendationOption }) {
         mono
       />
       <Fact label="Rationale" value={record.record.rationale} />
-      <Fact label="Recorded confidence" value={record.record.confidence} />
+      <Fact
+        label="Recorded confidence"
+        value={
+          record.record.confidence
+            ? formatEnumLabel(record.record.confidence)
+            : null
+        }
+      />
       <Fact label="Risk notes" value={record.record.risk_notes} />
       <TextList
         label="Recorded citations"
@@ -521,7 +538,12 @@ function Decision({ record }: { record: RecommendationDecision }) {
     >
       <Text style={styles.sectionLabel}>RECORDED DECISION</Text>
       <Fact label="Record" value={record.id} mono />
-      <Fact label="Recorded decision" value={record.record.decision} />
+      <Fact
+        label="Recorded decision"
+        value={
+          record.record.decision ? formatEnumLabel(record.record.decision) : null
+        }
+      />
       <Fact
         label="Recorded actor membership"
         value={record.record.actor_membership_id}
@@ -557,7 +579,12 @@ function Pack({ record }: { record: HearingPack }) {
       />
       <Fact label="Generated at" value={record.generated_at} mono />
       <Fact label="Reviewed at" value={record.reviewed_at} mono />
-      <Fact label="Recorded status" value={record.record.status} />
+      <Fact
+        label="Recorded status"
+        value={
+          record.record.status ? formatEnumLabel(record.record.status) : null
+        }
+      />
       <Fact
         label="Review required flag"
         value={record.record.review_required ? "Yes" : "No"}
@@ -593,7 +620,14 @@ function PackItem({ record }: { record: HearingPackItem }) {
         value={`${record.id} / ${record.rank}`}
         mono
       />
-      <Fact label="Recorded type" value={record.record.item_type} />
+      <Fact
+        label="Recorded type"
+        value={
+          record.record.item_type
+            ? formatEnumLabel(record.record.item_type)
+            : null
+        }
+      />
       <Fact label="Created at" value={record.created_at} mono />
       <Fact label="Content" value={record.record.body} />
       <Fact label="Stored source reference" value={record.record.source_ref} />

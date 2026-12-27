@@ -108,7 +108,7 @@ describe("matters-ext, endpoints-auth, endpoints-billing, endpoints-admin, and e
 
   it("covers matters-ext.ts completely", async () => {
     expect(mattersExt.kycStatusLabel(null)).toBe("Verification required");
-    expect(mattersExt.kycStatusLabel("verified")).toBe("verified");
+    expect(mattersExt.kycStatusLabel("verified")).toBe("Verified");
     expect(mattersExt.kycStatusLabel("unknown_status")).toBe("Verification required");
 
     apiRequestMock.mockResolvedValue(zodSample(schemas.mattersList));

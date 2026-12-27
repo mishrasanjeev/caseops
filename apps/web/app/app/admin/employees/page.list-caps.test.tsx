@@ -147,16 +147,16 @@ describe("EmployeesAdminPage list caps", () => {
     await screen.findByText("Asha Rao");
 
     await user.click(screen.getByTestId("employee-edit-asha@example.com"));
-    expect(await screen.findByText("step 01")).toBeInTheDocument();
+    expect(await screen.findByText("Step 01")).toBeInTheDocument();
     expect(screen.getByTestId("employee-history-cap-count")).toHaveTextContent(
       "Showing 40 of 45 events.",
     );
-    expect(screen.queryByText("step 41")).not.toBeInTheDocument();
+    expect(screen.queryByText("Step 41")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Show all 45" }));
 
     for (const event of EVENTS) {
-      expect(screen.getByText(event.action.replace("employee.step_", "step "))).toBeInTheDocument();
+      expect(screen.getByText(event.action.replace("employee.step_", "Step "))).toBeInTheDocument();
     }
     expect(screen.getByTestId("employee-history-cap-count")).toHaveTextContent(
       "Showing 45 of 45 events.",

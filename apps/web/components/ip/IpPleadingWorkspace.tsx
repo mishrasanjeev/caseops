@@ -29,6 +29,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { enumLabel } from "@/lib/display-labels";
 import {
   createIpPleadingDraft,
   compareIpPleadingDraftRevisions,
@@ -270,7 +271,7 @@ export function IpPleadingWorkspace({
         <h4 className="flex items-center gap-2 font-semibold">
           <FileSignature className="h-4 w-4" /> Trademark pleadings
         </h4>
-        {selected ? <Badge tone={statusTone(selected.status)}>{selected.status.replaceAll("_", " ")}</Badge> : null}
+        {selected ? <Badge tone={statusTone(selected.status)}>{enumLabel(selected.status)}</Badge> : null}
       </div>
 
       {templates.isError ? <QueryErrorState error={templates.error} title="Could not load pleading templates" onRetry={() => templates.refetch()} /> : null}
@@ -324,7 +325,7 @@ export function IpPleadingWorkspace({
         <Label className="block min-w-0 space-y-1.5" htmlFor={`${controlId}-draft`}>
           <span className="block">Pleading draft</span>
           <select aria-label="Pleading draft" id={`${controlId}-draft`} className={SELECT_CLASS} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
-            {draftRows.map((row) => <option key={row.id} value={row.id}>{row.title} - {row.status.replaceAll("_", " ")}</option>)}
+            {draftRows.map((row) => <option key={row.id} value={row.id}>{row.title} - {enumLabel(row.status)}</option>)}
           </select>
         </Label>
       ) : null}
@@ -424,7 +425,7 @@ export function IpPleadingWorkspace({
               {selected.reviews.length ? (
                 <details className="border-t border-[var(--color-line)] pt-3 text-sm">
                   <summary className="cursor-pointer font-semibold">Review and filing history</summary>
-                  <ol className="mt-2 space-y-2">{selected.reviews.map((event) => <li key={event.id}><strong>{event.action.replaceAll("_", " ")}</strong> on revision {selected.versions.find((row) => row.id === event.version_id)?.revision ?? "-"}{typeof event.metadata.reference === "string" ? ` - ${event.metadata.reference}` : ""}</li>)}</ol>
+                  <ol className="mt-2 space-y-2">{selected.reviews.map((event) => <li key={event.id}><strong>{enumLabel(event.action)}</strong> on revision {selected.versions.find((row) => row.id === event.version_id)?.revision ?? "-"}{typeof event.metadata.reference === "string" ? ` - ${event.metadata.reference}` : ""}</li>)}</ol>
                 </details>
               ) : null}
               {sourceRows.length ? (

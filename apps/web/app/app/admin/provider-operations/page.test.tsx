@@ -421,7 +421,7 @@ describe("ProviderOperationsPage", () => {
 
     expect(
       await screen.findByTestId("provider-operation-ip_registry_sync:attempt-1"),
-    ).toHaveTextContent("authentication");
+    ).toHaveTextContent("Authentication");
     expect(
       screen.getByTestId("provider-operation-ip_journal_ingestion:run-1"),
     ).toHaveTextContent("INR 2.75");
@@ -486,8 +486,8 @@ describe("ProviderOperationsPage", () => {
     await waitFor(() => expect(dialogElement).not.toBeInTheDocument());
     await waitFor(() => expect(listProviderOperationsMock).toHaveBeenCalledTimes(2));
     const row = page.getByTestId(`provider-operation-${operation.id}`);
-    await waitFor(() => expect(within(row).getByText("queued")).toBeInTheDocument());
-    expect(within(row).queryByText("dead letter")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(row).getByText("Queued")).toBeInTheDocument());
+    expect(within(row).queryByText("Dead letter")).not.toBeInTheDocument();
     expect(page.getByTestId(`provider-operation-replay-${operation.id}`)).toBeDisabled();
     expect(page.getByTestId(`provider-operation-ignore-${operation.id}`)).toBeEnabled();
   });
@@ -575,8 +575,8 @@ describe("ProviderOperationsPage", () => {
     await waitFor(() => expect(dialogElement).not.toBeInTheDocument());
     await waitFor(() => expect(listProviderOperationsMock).toHaveBeenCalledTimes(2));
     const row = page.getByTestId(`provider-operation-${trackingOperation.id}`);
-    await waitFor(() => expect(within(row).getAllByText("resolved")).toHaveLength(2));
-    expect(within(row).queryByText("replay queued")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(row).getAllByText("Resolved")).toHaveLength(2));
+    expect(within(row).queryByText("Replay queued")).not.toBeInTheDocument();
     for (const action of ["replay", "ignore", "resolve"]) {
       expect(
         page.getByTestId(`provider-operation-${action}-${trackingOperation.id}`),

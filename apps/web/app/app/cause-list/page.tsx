@@ -42,7 +42,7 @@ import {
 } from "@/lib/api/endpoints";
 import type { CauseListPreviewResponse } from "@/lib/api/schemas";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel, DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
+import { DISPOSED_MATTER_LABEL, enumLabel } from "@/lib/display-labels";
 import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 type CauseListRow = CauseListPreviewResponse["rows"][number];
@@ -967,11 +967,11 @@ function CauseListTableRow({
                   rel="noopener noreferrer"
                   className="hover:underline"
                 >
-                  Official {codeLabel(row.official_list_type ?? "list")} v{officialVersion}
+                  Official {enumLabel(row.official_list_type ?? "list")} v{officialVersion}
                 </a>
               ) : (
                 <span>
-                  Official {codeLabel(row.official_list_type ?? "list")} v{officialVersion}
+                  Official {enumLabel(row.official_list_type ?? "list")} v{officialVersion}
                 </span>
               )}
             </div>

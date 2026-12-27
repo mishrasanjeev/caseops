@@ -44,7 +44,7 @@ import type {
 } from "@/lib/api/schemas";
 import { formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 function toneForStatus(status: string | boolean): "neutral" | "brand" | "success" | "warning" {
@@ -57,7 +57,7 @@ function toneForStatus(status: string | boolean): "neutral" | "brand" | "success
 }
 
 function label(value: string): string {
-  return value.replaceAll("_", " ");
+  return enumLabel(value);
 }
 
 function valueToString(value: unknown): string {
@@ -89,7 +89,7 @@ function UnifiedProductionGates({
           </CardDescription>
         </div>
         <Badge tone={readiness?.ready ? "success" : "warning"}>
-          {readiness?.ready ? "production ready" : "not production ready"}
+          {readiness?.ready ? "Production ready" : "Not production ready"}
         </Badge>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -126,7 +126,7 @@ function UnifiedProductionGates({
                     ) : null}
                   </td>
                   <td className="py-3 pr-4">{label(gate.category)}</td>
-                  <td className="py-3 pr-4">{codeLabel(gate.readiness_classification)}</td>
+                  <td className="py-3 pr-4">{enumLabel(gate.readiness_classification)}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={gate.ready ? "success" : "warning"}>
                       {gate.ready ? "Ready" : enumLabel(gate.status)}
@@ -158,7 +158,7 @@ function SecretRotationReadiness({
           </CardDescription>
         </div>
         <Badge tone={readiness?.complete ? "success" : "warning"}>
-          {readiness?.complete ? "complete" : "provider/UAT blocked"}
+          {readiness?.complete ? "Complete" : "Provider/UAT blocked"}
         </Badge>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -231,7 +231,7 @@ function ReadinessSummary({
         <div className="flex items-center justify-between gap-3">
           <div className="text-sm text-[var(--color-mute)]">Pine Labs UAT</div>
           <Badge tone={toneForStatus(Boolean(pine?.complete))}>
-            {pine?.complete ? "complete" : "blocked"}
+            {pine?.complete ? "Complete" : "Blocked"}
           </Badge>
         </div>
         <div className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">
@@ -242,7 +242,7 @@ function ReadinessSummary({
         <div className="flex items-center justify-between gap-3">
           <div className="text-sm text-[var(--color-mute)]">Billing signoff</div>
           <Badge tone={toneForStatus(Boolean(signoff?.complete))}>
-            {signoff?.complete ? "complete" : "blocked"}
+            {signoff?.complete ? "Complete" : "Blocked"}
           </Badge>
         </div>
         <div className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">
@@ -252,7 +252,7 @@ function ReadinessSummary({
       <div className="rounded-lg border border-[var(--color-line)] bg-white p-4 shadow-[var(--shadow-soft)]">
         <div className="flex items-center justify-between gap-3">
           <div className="text-sm text-[var(--color-mute)]">Activation gate</div>
-          <Badge tone={blocked ? "warning" : "success"}>{blocked ? "blocked" : "ready"}</Badge>
+          <Badge tone={blocked ? "warning" : "success"}>{blocked ? "Blocked" : "Ready"}</Badge>
         </div>
         <div className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">
           {margin?.minimum_gross_margin_bps
@@ -289,10 +289,10 @@ function PineEvidenceTable({
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Badge tone={readiness?.production_activation_blocked ? "warning" : "success"}>
-            {readiness?.production_activation_blocked ? "activation blocked" : "evidence complete"}
+            {readiness?.production_activation_blocked ? "Activation blocked" : "Evidence complete"}
           </Badge>
-          <Badge tone="neutral">mode {readiness?.provider_mode ?? "unknown"}</Badge>
-          <Badge tone="neutral">env {readiness?.environment ?? "unknown"}</Badge>
+          <Badge tone="neutral">Mode: {enumLabel(readiness?.provider_mode) || "Unknown"}</Badge>
+          <Badge tone="neutral">Env: {enumLabel(readiness?.environment) || "Unknown"}</Badge>
         </div>
         {(readiness?.activation_blockers ?? []).length > 0 ? (
           <div className="rounded-lg border border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-700)]">
@@ -428,15 +428,15 @@ function PasswordResetReadiness({
             <dt className="text-[var(--color-mute)]">Provider</dt>
             <dd>
               <Badge tone={readiness?.provider_configured ? "success" : "warning"}>
-                {readiness?.email_provider ?? "sendgrid"}{" "}
-                {readiness?.provider_configured ? "configured" : "blocked"}
+                {enumLabel(readiness?.email_provider) || "SendGrid"}:{" "}
+                {readiness?.provider_configured ? "Configured" : "Blocked"}
               </Badge>
             </dd>
           </div>
           <div>
             <dt className="text-[var(--color-mute)]">Template</dt>
             <dd className="font-medium text-[var(--color-ink)]">
-              {codeLabel(readiness?.template_kind) || "-"}
+              {enumLabel(readiness?.template_kind) || "-"}
             </dd>
           </div>
           <div>
@@ -449,7 +449,7 @@ function PasswordResetReadiness({
             <dt className="text-[var(--color-mute)]">Secrets exposed</dt>
             <dd>
               <Badge tone={readiness?.secrets_exposed ? "warning" : "success"}>
-                {readiness?.secrets_exposed ? "yes" : "no"}
+                {readiness?.secrets_exposed ? "Yes" : "No"}
               </Badge>
             </dd>
           </div>
@@ -493,16 +493,16 @@ function MarginReadiness({ readiness }: { readiness: MarginReadinessResponse | u
                   </td>
                   <td className="py-3 pr-4">
                     <Badge tone={scenario.uses_unapproved_estimated_costs ? "warning" : "success"}>
-                      {scenario.uses_unapproved_estimated_costs ? "review" : "approved actuals"}
+                      {scenario.uses_unapproved_estimated_costs ? "Review" : "Approved actuals"}
                     </Badge>
                   </td>
                   <td className="py-3 pr-4">
                     <Badge tone={scenario.readiness_blocked ? "warning" : "success"}>
                       {scenario.missing
-                        ? "missing"
+                        ? "Missing"
                         : scenario.readiness_blocked
-                          ? "blocked"
-                          : "ready"}
+                          ? "Blocked"
+                          : "Ready"}
                     </Badge>
                   </td>
                 </tr>
@@ -552,12 +552,12 @@ function FinanceExceptions({ rows }: { rows: Record<string, unknown>[] }) {
               {visibleRows.map((row, index) => (
                 <tr key={`${valueToString(row.id)}-${index}`} className="border-b border-[var(--color-line-2)]">
                   <td className="py-3 pr-4 font-medium">
-                    {valueToString(row.exception_type ?? row.kind)}
+                    {enumLabel(valueToString(row.exception_type ?? row.kind))}
                   </td>
-                  <td className="py-3 pr-4">{valueToString(row.severity)}</td>
+                  <td className="py-3 pr-4">{enumLabel(valueToString(row.severity))}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={toneForStatus(valueToString(row.status))}>
-                      {valueToString(row.status)}
+                      {enumLabel(valueToString(row.status))}
                     </Badge>
                   </td>
                   <td className="py-3 pr-4">
@@ -612,7 +612,7 @@ function SupportMatrix({ matrix }: { matrix: CaseTrackingSupportMatrixAdminRespo
                   <td className="py-3 pr-4">{formatMoneyMinor(row.bulk_refresh_cost_minor)}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={row.enabled ? "success" : "warning"}>
-                      {row.enabled ? "enabled" : "disabled"}
+                      {row.enabled ? "Enabled" : "Disabled"}
                     </Badge>
                   </td>
                 </tr>

@@ -41,6 +41,7 @@ import {
   type AuthorityDocumentView,
 } from "@/lib/api/endpoints";
 import { formatLegalDate } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 import { safeDownloadName, saveBlob } from "@/lib/download";
 import { viewerBackHref } from "@/lib/safe-href";
 
@@ -52,8 +53,7 @@ const REVIEW_LABELS: Record<string, string> = {
 };
 
 function humanise(value: string): string {
-  const text = value.replace(/_/g, " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return enumLabel(value);
 }
 
 function backLabel(path: string): string {

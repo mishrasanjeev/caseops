@@ -235,10 +235,10 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 393, height: 851 
       });
       expect(result.imported_attachment_id).toEqual(expect.any(String));
       expect(result.imported_attachment_id).not.toBe("");
-      await expect(page.getByText("content imported", { exact: true })).toBeVisible();
+      await expect(page.getByText("Content imported", { exact: true })).toBeVisible();
       await page.reload();
       await expect(page.getByText(fixture.filename, { exact: true })).toBeVisible();
-      await expect(page.getByText("content imported", { exact: true })).toBeVisible();
+      await expect(page.getByText("Content imported", { exact: true })).toBeVisible();
       expect(mutationCount).toBe(1);
       const listed = await page.request.get(apiBaseUrl + "/api/drive/candidates");
       expect(listed.status()).toBe(200);

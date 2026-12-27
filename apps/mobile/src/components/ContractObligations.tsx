@@ -13,6 +13,7 @@ import {
   createObligationNavigator,
 } from "../domain/contract-obligations";
 import type { SourceRecordsRepository } from "../domain/source-records";
+import { formatEnumLabel } from "./BoundRegister";
 import { Fact, RecordRow, ResourceView } from "./Content";
 import { NativeButton } from "./NativeControls";
 import { styles } from "./theme";
@@ -120,7 +121,7 @@ function ObligationList({
                         ? displayDay(item.due_on)
                         : "Due date not recorded"
                     }
-                    meta={`${item.status || "Status not recorded"} · ${item.owner_name || "Responsible person not supplied"}`}
+                    meta={`${item.status ? formatEnumLabel(item.status) : "Status not recorded"} · ${item.owner_name || "Responsible person not supplied"}`}
                     onPress={() => {
                       if (navigation.current(frame)) setSelection(item.id);
                     }}
@@ -161,12 +162,12 @@ function ObligationList({
                   <Fact
                     testID="obligation-status"
                     label="Recorded status"
-                    value={selected.status}
+                    value={selected.status ? formatEnumLabel(selected.status) : null}
                   />
                   <Fact
                     testID="obligation-priority"
                     label="Priority"
-                    value={selected.priority}
+                    value={selected.priority ? formatEnumLabel(selected.priority) : null}
                   />
                   <Fact
                     testID="obligation-description"

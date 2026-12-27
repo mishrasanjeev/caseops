@@ -45,6 +45,7 @@ import {
   apiFieldErrors,
   isApiErrorShape,
 } from "@/lib/api/config";
+import { enumLabel } from "@/lib/display-labels";
 import {
   createIpRecordal,
   fetchIpDocket,
@@ -144,7 +145,9 @@ const TRANSITIONS: Record<IpRecordal["status"], IpRecordalTransactionKind[]> = {
 };
 
 function readable(value: string) {
-  return value.replaceAll("_", " ");
+  return value.includes(":")
+    ? value.split(":").map((part) => enumLabel(part)).join(":")
+    : enumLabel(value);
 }
 
 function displayDate(value: string | null) {
@@ -995,7 +998,7 @@ function TransactionPanel({ workspace, docket, documents, registry, deadlines, m
       });
     },
     onSuccess: async (result) => {
-      toast.success(`Recordal moved to ${readable(result.recordal.status)}.`);
+      toast.success(`Recordal moved to ${readable(result.recordal.status).toLowerCase()}.`);
       setReason(""); setEvidence(""); setDocumentRefs([]); setDeadlineRefs([]); setCostRefs([]); setSnapshotId(""); setRegistryRecordedOn(""); setConflictReviewed(false);
       setEffectiveAt(localDateTimeInput()); setEffectiveAtEdited(false); setEffectiveAtError(null);
       await onChanged();
@@ -1047,7 +1050,7 @@ function TransactionPanel({ workspace, docket, documents, registry, deadlines, m
     {kind === "accepted" ? <><div className="flex min-w-0 flex-col gap-1"><Field label="Confirmed Registry snapshot"><select className={SELECT_CLASS} value={snapshotId} onChange={(event) => setSnapshotId(event.target.value)} required disabled={!snapshots.length} aria-describedby={snapshots.length ? undefined : "recordal-snapshot-empty"}><option value="">Select snapshot</option>{snapshots.map(({ link, snapshot }) => <option key={snapshot.id} value={snapshot.id}>{link.link.normalized_identifier} · {displayDate(snapshot.source_retrieved_at)}</option>)}</select></Field>{snapshots.length ? null : <p id="recordal-snapshot-empty" className="text-xs text-[var(--color-mute)]">No confirmed Registry snapshot for this right yet. Confirm the Registry match and record a snapshot in <Link className="font-semibold text-[var(--color-brand-700)]" href="/app/ip/registry">Registry reconciliation</Link> first.</p>}</div><Field label="Registry-recorded date"><Input type="date" value={registryRecordedOn} onChange={(event) => setRegistryRecordedOn(event.target.value)} required /></Field><label className="flex min-w-0 items-start gap-2 text-sm md:col-span-2"><input type="checkbox" checked={conflictReviewed} onChange={(event) => setConflictReviewed(event.target.checked)} /><span>Client instruction, instrument, affected scope, and Registry evidence reviewed</span></label></> : null}
     <div className="flex min-w-0 flex-col gap-2 md:col-span-2">
       {correctionBlocked ? <p id="recordal-transaction-requirements" className="text-sm text-[var(--color-mute)]">{documents.length ? "Tick the corrected instrument to record the correction." : "Upload the corrected instrument to record the correction."}</p> : null}
-      <Button type="submit" className="w-full sm:w-fit" disabled={mutation.isPending || (requiresApproval && !canApprove) || correctionBlocked || (kind === "accepted" && !selectedSnapshot)} aria-describedby={correctionBlocked ? "recordal-transaction-requirements" : undefined}>{mutation.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}Record {readable(kind)}</Button>
+      <Button type="submit" className="w-full sm:w-fit" disabled={mutation.isPending || (requiresApproval && !canApprove) || correctionBlocked || (kind === "accepted" && !selectedSnapshot)} aria-describedby={correctionBlocked ? "recordal-transaction-requirements" : undefined}>{mutation.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}Record {readable(kind).toLowerCase()}</Button>
     </div>
   </form>;
 }
@@ -1135,7 +1138,7 @@ function documentTitle(document: IpDocument | undefined, missing = "Instrument n
 
 function InterestTable({ rows, documents, empty }: { rows: IpTitleInterest[]; documents: IpDocument[]; empty: string }) {
   if (!rows.length) return <p className="mt-3 text-sm text-[var(--color-mute)]">{empty}</p>;
-  return <div className="@container mt-3 overflow-x-auto"><table className="w-full text-left text-sm @min-[680px]:min-w-[680px] @max-[680px]:stacked-table"><thead><tr className="border-b border-[var(--color-line)]"><th className="p-2">Party</th><th className="p-2">Interest</th><th className="p-2">Effective</th><th className="p-2">Recordal</th><th className="p-2">Scope</th><th className="p-2">Source</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className="border-b border-[var(--color-line)]"><td data-label="Party" className="p-2 font-medium">{row.party_name}</td><td data-label="Interest" className="p-2">{readable(row.interest_type)}</td><td data-label="Effective" className="p-2">{displayDate(row.effective_from)}{row.effective_until ? ` to ${displayDate(row.effective_until)}` : " onward"}</td><td data-label="Recordal" className="p-2"><Badge tone={row.recordal_status === "recorded" ? "success" : "warning"}>{readable(row.recordal_status)}</Badge></td><td data-label="Scope" className="p-2">{String(row.scope_json.scope_kind ?? "whole right").replaceAll("_", " ")}</td><td data-label="Source" className="p-2 break-all">{documentTitle(documents.find((document) => document.id === row.evidence_reference))}</td></tr>)}</tbody></table></div>;
+  return <div className="@container mt-3 overflow-x-auto"><table className="w-full text-left text-sm @min-[680px]:min-w-[680px] @max-[680px]:stacked-table"><thead><tr className="border-b border-[var(--color-line)]"><th className="p-2">Party</th><th className="p-2">Interest</th><th className="p-2">Effective</th><th className="p-2">Recordal</th><th className="p-2">Scope</th><th className="p-2">Source</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className="border-b border-[var(--color-line)]"><td data-label="Party" className="p-2 font-medium">{row.party_name}</td><td data-label="Interest" className="p-2">{readable(row.interest_type)}</td><td data-label="Effective" className="p-2">{displayDate(row.effective_from)}{row.effective_until ? ` to ${displayDate(row.effective_until)}` : " onward"}</td><td data-label="Recordal" className="p-2"><Badge tone={row.recordal_status === "recorded" ? "success" : "warning"}>{readable(row.recordal_status)}</Badge></td><td data-label="Scope" className="p-2">{enumLabel(String(row.scope_json.scope_kind ?? "whole_right"))}</td><td data-label="Source" className="p-2 break-all">{documentTitle(documents.find((document) => document.id === row.evidence_reference))}</td></tr>)}</tbody></table></div>;
 }
 
 function EvidencePanel({ recordal, docket, documents, registry, deadlines }: { recordal: IpRecordal; docket: IpDocket; documents: IpDocument[]; registry: IpRegistryWorkspace[]; deadlines: IpLegalDeadline[] }) {

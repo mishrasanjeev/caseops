@@ -23,6 +23,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { fetchMatterPortfolioHealth } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { enumLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
 
 type Bucket = { key: string | null; count: number };
@@ -119,7 +120,7 @@ export default function PortfolioPage() {
               entries={health.forum_level_counts}
               renderLabel={(forum) => (
                 <span className="text-sm font-medium text-[var(--color-ink)]">
-                  {forum.replace(/_/g, " ")}
+                  {enumLabel(forum, FORUM_LEVEL_LABELS)}
                 </span>
               )}
             />

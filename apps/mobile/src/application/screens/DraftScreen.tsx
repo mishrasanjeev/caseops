@@ -5,6 +5,7 @@ import {
   ActionChip,
   ConfirmSheet,
   FocusedInput,
+  formatEnumLabel,
   InlineBanner,
   RegisterHeader,
   SectionRule,
@@ -219,7 +220,7 @@ export function DraftScreen({
               {isLocked ? (
                 <InlineBanner
                   tone="info"
-                  message={`This draft is ${value.status} and locked from further editing or AI regeneration.`}
+                  message={`This draft is ${formatEnumLabel(value.status).toLowerCase()} and locked from further editing or AI regeneration.`}
                 />
               ) : null}
 

@@ -1097,7 +1097,7 @@ export function AdminGovernanceScreen({
         reason: note.trim(),
       });
       toast.show(
-        `Recorded ${reviewDecision.decision.toUpperCase()} for ${reviewDecision.subjectLabel}.`,
+        `Recorded ${formatEnumLabel(reviewDecision.decision)} for ${reviewDecision.subjectLabel}.`,
         "success",
       );
       setReviewDecision(null);
@@ -2048,7 +2048,7 @@ export function AdminGovernanceScreen({
         }
         message={
           reviewDecision
-            ? `Record ${reviewDecision.decision.toUpperCase()} for ${reviewDecision.subjectLabel}?`
+            ? `Record ${formatEnumLabel(reviewDecision.decision)} for ${reviewDecision.subjectLabel}?`
             : ""
         }
         confirmLabel={

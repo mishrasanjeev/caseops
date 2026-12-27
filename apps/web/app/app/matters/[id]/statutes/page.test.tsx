@@ -497,7 +497,7 @@ describe("MatterStatutesPage", () => {
     expect(screen.getByTestId("matter-statute-add-submit")).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Section" })).not.toHaveTextContent("Section 1");
     fireEvent.click(within(await openOptions("Section")).getByRole("option", { name: /Section 1/ }));
-    fireEvent.click(within(await openOptions("Relevance")).getByRole("option", { name: /context/ }));
+    fireEvent.click(within(await openOptions("Relevance")).getByRole("option", { name: /Context/ }));
     await user.click(screen.getByTestId("matter-statute-add-submit"));
     await waitFor(() => expect(addMatterStatuteReferenceMock).toHaveBeenCalledExactlyOnceWith("m-1", {
       section_id: "second-verified", relevance: "context",
@@ -505,7 +505,7 @@ describe("MatterStatutesPage", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(screen.getByTestId("matter-statute-add-trigger"));
     expect(screen.getByRole("combobox", { name: "Act" })).toHaveTextContent("Select an Act");
-    expect(screen.getByRole("combobox", { name: "Relevance" })).toHaveTextContent("cited");
+    expect(screen.getByRole("combobox", { name: "Relevance" })).toHaveTextContent("Cited");
     expect(screen.getByTestId("matter-statute-add-submit")).toBeDisabled();
   });
 

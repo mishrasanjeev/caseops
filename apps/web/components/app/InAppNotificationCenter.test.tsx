@@ -58,7 +58,7 @@ it("marks a receipt read and disables another action while awaiting the server",
   const row = await screen.findByTestId("in-app-notification-note-1");
   fireEvent.click(within(row).getByRole("button", { name: "Mark read" }));
   await waitFor(() => expect(within(row).getByRole("button", { name: "Dismiss alert" })).toBeDisabled());
-  expect(row).toHaveTextContent("unread");
+  expect(row).toHaveTextContent("Unread");
   state = "read"; complete(note());
   await waitFor(() => expect(within(row).queryByRole("button", { name: "Mark read" })).toBeNull());
 });

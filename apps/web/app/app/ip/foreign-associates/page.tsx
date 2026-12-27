@@ -67,7 +67,7 @@ import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/reminder-offsets";
 import { useSession } from "@/lib/use-session";
 import { externalHref, internalAppHref } from "@/lib/safe-href";
-import { codeLabel, NOTIFICATION_CHANNEL_LABELS } from "@/lib/display-labels";
+import { codeLabel, enumLabel, NOTIFICATION_CHANNEL_LABELS } from "@/lib/display-labels";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-mute)]";
@@ -106,8 +106,7 @@ const TRANSITIONS: Record<IpForeignAssociateStatus, IpForeignAssociateTransactio
 const DATE = { format: (value: Date) => formatLegalDateTime(value) };
 
 function readable(value: string) {
-  const words = value.replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return enumLabel(value);
 }
 
 function refs(value: string) {

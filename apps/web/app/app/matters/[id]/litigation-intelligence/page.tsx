@@ -39,7 +39,7 @@ import type {
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { useState } from "react";
 import { toast } from "sonner";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 
 const TYPE_LABELS: Record<LitigationIntelligenceReviewItem["item_type"], string> = {
   proceeding_signal: "Proceeding signals",
@@ -357,7 +357,7 @@ function ReviewItemRow({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={PRIORITY_TONE[item.priority]}>
-              {codeLabel(item.priority)} priority
+              {enumLabel(item.priority)} priority
             </Badge>
             <StatusBadge status={item.status} />
             {item.confidence_label ? (
@@ -654,7 +654,7 @@ function isSafeReviewNote(note: string): boolean {
 }
 
 function labelFromKey(value: string): string {
-  return value.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase());
+  return enumLabel(value);
 }
 
 function formatDateTime(value: string): string {

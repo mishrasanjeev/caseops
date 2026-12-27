@@ -127,7 +127,68 @@ function rawCodeSites(file: string, text: string): Offender[] {
 }
 
 const UNDERSCORE_REPLACEMENT =
-  /\.replace\(\s*\/_\/g\s*,|\.replaceAll\(\s*(?:["']_["']|\/_\/g)\s*,|\.split\(\s*["']_["']\s*\)/g;
+  /\.replace\(\s*(?:\/_\/g\s*,|["']_["']\s*,\s*["'] ["'])|\.replaceAll\(\s*(?:["']_["']|\/_\/g)\s*,|\.split\(\s*["']_["']\s*\)/g;
+
+const LEADING_LOWERCASE_ALLOW = /^(?:v\d|p\.|eCourts|iManage|iOS|macOS|asia-|eu-|us-|ap-|https?:)/;
+
+function leadingLiteralStrings(expr: ts.Expression, out: string[]): void {
+  const current = unwrap(expr);
+  if (ts.isStringLiteral(current) || ts.isNoSubstitutionTemplateLiteral(current)) {
+    out.push(current.text);
+  } else if (ts.isTemplateExpression(current)) {
+    if (current.head.text.trim()) out.push(current.head.text);
+  } else if (ts.isConditionalExpression(current)) {
+    leadingLiteralStrings(current.whenTrue, out);
+    leadingLiteralStrings(current.whenFalse, out);
+  } else if (ts.isBinaryExpression(current)) {
+    const op = current.operatorToken.kind;
+    if (op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken) {
+      leadingLiteralStrings(current.left, out);
+      leadingLiteralStrings(current.right, out);
+    } else if (op === ts.SyntaxKind.AmpersandAmpersandToken) {
+      leadingLiteralStrings(current.right, out);
+    }
+  }
+}
+
+function lowercaseBadgeOrOptionSites(file: string, text: string): Offender[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: Offender[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxElement(node)) {
+      const tag = node.openingElement.tagName.getText(source);
+      if (tag === "Badge" || tag === "SelectItem" || tag === "option") {
+        const meaningful = node.children.filter((child) => {
+          if (ts.isJsxText(child)) return child.getText(source).trim().length > 0;
+          if (ts.isJsxSelfClosingElement(child)) return false;
+          return true;
+        });
+        const first = meaningful[0];
+        if (first) {
+          const literals: string[] = [];
+          if (ts.isJsxText(first)) {
+            const raw = first.getText(source).trim();
+            // Skip version prefixes like `<Badge>v{row.version}</Badge>`.
+            if (!(raw === "v" && meaningful.length > 1 && ts.isJsxExpression(meaningful[1]))) {
+              literals.push(raw);
+            }
+          } else if (ts.isJsxExpression(first) && first.expression) {
+            leadingLiteralStrings(first.expression, literals);
+          }
+          for (const raw of literals) {
+            const trimmed = raw.trim();
+            if (/^[a-z]/.test(trimmed) && !LEADING_LOWERCASE_ALLOW.test(trimmed)) {
+              found.push({ file, expression: `<${tag}> ${JSON.stringify(trimmed)}` });
+            }
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
 
 function underscoreReplacements(text: string): number {
   return text.match(UNDERSCORE_REPLACEMENT)?.length ?? 0;
@@ -159,6 +220,10 @@ const offenders = sources
   .filter((source) => source.file.endsWith(".tsx"))
   .flatMap((source) => rawCodeSites(source.file, source.text));
 
+const lowercaseBadgeOrOptionOffenders = sources
+  .filter((source) => source.file.endsWith(".tsx"))
+  .flatMap((source) => lowercaseBadgeOrOptionSites(source.file, source.text));
+
 /** The two helpers that own underscore replacement. */
 const LABEL_HELPERS = new Set(["lib/display-value.ts", "lib/display-labels.ts"]);
 
@@ -183,9 +248,9 @@ const REVIEWED: Record<string, string> = {
     "Filing kind is typed by a person into the Filing kind box on the instruction form; it is shown as entered.",
   "app/app/ip/madrid/page.tsx :: String(event.payload_json.wipo_status ?? event.payload_json.national_status ?? \"Status observation\")":
     "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
-  "app/app/ip/madrid/page.tsx :: record.national_status ?? \"unconfirmed\"":
+  "app/app/ip/madrid/page.tsx :: record.national_status ?? \"Unconfirmed\"":
     "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
-  "app/app/ip/madrid/page.tsx :: record.wipo_status ?? \"unconfirmed\"":
+  "app/app/ip/madrid/page.tsx :: record.wipo_status ?? \"Unconfirmed\"":
     "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
   "app/app/ip/madrid/page.tsx :: row.national_status ?? \"Not applicable\"":
     "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
@@ -219,7 +284,7 @@ const REVIEWED: Record<string, string> = {
     "The recommended next action is a sentence written for the reader, not a code; rewriting it would change its wording.",
   "app/app/notices/page.tsx :: notice.type":
     "Notice type is free text typed when the notice is logged; it is shown as written, as the form shows it.",
-  "app/app/platform-admin/costs/page.tsx :: profile.source ?? \"manual\"":
+  "app/app/platform-admin/costs/page.tsx :: profile.source ?? \"Manual\"":
     "Cost source is typed by a person into the Source box, or is the pricing page address a seed wrote; it is shown as entered.",
   "app/app/platform-admin/provider-events/page.tsx :: event.event_type ?? \"-\"":
     "The payment provider's own event name, shown exactly as received so an operator can match it against the provider's logs.",
@@ -242,69 +307,13 @@ const REVIEWED: Record<string, string> = {
 const PENDING_RAW: Record<string, number> = {
 };
 
-/** Hand-written underscore replacement per file. A count may only go down. */
+/**
+ * Remaining underscore replacements outside `LABEL_HELPERS`.
+ * Only non-display slug/key builders remain; every UI display site uses `enumLabel`.
+ */
 const PENDING_REPLACEMENTS: Record<string, number> = {
-  "app/app/admin/employees/page.tsx": 3,
-  "app/app/admin/inbound-email/page.tsx": 1,
-  "app/app/admin/judge-aliases/page.tsx": 1,
-  "app/app/admin/outlook/page.tsx": 2,
-  "app/app/calendar/conflicts/page.tsx": 1,
-  "app/app/contracts/[id]/page.tsx": 8,
-  "app/app/drive/page.tsx": 2,
-  "app/app/imports/page.tsx": 1,
-  "app/app/ip/foreign-associates/page.tsx": 1,
-  "app/app/ip/madrid/page.tsx": 1,
-  "app/app/ip/portfolio/imports/page.tsx": 5,
-  "app/app/ip/portfolio/page.tsx": 2,
-  "app/app/ip/recordals/page.tsx": 2,
-  "app/app/ip/registry/page.tsx": 1,
-  "app/app/ip/renewals/page.tsx": 3,
-  "app/app/ip/reports/page.tsx": 1,
-  "app/app/mailbox/page.tsx": 1,
-  "app/app/matters/[id]/documents/page.tsx": 1,
-  "app/app/matters/[id]/drafts/new/page.tsx": 1,
-  "app/app/matters/[id]/hearings/page.tsx": 1,
-  "app/app/matters/[id]/knowledge-graph/page.tsx": 1,
-  "app/app/matters/[id]/litigation-intelligence/page.tsx": 1,
-  "app/app/matters/[id]/predictive-intelligence/page.tsx": 1,
-  "app/app/matters/[id]/tasks/page.tsx": 1,
-  "app/app/matters/imports/page.tsx": 2,
-  "app/app/notices/page.tsx": 1,
-  "app/app/notification-preferences/page.tsx": 2,
-  "app/app/platform-admin/costs/page.tsx": 1,
-  "app/app/platform-admin/integrations/page.tsx": 3,
-  "app/app/platform-admin/paid-production/page.tsx": 1,
-  "app/app/portfolio/page.tsx": 1,
-  "app/app/research/authorities/[authority_id]/page.tsx": 1,
-  "app/app/research/page.tsx": 3,
-  "app/app/research/reviews/page.tsx": 1,
-  "app/app/research/saved/page.tsx": 1,
-  "app/portal/ip/[id]/page.tsx": 2,
-  "app/portal/page.tsx": 1,
-  "components/app/SourceAction.tsx": 1,
-  "components/drafting/DraftingStepper.tsx": 2,
-  "components/guide/ProductGuideSearch.tsx": 1,
-  "components/ip/IpAutomationReadiness.tsx": 1,
-  "components/ip/IpDeadlineProposalBlockers.tsx": 1,
-  "components/ip/IpDocumentWorkspace.tsx": 1,
-  "components/ip/IpMatterLinksPanel.tsx": 1,
-  "components/ip/IpOppositionApplicantWorkflow.tsx": 1,
-  "components/ip/IpOppositionOpponentWorkflow.tsx": 1,
-  "components/ip/IpOppositionSharedWorkflow.tsx": 1,
-  "components/ip/IpOppositionSpecializedPaths.tsx": 1,
-  "components/ip/IpOppositionWorkspace.tsx": 1,
-  "components/ip/IpPleadingWorkspace.tsx": 3,
-  "components/ip/IpPostRegistrationWorkspace.tsx": 1,
-  "components/ip/JournalFeedPanel.tsx": 1,
-  "components/matters/MatterClientsCard.tsx": 1,
-  "components/matters/OrderBadges.tsx": 1,
-  "components/platform/PlatformFinancialReport.tsx": 1,
-  "components/ui/StatusBadge.tsx": 1,
-  "lib/billing-format.ts": 1,
-  "lib/ip/governance.ts": 3,
-  "lib/ip/portfolio-status.ts": 2,
-  "lib/ip/registry-evidence.ts": 1,
-  "lib/renditions.ts": 1,
+  // Non-display rule key slug builder (`${jurisdiction}-tm-${scopeId.replaceAll("_", "-")}`).
+  "lib/ip/governance.ts": 1,
 };
 
 const pendingCounts: Record<string, number> = {};
@@ -361,10 +370,27 @@ describe("raw code display audit (UX rework R2)", () => {
 
   it("counts every spelling of hand-written underscore replacement", () => {
     expect(underscoreReplacements('a.replace(/_/g, " ")')).toBe(1);
+    expect(underscoreReplacements('a.replace("_", " ")')).toBe(1);
     expect(underscoreReplacements("a.replaceAll('_', ' ') + b.replaceAll(\"_\", \" \")")).toBe(2);
     expect(underscoreReplacements('a.replaceAll(/_/g, " ")')).toBe(1);
     expect(underscoreReplacements('a.split("_").join(" ")')).toBe(1);
     expect(underscoreReplacements('a.replace(/-/g, " ")')).toBe(0);
+  });
+
+  it("flags leading lowercase labels in <Badge>, <SelectItem>, and <option> while allowing counts and proper nouns", () => {
+    const probeBadge = (jsx: string) =>
+      lowercaseBadgeOrOptionSites("probe.tsx", `const view = <>${jsx}</>;`).map((found) => found.expression);
+    expect(probeBadge('<Badge>{enabled ? "on" : "off"}</Badge>')).toEqual([
+      '<Badge> "on"',
+      '<Badge> "off"',
+    ]);
+    expect(probeBadge('<SelectItem value="cited">cited (we rely on it)</SelectItem>')).toEqual([
+      '<SelectItem> "cited (we rely on it)"',
+    ]);
+    expect(probeBadge('<Badge>{count} tasks</Badge>')).toEqual([]);
+    expect(probeBadge('<Badge>v{row.version}</Badge>')).toEqual([]);
+    expect(probeBadge('<Badge>{enabled ? "On" : "Off"}</Badge>')).toEqual([]);
+    expect(probeBadge('<option value="imanage">iManage Work 10</option>')).toEqual([]);
   });
 
   it("walks the shipped web source", () => {
@@ -390,5 +416,9 @@ describe("raw code display audit (UX rework R2)", () => {
 
   it("adds no hand-written underscore replacement and records every removal", () => {
     expect(replacementCounts).toEqual(PENDING_REPLACEMENTS);
+  });
+
+  it("renders no leading lowercase label inside <Badge>, <SelectItem>, or <option>", () => {
+    expect(lowercaseBadgeOrOptionOffenders.map(key)).toEqual([]);
   });
 });

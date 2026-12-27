@@ -25,7 +25,7 @@ import {
   type SavedAuthorityAnnotation,
 } from "@/lib/api/endpoints";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel, RESEARCH_SOURCE_LABELS } from "@/lib/display-labels";
+import { enumLabel, RESEARCH_SOURCE_LABELS } from "@/lib/display-labels";
 import { authorityViewerHref } from "@/lib/safe-href";
 
 export default function SavedResearchPage() {
@@ -177,7 +177,7 @@ function SavedResearchReportCard({ report }: { report: AuthorityResearchReport }
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         <div className="flex flex-wrap gap-2 text-xs text-[var(--color-mute)]">
-          <Badge tone="neutral">{report.mode.replace(/_/g, " ")}</Badge>
+          <Badge tone="neutral">{enumLabel(report.mode)}</Badge>
           <span>{report.results.length} frozen results</span>
           <span>Analysis {report.analysis_version}</span>
           <span>Saved {formatLegalDate(report.created_at)}</span>
@@ -267,7 +267,7 @@ function SavedAnnotationCard({
         <div className="flex w-full min-w-0 flex-col gap-1 sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={courtTone}>{a.authority_court_name}</Badge>
-            <Badge tone="neutral">{codeLabel(a.kind)}</Badge>
+            <Badge tone="neutral">{enumLabel(a.kind)}</Badge>
             {a.is_archived ? <Badge tone="warning">Archived</Badge> : null}
           </div>
           <CardTitle className="truncate text-base">
@@ -325,7 +325,7 @@ function SavedAnnotationCard({
           </p>
         ) : null}
         <p className="text-xs text-[var(--color-ink-3)]">
-          Source: {codeLabel(a.authority_source, RESEARCH_SOURCE_LABELS)} · Saved {formatLegalDate(a.created_at)}
+          Source: {enumLabel(a.authority_source, RESEARCH_SOURCE_LABELS)} · Saved {formatLegalDate(a.created_at)}
         </p>
       </CardContent>
     </Card>

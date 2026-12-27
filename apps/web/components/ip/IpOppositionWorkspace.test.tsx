@@ -322,7 +322,7 @@ describe("IpOppositionWorkspace", () => {
     render(withClient(<IpOppositionWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />));
     const select = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Opposition proceeding" });
     await waitFor(() => expect(select).toHaveValue(proceeding.id));
-    expect(select).toHaveAccessibleDescription(`applicant · draft · ${proceeding.office}`);
+    expect(select).toHaveAccessibleDescription(`Applicant · Draft · ${proceeding.office}`);
     expect(document.getElementById(select.getAttribute("aria-describedby")!))
       .toHaveAttribute("data-selected-option-value", proceeding.id);
   });
@@ -381,8 +381,8 @@ describe("IpOppositionWorkspace", () => {
       />,
     ));
 
-    expect(await screen.findByText("confirmed opposition identifier required")).toBeVisible();
-    expect(screen.getByText("service fact required")).toBeVisible();
+    expect(await screen.findByText("Confirmed opposition identifier required")).toBeVisible();
+    expect(screen.getByText("Service fact required")).toBeVisible();
     expect(screen.getByRole("button", { name: "Apply stage" })).toBeDisabled();
   });
 

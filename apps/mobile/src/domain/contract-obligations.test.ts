@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
 import { ContractError } from "./contracts.ts";
+import { formatEnumLabel } from "./display-labels.ts";
 import * as obligations from "./contract-obligations.ts";
 import { createSourceRecordsRepository } from "./source-records.ts";
 import { readFailure } from "./repository.ts";
@@ -458,6 +459,7 @@ function componentHost() {
     "../application/useResource": resource,
     "../domain/contracts": { displayDay: (value: string) => value },
     "../domain/contract-obligations": obligations,
+    "./BoundRegister": { formatEnumLabel },
     "./Content": content,
     "./NativeControls": { NativeButton: "NativeButton" },
     "./theme": { styles: {} },

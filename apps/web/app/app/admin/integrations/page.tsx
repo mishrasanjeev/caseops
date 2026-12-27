@@ -58,7 +58,7 @@ import type {
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
-import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
 const GOOGLE_WORKSPACE_SCOPES = [
@@ -117,18 +117,18 @@ function ConnectorTile({ connector }: { connector: TenantConnectorRecord }) {
           </div>
         </div>
         <Badge tone={toneForStatus(connector.status)}>
-          {codeLabel(connector.status)}
+          {enumLabel(connector.status)}
         </Badge>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
         <Badge tone={connector.enabled ? "success" : "neutral"}>
-          {connector.enabled ? "enabled" : "disabled"}
+          {connector.enabled ? "Enabled" : "Disabled"}
         </Badge>
         <Badge tone={connector.configured ? "success" : "warning"}>
-          {connector.configured ? "configured" : "config needed"}
+          {connector.configured ? "Configured" : "Config needed"}
         </Badge>
         <Badge tone={connector.blocked ? "warning" : "success"}>
-          {connector.blocked ? "blocked" : "unblocked"}
+          {connector.blocked ? "Blocked" : "Unblocked"}
         </Badge>
         {connector.webhook_status ? (
           <Badge tone={connector.webhook_status === "configured" ? "success" : "neutral"}>
@@ -211,16 +211,16 @@ function HealthRow({ row }: { row: ConnectorHealthRecord }) {
       </div>
       <div className="flex flex-wrap gap-1.5">
         <Badge tone={operationalTone}>
-          {codeLabel(row.operational_state)}
+          {enumLabel(row.operational_state)}
         </Badge>
         <Badge tone={row.freshness_state === "fresh" ? "success" : "warning"}>
-          {codeLabel(row.freshness_state)}
+          {enumLabel(row.freshness_state)}
         </Badge>
         <Badge tone={toneForStatus(row.configured_state)}>
-          {codeLabel(row.configured_state)}
+          {enumLabel(row.configured_state)}
         </Badge>
         <Badge tone={toneForStatus(row.connected_state)}>
-          {codeLabel(row.connected_state)}
+          {enumLabel(row.connected_state)}
         </Badge>
         {row.configured_state === "configured" && row.connected_state !== "connected" ? (
           <span className="self-center text-xs text-[var(--color-mute)]">
@@ -230,7 +230,7 @@ function HealthRow({ row }: { row: ConnectorHealthRecord }) {
       </div>
       <div className="text-xs text-[var(--color-mute)] md:text-right">
         {row.current_error_redacted ?? row.disabled_reason ?? "No alert"}
-        <div>outcome {codeLabel(row.response_class)}</div>
+        <div>outcome {enumLabel(row.response_class)}</div>
         <div>next {formatWhen(row.next_scheduled_at)}</div>
       </div>
     </div>
@@ -240,10 +240,10 @@ function HealthRow({ row }: { row: ConnectorHealthRecord }) {
 type SetupIcon = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 
 function connectorLabel(connector: TenantConnectorRecord | undefined) {
-  if (!connector) return "not registered";
-  if (connector.configured && !connector.blocked) return "ready";
-  if (connector.configured) return "blocked";
-  return "setup needed";
+  if (!connector) return "Not registered";
+  if (connector.configured && !connector.blocked) return "Ready";
+  if (connector.configured) return "Blocked";
+  return "Setup needed";
 }
 
 function GoogleSetupTile({
@@ -410,7 +410,7 @@ function GoogleWorkspaceChecklist({
             >
               <span>{item.name}</span>
               <Badge tone={item.configured ? "success" : "warning"}>
-                {item.configured ? "set" : "missing"}
+                {item.configured ? "Set" : "Missing"}
               </Badge>
             </li>
           ))}
@@ -428,7 +428,7 @@ function GoogleWorkspaceChecklist({
             >
               <span>{item.label}</span>
               <Badge tone={item.approved ? "success" : "warning"}>
-                {item.approved ? "approved" : "pending"}
+                {item.approved ? "Approved" : "Pending"}
               </Badge>
             </li>
           ))}
@@ -497,7 +497,7 @@ function GoogleWorkspaceConfigurationPanel({
         <section className="grid gap-3 md:grid-cols-4">
           <StatusPill
             label="Source"
-            value={codeLabel(status.config_source)}
+            value={enumLabel(status.config_source)}
             tone={status.config_source === "missing" ? "warning" : "neutral"}
           />
           <StatusPill
@@ -654,7 +654,7 @@ function GoogleWorkspaceConfigurationPanel({
               {testing ? "Testing..." : "Run readiness test"}
             </Button>
             <Badge tone={readinessTone(status.last_test_status)}>
-              Last test {codeLabel(status.last_test_status)}
+              Last test {enumLabel(status.last_test_status)}
             </Badge>
           </div>
         </form>
@@ -712,7 +712,7 @@ function StatusPill({
         <span className="truncate text-base font-semibold text-[var(--color-ink)]">
           {value}
         </span>
-        <Badge tone={tone}>{tone}</Badge>
+        <Badge tone={tone}>{enumLabel(tone)}</Badge>
       </div>
     </div>
   );

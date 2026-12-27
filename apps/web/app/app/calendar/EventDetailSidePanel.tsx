@@ -39,7 +39,14 @@ import type { CalendarEventRecord, CalendarSyncPreviewResponse } from "@/lib/api
 import { DISPLAY_META, displayTypeForEvent } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
 import { formatLegalDate, formatLegalDateTime, hearingTimeLabel } from "@/lib/dates";
-import { codeLabel } from "@/lib/display-labels";
+import {
+  CALENDAR_SYNC_STATUS_LABELS,
+  enumLabel,
+  NOTIFICATION_CHANNEL_LABELS,
+  NOTIFICATION_STATUS_LABELS,
+  PRIORITY_LABELS,
+  TASK_STATUS_LABELS,
+} from "@/lib/display-labels";
 import { externalHref, internalAppHref } from "@/lib/safe-href";
 
 import { deepLinkForCalendarEvent } from "./AgendaView";
@@ -212,12 +219,12 @@ export function EventDetailSidePanel({
                   </span>
                   {activeEvent.status ? (
                     <span className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-ink-2)]">
-                      {codeLabel(activeEvent.status)}
+                      {enumLabel(activeEvent.status, TASK_STATUS_LABELS)}
                     </span>
                   ) : null}
                   {activeEvent.priority ? (
                     <span className="rounded border border-[var(--color-line-2)] px-1.5 py-0.5 text-xs text-[var(--color-mute)]">
-                      {codeLabel(activeEvent.priority)} priority
+                      {enumLabel(activeEvent.priority, PRIORITY_LABELS)}
                     </span>
                   ) : null}
                 </div>
@@ -330,7 +337,7 @@ export function EventDetailSidePanel({
                 <div>
                   <dt className="text-xs text-[var(--color-mute)]">Source</dt>
                   <dd className="mt-0.5 font-medium text-[var(--color-ink)]">
-                    {activeEvent.source_label ?? codeLabel(activeEvent.source_type ?? activeEvent.kind)}
+                    {activeEvent.source_label ?? enumLabel(activeEvent.source_type ?? activeEvent.kind)}
                   </dd>
                 </div>
                 {(() => {
@@ -453,7 +460,7 @@ export function EventDetailSidePanel({
                       <option value="">Unassigned</option>
                       {(detail?.assignable_members ?? []).map((m) => (
                         <option key={m.membership_id} value={m.membership_id}>
-                          {m.full_name} ({codeLabel(m.role)})
+                          {m.full_name} ({enumLabel(m.role)})
                         </option>
                       ))}
                     </select>
@@ -527,7 +534,7 @@ export function EventDetailSidePanel({
                               {sync.display_email ? ` · ${sync.display_email}` : ""}
                             </div>
                             <div className="text-xs text-[var(--color-mute)]">
-                              Status: {codeLabel(sync.sync_status)}
+                              Status: {enumLabel(sync.sync_status, CALENDAR_SYNC_STATUS_LABELS)}
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -590,11 +597,11 @@ export function EventDetailSidePanel({
                         className="flex items-center justify-between rounded border border-[var(--color-line-2)] px-2.5 py-1.5 text-xs"
                       >
                         <span className="font-medium text-[var(--color-ink)]">
-                          {codeLabel(rem.channel)}
+                          {enumLabel(rem.channel, NOTIFICATION_CHANNEL_LABELS)}
                           {rem.offset_label ? ` · ${rem.offset_label}` : ""}
                         </span>
                         <span className="text-[var(--color-mute)]">
-                          {rem.scheduled_for ? formatLegalDateTime(rem.scheduled_for) : codeLabel(rem.status)}
+                          {rem.scheduled_for ? formatLegalDateTime(rem.scheduled_for) : enumLabel(rem.status, NOTIFICATION_STATUS_LABELS)}
                         </span>
                       </li>
                     ))}

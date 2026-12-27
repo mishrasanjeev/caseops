@@ -5,6 +5,8 @@
  * workspace's `readiness_gaps` where the proposer refuses on all of them).
  */
 
+import { enumLabel } from "@/lib/display-labels";
+
 const READINESS_LABELS: Record<string, string> = {
   linked_application_required: "Link the opposed application.",
   confirmed_application_identifier_required: "Confirm the application number.",
@@ -24,7 +26,7 @@ const READINESS_LABELS: Record<string, string> = {
 };
 
 export function oppositionReadinessLabel(gap: string): string {
-  return READINESS_LABELS[gap] ?? `${gap.replaceAll("_", " ")}.`;
+  return READINESS_LABELS[gap] ?? `${enumLabel(gap)}.`;
 }
 
 /** Where an operational Matter is linked to this IP record. */
