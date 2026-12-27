@@ -1400,6 +1400,43 @@ def test_all_company_row_lock_sites_emit_for_no_key_update_on_postgresql(
         session.rollback()
     _assert_all_no_key_update(sqls, label="ip_portfolio_workflow._lock_export_company")
 
+    # 4b) ip_portfolio_workflow._export_context(lock=True) (finalization re-lock must not upgrade
+    # Company/CompanyMembership/User from NO KEY UPDATE to plain FOR UPDATE, which blocks on FK
+    # FOR KEY SHARE references held by concurrent tenant writers).
+    with factory() as session:
+        claim = ip_portfolio_workflow._ExportClaim(
+            job_id="w0-export-job",
+            company_id=company_id,
+            membership_id=membership_id,
+            token="w0-export-token",
+            filters={},
+            columns=["mark"],
+            row_limit=10,
+        )
+        all_lock_sqls: list[str] = []
+        engine = get_engine()
+
+        def _capture_all_locks(_conn, statement, _multi, _params, _opts) -> None:
+            if _statement_acquires_row_lock(statement):
+                all_lock_sqls.append(_compile_pg(statement))
+
+        event.listen(engine, "before_execute", _capture_all_locks)
+        try:
+            ip_portfolio_workflow._export_context(session, claim=claim, lock=True)
+        finally:
+            event.remove(engine, "before_execute", _capture_all_locks)
+        session.rollback()
+    company_ctx_sqls = [sql for sql in all_lock_sqls if "FROM COMPANIES" in sql]
+    _assert_all_no_key_update(
+        company_ctx_sqls, label="ip_portfolio_workflow._export_context(lock=True)[Company]"
+    )
+    assert len(all_lock_sqls) == 3, (
+        f"Expected 3 authority row locks (Company, CompanyMembership, User), got: {all_lock_sqls}"
+    )
+    _assert_all_no_key_update(
+        all_lock_sqls, label="ip_portfolio_workflow._export_context(lock=True)[all]"
+    )
+
     # 5) matter_access._lock_matter_access_responsibility_fence
     with factory() as session:
         ctx = _session_context(session, company_id=company_id, membership_id=membership_id)
