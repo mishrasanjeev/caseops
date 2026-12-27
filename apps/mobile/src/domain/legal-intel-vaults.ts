@@ -1334,7 +1334,7 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
       decodeVaultMatrix(
         await request<unknown>(
           `/api/vaults/${encodeURIComponent(vaultId)}/review-tables`,
-          jsonInit("POST", payload, signal),
+          { ...jsonInit("POST", payload, signal), timeoutMs: 90_000 },
         ),
       ),
     reviewTableMatrix: async (
@@ -1356,7 +1356,7 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
       decodeVaultMatrix(
         await request<unknown>(
           `/api/vaults/${encodeURIComponent(vaultId)}/review-tables/${encodeURIComponent(tableId)}/run`,
-          { method: "POST", signal },
+          { method: "POST", signal, timeoutMs: 90_000 },
         ),
       ),
     updateCellReview: async (
@@ -1382,7 +1382,7 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
       decodeVaultAsk(
         await request<unknown>(
           `/api/vaults/${encodeURIComponent(vaultId)}/ask`,
-          jsonInit("POST", { question }, signal),
+          { ...jsonInit("POST", { question }, signal), timeoutMs: 90_000 },
         ),
       ),
 
@@ -1494,9 +1494,8 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
       signal?: AbortSignal,
     ): Promise<PlaybookRedlineResult> =>
       decodePlaybookRedline(
-        await request<unknown>(
-          "/api/knowledge/ooxml/playbook-redline",
-          jsonInit(
+        await request<unknown>("/api/knowledge/ooxml/playbook-redline", {
+          ...jsonInit(
             "POST",
             {
               contract_text: payload.contract_text ?? null,
@@ -1509,7 +1508,8 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
             },
             signal,
           ),
-        ),
+          timeoutMs: 90_000,
+        }),
       ),
     importDocxToDraft: async (
       payload: {
@@ -1521,9 +1521,8 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
       signal?: AbortSignal,
     ): Promise<DocxImportToDraftResult> =>
       decodeDocxImportToDraft(
-        await request<unknown>(
-          "/api/knowledge/ooxml/import-to-draft",
-          jsonInit(
+        await request<unknown>("/api/knowledge/ooxml/import-to-draft", {
+          ...jsonInit(
             "POST",
             {
               docx_base64: payload.docx_base64,
@@ -1533,7 +1532,8 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
             },
             signal,
           ),
-        ),
+          timeoutMs: 90_000,
+        }),
       ),
 
     // Point-in-Time Statutes & Regulatory Circulars

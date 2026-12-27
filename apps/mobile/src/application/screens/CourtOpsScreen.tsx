@@ -19,6 +19,7 @@ import {
 import { Empty, OfflineSnapshotBanner } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
+import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import { adjacentCalendarDay } from "../../domain/calendar-date";
 import { displayDay, localDay } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
@@ -47,6 +48,7 @@ function validateCauseListRows(raw: unknown): CauseListRow[] {
 export function CauseListScreen({
   parity,
   dec22,
+  asyncJobs,
   canWrite = true,
   initialDate,
   cacheScope,
@@ -54,6 +56,7 @@ export function CauseListScreen({
 }: {
   parity: WorkspaceParityRepository;
   dec22?: Dec22ParityRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   canWrite?: boolean;
   initialDate?: string;
   cacheScope?: string;
@@ -423,6 +426,7 @@ export function CauseListScreen({
         <OfficialCauseListSheet
           visible={officialOpen}
           dec22={dec22}
+          asyncJobs={asyncJobs}
           listingDate={date}
           defaultCourt={appliedCourt || ""}
           canWrite={canWrite}
@@ -437,11 +441,13 @@ export function CauseListScreen({
 export function CaseTrackingScreen({
   parity,
   dec22,
+  asyncJobs,
   onOpenMatter,
   backHandler,
 }: {
   parity: WorkspaceParityRepository;
   dec22?: Dec22ParityRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   onOpenMatter: (matter: { id: string; matter_code: string; title: string }) => void;
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
@@ -610,7 +616,11 @@ export function CaseTrackingScreen({
           </Text>
         </SurfaceCard>
         {dec22 ? (
-          <BulkOrderImportPanel dec22={dec22} bookmarkId={selectedBookmark.id} />
+          <BulkOrderImportPanel
+            dec22={dec22}
+            asyncJobs={asyncJobs}
+            bookmarkId={selectedBookmark.id}
+          />
         ) : null}
         <SectionRule title="Case updates" count={updates.length} icon="pulse-outline" />
         {loadingUpdates ? (

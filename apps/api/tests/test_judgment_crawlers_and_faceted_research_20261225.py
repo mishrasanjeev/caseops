@@ -106,6 +106,11 @@ def _bootstrap_workspace(client: TestClient, tag: str) -> dict:
 
 
 def test_parsers_cover_all_four_official_portal_families() -> None:
+    # Every registered portal must map cleanly to the SQL AuthorityDocumentType enum
+    assert len(OFFICIAL_JUDGMENT_PORTALS) == 25
+    for portal in OFFICIAL_JUDGMENT_PORTALS:
+        assert AuthorityDocumentType(portal.document_type).value == portal.document_type
+
     ibbi_nclat_html = """
     <table><tbody>
       <tr>
@@ -1247,4 +1252,302 @@ def test_regular_s3_sync_prioritizes_stale_thin_and_tier1_hcs_and_respects_guard
         )
         assert halted["stopped_reason"] == "db_disk_headroom_low"
         assert halted["total_ingested"] == 0
+
+
+def test_crawler_bounds_oversized_and_slow_trickle_pdfs_without_starving_next_portal(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del client
+    import time as time_mod
+
+    from caseops_api.services import judgment_website_crawlers as crawler_mod
+
+    fast_pdf = _build_real_text_pdf(
+        [
+            "NATIONAL COMPANY LAW TRIBUNAL MUMBAI BENCH",
+            "CP (IB) No. 777 of 2026",
+            "Alpha Creditors Association vs Beta Infra Ltd",
+            "Having heard both sides the application is allowed.",
+        ]
+    )
+    second_portal_pdf = _build_real_text_pdf(
+        [
+            "TELECOM REGULATORY AUTHORITY OF INDIA",
+            "Direction on Quality of Service Benchmarks 2026",
+            "Issued under Section 13 of the TRAI Act to all telecom licensees.",
+        ]
+    )
+
+    class _SlowTrickleStream(httpx.SyncByteStream):
+        def __init__(self, clock: list[float]) -> None:
+            self._clock = clock
+
+        def __iter__(self):
+            yield b"%PDF-1.4\n"
+            # Advance synthetic monotonic clock past the per-PDF deadline mid-stream
+            self._clock[0] += 30.0
+            yield b"late-chunk"
+
+    fake_clock = [1000.0]
+    monkeypatch.setattr(crawler_mod.time, "monotonic", lambda: fake_clock[0])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/robots.txt"):
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if url == "https://ibbi.gov.in/orders/nclt":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    "<table><tbody>"
+                    "<tr><td>1</td><td>23 Dec, 2026</td>"
+                    "<td><a href=/uploads/order/huge_header.pdf>Oversized Header Order</a></td>"
+                    "<td>CIRP</td></tr>"
+                    "<tr><td>2</td><td>23 Dec, 2026</td>"
+                    "<td><a href=/uploads/order/slow_trickle.pdf>Slow Trickle 19MB Order</a></td>"
+                    "<td>CIRP</td></tr>"
+                    "<tr><td>3</td><td>22 Dec, 2026</td>"
+                    "<td><a href=/uploads/order/fast_ok.pdf>Fast Valid NCLT Order</a></td>"
+                    "<td>CIRP</td></tr>"
+                    "</tbody></table>"
+                ),
+            )
+        if url == "https://ibbi.gov.in/uploads/order/huge_header.pdf":
+            return httpx.Response(
+                200,
+                headers={
+                    "content-type": "application/pdf",
+                    "content-length": str(crawler_mod.MAX_PDF_BYTES + 1024),
+                },
+                content=b"%PDF-1.4 small",
+            )
+        if url == "https://ibbi.gov.in/uploads/order/slow_trickle.pdf":
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/pdf"},
+                stream=_SlowTrickleStream(fake_clock),
+            )
+        if url == "https://ibbi.gov.in/uploads/order/fast_ok.pdf":
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=fast_pdf
+            )
+        if url == "https://www.trai.gov.in/release-publication/directions":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    '<a href="/sites/default/files/2026-12/Direction_22122026.pdf" '
+                    'title="Download PDF for TRAI QoS Direction 2026">Download</a>'
+                ),
+            )
+        if url == "https://www.trai.gov.in/sites/default/files/2026-12/Direction_22122026.pdf":
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=second_portal_pdf
+            )
+        return httpx.Response(404)
+
+    session_factory = get_session_factory()
+    with (
+        session_factory() as session,
+        httpx.Client(transport=httpx.MockTransport(handler)) as http_client,
+    ):
+        # Single-portal sync: oversized header + slow trickle both abort cleanly without hanging,
+        # and the 3rd fast PDF on the same page still ingests cleanly!
+        single = sync_official_judgment_portals(
+            session,
+            payload=JudgmentCrawlerSyncRequest(
+                sources=["ibbi_nclt"],
+                max_per_source=3,
+                max_pages=1,
+                force_refresh=True,
+                allow_ocr=False,
+            ),
+            http_client=http_client,
+            embedding_provider=MockProvider(dimensions=64),
+            max_wall_seconds=120.0,
+        )
+        assert single.total_ingested == 1
+        assert single.total_failed == 2
+        assert single.results[0].status == "synced"
+
+        # Multi-portal sync: Portal 1 consumes > its fair share (30s out of 60s? No, 30s
+        # exceeds Portal 1's 15s fair share on a 30s/2-portal batch), Portal 1 stops cleanly
+        # while Portal 2 (`trai_directions`) STILL runs and ingests its own PDF!
+        fake_clock[0] = 2000.0
+        multi = sync_official_judgment_portals(
+            session,
+            payload=JudgmentCrawlerSyncRequest(
+                sources=["ibbi_nclt", "trai_directions"],
+                max_per_source=3,
+                max_pages=1,
+                force_refresh=True,
+                allow_ocr=False,
+            ),
+            http_client=http_client,
+            embedding_provider=MockProvider(dimensions=64),
+            max_wall_seconds=50.0,
+        )
+        by_key = {r.source_key: r for r in multi.results}
+        assert by_key["trai_directions"].status == "synced"
+        assert by_key["trai_directions"].ingested_count == 1
+        assert time_mod.monotonic() > 0
+
+
+def test_ecourts_filename_iso_date_dotted_dates_and_bounded_s3_sync(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    del client
+    from caseops_api.scripts import run_corpus_s3_regular_sync as s3_sync
+    from caseops_api.services import corpus_ingest
+
+    # 1. Authoritative eCourts HC filename ISO date recovers Allahabad 2026 orders with no body date
+    allahabad_pdf_path = tmp_path / "UPHC010000022026_1_2026-05-06.pdf"
+    allahabad_pdf_path.write_bytes(
+        _build_real_text_pdf(
+            [
+                "HIGH COURT OF JUDICATURE AT ALLAHABAD",
+                "CRIMINAL MISC. WRIT PETITION No. 38 of 2026",
+                "Smt Mamta Dwivedi vs State of U.P.",
+                "A perusal of the report of CJM Hamirpur shows service has been effected.",
+            ]
+        )
+    )
+    parsed = corpus_ingest.parse_judgment_pdf(
+        allahabad_pdf_path,
+        court="hc",
+        forum_level="high_court",
+        year=2026,
+        court_display="Allahabad High Court",
+        archive=False,
+        allow_ocr=False,
+    )
+    assert parsed is not None
+    assert parsed.decision_date == date(2026, 5, 6)
+
+    # Dotted Indian date fallback also parses cleanly
+    assert corpus_ingest._guess_decision_date(
+        "Pronounced on 06.05.2026 at Allahabad", default_year=2026
+    ) == date(2026, 5, 6)
+
+    # 2. ingest_local_directory `max_new_documents` skips already-indexed files instead of
+    # slicing `[:1]` and returning 0 new docs on subsequent nightly runs
+    dir_batch = tmp_path / "sc_batch"
+    dir_batch.mkdir()
+    for idx in (1, 2, 3):
+        (dir_batch / f"2026_1_100{idx}_EN.pdf").write_bytes(
+            _build_real_text_pdf(
+                [
+                    "IN THE SUPREME COURT OF INDIA",
+                    f"Civil Appeal No. 900{idx} of 2026",
+                    f"Alpha Corp {idx} vs Union of India",
+                    f"Dated 1{idx} May 2026. The appeal is disposed of accordingly.",
+                ]
+            )
+        )
+
+    session_factory = get_session_factory()
+    with session_factory() as session:
+        run1 = corpus_ingest.ingest_local_directory(
+            session,
+            directory=dir_batch,
+            court="sc",
+            forum_level="supreme_court",
+            year=2026,
+            embedding_provider=MockProvider(dimensions=64),
+            delete_after=False,
+            max_new_documents=1,
+        )
+        assert run1.inserted_documents == 1
+        assert run1.skipped_files == 0
+
+        run2 = corpus_ingest.ingest_local_directory(
+            session,
+            directory=dir_batch,
+            court="sc",
+            forum_level="supreme_court",
+            year=2026,
+            embedding_provider=MockProvider(dimensions=64),
+            delete_after=False,
+            max_new_documents=1,
+        )
+        assert run2.inserted_documents == 1
+        assert run2.skipped_files == 1
+
+        # 3. _filter_unindexed_hc_keys skips already-indexed source_reference BEFORE limit
+        tag = uuid4().hex[:8]
+        seen_name = f"PHHC010001_{tag}_2025-11-01.pdf"
+        unseen_name = f"PHHC010002_{tag}_2025-11-02.pdf"
+        session.add(
+            AuthorityDocument(
+                source="ecourts-hc",
+                adapter_name="corpus-ingest",
+                court_name="Punjab and Haryana High Court",
+                forum_level="high_court",
+                document_type=AuthorityDocumentType.JUDGMENT,
+                title=f"Seeded HC Case {tag}",
+                decision_date=date(2025, 11, 1),
+                canonical_key=f"hc-seen-{tag}",
+                source_reference=seen_name,
+                summary="Seeded HC summary",
+                document_text="Seeded HC judgment text " * 20,
+                extracted_char_count=500,
+                language="en",
+                is_substantive_judgment=True,
+                sensitivity_status="public",
+                takedown_status="active",
+                source_access_state="available",
+            )
+        )
+        session.commit()
+        selected_keys, pre_skipped = corpus_ingest._filter_unindexed_hc_keys(
+            session,
+            [
+                f"data/pdf/year=2025/court=3_22/{seen_name}",
+                f"data/pdf/year=2025/court=3_22/{unseen_name}",
+                f"data/pdf/year=2025/court=3_22/PHHC010003_{tag}_2025-11-03.pdf",
+            ],
+            limit=1,
+        )
+        assert pre_skipped == 1
+        assert selected_keys == [f"data/pdf/year=2025/court=3_22/{unseen_name}"]
+
+        # 4. Stage 1 SC hitting its soft Stage 1 time_budget_reached MUST NOT block Stage 2 HCs!
+        hc_invoked: list[dict] = []
+
+        def _sc_times_out(session, **kwargs):
+            del session
+            assert kwargs.get("max_new_documents") == 50
+            assert kwargs.get("deadline_monotonic") is not None
+            return IngestionSummary(
+                inserted_documents=12, skipped_files=0, stop_reason="time_budget_reached"
+            )
+
+        def _hc_runs(session, **kwargs):
+            del session
+            hc_invoked.append(kwargs)
+            return IngestionSummary(inserted_documents=7, skipped_files=3)
+
+        monkeypatch.setattr(s3_sync, "ingest_sc_from_s3", _sc_times_out)
+        monkeypatch.setattr(s3_sync, "ingest_hc_from_s3", _hc_runs)
+        monkeypatch.setattr(
+            s3_sync,
+            "collect_db_storage_snapshot",
+            lambda session, db_disk_capacity_gb: {"db_headroom_gb": 90.0},
+        )
+        report = s3_sync.run_regular_s3_sync(
+            session,
+            sc_limit=50,
+            hc_courts_per_run=1,
+            hc_limit_per_court=7,
+            max_runtime_minutes=95.0,
+            embedding_provider=MockProvider(dimensions=64),
+            current_year=2026,
+        )
+        assert report["stopped_reason"] is None
+        assert len(hc_invoked) == 1
+        assert hc_invoked[0]["skip_existing_before_limit"] is True
+        assert hc_invoked[0]["deadline_monotonic"] is not None
+        assert report["total_ingested"] == 19
+
 

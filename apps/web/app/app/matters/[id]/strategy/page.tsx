@@ -44,6 +44,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -61,11 +62,11 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Textarea } from "@/components/ui/Textarea";
-import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
+import { enqueueRecommendationJob } from "@/lib/api/ai-jobs";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
   createStrategyEntry,
   deleteStrategyEntry,
-  generateRecommendation,
   listStrategyEntries,
   listRecommendations,
   recordRecommendationDecision,
@@ -87,6 +88,7 @@ import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
 import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 
 const STRATEGY_TITLE_ALLOWED_RE = /^[A-Za-z0-9\s.\-]+$/;
 const STRATEGY_TITLE_LETTER_RE = /[A-Za-z]/;
@@ -141,10 +143,6 @@ export default function MatterStrategyPage() {
   const params = useParams<{ id: string }>();
   const matterId = params.id;
   const queryClient = useQueryClient();
-  const [lastError, setLastError] = useState<{
-    message: string;
-    problemType: string | null;
-  } | null>(null);
   // Round-2 P2 #7. Strategy generation + approval ride dedicated
   // capabilities on top of the recommendations:* caps. The frontend
   // mirrors the backend gate in apps/api/src/caseops_api/api/routes/
@@ -181,35 +179,37 @@ export default function MatterStrategyPage() {
     enabled: Boolean(matterId),
   });
 
-  const generateMutation = useMutation({
-    mutationFn: () =>
-      generateRecommendation({ matterId, type: "litigation_strategy" }),
-    onMutate: () => {
-      setLastError(null);
-    },
-    onSuccess: async () => {
+  const strategyResourceId = `${matterId}:litigation_strategy`;
+  const strategyJob = useAsyncAiJob<Recommendation>({
+    kind: "recommendation_generate",
+    matterId,
+    resourceId: strategyResourceId,
+    enabled: Boolean(matterId),
+    autoResume: true,
+    onCompleted: async () => {
       await queryClient.invalidateQueries({
         queryKey: ["matters", matterId, "recommendations"],
       });
-      setLastError(null);
       toast.success("Strategy ready for review");
     },
-    onError: (err) => {
-      // Backend's 422 detail is actionable — surface it verbatim. The
-      // PRD-mandated refusal copy ("No grounding authorities were
-      // verified...") lands here when retrieval / verification fails
-      // closed.
-      const message = apiErrorMessage(
-        err,
-        "Could not generate the strategy.",
-      );
-      setLastError({
-        message,
-        problemType: isApiErrorShape(err) ? err.problemType : null,
-      });
-      toast.error(message);
+    onFailed: (err) => {
+      toast.error(err.message);
+    },
+    onCancelled: () => {
+      toast.info("Strategy generation cancelled.");
     },
   });
+
+  const triggerStrategyGenerate = () => {
+    void strategyJob.start(
+      () =>
+        enqueueRecommendationJob({
+          matterId,
+          type: "litigation_strategy",
+        }),
+      { resourceId: strategyResourceId },
+    );
+  };
 
   // Round-2 P1 #3: partner-review approval mutation. ``accepted``
   // closes the review (backend clears review_required); ``edited``
@@ -321,40 +321,22 @@ export default function MatterStrategyPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      {lastError ? (
-        <Card
-          className="border-[var(--color-line)]"
-          data-testid="strategy-last-error"
-        >
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base text-[var(--color-warning-900)]">
-              <XCircle className="h-4 w-4" aria-hidden />
-              {lastError.problemType === "llm_quota_exhausted"
-                ? "Strategy generation is temporarily unavailable"
-                : "Strategy generation needs more grounding"}
-            </CardTitle>
-            <CardDescription className="text-[var(--color-warning-800)]">
-              {lastError.message}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              data-testid="strategy-retry-from-banner"
-              onClick={() => generateMutation.mutate()}
-              disabled={generateMutation.isPending}
-            >
-              Try again
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setLastError(null)}
-            >
-              Dismiss
-            </Button>
-          </CardContent>
-        </Card>
+      {!strategyJob.isActive && strategyJob.lastError ? (
+        <AsyncJobStatusBanner
+          actionLabel="Strategy generation"
+          job={strategyJob.job}
+          isActive={false}
+          error={strategyJob.lastError}
+          onRetry={triggerStrategyGenerate}
+          onRefresh={() => {
+            void query.refetch();
+            strategyJob.clearError();
+          }}
+          onDismiss={strategyJob.clearError}
+          errorTestId="strategy-last-error"
+          retryTestId="strategy-retry-from-banner"
+          dismissTestId="strategy-dismiss-banner"
+        />
       ) : null}
 
       <Card>
@@ -568,10 +550,10 @@ export default function MatterStrategyPage() {
           {canGenerate ? (
             <Button
               data-testid="strategy-generate"
-              onClick={() => generateMutation.mutate()}
-              disabled={generateMutation.isPending}
+              onClick={triggerStrategyGenerate}
+              disabled={strategyJob.isActive}
             >
-              {generateMutation.isPending ? (
+              {strategyJob.isActive ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   Generating…
@@ -585,7 +567,20 @@ export default function MatterStrategyPage() {
             </Button>
           ) : null}
         </CardHeader>
-        <CardContent className="py-5 text-sm text-[var(--color-mute)]">
+        <CardContent className="flex flex-col gap-3 py-5 text-sm text-[var(--color-mute)]">
+          {strategyJob.isActive ? (
+            <AsyncJobStatusBanner
+              actionLabel="Strategy generation"
+              job={strategyJob.job}
+              isActive
+              isCancelling={strategyJob.isCancelling}
+              elapsedSeconds={strategyJob.elapsedSeconds}
+              pollErrorCount={strategyJob.pollErrorCount}
+              error={null}
+              onCancel={() => void strategyJob.cancel()}
+              progressTestId="strategy-progress"
+            />
+          ) : null}
           {!latest ? (
             <EmptyState
               icon={ClipboardCheck}

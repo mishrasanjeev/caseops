@@ -20,9 +20,11 @@ import {
   formatShortDate,
   useToast,
 } from "../../components/BoundRegister";
+import { AsyncJobBanner } from "../../components/AsyncJobBanner";
 import { Empty } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
+import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import { localDay } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
@@ -33,6 +35,7 @@ import type {
   MatterStatuteRef,
   WorkspaceParityRepository,
 } from "../../domain/workspace-parity";
+import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
 import { NoticesScreen } from "./PracticeOpsScreen";
 
@@ -1371,13 +1374,35 @@ export function MatterNoticesInline({
 // ============================================================================
 // MATTER STRATEGY & AI RECOMMENDATIONS PANEL
 // ============================================================================
+type MobileRecType =
+  | "forum"
+  | "authority"
+  | "remedy"
+  | "next_best_action"
+  | "litigation_strategy";
+
+const MOBILE_REC_ACTIONS: ReadonlyArray<{
+  type: MobileRecType;
+  label: string;
+  subjectLabel: string;
+  icon: "business-outline" | "library-outline" | "shield-checkmark-outline" | "sparkles-outline" | "compass-outline";
+}> = [
+  { type: "forum", label: "Forum", subjectLabel: "Forum recommendation", icon: "business-outline" },
+  { type: "authority", label: "Authority", subjectLabel: "Authority recommendation", icon: "library-outline" },
+  { type: "remedy", label: "Remedy", subjectLabel: "Remedy recommendation", icon: "shield-checkmark-outline" },
+  { type: "next_best_action", label: "Next-best action", subjectLabel: "Next-best action", icon: "sparkles-outline" },
+  { type: "litigation_strategy", label: "Strategy", subjectLabel: "Litigation strategy", icon: "compass-outline" },
+];
+
 export function MatterStrategyAiPanel({
   matterId,
   parity,
+  asyncJobs,
   canWrite = true,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   canWrite?: boolean;
 }) {
   const toast = useToast();
@@ -1385,6 +1410,8 @@ export function MatterStrategyAiPanel({
   const [stTitle, setStTitle] = useState("");
   const [stBody, setStBody] = useState("");
   const [stErr, setStErr] = useState<string | null>(null);
+  const [lawyerThinking, setLawyerThinking] = useState("");
+  const [lastRecType, setLastRecType] = useState<MobileRecType>("forum");
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{
     tone: "success" | "danger" | "info";
@@ -1398,6 +1425,54 @@ export function MatterStrategyAiPanel({
   const recs = useResource(`matter-recs:${matterId}`, (signal) =>
     parity.matterRecommendations(matterId, signal),
   );
+
+  const recJob = useMobileAsyncAiJob({
+    repo: asyncJobs,
+    autoResume: asyncJobs
+      ? { matterId, kind: "recommendation_generate" }
+      : undefined,
+    onCompleted: () => {
+      const text = "Generated new grounded recommendation for lawyer review.";
+      setBanner({ tone: "success", text });
+      toast.show(text, "success");
+      recs.reload();
+    },
+  });
+
+  const activeSubjectLabel =
+    MOBILE_REC_ACTIONS.find((item) => item.type === lastRecType)?.subjectLabel ??
+    "Recommendation";
+
+  const triggerRecommendation = async (recType: MobileRecType) => {
+    if (busy || recJob.submitting || recJob.isActive) return;
+    setLastRecType(recType);
+    setBanner(null);
+    const thinking = lawyerThinking.trim() || undefined;
+    if (asyncJobs) {
+      await recJob.start((r) =>
+        r.enqueueRecommendation(matterId, {
+          type: recType,
+          ...(thinking ? { lawyer_thinking: thinking } : {}),
+        }),
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      await parity.generateRecommendation(matterId, {
+        type: recType,
+        ...(thinking ? { lawyer_thinking: thinking } : {}),
+      });
+      const text = "Generated new grounded recommendation for lawyer review.";
+      setBanner({ tone: "success", text });
+      toast.show(text, "success");
+      recs.reload();
+    } catch (e) {
+      setBanner({ tone: "danger", text: mutationFailureMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const decideRec = async (
     recId: string,
@@ -1421,44 +1496,69 @@ export function MatterStrategyAiPanel({
     }
   };
 
+  const generating = busy || recJob.submitting || recJob.isActive;
+
   return (
     <View style={{ gap: 12 }}>
       {banner ? <InlineBanner tone={banner.tone} message={banner.text} /> : null}
+      <AsyncJobBanner
+        testID="matter-rec-async-job-banner"
+        subjectLabel={activeSubjectLabel}
+        job={recJob.job}
+        submitting={recJob.submitting}
+        cancelling={recJob.cancelling}
+        elapsedSeconds={recJob.elapsedSeconds}
+        error={recJob.error}
+        pollWarning={recJob.pollWarning}
+        onCancel={() => void recJob.cancel()}
+        onRefreshStatus={() => void recJob.refresh()}
+        onRefreshSaved={() => {
+          recJob.reset();
+          recs.reload();
+        }}
+        onRetry={() => void triggerRecommendation(lastRecType)}
+        onDismiss={recJob.reset}
+      />
       {canWrite ? (
-        <View style={styles.row}>
-          <ActionChip
-            label="Add strategy note"
-            icon="add"
-            variant="primary"
-            onPress={() => {
-              setStErr(null);
-              setOpenAdd(true);
-            }}
+        <SurfaceCard padding={12}>
+          <View style={styles.row}>
+            <ActionChip
+              label="Add strategy note"
+              icon="add"
+              variant="primary"
+              onPress={() => {
+                setStErr(null);
+                setOpenAdd(true);
+              }}
+            />
+          </View>
+          <FocusedInput
+            testID="strategy-lawyer-thinking-input"
+            label="Lawyer thinking / strategic angle (optional)"
+            value={lawyerThinking}
+            onChangeText={setLawyerThinking}
+            placeholder="e.g., Evaluate NCDRC vs State Commission jurisdiction or interim stay posture..."
+            multiline
+            numberOfLines={2}
           />
-          <ActionChip
-            label={busy ? "Generating..." : "Generate AI advice"}
-            icon="sparkles-outline"
-            variant="secondary"
-            disabled={busy}
-            onPress={async () => {
-              setBusy(true);
-              setBanner(null);
-              try {
-                await parity.generateRecommendation(matterId, {
-                  type: "next_best_action",
-                });
-                const text = "Generated new grounded recommendation for lawyer review.";
-                setBanner({ tone: "success", text });
-                toast.show(text, "success");
-                recs.reload();
-              } catch (e) {
-                setBanner({ tone: "danger", text: mutationFailureMessage(e) });
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
-        </View>
+          <View style={styles.row}>
+            {MOBILE_REC_ACTIONS.map((action) => (
+              <ActionChip
+                key={action.type}
+                testID={`generate-rec-${action.type}`}
+                label={
+                  generating && lastRecType === action.type
+                    ? `${action.label}…`
+                    : action.label
+                }
+                icon={action.icon}
+                variant={action.type === "forum" ? "secondary" : "outline"}
+                disabled={generating}
+                onPress={() => void triggerRecommendation(action.type)}
+              />
+            ))}
+          </View>
+        </SurfaceCard>
       ) : null}
 
       <SectionRule

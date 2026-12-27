@@ -7,6 +7,7 @@ from caseops_api.api.routes import (
     agentic_workflows,
     ai,
     ai_feedback,
+    ai_jobs,
     auth,
     authorities,
     billing,
@@ -400,4 +401,9 @@ def register_api_routes(application: FastAPI) -> None:
         enterprise_security.router,
         prefix="/api/enterprise-security",
         tags=["enterprise-security"],
+    )
+    application.include_router(
+        ai_jobs.router,
+        prefix="/api",
+        tags=["ai-jobs"],
     )

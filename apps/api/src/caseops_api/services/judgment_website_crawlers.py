@@ -105,6 +105,8 @@ PROVIDER_KEY = "official-judgment-crawler"
 RESOURCE_LISTING_FEED = "listing_feed"
 USER_AGENT = "CaseOps-OfficialJudgmentSync/1.0 (+https://caseops.ai)"
 REQUEST_TIMEOUT = httpx.Timeout(30.0, connect=12.0)
+MAX_INTERACTIVE_PDF_DOWNLOAD_SECONDS = 15.0
+MAX_BATCH_PDF_DOWNLOAD_SECONDS = 45.0
 LISTING_CACHE_TTL_SECONDS = 6 * 3600
 MAX_ROBOTS_BYTES = 512 * 1024
 MAX_LISTING_BYTES = 8 * 1024 * 1024
@@ -484,7 +486,7 @@ OFFICIAL_JUDGMENT_PORTALS: tuple[OfficialJudgmentPortal, ...] = (
         display_name="SEBI — Regulatory Circulars",
         court_name="Securities and Exchange Board of India (SEBI)",
         forum_level="tribunal",
-        document_type="regulation",
+        document_type="practice_direction",
         issuing_body="Securities and Exchange Board of India",
         publisher_name="Securities and Exchange Board of India (sebi.gov.in)",
         origin="https://www.sebi.gov.in",
@@ -530,7 +532,7 @@ OFFICIAL_JUDGMENT_PORTALS: tuple[OfficialJudgmentPortal, ...] = (
         display_name="TRAI — Telecom & Broadcasting Regulations",
         court_name="Telecom Regulatory Authority of India (TRAI)",
         forum_level="tribunal",
-        document_type="regulation",
+        document_type="practice_direction",
         issuing_body="Telecom Regulatory Authority of India",
         publisher_name="TRAI (trai.gov.in)",
         origin="https://www.trai.gov.in",
@@ -671,6 +673,30 @@ def _detect_challenge(content_type: str, head: bytes) -> str | None:
     return None
 
 
+def _check_content_length_bound(response: httpx.Response, *, max_bytes: int) -> None:
+    raw_len = response.headers.get("content-length")
+    if not raw_len:
+        return
+    try:
+        declared = int(raw_len.strip())
+    except ValueError:
+        return
+    if declared > max_bytes:
+        raise JudgmentCrawlerFetchError("response_exceeds_byte_limit", response.status_code)
+
+
+def _stream_timeout_for_deadline(
+    request_deadline_monotonic: float | None,
+) -> httpx.Timeout | None:
+    if request_deadline_monotonic is None:
+        return None
+    remaining = request_deadline_monotonic - time.monotonic()
+    if remaining <= 0.0:
+        raise JudgmentCrawlerFetchError("download_timeout_exceeded")
+    bounded = max(1.0, min(30.0, remaining))
+    return httpx.Timeout(bounded, connect=min(12.0, bounded))
+
+
 def _http_get_bounded(
     client: httpx.Client,
     url: str,
@@ -679,6 +705,7 @@ def _http_get_bounded(
     max_bytes: int,
     accept: str = "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
     extra_headers: dict[str, str] | None = None,
+    request_deadline_monotonic: float | None = None,
 ) -> tuple[str, bytes, str]:
     """Fetch ``url`` with strict allowlist enforcement across manual redirects."""
     current = _validate_portal_url(url, allowed_hosts)
@@ -687,12 +714,14 @@ def _http_get_bounded(
         req_headers.update(extra_headers)
     for _ in range(MAX_REDIRECT_HOPS + 1):
         try:
-            with client.stream(
-                "GET",
-                current,
-                headers=req_headers,
-                follow_redirects=False,
-            ) as response:
+            stream_kwargs: dict[str, object] = {
+                "headers": req_headers,
+                "follow_redirects": False,
+            }
+            clamped_timeout = _stream_timeout_for_deadline(request_deadline_monotonic)
+            if clamped_timeout is not None:
+                stream_kwargs["timeout"] = clamped_timeout
+            with client.stream("GET", current, **stream_kwargs) as response:
                 status = response.status_code
                 if status in REFUSED_STATUS:
                     raise JudgmentCrawlerRefused(f"http_{status}", http_status=status)
@@ -705,10 +734,16 @@ def _http_get_bounded(
                 if status >= 400:
                     raise JudgmentCrawlerFetchError(f"http_{status}", http_status=status)
 
+                _check_content_length_bound(response, max_bytes=max_bytes)
                 content_type = response.headers.get("content-type", "")
                 chunks: list[bytes] = []
                 total = 0
                 for chunk in response.iter_bytes():
+                    if (
+                        request_deadline_monotonic is not None
+                        and time.monotonic() >= request_deadline_monotonic
+                    ):
+                        raise JudgmentCrawlerFetchError("download_timeout_exceeded", status)
                     total += len(chunk)
                     if total > max_bytes:
                         raise JudgmentCrawlerFetchError("response_exceeds_byte_limit", status)
@@ -734,6 +769,7 @@ def _http_post_bounded(
     max_bytes: int,
     accept: str = "text/html,application/pdf,*/*;q=0.8",
     extra_headers: dict[str, str] | None = None,
+    request_deadline_monotonic: float | None = None,
 ) -> tuple[str, bytes, str]:
     """POST form data to an allowlisted HTTPS portal URL with bounded streaming."""
     current = _validate_portal_url(url, allowed_hosts)
@@ -741,13 +777,15 @@ def _http_post_bounded(
     if extra_headers:
         req_headers.update(extra_headers)
     try:
-        with client.stream(
-            "POST",
-            current,
-            data=form_data,
-            headers=req_headers,
-            follow_redirects=False,
-        ) as response:
+        stream_kwargs: dict[str, object] = {
+            "data": form_data,
+            "headers": req_headers,
+            "follow_redirects": False,
+        }
+        clamped_timeout = _stream_timeout_for_deadline(request_deadline_monotonic)
+        if clamped_timeout is not None:
+            stream_kwargs["timeout"] = clamped_timeout
+        with client.stream("POST", current, **stream_kwargs) as response:
             status = response.status_code
             if status in REFUSED_STATUS:
                 raise JudgmentCrawlerRefused(f"http_{status}", http_status=status)
@@ -762,14 +800,21 @@ def _http_post_bounded(
                     allowed_hosts=allowed_hosts,
                     max_bytes=max_bytes,
                     accept=accept,
+                    request_deadline_monotonic=request_deadline_monotonic,
                 )
             if status >= 400:
                 raise JudgmentCrawlerFetchError(f"http_{status}", http_status=status)
 
+            _check_content_length_bound(response, max_bytes=max_bytes)
             content_type = response.headers.get("content-type", "")
             chunks: list[bytes] = []
             total = 0
             for chunk in response.iter_bytes():
+                if (
+                    request_deadline_monotonic is not None
+                    and time.monotonic() >= request_deadline_monotonic
+                ):
+                    raise JudgmentCrawlerFetchError("download_timeout_exceeded", status)
                 total += len(chunk)
                 if total > max_bytes:
                     raise JudgmentCrawlerFetchError("response_exceeds_byte_limit", status)
@@ -1453,6 +1498,7 @@ def _fetch_nclat_live_pdf_bytes(
     portal: OfficialJudgmentPortal,
     detail_url: str,
     robots_cache: dict[str, RobotFileParser | None],
+    request_deadline_monotonic: float | None = None,
 ) -> tuple[str, bytes]:
     """Fetch a live 2021–2026 NCLAT judgment PDF via its official view_order POST endpoint."""
     _check_robots_allowed(client, portal, detail_url, robots_cache)
@@ -1461,6 +1507,7 @@ def _fetch_nclat_live_pdf_bytes(
         detail_url,
         allowed_hosts=portal.allowed_hosts,
         max_bytes=MAX_DETAIL_BYTES,
+        request_deadline_monotonic=request_deadline_monotonic,
     )
     detail_html = detail_body.decode("utf-8", errors="replace")
     m_token = _NCLAT_TOKEN_RE.search(detail_html)
@@ -1490,6 +1537,7 @@ def _fetch_nclat_live_pdf_bytes(
         max_bytes=MAX_PDF_BYTES,
         accept="application/pdf,*/*;q=0.5",
         extra_headers={"Referer": final_detail_url},
+        request_deadline_monotonic=request_deadline_monotonic,
     )
     return final_detail_url, pdf_bytes
 
@@ -1658,6 +1706,7 @@ def _fetch_listing_page(
     page: int,
     force_refresh: bool,
     robots_cache: dict[str, RobotFileParser | None],
+    request_deadline_monotonic: float | None = None,
 ) -> tuple[list[CrawledListingItem], bool]:
     page_tag = f"p{page}"
     cache_key = make_cache_key(
@@ -1697,6 +1746,7 @@ def _fetch_listing_page(
             },
             allowed_hosts=portal.allowed_hosts,
             max_bytes=MAX_LISTING_BYTES,
+            request_deadline_monotonic=request_deadline_monotonic,
         )
         decoded = body.decode("utf-8", errors="replace")
         items = parse_tdsat_judgments_html(
@@ -1725,6 +1775,7 @@ def _fetch_listing_page(
             allowed_hosts=portal.allowed_hosts,
             max_bytes=MAX_LISTING_BYTES,
             extra_headers=extra_headers,
+            request_deadline_monotonic=request_deadline_monotonic,
         )
         decoded = body.decode("utf-8", errors="replace")
         if portal.parser_kind == "ibbi_table":
@@ -1831,6 +1882,7 @@ def _sync_single_portal(
                 page=page_num,
                 force_refresh=force_refresh,
                 robots_cache=robots_cache,
+                request_deadline_monotonic=deadline_monotonic,
             )
         except JudgmentCrawlerRefused as exc:
             if page_num == 1:
@@ -1854,12 +1906,19 @@ def _sync_single_portal(
             break
         discovered += len(items)
 
+        pdf_download_cap = (
+            MAX_BATCH_PDF_DOWNLOAD_SECONDS if allow_ocr else MAX_INTERACTIVE_PDF_DOWNLOAD_SECONDS
+        )
         for item in items:
             if ingested >= max_per_source:
                 break
-            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            now_mono = time.monotonic()
+            if deadline_monotonic is not None and now_mono >= deadline_monotonic:
                 time_budget_reached = True
                 break
+            pdf_deadline = now_mono + pdf_download_cap
+            if deadline_monotonic is not None:
+                pdf_deadline = min(pdf_deadline, deadline_monotonic)
 
             pdf_url = item.pdf_url
             pdf_bytes: bytes | None = None
@@ -1875,7 +1934,11 @@ def _sync_single_portal(
                     continue
                 try:
                     final_pdf_url, pdf_bytes = _fetch_nclat_live_pdf_bytes(
-                        client, portal, item.detail_url, robots_cache
+                        client,
+                        portal,
+                        item.detail_url,
+                        robots_cache,
+                        request_deadline_monotonic=pdf_deadline,
                     )
                 except JudgmentCrawlerRefused as exc:
                     refused_detail = f"NCLAT PDF refused ({exc.reason_code}); stopped."
@@ -1896,6 +1959,7 @@ def _sync_single_portal(
                             item.detail_url,
                             allowed_hosts=portal.allowed_hosts,
                             max_bytes=MAX_DETAIL_BYTES,
+                            request_deadline_monotonic=pdf_deadline,
                         )
                     except JudgmentCrawlerRefused as exc:
                         refused_detail = f"Detail page refused ({exc.reason_code}); stopped."
@@ -1926,6 +1990,7 @@ def _sync_single_portal(
                         allowed_hosts=portal.allowed_hosts,
                         max_bytes=MAX_PDF_BYTES,
                         accept="application/pdf,*/*;q=0.5",
+                        request_deadline_monotonic=pdf_deadline,
                     )
                 except JudgmentCrawlerRefused as exc:
                     refused_detail = f"PDF fetch refused ({exc.reason_code}); stopped."
@@ -2182,8 +2247,10 @@ def sync_official_judgment_portals(
     owns_client = http_client is None
     client = http_client or httpx.Client(timeout=REQUEST_TIMEOUT, follow_redirects=False)
     try:
-        for portal in selected:
-            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        total_portals = len(selected)
+        for idx, portal in enumerate(selected):
+            now_mono = time.monotonic()
+            if deadline_monotonic is not None and now_mono >= deadline_monotonic:
                 results.append(
                     JudgmentCrawlerSyncSourceResult(
                         source_key=portal.source_key,
@@ -2193,6 +2260,20 @@ def sync_official_judgment_portals(
                     )
                 )
                 continue
+            portal_deadline = deadline_monotonic
+            if deadline_monotonic is not None and total_portals > 1:
+                remaining_total = max(0.0, deadline_monotonic - now_mono)
+                remaining_portals = total_portals - idx
+                fair_share = remaining_total / remaining_portals
+                if max_wall_seconds is not None and max_wall_seconds <= 60.0:
+                    portal_budget = min(
+                        remaining_total, max(min(remaining_total, 5.0), fair_share * 1.5)
+                    )
+                else:
+                    portal_budget = min(
+                        remaining_total, max(min(remaining_total, 15.0), fair_share * 2.0)
+                    )
+                portal_deadline = min(deadline_monotonic, now_mono + portal_budget)
             res = _sync_single_portal(
                 session,
                 client,
@@ -2203,9 +2284,20 @@ def sync_official_judgment_portals(
                 allow_ocr=payload.allow_ocr,
                 embedder=embedder,
                 robots_cache=robots_cache,
-                deadline_monotonic=deadline_monotonic,
+                deadline_monotonic=portal_deadline,
             )
             results.append(res)
+            logger.info(
+                "crawler_portal_done source=%s status=%s discovered=%d "
+                "ingested=%d skipped=%d deferred_ocr=%d failed=%d",
+                res.source_key,
+                res.status,
+                res.discovered_count,
+                res.ingested_count,
+                res.skipped_existing_count,
+                res.deferred_ocr_count,
+                res.failed_count,
+            )
     finally:
         if owns_client:
             client.close()

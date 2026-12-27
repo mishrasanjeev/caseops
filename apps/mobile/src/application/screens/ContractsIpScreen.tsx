@@ -31,9 +31,11 @@ import {
   formatShortDate,
   useToast,
 } from "../../components/BoundRegister";
+import { AsyncJobBanner } from "../../components/AsyncJobBanner";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { Empty, Fact } from "../../components/Content";
 import { colors, fonts, radii, styles, target } from "../../components/theme";
+import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import type {
   ContractPlaybookHit,
   ContractSummary,
@@ -49,6 +51,7 @@ import type {
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import { safeHttpsUrl } from "../../domain/safe-url";
+import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
 import { OutsideCounselDirectorySheet } from "./CourtIntelScreens";
 
@@ -86,11 +89,13 @@ function phoneConsentCopy(channel: PhoneChannel): string {
 // ============================================================================
 export function ContractsHubScreen({
   repo,
+  asyncJobs,
   capabilities,
   initialContractId,
   backHandler,
 }: {
   repo: ContractsIpOpsRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   capabilities?: string[];
   initialContractId?: string;
   backHandler?: MutableRefObject<(() => boolean) | null>;
@@ -188,6 +193,99 @@ export function ContractsHubScreen({
     }
   };
 
+  const [lastContractAiKind, setLastContractAiKind] = useState<
+    "clauses" | "obligations" | "playbook"
+  >("clauses");
+
+  const contractAiJob = useMobileAsyncAiJob({
+    repo: asyncJobs,
+    autoResume:
+      asyncJobs && selectedId
+        ? { resourceId: selectedId }
+        : undefined,
+    onCompleted: (done) => {
+      if (
+        done.kind === "contract_playbook_compare" &&
+        done.result &&
+        Array.isArray(done.result.findings)
+      ) {
+        const findings = done.result.findings as ContractPlaybookHit[];
+        setFreshFindings(findings);
+        const msg = `Playbook compared (${findings.length} finding${findings.length === 1 ? "" : "s"}).`;
+        setBanner({ tone: "success", text: msg });
+        toast.show(msg, "success");
+      } else {
+        const msg =
+          done.kind === "contract_obligations_extract"
+            ? "Obligation extraction completed."
+            : "Clause extraction completed.";
+        setBanner({ tone: "success", text: msg });
+        toast.show(msg, "success");
+      }
+      workspace.reload();
+    },
+  });
+
+  const contractAiBusy =
+    Boolean(busyAction) || contractAiJob.submitting || contractAiJob.isActive;
+
+  const contractAiSubject =
+    lastContractAiKind === "obligations"
+      ? "Obligation extraction"
+      : lastContractAiKind === "playbook"
+        ? "Playbook comparison"
+        : "Clause extraction";
+
+  const triggerContractAi = async (
+    contractId: string,
+    kind: "clauses" | "obligations" | "playbook",
+  ) => {
+    if (contractAiBusy) return;
+    setLastContractAiKind(kind);
+    setBanner(null);
+    if (asyncJobs) {
+      await contractAiJob.start((r) => {
+        if (kind === "obligations") {
+          return r.enqueueContractObligationsExtract(contractId);
+        }
+        if (kind === "playbook") {
+          return r.enqueueContractPlaybookCompare(contractId);
+        }
+        return r.enqueueContractClausesExtract(contractId);
+      });
+      return;
+    }
+    if (kind === "clauses") {
+      await runAction(
+        "clauses",
+        () => repo.extractContractClauses(contractId),
+        "Clause extraction completed.",
+      );
+      return;
+    }
+    if (kind === "obligations") {
+      await runAction(
+        "obl",
+        () => repo.extractContractObligations(contractId),
+        "Obligation extraction completed.",
+      );
+      return;
+    }
+    setBusyAction("pb");
+    try {
+      const res = await repo.compareContractPlaybook(contractId);
+      setFreshFindings(res.findings);
+      const msg = `Playbook compared (${res.findings.length} finding${res.findings.length === 1 ? "" : "s"}).`;
+      setBanner({ tone: "success", text: msg });
+      toast.show(msg, "success");
+      workspace.reload();
+    } catch (err) {
+      setBanner({ tone: "danger", text: mutationFailureMessage(err) });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const runAction = async (label: string, fn: () => Promise<unknown>, successMsg: string): Promise<boolean> => {
     setBusyAction(label);
     setBanner(null);
@@ -264,6 +362,24 @@ export function ContractsHubScreen({
                 {banner ? (
                   <InlineBanner tone={banner.tone} message={banner.text} />
                 ) : null}
+                <AsyncJobBanner
+                  testID="contract-async-job-banner"
+                  subjectLabel={contractAiSubject}
+                  job={contractAiJob.job}
+                  submitting={contractAiJob.submitting}
+                  cancelling={contractAiJob.cancelling}
+                  elapsedSeconds={contractAiJob.elapsedSeconds}
+                  error={contractAiJob.error}
+                  pollWarning={contractAiJob.pollWarning}
+                  onCancel={() => void contractAiJob.cancel()}
+                  onRefreshStatus={() => void contractAiJob.refresh()}
+                  onRefreshSaved={() => {
+                    contractAiJob.reset();
+                    workspace.reload();
+                  }}
+                  onRetry={() => void triggerContractAi(c.id, lastContractAiKind)}
+                  onDismiss={contractAiJob.reset}
+                />
 
                 {tab === "overview" ? (
                   <SurfaceCard>
@@ -284,17 +400,17 @@ export function ContractsHubScreen({
                     />
                     {canUseAi ? (
                       <ActionChip
-                        label={busyAction === "clauses" ? "Extracting..." : "AI extract clauses"}
+                        testID="contract-extract-clauses-btn"
+                        label={
+                          busyAction === "clauses" ||
+                          (contractAiBusy && lastContractAiKind === "clauses")
+                            ? "Extracting..."
+                            : "AI extract clauses"
+                        }
                         icon="sparkles-outline"
                         variant="secondary"
-                        disabled={Boolean(busyAction)}
-                        onPress={() =>
-                          void runAction(
-                            "clauses",
-                            () => repo.extractContractClauses(c.id),
-                            "Clause extraction completed.",
-                          )
-                        }
+                        disabled={contractAiBusy}
+                        onPress={() => void triggerContractAi(c.id, "clauses")}
                       />
                     ) : null}
                     {ws.clauses.length === 0 ? (
@@ -348,17 +464,17 @@ export function ContractsHubScreen({
                       ) : null}
                       {canUseAi ? (
                         <ActionChip
-                          label={busyAction === "obl" ? "Extracting..." : "AI extract"}
+                          testID="contract-extract-obligations-btn"
+                          label={
+                            busyAction === "obl" ||
+                            (contractAiBusy && lastContractAiKind === "obligations")
+                              ? "Extracting..."
+                              : "AI extract"
+                          }
                           icon="sparkles-outline"
                           variant="secondary"
-                          disabled={Boolean(busyAction)}
-                          onPress={() =>
-                            void runAction(
-                              "obl",
-                              () => repo.extractContractObligations(c.id),
-                              "Obligation extraction completed.",
-                            )
-                          }
+                          disabled={contractAiBusy}
+                          onPress={() => void triggerContractAi(c.id, "obligations")}
                         />
                       ) : null}
                     </View>
@@ -477,26 +593,17 @@ export function ContractsHubScreen({
                     <View style={styles.row}>
                       {canUseAi ? (
                         <ActionChip
-                          label={busyAction === "pb" ? "Comparing..." : "Compare against playbook"}
+                          testID="contract-compare-playbook-btn"
+                          label={
+                            busyAction === "pb" ||
+                            (contractAiBusy && lastContractAiKind === "playbook")
+                              ? "Comparing..."
+                              : "Compare against playbook"
+                          }
                           icon="shield-checkmark-outline"
                           variant="primary"
-                          disabled={Boolean(busyAction)}
-                          onPress={async () => {
-                            setBusyAction("pb");
-                            setBanner(null);
-                            try {
-                              const res = await repo.compareContractPlaybook(c.id);
-                              setFreshFindings(res.findings);
-                              const msg = `Playbook compared (${res.findings.length} finding${res.findings.length === 1 ? "" : "s"}).`;
-                              setBanner({ tone: "success", text: msg });
-                              toast.show(msg, "success");
-                              workspace.reload();
-                            } catch (err) {
-                              setBanner({ tone: "danger", text: mutationFailureMessage(err) });
-                            } finally {
-                              setBusyAction(null);
-                            }
-                          }}
+                          disabled={contractAiBusy}
+                          onPress={() => void triggerContractAi(c.id, "playbook")}
                         />
                       ) : null}
                       {canEditContracts && ws.playbook_rules.length === 0 ? (

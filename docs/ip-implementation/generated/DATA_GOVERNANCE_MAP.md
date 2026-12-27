@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `05bffc7e240fab878787249c3360866349e7efb009491f1980e49e949ff2a900`
-- SQL tables: `416`
-- SQL columns: `6721`
-- ORM indexes: `1715`
-- Alembic/raw index declarations: `1999`
+- Canonical map SHA-256: `c9efec67dbb054868020a79644469705dbaa3518e29fba1c89e9e70d9104fdbc`
+- SQL tables: `417`
+- SQL columns: `6746`
+- ORM indexes: `1720`
+- Alembic/raw index declarations: `2004`
 - Non-SQL data classes: `20`
 
 ## Boundary
@@ -33,6 +33,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `agent_tool_calls` | `platform_operational_reference` | 9 | `registry_fail_closed` |
 | `agent_workflow_runs` | `tenant_operational_record` | 19 | `registry_fail_closed` |
 | `agent_workflow_templates` | `tenant_operational_record` | 12 | `registry_fail_closed` |
+| `ai_async_jobs` | `tenant_operational_record` | 25 | `registry_fail_closed` |
 | `ai_feedback_items` | `tenant_operational_record` | 21 | `registry_fail_closed` |
 | `ai_gemini_spend_admissions` | `billing_provider_evidence` | 5 | `registry_fail_closed` |
 | `ai_gemini_spend_months` | `billing_provider_evidence` | 4 | `registry_fail_closed` |

@@ -264,8 +264,15 @@ def run_regular_s3_sync(
         }
 
     # Stage 1: Fresh Supreme Court English judgments (current_year, current_year - 1)
+    # Cap Stage 1 both by newly inserted document count (`sc_limit`) and by at most
+    # 30% (max 25 min) of total runtime so Stage 2 High Courts ALWAYS execute every run.
     if sc_limit > 0:
+        sc_budget_seconds = min(25.0 * 60.0, max(60.0, max(1.0, max_runtime_minutes) * 60.0 * 0.30))
+        sc_deadline = min(deadline, time.monotonic() + sc_budget_seconds)
+        sc_remaining = sc_limit
         for yr in (now_year, now_year - 1):
+            if sc_remaining <= 0 or time.monotonic() >= sc_deadline:
+                break
             stopped_reason = _check_guards()
             if stopped_reason is not None:
                 break
@@ -275,11 +282,14 @@ def run_regular_s3_sync(
                     session,
                     year=yr,
                     limit=sc_limit,
+                    max_new_documents=sc_remaining,
+                    deadline_monotonic=sc_deadline,
                     temp_root=workdir,
                     embedding_provider=embedder,
                     min_chars=min_chars,
                     language_suffixes=("EN",),
                 )
+                sc_remaining = max(0, sc_remaining - summary.inserted_documents)
                 total_ingested += summary.inserted_documents
                 total_skipped += summary.skipped_files
                 total_failed += summary.failed_files
@@ -302,6 +312,8 @@ def run_regular_s3_sync(
                 )
                 if summary.stop_reason in STOP_THE_LINE_REASONS:
                     stopped_reason = summary.stop_reason
+                    break
+                if summary.stop_reason == "time_budget_reached":
                     break
             except Exception as exc:
                 session.rollback()
@@ -358,6 +370,8 @@ def run_regular_s3_sync(
                         embedding_provider=embedder,
                         min_chars=min_chars,
                         bench_balanced=True,
+                        skip_existing_before_limit=True,
+                        deadline_monotonic=deadline,
                         min_disk_headroom_gb=min_disk_headroom_gb,
                         db_disk_capacity_gb=db_disk_capacity_gb,
                     )
@@ -386,6 +400,9 @@ def run_regular_s3_sync(
                     )
                     if summary.stop_reason in STOP_THE_LINE_REASONS:
                         stopped_reason = summary.stop_reason
+                        break
+                    if summary.stop_reason == "time_budget_reached":
+                        stopped_reason = "max_runtime_reached"
                         break
                 except Exception as exc:
                     session.rollback()

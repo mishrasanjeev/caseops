@@ -804,11 +804,16 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
       sessionId: string,
       expectedVersion: number,
       question: string,
+      signal?: AbortSignal,
     ): Promise<{ session: AssistantSessionSummary; user_turn: AssistantTurn; assistant_turn: AssistantTurn }> {
       const raw = asObj(
         await request<unknown>(
           `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/ask`,
-          jsonInit("POST", { expected_version: expectedVersion, question }),
+          {
+            ...jsonInit("POST", { expected_version: expectedVersion, question }),
+            signal,
+            timeoutMs: 90_000,
+          },
         ),
         "ask response",
       );

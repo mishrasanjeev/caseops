@@ -10,6 +10,7 @@ import type {
 
 const {
   analyzeOpposingBriefMock,
+  listAsyncAiJobsMock,
   extractOpposingBriefFileMock,
   listMattersMock,
   fetchMatterWorkspaceMock,
@@ -20,6 +21,7 @@ const {
   toastErrorMock,
 } = vi.hoisted(() => ({
   analyzeOpposingBriefMock: vi.fn(),
+  listAsyncAiJobsMock: vi.fn(),
   extractOpposingBriefFileMock: vi.fn(),
   listMattersMock: vi.fn(),
   fetchMatterWorkspaceMock: vi.fn(),
@@ -61,8 +63,13 @@ vi.mock("@/lib/capabilities", () => ({
 
 vi.mock("@/lib/api/endpoints-brief-and-crosswalk", async (load) => ({
   ...(await load<typeof import("@/lib/api/endpoints-brief-and-crosswalk")>()),
-  analyzeOpposingBrief: analyzeOpposingBriefMock,
   extractOpposingBriefFile: extractOpposingBriefFileMock,
+}));
+
+vi.mock("@/lib/api/ai-jobs", async (load) => ({
+  ...(await load<typeof import("@/lib/api/ai-jobs")>()),
+  enqueueBriefAnalysisJob: analyzeOpposingBriefMock,
+  listAsyncAiJobs: listAsyncAiJobsMock,
 }));
 
 import OpposingBriefAnalysisPage from "@/app/app/research/brief-analysis/page";
@@ -236,6 +243,34 @@ const SAMPLE_RESPONSE: BriefAnalysisResponse = {
   ],
 };
 
+function completedBriefJob(id: string) {
+  return {
+    id,
+    company_id: "comp-1",
+    matter_id: null,
+    created_by_membership_id: "mem-1",
+    kind: "brief_analysis" as const,
+    resource_id: null,
+    status: "completed" as const,
+    progress_stage: "completed",
+    progress_pct: 100,
+    stage_label: "Completed",
+    result_resource_type: "brief_analysis",
+    result_resource_id: null,
+    result: SAMPLE_RESPONSE,
+    error_http_status: null,
+    error_code: null,
+    error_problem_type: null,
+    error_detail: null,
+    attempt_count: 1,
+    deduplicated: false,
+    created_at: "2026-12-17T06:00:00Z",
+    started_at: "2026-12-17T06:00:00Z",
+    updated_at: "2026-12-17T06:00:02Z",
+    completed_at: "2026-12-17T06:00:02Z",
+  };
+}
+
 function activateTab(el: HTMLElement) {
   fireEvent.mouseDown(el, { button: 0, ctrlKey: false });
   fireEvent.click(el);
@@ -246,6 +281,8 @@ describe("OpposingBriefAnalysisPage", () => {
     window.localStorage.clear();
     window.history.replaceState(null, "", "/app/research/brief-analysis");
     analyzeOpposingBriefMock.mockReset();
+    listAsyncAiJobsMock.mockReset();
+    listAsyncAiJobsMock.mockResolvedValue({ jobs: [] });
     extractOpposingBriefFileMock.mockReset();
     listMattersMock.mockReset();
     fetchMatterWorkspaceMock.mockReset();
@@ -334,7 +371,7 @@ describe("OpposingBriefAnalysisPage", () => {
   });
 
   it("submits brief text and renders Shepard's signals, quote audit, crosswalk, and counter-authorities tabs", async () => {
-    analyzeOpposingBriefMock.mockResolvedValueOnce(SAMPLE_RESPONSE);
+    analyzeOpposingBriefMock.mockResolvedValueOnce(completedBriefJob("job-brief-1"));
 
     render(withClient(<OpposingBriefAnalysisPage />));
 
@@ -360,7 +397,6 @@ describe("OpposingBriefAnalysisPage", () => {
       expect.objectContaining({
         title: "Respondent Written Submissions in Crl.M.C. 412/2026",
       }),
-      expect.anything(),
     );
     expect(
       screen.getByText("Old Precedent Ltd. v. State of Maharashtra"),
@@ -435,7 +471,7 @@ describe("OpposingBriefAnalysisPage", () => {
       extracted_text:
         "Opponent submissions relying on (2018) 5 SCC 101 under Section 420 IPC for quashing petition.",
     });
-    analyzeOpposingBriefMock.mockResolvedValueOnce(SAMPLE_RESPONSE);
+    analyzeOpposingBriefMock.mockResolvedValueOnce(completedBriefJob("job-brief-2"));
 
     render(withClient(<OpposingBriefAnalysisPage />));
 
@@ -469,13 +505,12 @@ describe("OpposingBriefAnalysisPage", () => {
           matter_id: "mat-412",
           title: "Opponent_Written_Submissions.pdf",
         }),
-        expect.anything(),
       );
     });
   });
 
   it("persists runs to localStorage with ?run=&tab=&matter= URL sync, hydrates on reload, renders LegalHandoffBar, and opens inline verification drawer", async () => {
-    analyzeOpposingBriefMock.mockResolvedValueOnce(SAMPLE_RESPONSE);
+    analyzeOpposingBriefMock.mockResolvedValueOnce(completedBriefJob("job-brief-3"));
 
     const view = render(withClient(<OpposingBriefAnalysisPage />));
 

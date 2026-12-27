@@ -488,6 +488,7 @@ export function autoSyncOfficialCauseLists(payload: {
   listing_date?: string | null;
   court_name?: string | null;
   list_type?: "daily" | "supplementary" | "advance" | "urgent" | "revised" | "civil" | "criminal";
+  include_supplementary?: boolean;
   include_ecourtsindia_batch?: boolean;
   include_public_feeds?: boolean;
   notify_portal_clients?: boolean;
@@ -496,6 +497,132 @@ export function autoSyncOfficialCauseLists(payload: {
     method: "POST",
     body: payload,
   });
+}
+
+// --- Real-Time Cause-List Watchlist, Twice-Daily Digest & Live Display Boards ---
+
+export type CauseListWatchKind = "advocate" | "firm" | "party";
+
+export interface CauseListWatchlistItemRecord {
+  id: string;
+  watch_kind: CauseListWatchKind;
+  term: string;
+  created_at: string;
+}
+
+export interface CauseListWatchlistResponse {
+  items: CauseListWatchlistItemRecord[];
+}
+
+export function fetchCauseListWatchlist() {
+  return apiRequest<CauseListWatchlistResponse>("/api/cause-lists/official/watchlist");
+}
+
+export function updateCauseListWatchlist(
+  items: Array<{ watch_kind: CauseListWatchKind; term: string }>,
+) {
+  return apiRequest<CauseListWatchlistResponse>("/api/cause-lists/official/watchlist", {
+    method: "PUT",
+    body: { items },
+  });
+}
+
+export interface CauseListDigestEntryRecord {
+  matter_id: string | null;
+  matter_code: string;
+  case_number: string;
+  case_title: string;
+  court_number: string | null;
+  item_number: string | null;
+  judge_name: string | null;
+  list_type: string;
+  source: string;
+}
+
+export interface CauseListDigestCourtGroup {
+  court_name: string;
+  entries: CauseListDigestEntryRecord[];
+}
+
+export interface CauseListDigestPreviewResponse {
+  listing_date: string;
+  slot: "morning" | "evening";
+  company_name: string;
+  total_matters: number;
+  subject: string;
+  plain_text_body: string;
+  groups: CauseListDigestCourtGroup[];
+}
+
+export function fetchCauseListDigestPreview(params?: {
+  listing_date?: string | null;
+  slot?: "auto" | "morning" | "evening";
+}) {
+  const sp = new URLSearchParams();
+  if (params?.listing_date) sp.set("listing_date", params.listing_date);
+  if (params?.slot) sp.set("slot", params.slot);
+  const qs = sp.toString();
+  return apiRequest<CauseListDigestPreviewResponse>(
+    `/api/cause-lists/official/digest-preview${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export interface LiveDisplayBoardCourtItem {
+  portal_key: string;
+  court_name: string;
+  bench_name: string | null;
+  court_number: string;
+  running_item_number: string | null;
+  running_case_number: string | null;
+  running_case_title: string | null;
+  session_status: string;
+  source_url: string;
+  updated_at: string;
+}
+
+export interface LiveDisplayBoardMatterMatch {
+  matter_id: string;
+  matter_code: string;
+  matter_title: string;
+  court_name: string;
+  court_number: string;
+  listed_item_number: string;
+  running_item_number: string | null;
+  items_away: number | null;
+  proximity_status: "on_board" | "approaching" | "waiting" | "passed" | "unknown";
+  source_url: string;
+}
+
+export interface LiveDisplayBoardResponse {
+  listing_date: string;
+  checked_at: string;
+  from_cache: boolean;
+  portals_checked: string[];
+  portals_unavailable: Record<string, string>;
+  courtrooms: LiveDisplayBoardCourtItem[];
+  matched_matters: LiveDisplayBoardMatterMatch[];
+  notifications: OfficialCauseListNotificationSummaryRecord;
+}
+
+export function fetchLiveDisplayBoards(params?: {
+  listing_date?: string | null;
+  refresh?: boolean;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.listing_date) sp.set("listing_date", params.listing_date);
+  if (params?.refresh) sp.set("refresh", "true");
+  const qs = sp.toString();
+  return apiRequest<LiveDisplayBoardResponse>(`/api/cause-lists/display-boards${qs ? `?${qs}` : ""}`);
+}
+
+export function pollLiveDisplayBoards(listingDate?: string | null) {
+  const sp = new URLSearchParams();
+  if (listingDate) sp.set("listing_date", listingDate);
+  const qs = sp.toString();
+  return apiRequest<LiveDisplayBoardResponse>(
+    `/api/cause-lists/display-boards/poll${qs ? `?${qs}` : ""}`,
+    { method: "POST" },
+  );
 }
 
 // --- P2-002: Outside Counsel Directory Search (Workspace + External Suggestions) ---
