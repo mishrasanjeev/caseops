@@ -23,6 +23,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
+from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -53,6 +54,8 @@ from caseops_api.schemas.phone_channels import (
     PhoneContactStatusResponse,
     PhoneSendResult,
     PhoneTemplateMessage,
+    PhoneTestMessageRequest,
+    PhoneTestMessageResponse,
     PhoneVerificationConfirmRequest,
     PhoneVerificationStartRequest,
 )
@@ -74,10 +77,13 @@ from caseops_api.services.phone_providers import (
 )
 from caseops_api.services.provider_costs import verified_actual_cost_minor
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import DEFAULT_TENANT_TIMEZONE, tenant_today
 
 VERIFICATION_CODE_TTL = timedelta(minutes=10)
 VERIFICATION_RESEND_COOLDOWN = timedelta(seconds=60)
 VERIFICATION_MAX_ATTEMPTS = 5
+TEST_MESSAGE_COOLDOWN = timedelta(seconds=60)
+TEST_MESSAGE_MAX_PER_HOUR = 10
 # DLT registers each template variable with a 30-character ceiling.
 TEMPLATE_VARIABLE_MAX_LENGTH = 30
 _COST_CATEGORY = {"sms": ProviderCostCategory.SMS, "whatsapp": ProviderCostCategory.WHATSAPP}
@@ -880,6 +886,16 @@ def template_for_intent(
             body=intent.body,
             source_type=intent.source_type,
         )
+    if (
+        intent.source_type == "self_service_phone_test"
+        and intent.event_type == "phone_test_hearing_reminder"
+    ):
+        return "hearing_reminder", (
+            "CASEOPS-TEST",
+            format_display_date(tenant_today(DEFAULT_TENANT_TIMEZONE)),
+            "10:30",
+            "CaseOps Test Court",
+        )
     return "alert", (_short(reference, "CaseOps"),)
 
 
@@ -956,6 +972,7 @@ def dispatch_phone_intent(
     intent: NotificationDeliveryIntent,
     company_id: str,
     context: SessionContext | None,
+    scheduled_tenant_filter: bool = True,
 ):
     """Claim, send and finalize one SMS/WhatsApp intent.
 
@@ -1006,7 +1023,7 @@ def dispatch_phone_intent(
                 provider=provider_key,
                 base_url=_provider_base_url(channel),
                 transport_is_mocked=phone_transport_is_injected(),
-                scheduled_tenant_filter=True,
+                scheduled_tenant_filter=scheduled_tenant_filter,
             )
             if blocked is not None:
                 return _block(
@@ -1196,6 +1213,254 @@ def dispatch_phone_intent(
     return outcome
 
 
+def send_phone_test_message(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: PhoneTestMessageRequest,
+) -> PhoneTestMessageResponse:
+    """Send one guarded self-service SMS/WhatsApp template test to the caller.
+
+    Exercises the exact durable ``NotificationDeliveryIntent`` ->
+    ``dispatch_phone_intent`` -> provider HTTP -> spend reservation -> webhook
+    receipt pipeline using the caller's own verified, opted-in phone number.
+    Automated test traffic remains blocked by ``assert_paid_provider_call_allowed``.
+    """
+
+    from caseops_api.services.notification_delivery import (
+        enqueue_notification_delivery_intent,
+        process_notification_delivery_intent,
+    )
+
+    channel = payload.channel
+    template = payload.template
+    admission = phone_admission(
+        session,
+        company_id=context.company.id,
+        membership_id=context.membership.id,
+        channel=channel,
+    )
+    if not admission.allowed or admission.phone_number is None:
+        raise _problem(
+            status.HTTP_409_CONFLICT,
+            "phone_channel_unavailable",
+            "Verify your mobile number and turn this channel on before sending a test message.",
+            reason=admission.reason,
+        )
+    readiness = phone_channel_readiness(channel)
+    if readiness.live:
+        assert_paid_provider_call_allowed(
+            context=context,
+            provider=readiness.provider_key,
+            base_url=_provider_base_url(channel),
+            transport_is_mocked=phone_transport_is_injected(),
+        )
+        if _verified_unit_cost(session, channel) is None:
+            raise _problem(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "provider_cost_policy",
+                "The message cost has no verified price; no test message was sent.",
+            )
+
+    # Serialize cooldown checks on the member's phone contact, then commit the
+    # durable intent before process_notification_delivery_intent acquires its
+    # canonical Company -> Membership -> Intent locks.
+    contact = _contact(
+        session, company_id=context.company.id, membership_id=context.membership.id, lock=True
+    )
+    if contact is None or contact.verified_at is None:
+        raise _problem(
+            status.HTTP_409_CONFLICT,
+            "phone_not_verified",
+            "Verify your mobile number before sending a test message.",
+        )
+
+    now = _now()
+    event_type = f"phone_test_{template}"
+    recent_same_template = session.scalar(
+        select(NotificationDeliveryIntent.created_at)
+        .where(
+            NotificationDeliveryIntent.company_id == context.company.id,
+            NotificationDeliveryIntent.recipient_membership_id == context.membership.id,
+            NotificationDeliveryIntent.channel == channel,
+            NotificationDeliveryIntent.source_type == "self_service_phone_test",
+            NotificationDeliveryIntent.event_type == event_type,
+        )
+        .order_by(
+            NotificationDeliveryIntent.created_at.desc(),
+            NotificationDeliveryIntent.id.desc(),
+        )
+        .limit(1)
+    )
+    if (
+        recent_same_template is not None
+        and now - (_as_utc(recent_same_template) or now) < TEST_MESSAGE_COOLDOWN
+    ):
+        raise _problem(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "phone_test_cooldown",
+            "Wait a minute before sending another test for this template.",
+        )
+    recent_hour_rows = list(
+        session.scalars(
+            select(NotificationDeliveryIntent.created_at)
+            .where(
+                NotificationDeliveryIntent.company_id == context.company.id,
+                NotificationDeliveryIntent.recipient_membership_id == context.membership.id,
+                NotificationDeliveryIntent.channel == channel,
+                NotificationDeliveryIntent.source_type == "self_service_phone_test",
+            )
+            .order_by(
+                NotificationDeliveryIntent.created_at.desc(),
+                NotificationDeliveryIntent.id.desc(),
+            )
+            .limit(TEST_MESSAGE_MAX_PER_HOUR)
+        )
+    )
+    within_hour = sum(
+        1 for ts in recent_hour_rows if now - (_as_utc(ts) or now) < timedelta(hours=1)
+    )
+    if within_hour >= TEST_MESSAGE_MAX_PER_HOUR:
+        raise _problem(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "phone_test_rate_limited",
+            "Hourly phone test limit reached. Try again later.",
+        )
+
+    intent = enqueue_notification_delivery_intent(
+        session,
+        context=context,
+        recipient_membership=context.membership,
+        channel=channel,
+        event_type=event_type,
+        source_type="self_service_phone_test",
+        source_id=str(uuid4()),
+        title="CaseOps phone template test",
+        body="Self-service phone template delivery check.",
+        critical=False,
+    )
+    if intent is None:
+        session.rollback()
+        raise _problem(
+            status.HTTP_409_CONFLICT,
+            "phone_test_not_eligible",
+            "The current recipient is not eligible to receive a phone test message.",
+        )
+    intent_id = intent.id
+    session.commit()
+
+    process_notification_delivery_intent(
+        session,
+        intent_id=intent_id,
+        company_id=context.company.id,
+        context=context,
+        scheduled_tenant_filter=False,
+    )
+    intent = session.get(NotificationDeliveryIntent, intent_id)
+    if intent is None:
+        raise _problem(
+            status.HTTP_404_NOT_FOUND,
+            "phone_test_intent_missing",
+            "The test delivery record could not be reloaded.",
+        )
+    reference = template_reference(channel, template)
+    provider_template_id = reference.get("provider_template_id")
+    latest_event = session.scalar(
+        select(NotificationDeliveryEvent)
+        .where(
+            NotificationDeliveryEvent.company_id == context.company.id,
+            NotificationDeliveryEvent.intent_id == intent.id,
+            NotificationDeliveryEvent.event_type.in_(
+                ("provider_accepted", "provider_attempt_failed")
+            ),
+        )
+        .order_by(
+            NotificationDeliveryEvent.occurred_at.desc(),
+            NotificationDeliveryEvent.id.desc(),
+        )
+        .limit(1)
+    )
+    event_meta = (
+        dict(latest_event.metadata_json or {})
+        if latest_event is not None and isinstance(latest_event.metadata_json, dict)
+        else {}
+    )
+    error_code = str(event_meta.get("error_code") or "").strip() or None
+    raw_provider = str(event_meta.get("transport_provider") or readiness.provider_key)
+    provider_value = (
+        raw_provider
+        if raw_provider in {"msg91", "meta-whatsapp", "mock"}
+        else readiness.provider_key
+    )
+    provider_label = "WhatsApp" if channel == "whatsapp" else "SMS"
+
+    if intent.status in {NotificationDeliveryStatus.SENT, NotificationDeliveryStatus.DELIVERED}:
+        refreshed_contact = _contact(
+            session, company_id=context.company.id, membership_id=context.membership.id
+        )
+        if refreshed_contact is not None:
+            _audit_user(
+                session,
+                context,
+                action="notification_phone.test_sent",
+                contact=refreshed_contact,
+                channel=channel,
+                template=template,
+                provider=provider_value,
+                provider_template_id=provider_template_id,
+                intent_ref=redact_identifier(intent.id),
+            )
+            session.commit()
+        template_note = f" ({provider_template_id})" if provider_template_id else ""
+        return PhoneTestMessageResponse(
+            intent_id=intent.id,
+            channel=channel,
+            template=template,
+            provider=provider_value,  # type: ignore[arg-type]
+            provider_template_id=provider_template_id,
+            provider_message_id=intent.provider_event_id,
+            delivery_status=str(intent.status),
+            error_code=None,
+            message=f"Accepted by {provider_label}{template_note}. Check your phone for delivery.",
+        )
+
+    if intent.status == NotificationDeliveryStatus.BLOCKED:
+        reason = intent.dead_letter_reason or "phone_test_blocked"
+        if reason == "provider_budget_exhausted":
+            raise _problem(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                reason,
+                (
+                    "This workspace has reached its monthly provider spend cap; "
+                    "no test message was sent."
+                ),
+                intent_id=intent.id,
+                delivery_status=str(intent.status),
+            )
+        raise _problem(
+            status.HTTP_409_CONFLICT,
+            reason,
+            "The test message could not be sent under current workspace and consent settings.",
+            intent_id=intent.id,
+            delivery_status=str(intent.status),
+        )
+
+    suffix = f" ({error_code})" if error_code else ""
+    raise _problem(
+        status.HTTP_502_BAD_GATEWAY,
+        "phone_test_send_failed",
+        (
+            f"{provider_label} did not accept the test message{suffix}. "
+            "Verify template approval, language, and prepaid balance."
+        ),
+        intent_id=intent.id,
+        delivery_status=str(intent.status),
+        error_code=error_code,
+        provider_template_id=provider_template_id,
+        retryable=intent.status == NotificationDeliveryStatus.RETRY_SCHEDULED,
+    )
+
+
 # ---------------------------------------------------------- WhatsApp webhook
 
 
@@ -1217,7 +1482,11 @@ def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]
     and the one-time code.
     """
 
-    from caseops_api.services.notification_delivery import _record_delivery_event
+    from caseops_api.services.notification_delivery import (
+        _ensure_in_app_fallback,
+        _project_legacy_hearing_reminders,
+        _record_delivery_event,
+    )
 
     counts = {"opt_outs": 0, "statuses": 0, "verifications": 0}
     entries = payload.get("entry") if isinstance(payload, dict) else None
@@ -1354,21 +1623,36 @@ def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]
                 )
                 if duplicate is not None:
                     continue
-                applies = intent.status == NotificationDeliveryStatus.SENT
-                if applies:
-                    intent.status = mapped
-                    if mapped == NotificationDeliveryStatus.DELIVERED:
-                        intent.delivered_at = _now()
-                    else:
-                        intent.failed_at = _now()
-                        intent.dead_letter_reason = "whatsapp_delivery_failed"
-                    session.add(intent)
                 errors = status_row.get("errors")
                 error_code = (
                     errors[0].get("code")
                     if isinstance(errors, list) and errors and isinstance(errors[0], dict)
                     else None
                 )
+                clean_error_code = (
+                    str(error_code)[:32]
+                    if isinstance(error_code, (int, str))
+                    and not isinstance(error_code, bool)
+                    and str(error_code).strip()
+                    else None
+                )
+                applies = intent.status == NotificationDeliveryStatus.SENT
+                if applies:
+                    now = _now()
+                    intent.status = mapped
+                    intent.updated_at = now
+                    if mapped == NotificationDeliveryStatus.DELIVERED:
+                        intent.delivered_at = now
+                        intent.last_error_redacted = None
+                    else:
+                        intent.failed_at = now
+                        intent.dead_letter_reason = "whatsapp_delivery_failed"
+                        intent.last_error_redacted = (
+                            f"WhatsApp delivery failed (meta_{clean_error_code})."
+                            if clean_error_code
+                            else "WhatsApp delivery failed."
+                        )
+                    session.add(intent)
                 _record_delivery_event(
                     session,
                     intent=intent,
@@ -1379,6 +1663,11 @@ def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]
                     applied_to_state=applies,
                     metadata={"error_code": error_code},
                 )
+                if applies:
+                    session.flush()
+                    if mapped == NotificationDeliveryStatus.BOUNCED:
+                        _ensure_in_app_fallback(session, intent=intent, context=None)
+                    _project_legacy_hearing_reminders(session, intent_id=intent.id)
                 counts["statuses"] += 1
     session.flush()
     return counts
@@ -1396,6 +1685,7 @@ __all__ = [
     "phone_channel_admin_status",
     "phone_contact_status",
     "remove_phone_contact",
+    "send_phone_test_message",
     "set_phone_channel_consent",
     "start_phone_verification",
     "template_for_intent",

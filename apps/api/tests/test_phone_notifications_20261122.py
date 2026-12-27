@@ -1277,3 +1277,282 @@ def test_inbound_whatsapp_verification_isolates_tenants_and_locks_brute_force(
         "verified"
     ] is False
 
+
+# --------------------------------- webhook projection & self-service phone tests
+
+
+def _whatsapp_status_webhook(
+    message_id: str, status_value: str, *, error_code: int | None = None
+) -> bytes:
+    row: dict[str, object] = {
+        "id": message_id,
+        "status": status_value,
+        "timestamp": "1766761000",
+        "recipient_id": "919812345678",
+    }
+    if error_code is not None:
+        row["errors"] = [{"code": error_code, "title": "Message undeliverable"}]
+    payload = {
+        "object": "whatsapp_business_account",
+        "entry": [{"changes": [{"field": "messages", "value": {"statuses": [row]}}]}],
+    }
+    return json.dumps(payload).encode("utf-8")
+
+
+def test_whatsapp_webhook_projects_delivered_and_failed_onto_hearing_reminder(
+    client: TestClient, phone_env
+) -> None:
+    fake = FakeProvider()
+    with fake.installed():
+        phone_env(
+            CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=None,
+            CASEOPS_WHATSAPP_BUSINESS_PHONE_E164="+911140001234",
+            CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN="fake-verify-token",
+        )
+        boot = _bootstrap(client, "wa-proj")
+        token, company_id = str(boot["access_token"]), str(boot["company"]["id"])
+        _enable_channels(client, token, whatsapp=True)
+        _verified_cost("whatsapp", "meta-whatsapp", amount=14)
+        code = client.post(
+            "/api/notification-preferences/phone/verification",
+            headers=_auth(token),
+            json={"phone_number": PHONE, "channel": "whatsapp"},
+        ).json()["verification_inbound_code"]
+        vbody = _inbound_whatsapp_webhook("919812345678", f"VERIFY {code}")
+        vres = client.post("/api/webhooks/whatsapp", content=vbody, headers=_signed(vbody))
+        assert vres.status_code == 200
+        assert client.post(
+            "/api/notification-preferences/phone/consent",
+            headers=_auth(token),
+            json={"channel": "whatsapp", "opted_in": True, "consent_text_version": "2026-11-22"},
+        ).status_code == 200
+        _due_hearing(client, token, "PROJ-WA-1", ["in_app", "whatsapp"])
+        _drain()
+
+    intents = _phone_intents(company_id, "whatsapp")
+    assert len(intents) == 2
+    delivered_intent, failed_intent = intents[0], intents[1]
+
+    # Projection after drain must record meta-whatsapp (never sendgrid).
+    with get_session_factory()() as session:
+        reminders = session.scalars(
+            select(HearingReminder).where(
+                HearingReminder.company_id == company_id,
+                HearingReminder.channel == "whatsapp",
+            )
+        ).all()
+        assert len(reminders) == 2
+        assert {row.provider for row in reminders} == {"meta-whatsapp"}
+        assert {row.status for row in reminders} == {"sent"}
+
+    # Delivered webhook updates both NotificationDeliveryIntent and HearingReminder.
+    ok_body = _whatsapp_status_webhook(delivered_intent.provider_event_id or "", "delivered")
+    ok_res = client.post("/api/webhooks/whatsapp", content=ok_body, headers=_signed(ok_body))
+    assert ok_res.status_code == 200
+
+    # Failed webhook updates both rows, records redacted Meta code, and creates in-app fallback.
+    fail_body = _whatsapp_status_webhook(
+        failed_intent.provider_event_id or "", "failed", error_code=131026
+    )
+    fail_res = client.post(
+        "/api/webhooks/whatsapp", content=fail_body, headers=_signed(fail_body)
+    )
+    assert fail_res.status_code == 200
+
+    with get_session_factory()() as session:
+        refreshed_ok = session.get(NotificationDeliveryIntent, delivered_intent.id)
+        refreshed_fail = session.get(NotificationDeliveryIntent, failed_intent.id)
+        assert refreshed_ok is not None and refreshed_ok.status == "delivered"
+        assert refreshed_ok.delivered_at is not None
+        assert refreshed_fail is not None and refreshed_fail.status == "bounced"
+        assert refreshed_fail.dead_letter_reason == "whatsapp_delivery_failed"
+        assert "meta_131026" in (refreshed_fail.last_error_redacted or "")
+        assert refreshed_fail.fallback_intent_id is not None
+
+        reminders_by_msg = {
+            row.provider_message_id: row
+            for row in session.scalars(
+                select(HearingReminder).where(
+                    HearingReminder.company_id == company_id,
+                    HearingReminder.channel == "whatsapp",
+                )
+            ).all()
+        }
+        assert reminders_by_msg[delivered_intent.provider_event_id].status == "delivered"
+        assert reminders_by_msg[delivered_intent.provider_event_id].delivered_at is not None
+        assert reminders_by_msg[failed_intent.provider_event_id].status == "failed"
+
+
+def test_self_service_phone_test_verifies_both_whatsapp_templates_and_fences(
+    client: TestClient, phone_env
+) -> None:
+    fake = FakeProvider()
+    with fake.installed():
+        phone_env(
+            CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=None,
+            CASEOPS_WHATSAPP_BUSINESS_PHONE_E164="+911140001234",
+            CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN="fake-verify-token",
+            CASEOPS_WHATSAPP_HEARING_TEMPLATE_NAME="caseops_hearing_reminder",
+            CASEOPS_WHATSAPP_ALERT_TEMPLATE_NAME="caseops_alert",
+        )
+        boot = _bootstrap(client, "test-legal-wa")
+        token, company_id = str(boot["access_token"]), str(boot["company"]["id"])
+        _enable_channels(client, token, whatsapp=True)
+        _verified_cost("whatsapp", "meta-whatsapp", amount=14)
+
+        # Unverified user is refused before any provider call.
+        unverified = client.post(
+            "/api/notification-preferences/phone/test",
+            headers=_auth(token),
+            json={"channel": "whatsapp", "template": "alert"},
+        )
+        assert unverified.status_code == 409
+        assert fake.requests == []
+
+        code = client.post(
+            "/api/notification-preferences/phone/verification",
+            headers=_auth(token),
+            json={"phone_number": PHONE, "channel": "whatsapp"},
+        ).json()["verification_inbound_code"]
+        vbody = _inbound_whatsapp_webhook("919812345678", f"VERIFY {code}")
+        vres = client.post("/api/webhooks/whatsapp", content=vbody, headers=_signed(vbody))
+        assert vres.status_code == 200
+        assert client.post(
+            "/api/notification-preferences/phone/consent",
+            headers=_auth(token),
+            json={"channel": "whatsapp", "opted_in": True, "consent_text_version": "2026-11-22"},
+        ).status_code == 200
+
+        # 1. Test caseops_alert (1 variable) — works even for human user on a test-named slug.
+        alert_res = client.post(
+            "/api/notification-preferences/phone/test",
+            headers=_auth(token),
+            json={"channel": "whatsapp", "template": "alert"},
+        )
+        assert alert_res.status_code == 200, alert_res.text
+        alert_data = alert_res.json()
+        assert alert_data["channel"] == "whatsapp"
+        assert alert_data["template"] == "alert"
+        assert alert_data["provider_template_id"] == "caseops_alert"
+        assert alert_data["delivery_status"] == "sent"
+        assert alert_data["provider_message_id"] == "wamid.fake1"
+        assert fake.bodies()[0]["template"]["name"] == "caseops_alert"
+        assert fake.bodies()[0]["template"]["language"] == {"code": "en"}
+        assert fake.bodies()[0]["template"]["components"] == [
+            {"type": "body", "parameters": [{"type": "text", "text": "CaseOps"}]}
+        ]
+
+        # Cooldown refuses immediate duplicate for same template without calling Meta.
+        cooldown = client.post(
+            "/api/notification-preferences/phone/test",
+            headers=_auth(token),
+            json={"channel": "whatsapp", "template": "alert"},
+        )
+        assert cooldown.status_code == 429
+        assert cooldown.json()["code"] == "phone_test_cooldown"
+        assert len(fake.requests) == 1
+
+        # 2. Test caseops_hearing_reminder (4 variables) succeeds immediately for distinct template.
+        hearing_res = client.post(
+            "/api/notification-preferences/phone/test",
+            headers=_auth(token),
+            json={"channel": "whatsapp", "template": "hearing_reminder"},
+        )
+        assert hearing_res.status_code == 200, hearing_res.text
+        hearing_data = hearing_res.json()
+        assert hearing_data["provider_template_id"] == "caseops_hearing_reminder"
+        assert hearing_data["provider_message_id"] == "wamid.fake2"
+        hearing_body = fake.bodies()[1]
+        assert hearing_body["template"]["name"] == "caseops_hearing_reminder"
+        params = hearing_body["template"]["components"][0]["parameters"]
+        assert len(params) == 4
+        assert params[0]["text"] == "CASEOPS-TEST"
+        assert params[2]["text"] == "10:30"
+        assert params[3]["text"] == "CaseOps Test Court"
+        assert all(1 <= len(p["text"]) <= 30 for p in params)
+
+        # Webhook receipts transition both test intents from sent -> delivered.
+        for msg_id in ("wamid.fake1", "wamid.fake2"):
+            wbody = _whatsapp_status_webhook(msg_id, "delivered")
+            wres = client.post("/api/webhooks/whatsapp", content=wbody, headers=_signed(wbody))
+            assert wres.status_code == 200
+
+    # Outside FakeProvider, both NO_PAID_PROVIDERS_HEADER and PYTEST_CURRENT_TEST refuse.
+    with get_session_factory()() as session:
+        # Expire cooldown by backdating created_at on prior test intents.
+        for row in session.scalars(
+            select(NotificationDeliveryIntent).where(
+                NotificationDeliveryIntent.company_id == company_id,
+                NotificationDeliveryIntent.source_type == "self_service_phone_test",
+            )
+        ):
+            assert row.status == "delivered"
+            row.created_at = datetime.now(UTC) - timedelta(minutes=2)
+        session.commit()
+
+    blocked_auto = client.post(
+        "/api/notification-preferences/phone/test",
+        headers={**_auth(token), NO_PAID_PROVIDERS_HEADER: "no-paid-providers"},
+        json={"channel": "whatsapp", "template": "alert"},
+    )
+    assert blocked_auto.status_code == 409
+    assert blocked_auto.json()["code"] == "paid_provider_blocked_for_test"
+    assert blocked_auto.json()["reason"] == "automated_test_request"
+
+    refused_live = client.post(
+        "/api/notification-preferences/phone/test",
+        headers=_auth(token),
+        json={"channel": "whatsapp", "template": "alert"},
+    )
+    assert refused_live.status_code == 409
+    assert refused_live.json()["code"] == "paid_provider_blocked_for_test"
+    assert refused_live.json()["reason"] == "automated_test_process"
+
+    # Provider rejection (e.g. Meta 132001 language mismatch) releases spend and returns 502.
+    err_fake = FakeProvider()
+    err_fake.responders = [
+        lambda _req: httpx.Response(
+            400,
+            json={
+                "error": {
+                    "message": "(#132001) Template name does not exist in the translation",
+                    "type": "OAuthException",
+                    "code": 132001,
+                }
+            },
+        )
+    ]
+    with err_fake.installed():
+        failed = client.post(
+            "/api/notification-preferences/phone/test",
+            headers=_auth(token),
+            json={"channel": "whatsapp", "template": "alert"},
+        )
+    assert failed.status_code == 502
+    assert failed.json()["code"] == "phone_test_send_failed"
+    assert failed.json()["error_code"] == "meta_132001"
+    with get_session_factory()() as session:
+        usage = session.scalars(
+            select(BillingUsageEvent).where(
+                BillingUsageEvent.company_id == company_id,
+                BillingUsageEvent.provider_key == "meta-whatsapp",
+            )
+        ).all()
+        assert [row.estimated_cost_minor for row in usage] == [14, 14]
+        released = session.scalars(
+            select(ProviderSpendReservation).where(
+                ProviderSpendReservation.company_id == company_id,
+                ProviderSpendReservation.status == "released",
+            )
+        ).all()
+        assert len(released) == 1
+        audits = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.company_id == company_id,
+                AuditEvent.action == "notification_phone.test_sent",
+            )
+        ).all()
+        assert len(audits) == 2
+        assert all(PHONE not in row.metadata_json for row in audits)
+
+

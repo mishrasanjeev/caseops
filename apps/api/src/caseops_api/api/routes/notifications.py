@@ -39,6 +39,8 @@ from caseops_api.schemas.phone_channels import (
     PhoneChannelAdminResponse,
     PhoneConsentRequest,
     PhoneContactStatusResponse,
+    PhoneTestMessageRequest,
+    PhoneTestMessageResponse,
     PhoneVerificationConfirmRequest,
     PhoneVerificationStartRequest,
 )
@@ -86,6 +88,7 @@ from caseops_api.services.phone_notifications import (
     phone_channel_admin_status,
     phone_contact_status,
     remove_phone_contact,
+    send_phone_test_message,
     set_phone_channel_consent,
     start_phone_verification,
 )
@@ -476,6 +479,22 @@ def set_phone_contact_consent(
     payload: PhoneConsentRequest,
 ) -> PhoneContactStatusResponse:
     return set_phone_channel_consent(session, context=context, payload=payload)
+
+
+@preferences_router.post(
+    "/phone/test",
+    response_model=PhoneTestMessageResponse,
+    summary=(
+        "Send a guarded self-service SMS or WhatsApp template test to the current user's "
+        "verified number."
+    ),
+)
+def send_phone_contact_test(
+    context: PreferenceContext,
+    session: DbSession,
+    payload: PhoneTestMessageRequest,
+) -> PhoneTestMessageResponse:
+    return send_phone_test_message(session, context=context, payload=payload)
 
 
 @preferences_router.delete(

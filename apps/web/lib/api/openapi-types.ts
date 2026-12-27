@@ -15027,6 +15027,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notification-preferences/phone/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a guarded self-service SMS or WhatsApp template test to the current user's verified number. */
+        post: operations["send_phone_contact_test_api_notification_preferences_phone_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notification-preferences/phone/verification": {
         parameters: {
             query?: never;
@@ -58213,6 +58230,50 @@ export interface components {
             /** Verified At */
             verified_at?: string | null;
         };
+        /** PhoneTestMessageRequest */
+        PhoneTestMessageRequest: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "sms" | "whatsapp";
+            /**
+             * Template
+             * @default alert
+             * @enum {string}
+             */
+            template: "alert" | "hearing_reminder";
+        };
+        /** PhoneTestMessageResponse */
+        PhoneTestMessageResponse: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "sms" | "whatsapp";
+            /** Delivery Status */
+            delivery_status: string;
+            /** Error Code */
+            error_code?: string | null;
+            /** Intent Id */
+            intent_id: string;
+            /** Message */
+            message: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "msg91" | "meta-whatsapp" | "mock";
+            /** Provider Message Id */
+            provider_message_id?: string | null;
+            /** Provider Template Id */
+            provider_template_id?: string | null;
+            /**
+             * Template
+             * @enum {string}
+             */
+            template: "alert" | "hearing_reminder";
+        };
         /** PhoneVerificationConfirmRequest */
         PhoneVerificationConfirmRequest: {
             /** Code */
@@ -99591,6 +99652,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PhoneContactStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_phone_contact_test_api_notification_preferences_phone_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhoneTestMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneTestMessageResponse"];
                 };
             };
             /** @description Validation Error */

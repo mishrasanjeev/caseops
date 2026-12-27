@@ -759,6 +759,7 @@ def dispatch_queued_cause_list_intents(
     session: Session | None = None,
 ) -> CauseListNotificationSummary:
     """Immediately process newly committed cause-list intents for sub-minute delivery."""
+    from caseops_api.db.models import NotificationDeliveryStatus
     from caseops_api.services.notification_delivery import (
         process_notification_delivery_intent,
     )
@@ -777,7 +778,7 @@ def dispatch_queued_cause_list_intents(
                     intent_id,
                     company_id=company_id,
                 )
-            if result.delivered:
+            if result.delivered or result.status == NotificationDeliveryStatus.SENT:
                 summary.intents_dispatched += 1
         except Exception:
             if session is not None:

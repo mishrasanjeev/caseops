@@ -296,6 +296,8 @@ describe("endpoints-comms, communications-ext, and endpoints-intelligence comple
     await commsApi.setPhoneConsent({ channel: "sms", optedIn: true, consentTextVersion: "v1" });
     apiRequestMock.mockResolvedValueOnce(zodSample(schemasComms.phoneContactStatusResponse));
     await commsApi.removePhoneContact();
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemasComms.phoneTestMessageResponse));
+    await commsApi.sendPhoneTestMessage({ channel: "whatsapp", template: "alert" });
     apiRequestMock.mockResolvedValueOnce(zodSample(schemasComms.phoneChannelAdminResponse));
     await commsApi.fetchAdminPhoneChannels();
 
