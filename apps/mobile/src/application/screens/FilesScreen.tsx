@@ -210,6 +210,18 @@ function ScopedFilesScreen(props: FilesScreenProps) {
   }, [controller, interactions, selectionRevision, props.guard]);
   const workspace =
     snapshot.view.state === "ready" ? snapshot.view.workspace : null;
+  const hasProcessingAttachments = Boolean(
+    workspace?.attachments.some(
+      (item) => item.processing_status === "pending",
+    ),
+  );
+  useEffect(() => {
+    if (privacyClosed || busy || !hasProcessingAttachments) return;
+    const timer = setTimeout(() => {
+      void controller.reload();
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [privacyClosed, busy, hasProcessingAttachments, controller, workspace?.attachments]);
   const scopedSelection =
     selectedFile && matchesSelection(selectedFile, scope) ? selectedFile : null;
   const restriction = workspace

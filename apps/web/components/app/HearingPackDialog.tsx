@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Button } from "@/components/ui/Button";
 import {
   Dialog,
@@ -19,13 +20,14 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { enqueueHearingPackJob } from "@/lib/api/ai-jobs";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchHearingPack,
-  generateHearingPack,
   reviewHearingPack,
 } from "@/lib/api/endpoints";
 import type { HearingPack, HearingPackItemKind } from "@/lib/api/schemas";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import { formatLegalDateTime } from "@/lib/dates";
 import { authorityViewerHref, internalAppHref } from "@/lib/safe-href";
 
@@ -93,21 +95,35 @@ export function HearingPackDialog({
     enabled: open,
   });
 
-  const generate = useMutation({
-    mutationFn: () => generateHearingPack({ matterId, hearingId }),
-    onSuccess: async (pack) => {
-      queryClient.setQueryData(
-        ["matters", matterId, "hearings", hearingId, "pack"],
-        pack,
-      );
+  const packJob = useAsyncAiJob<HearingPack>({
+    kind: "hearing_pack_generate",
+    matterId,
+    resourceId: hearingId,
+    enabled: open,
+    autoResume: true,
+    onCompleted: async (generatedPack) => {
+      if (generatedPack && generatedPack.id) {
+        queryClient.setQueryData(
+          ["matters", matterId, "hearings", hearingId, "pack"],
+          generatedPack,
+        );
+      } else {
+        await queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "hearings", hearingId, "pack"],
+        });
+      }
       toast.success("Hearing pack drafted — review before sharing.");
     },
-    onError: (err) => {
-      const msg =
-        apiErrorMessage(err, "Could not assemble a hearing pack.");
-      toast.error(msg);
+    onFailed: (err) => {
+      toast.error(err.message);
     },
   });
+
+  const triggerGenerate = () => {
+    void packJob.start(() => enqueueHearingPackJob({ matterId, hearingId }), {
+      resourceId: hearingId,
+    });
+  };
 
   const review = useMutation({
     mutationFn: (packId: string) => reviewHearingPack({ matterId, packId }),
@@ -144,6 +160,27 @@ export function HearingPackDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {packJob.isActive || packJob.lastError ? (
+          <div className="px-6">
+            <AsyncJobStatusBanner
+              actionLabel="Hearing pack generation"
+              job={packJob.job}
+              isActive={packJob.isActive}
+              isCancelling={packJob.isCancelling}
+              elapsedSeconds={packJob.elapsedSeconds}
+              pollErrorCount={packJob.pollErrorCount}
+              error={packJob.lastError}
+              onCancel={() => void packJob.cancel()}
+              onRetry={triggerGenerate}
+              onRefresh={() => {
+                void query.refetch();
+                packJob.clearError();
+              }}
+              onDismiss={packJob.clearError}
+            />
+          </div>
+        ) : null}
+
         {query.isPending ? (
           <div className="flex flex-col gap-3 px-6 py-4">
             <Skeleton className="h-4 w-24" />
@@ -170,11 +207,11 @@ export function HearingPackDialog({
             description="Generate a hearing pack from the matter context, the last order, open tasks, and recent activity. Every pack arrives as a draft until reviewed."
             action={
               <Button
-                onClick={() => generate.mutate()}
-                disabled={generate.isPending}
+                onClick={triggerGenerate}
+                disabled={packJob.isActive}
                 data-testid="generate-hearing-pack"
               >
-                {generate.isPending ? (
+                {packJob.isActive ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Generating…
                   </>
@@ -200,10 +237,10 @@ export function HearingPackDialog({
             </Button>
             <Button
               variant="outline"
-              onClick={() => generate.mutate()}
-              disabled={generate.isPending}
+              onClick={triggerGenerate}
+              disabled={packJob.isActive}
             >
-              {generate.isPending ? "Regenerating…" : "Regenerate"}
+              {packJob.isActive ? "Regenerating…" : "Regenerate"}
             </Button>
             <Button
               onClick={() => setOpen(false)}

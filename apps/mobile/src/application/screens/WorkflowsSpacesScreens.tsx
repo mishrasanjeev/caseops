@@ -321,6 +321,22 @@ export function AgenticWorkflowsScreen({
     tab === "audio",
   );
 
+  const hasActiveRun =
+    runsRes.resource.state === "ready" &&
+    runsRes.resource.data.some((r) => ["queued", "running"].includes(r.status));
+  const selectedRunActive =
+    runDetailRes.resource.state === "ready" &&
+    ["queued", "running"].includes(runDetailRes.resource.data.status);
+
+  useEffect(() => {
+    if (!hasActiveRun && !selectedRunActive) return;
+    const timer = setTimeout(() => {
+      if (hasActiveRun) runsRes.reload();
+      if (selectedRunActive) runDetailRes.reload();
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [hasActiveRun, selectedRunActive, runsRes.reload, runDetailRes.reload]);
+
   const filteredRuns = useMemo(() => {
     if (runsRes.resource.state !== "ready") return [];
     const q = debouncedRunsSearch.trim().toLowerCase();

@@ -32,6 +32,7 @@ import { createInboxRepository } from "../domain/recipient-inbox";
 import type { Matter, MatterRef, Workspace, Today, WorkItem } from "../domain/contracts";
 import { createRepository } from "../domain/repository";
 import { createWorkspaceParityRepository } from "../domain/workspace-parity";
+import { createAsyncAiJobsRepository } from "../domain/ai-jobs";
 import { createAiResearchRepository } from "../domain/ai-research";
 import { createContractsIpOpsRepository } from "../domain/contracts-ip-ops";
 import { createLegalIntelVaultsRepository } from "../domain/legal-intel-vaults";
@@ -589,6 +590,10 @@ function ApplicationContent({
   );
   const dec22Parity = useMemo(
     () => createDec22ParityRepository(request),
+    [request],
+  );
+  const asyncJobs = useMemo(
+    () => createAsyncAiJobsRepository(request),
     [request],
   );
   const conduct = useMemo(() => workspaceConductRepository(request), [request]);
@@ -1648,6 +1653,7 @@ function ApplicationContent({
                   repository={repository}
                   parity={parity}
                   dec22={dec22Parity}
+                  asyncJobs={asyncJobs}
                   matterId={route.matterId}
                   initialSection={route.section}
                   canWrite={canWriteMatters}
@@ -1798,6 +1804,7 @@ function ApplicationContent({
               <DraftScreen
                 repository={repository}
                 parity={parity}
+                asyncJobs={asyncJobs}
                 canWrite={canWriteMatters}
                 capabilities={identity.capabilities}
                 matterId={route.matterId}
@@ -1981,6 +1988,7 @@ function ApplicationContent({
                 repo={workflowsSpacesAdmin}
                 repository={repository}
                 parity={parity}
+                asyncJobs={asyncJobs}
                 legalIntel={legalIntelVaults}
                 requestBytes={viewer?.requestBytes}
                 onOpenMatter={(matterId) =>
@@ -2009,6 +2017,7 @@ function ApplicationContent({
               <CauseListScreen
                 parity={parity}
                 dec22={dec22Parity}
+                asyncJobs={asyncJobs}
                 canWrite={canWriteMatters}
                 cacheScope={cacheScope}
                 initialDate={route.initialDate}
@@ -2018,6 +2027,7 @@ function ApplicationContent({
               <CaseTrackingScreen
                 parity={parity}
                 dec22={dec22Parity}
+                asyncJobs={asyncJobs}
                 onOpenMatter={openMatter}
                 backHandler={screenBackRef}
               />
@@ -2071,6 +2081,7 @@ function ApplicationContent({
             ) : route.type === "contracts-hub" ? (
               <ContractsHubScreen
                 repo={contractsIp}
+                asyncJobs={asyncJobs}
                 capabilities={identity.capabilities}
                 initialContractId={route.initialContractId}
                 backHandler={screenBackRef}

@@ -26,6 +26,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
+import { LiveCauseListOperationsPanel } from "@/components/cause-list/LiveCauseListOperationsPanel";
 import { OfficialCauseListDialog } from "@/components/cause-list/OfficialCauseListDialog";
 import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -389,11 +390,28 @@ export default function CauseListPage() {
         title="Cause list"
         description="Generate a date-wise printable cause list from visible hearings and imported cause-list entries."
         actions={
-          <OfficialCauseListDialog
-            defaultDate={dateFrom}
-            defaultCourt={forumFilterActive ? (forumSelection.court_name?.trim() ?? "") : ""}
-            onSynced={() => runPreview(payload())}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="cause-list-jump-live-ops"
+              onClick={() => {
+                const el = document.getElementById("live-operations");
+                if (el) {
+                  el.scrollIntoView({ behavior: "smooth", block: "start" });
+                  el.focus({ preventScroll: true });
+                }
+              }}
+            >
+              Live display boards &amp; alerts
+            </Button>
+            <OfficialCauseListDialog
+              defaultDate={dateFrom}
+              defaultCourt={forumFilterActive ? (forumSelection.court_name?.trim() ?? "") : ""}
+              onSynced={() => runPreview(payload())}
+            />
+          </div>
         }
       />
 
@@ -723,6 +741,21 @@ export default function CauseListPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <LiveCauseListOperationsPanel
+        listingDate={dateFrom}
+        onReturnToTop={() => {
+          const topBtn = document.querySelector<HTMLElement>(
+            '[data-testid="cause-list-jump-live-ops"]',
+          );
+          if (topBtn) {
+            topBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+            topBtn.focus({ preventScroll: true });
+          } else {
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }
+        }}
+      />
     </div>
   );
 }

@@ -91,7 +91,11 @@ async function journey(page: Page, baseURL: string | undefined, info: TestInfo, 
       const pending = route.request(), url = new URL(pending.url());
       if (![web.origin, api.origin].includes(url.origin)) throw new Error("No external requests in the drafting QA journey.");
       if (pending.method() !== "OPTIONS") expect(pending.headers()["x-caseops-automated-test"]).toBe("no-paid-providers");
-      if (pending.method() === "POST" && url.pathname === new URL(`${draftUrl}/generate`).pathname) {
+      if (
+        pending.method() === "POST" &&
+        (url.pathname === new URL(`${draftUrl}/generate`).pathname ||
+          url.pathname === new URL(`${draftUrl}/generate/async`).pathname)
+      ) {
         generatedBodies.push(pending.postDataJSON());
       }
       if (pending.method() === "POST" && url.pathname === new URL(`${draftUrl}/approve`).pathname) browserApprovals++;
@@ -119,7 +123,7 @@ async function journey(page: Page, baseURL: string | undefined, info: TestInfo, 
     await visibleControl(page, "draft-generate");
     await page.getByTestId("draft-generate").click();
     await expect(page.getByTestId("draft-current-revision")).toHaveText("Revision 2");
-    expect(generatedBodies).toEqual([{ focus_note: focus, template_key: null }]);
+    expect(generatedBodies).toEqual([expect.objectContaining({ focus_note: focus, template_key: null })]);
     const second = await read(), v2 = second.versions.find(version => version.id === second.current_version_id)!;
     expect(second.status).toBe("draft");
     expect(second.review_required).toBe(true);

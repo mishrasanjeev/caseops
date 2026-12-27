@@ -175,12 +175,19 @@ function cancelBody(body: ReadableStream<Uint8Array> | null): void {
   }
 }
 
+export const MAX_MOBILE_JSON_TIMEOUT_MS = 90_000;
+
+export type MobileRequestInit = RequestInit & {
+  timeoutMs?: number;
+};
+
 export class MobileApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
     public readonly code: string,
     public readonly outcome: "rejected" | "unknown" = "rejected",
+    public readonly timedOut: boolean = false,
   ) {
     super(message);
     this.name = "MobileApiError";
@@ -784,15 +791,16 @@ export class JsonTransport {
 
   async request<T>(
     path: string,
-    init: RequestInit = {},
+    init: MobileRequestInit = {},
     accessToken?: string,
   ): Promise<T> {
     checkedApiPath(path);
     const client = checkedClientMetadata(this.client);
-    const method = (init.method || "GET").toUpperCase();
+    const { timeoutMs: requestedTimeoutMs, ...fetchInit } = init;
+    const method = (fetchInit.method || "GET").toUpperCase();
     this.admit(path, method);
     const mutation = !["GET", "HEAD", "OPTIONS"].includes(method);
-    const headers = new Headers(init.headers);
+    const headers = new Headers(fetchInit.headers);
     if (
       headers.has("Cookie") ||
       headers.has("Authorization") ||
@@ -807,22 +815,32 @@ export class JsonTransport {
     if (this.automated)
       headers.set("X-CaseOps-Automated-Test", "no-paid-providers");
     if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
-    if (typeof init.body === "string" && !headers.has("Content-Type")) {
+    if (typeof fetchInit.body === "string" && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
     }
     const controller = new AbortController();
-    const supplied = init.signal;
+    const supplied = fetchInit.signal;
     const forwardAbort = () => controller.abort();
     supplied?.addEventListener("abort", forwardAbort, { once: true });
     if (supplied?.aborted) controller.abort();
+    const boundedRequestedTimeout =
+      typeof requestedTimeoutMs === "number" &&
+      Number.isFinite(requestedTimeoutMs) &&
+      requestedTimeoutMs > 0
+        ? Math.min(MAX_MOBILE_JSON_TIMEOUT_MS, Math.max(1_000, Math.round(requestedTimeoutMs)))
+        : null;
     const timeout =
-      typeof FormData !== "undefined" && init.body instanceof FormData
+      typeof FormData !== "undefined" && fetchInit.body instanceof FormData
         ? Math.max(this.timeoutMs, 120_000)
-        : this.timeoutMs;
-    const deadline = setTimeout(() => controller.abort(), timeout);
+        : (boundedRequestedTimeout ?? this.timeoutMs);
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeout);
     try {
       const response = await this.fetcher(`${this.origin}${path}`, {
-        ...init,
+        ...fetchInit,
         method,
         headers,
         signal: controller.signal,
@@ -850,12 +868,17 @@ export class JsonTransport {
       } catch {
         if (controller.signal.aborted) {
           throw new MobileApiError(
-            mutation
-              ? "The save outcome is unknown. Reload the record before submitting anything again."
-              : "The response did not finish before the deadline. Reload when connected.",
+            timedOut
+              ? mutation
+                ? "Request timed out — pull to refresh to check if the server saved your update before retrying."
+                : "The server did not finish responding in time. Pull to refresh or try again."
+              : mutation
+                ? "The save outcome is unknown. Reload the record before submitting anything again."
+                : "The response did not finish before the deadline. Reload when connected.",
             0,
             "request_aborted",
             mutation ? "unknown" : "rejected",
+            timedOut,
           );
         }
         throw new MobileApiError(
@@ -930,19 +953,30 @@ export class JsonTransport {
                   /^[a-z0-9_]+$/.test(problem.type)
                 ? problem.type
                 : "request_rejected";
-        throw new MobileApiError(message, response.status, code);
+        throw new MobileApiError(
+          message,
+          response.status,
+          code,
+          "rejected",
+          response.status === 408 || response.status === 504,
+        );
       }
       this.admit(path, method, true);
       return body as T;
     } catch (error) {
       if (error instanceof MobileApiError) throw error;
       throw new MobileApiError(
-        mutation
-          ? "The save outcome is unknown. Reload the record before submitting anything again."
-          : "CaseOps could not be reached. Check your connection and retry.",
+        timedOut
+          ? mutation
+            ? "Request timed out — pull to refresh to check if the server saved your update before retrying."
+            : "The server did not finish responding in time. Pull to refresh or try again."
+          : mutation
+            ? "The save outcome is unknown. Reload the record before submitting anything again."
+            : "CaseOps could not be reached. Check your connection and retry.",
         0,
         controller.signal.aborted ? "request_aborted" : "network_error",
         mutation ? "unknown" : "rejected",
+        timedOut,
       );
     } finally {
       clearTimeout(deadline);

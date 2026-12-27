@@ -367,6 +367,13 @@ class Settings(BaseSettings):
     # webhook refuses outside local environments.
     whatsapp_app_secret: str | None = Field(default=None)
     whatsapp_webhook_verify_token: str | None = Field(default=None)
+    # Public E.164 WhatsApp Business sender number (e.g. "+911140001234") used
+    # for 1-tap inbound WhatsApp verification (`VERIFY <code>`). When configured
+    # alongside the webhook verify token and app secret, WhatsApp does not
+    # require Meta's Authentication OTP template to verify user numbers.
+    whatsapp_business_phone_e164: str | None = Field(
+        default=None, pattern=r"^\+[1-9][0-9]{7,14}$"
+    )
     phone_provider_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
 
     # LW-S10: Outlook calendar sync. Manual sync is enabled only when

@@ -296,8 +296,9 @@ export async function apiRequest<TResponse>(
     : undefined;
 
   let response: Response;
+  let parsed: unknown = null;
   try {
-    response = await fetchWithTimeout(
+    const consumed = await consumeResponseWithTimeout(
       resolveUrl(path),
       {
         method,
@@ -310,8 +311,21 @@ export async function apiRequest<TResponse>(
         body: serializedBody,
         signal,
       },
-      timeoutMs,
+      timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+      async (res) => {
+        const contentType = res.headers.get("content-type") ?? "";
+        const mediaType = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+        let bodyData: unknown = null;
+        if (mediaType === "application/json" || mediaType.endsWith("+json")) {
+          bodyData = await res.json().catch(() => null);
+        } else {
+          bodyData = await res.text().catch(() => "");
+        }
+        return { response: res, parsed: bodyData };
+      },
     );
+    response = consumed.response;
+    parsed = consumed.parsed;
   } catch (err) {
     // fetch throws TypeError for DNS / offline / CORS preflight failure.
     // AbortError also reaches here but is re-thrown untouched so callers
@@ -324,16 +338,6 @@ export async function apiRequest<TResponse>(
       "Could not reach the workspace API. Check your connection and try again.",
       err,
     );
-  }
-
-  const contentType = response.headers.get("content-type") ?? "";
-  const mediaType = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  let parsed: unknown = null;
-  if (mediaType === "application/json" || mediaType.endsWith("+json")) {
-    parsed = await response.json().catch(() => null);
-  } else {
-    const text = await response.text().catch(() => "");
-    parsed = text;
   }
 
   if (!response.ok) {

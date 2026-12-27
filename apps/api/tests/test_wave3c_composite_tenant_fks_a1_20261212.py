@@ -706,7 +706,7 @@ def test_wave3c_orm_metadata_zero_warnings_and_exact_54_composite_fks() -> None:
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
     assert len(sorted_tables) == len(Base.metadata.tables)
-    assert len(sorted_tables) == 416
+    assert len(sorted_tables) == 417
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 
     # Verify _POSTGRES_LOCK_TABLES is strictly topologically ordered (parent before child)

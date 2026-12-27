@@ -116,6 +116,18 @@ describe("BUG001 production-only read boundary", () => {
     expect(productionDraftRequestPolicy(`${settings.api}/api/recipient-inbox/notif-1`, "PATCH", "no-paid-providers", settings)).toBe("blocked");
     expect(productionDraftRequestPolicy(`${settings.api}/api/recipient-inbox/notif-1`, "GET", "no-paid-providers", settings)).toBe("blocked");
   });
+  it("admits MatterDraftDetailPage async-job auto-resume GET /api/ai-jobs without allowing mutations, unmarked reads, or job subpaths", () => {
+    const aiJobs = `${settings.api}/api/ai-jobs?matter_id=${reportedDraftTarget.matterId}&kind=draft_generate&status=active`;
+    expect(allowedProductionDraftRead("/api/ai-jobs")).toBe(true);
+    expect(productionDraftRequestPolicy(aiJobs, "GET", "no-paid-providers", settings)).toBe("read");
+    expect(productionDraftRequestPolicy(aiJobs, "GET", undefined, settings)).toBe("blocked");
+    for (const method of ["POST", "PATCH", "PUT", "DELETE"]) {
+      expect(productionDraftRequestPolicy(aiJobs, method, "no-paid-providers", settings)).toBe("blocked");
+    }
+    expect(allowedProductionDraftRead("/api/ai-jobs/job-1")).toBe(false);
+    expect(productionDraftRequestPolicy(`${settings.api}/api/ai-jobs/job-1`, "GET", "no-paid-providers", settings)).toBe("blocked");
+    expect(productionDraftRequestPolicy(`${settings.api}/api/ai-jobs/job-1/cancel`, "POST", "no-paid-providers", settings)).toBe("blocked");
+  });
 });
 
 describe("BUG001 memory-only download proof", () => {

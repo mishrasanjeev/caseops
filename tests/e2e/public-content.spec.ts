@@ -515,9 +515,13 @@ test.describe("Public landing page and user guide", () => {
   test("home retains the Google Search Console ownership tag", async ({ page }) => {
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
-    await expect(page.locator('meta[name="google-site-verification"]')).toHaveAttribute(
+    await expect(page.locator('head meta[name="google-site-verification"]')).toHaveAttribute(
       "content",
       "PMGfTyh9A92sieEPcMzxE1pEAjez7zyvTiP1UorJ9T8",
+    );
+    await expect(page.locator('head meta[name="facebook-domain-verification"]')).toHaveAttribute(
+      "content",
+      "ui07dgl5gcqjbgbwl42jlskl8stty6",
     );
   });
 

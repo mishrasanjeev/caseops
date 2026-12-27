@@ -17,6 +17,7 @@ import {
   formatEnumLabel,
 } from "../../components/BoundRegister";
 import { colors, fonts, radii, styles } from "../../components/theme";
+import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import { canAddNote, displayDay } from "../../domain/contracts";
 import type { Matter, MatterRef, Workspace } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
@@ -70,6 +71,7 @@ export function MatterScreen({
   repository,
   parity,
   dec22,
+  asyncJobs,
   matterId,
   initialSection,
   canWrite,
@@ -93,6 +95,7 @@ export function MatterScreen({
   repository: Repository;
   parity?: WorkspaceParityRepository;
   dec22?: Dec22ParityRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   matterId: string;
   initialSection: MatterSection;
   canWrite: boolean;
@@ -456,6 +459,7 @@ export function MatterScreen({
                   <MatterStrategyAiPanel
                     matterId={matterId}
                     parity={parity}
+                    asyncJobs={asyncJobs}
                     canWrite={canWrite}
                   />
                 ) : null}

@@ -3,20 +3,35 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AsyncAiJobRecord } from "@/lib/api/ai-jobs";
+
 const {
   listRecommendationsMock,
-  generateRecommendationMock,
   recordRecommendationDecisionMock,
+  enqueueRecommendationJobMock,
+  listAsyncAiJobsMock,
+  getAsyncAiJobMock,
+  cancelAsyncAiJobMock,
 } = vi.hoisted(() => ({
   listRecommendationsMock: vi.fn(),
-  generateRecommendationMock: vi.fn(),
   recordRecommendationDecisionMock: vi.fn(),
+  enqueueRecommendationJobMock: vi.fn(),
+  listAsyncAiJobsMock: vi.fn(),
+  getAsyncAiJobMock: vi.fn(),
+  cancelAsyncAiJobMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
   listRecommendations: listRecommendationsMock,
-  generateRecommendation: generateRecommendationMock,
   recordRecommendationDecision: recordRecommendationDecisionMock,
+}));
+
+vi.mock("@/lib/api/ai-jobs", async (load) => ({
+  ...(await load<typeof import("@/lib/api/ai-jobs")>()),
+  enqueueRecommendationJob: enqueueRecommendationJobMock,
+  listAsyncAiJobs: listAsyncAiJobsMock,
+  getAsyncAiJob: getAsyncAiJobMock,
+  cancelAsyncAiJob: cancelAsyncAiJobMock,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -24,10 +39,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
 import RecommendationsPage from "@/app/app/matters/[id]/recommendations/page";
+import { NetworkError } from "@/lib/api/config";
 
 function withClient(children: ReactNode) {
   const client = new QueryClient({
@@ -36,11 +52,45 @@ function withClient(children: ReactNode) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
+function makeJob(overrides: Partial<AsyncAiJobRecord> = {}): AsyncAiJobRecord {
+  const now = new Date().toISOString();
+  return {
+    id: "job-rec-1",
+    company_id: "comp-1",
+    matter_id: "m-1",
+    created_by_membership_id: "mem-1",
+    kind: "recommendation_generate",
+    resource_id: "m-1:authority",
+    status: "completed",
+    progress_stage: "completed",
+    progress_pct: 100,
+    stage_label: "Completed",
+    result_resource_type: "recommendation",
+    result_resource_id: "rec-1",
+    result: { id: "rec-1", type: "authority" },
+    error_http_status: null,
+    error_code: null,
+    error_problem_type: null,
+    error_detail: null,
+    attempt_count: 1,
+    deduplicated: false,
+    created_at: now,
+    started_at: now,
+    updated_at: now,
+    completed_at: now,
+    ...overrides,
+  };
+}
+
 describe("RecommendationsPage", () => {
   beforeEach(() => {
     listRecommendationsMock.mockReset();
-    generateRecommendationMock.mockReset();
     recordRecommendationDecisionMock.mockReset();
+    enqueueRecommendationJobMock.mockReset();
+    listAsyncAiJobsMock.mockReset();
+    getAsyncAiJobMock.mockReset();
+    cancelAsyncAiJobMock.mockReset();
+    listAsyncAiJobsMock.mockResolvedValue({ jobs: [] });
   });
 
   it("renders Generate buttons + does NOT show last-error Card initially", async () => {
@@ -56,38 +106,23 @@ describe("RecommendationsPage", () => {
     );
     expect(screen.getByTestId("recommendation-objective-select")).toBeInTheDocument();
     expect(screen.getByTestId("recommendation-lawyer-thinking")).toBeInTheDocument();
-    // BUG-016: the persistent error Card must NOT render when no
-    // generation has failed.
     expect(
       screen.queryByTestId("recommendation-last-error"),
     ).not.toBeInTheDocument();
   });
 
-  it("sends lawyer thinking when filled", async () => {
+  it("sends lawyer thinking when filled via durable async enqueue", async () => {
     listRecommendationsMock.mockResolvedValue({
       matter_id: "m-1",
       recommendations: [],
     });
-    generateRecommendationMock.mockResolvedValue({
-      id: "rec-custom",
-      matter_id: "m-1",
-      type: "authority",
-      title: "Custom objective recommendation",
-      rationale: "Source-backed observations.",
-      primary_option_index: 0,
-      assumptions: [],
-      missing_facts: [],
-      confidence: "medium",
-      review_required: true,
-      status: "proposed",
-      next_action: null,
-      created_at: "2026-05-23T00:00:00Z",
-      options: [],
-      decisions: [],
-      retrieved_authorities: [],
-      strategy_payload: null,
-      analysis: null,
-    });
+    enqueueRecommendationJobMock.mockResolvedValue(
+      makeJob({
+        id: "job-custom",
+        resource_id: "m-1:authority",
+        status: "completed",
+      }),
+    );
 
     render(withClient(<RecommendationsPage />));
     const thinking = await screen.findByTestId("recommendation-lawyer-thinking");
@@ -97,7 +132,7 @@ describe("RecommendationsPage", () => {
     fireEvent.click(screen.getByTestId("generate-authority-recommendation"));
 
     await waitFor(() =>
-      expect(generateRecommendationMock).toHaveBeenCalledWith({
+      expect(enqueueRecommendationJobMock).toHaveBeenCalledWith({
         matterId: "m-1",
         type: "authority",
         recommendationContext: null,
@@ -112,13 +147,13 @@ describe("RecommendationsPage", () => {
       matter_id: "m-1",
       recommendations: [],
     });
-    generateRecommendationMock.mockResolvedValue({});
+    enqueueRecommendationJobMock.mockResolvedValue(makeJob({ status: "completed" }));
 
     render(withClient(<RecommendationsPage />));
     fireEvent.click(await screen.findByTestId("generate-authority-recommendation"));
 
     await waitFor(() =>
-      expect(generateRecommendationMock).toHaveBeenCalledWith({
+      expect(enqueueRecommendationJobMock).toHaveBeenCalledWith({
         matterId: "m-1",
         type: "authority",
         recommendationContext: null,
@@ -126,6 +161,67 @@ describe("RecommendationsPage", () => {
         lawyerThinking: null,
       }),
     );
+  });
+
+  it("auto-resumes an active in-flight Forum job on mount and allows cancellation", async () => {
+    listRecommendationsMock.mockResolvedValue({
+      matter_id: "m-1",
+      recommendations: [],
+    });
+    const runningForumJob = makeJob({
+      id: "job-forum-live",
+      resource_id: "m-1:forum",
+      status: "running",
+      progress_stage: "gathering_sources",
+      progress_pct: 42,
+      stage_label: "Retrieving verified authorities and matter context…",
+      result: null,
+      completed_at: null,
+    });
+    listAsyncAiJobsMock.mockResolvedValue({ jobs: [runningForumJob] });
+    cancelAsyncAiJobMock.mockResolvedValue({
+      ...runningForumJob,
+      status: "cancelled",
+      stage_label: "Cancelled by user",
+    });
+
+    render(withClient(<RecommendationsPage />));
+
+    const progressBanner = await screen.findByTestId("recommendation-progress");
+    expect(progressBanner).toHaveTextContent(
+      /Retrieving verified authorities and matter context/i,
+    );
+    expect(progressBanner).toHaveTextContent("42%");
+    expect(screen.getByTestId("generate-forum-recommendation")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("async-job-cancel"));
+    await waitFor(() =>
+      expect(cancelAsyncAiJobMock).toHaveBeenCalledWith("job-forum-live"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("recommendation-progress")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("labels timeout errors accurately and NEVER mislabels them as needs more grounding", async () => {
+    listRecommendationsMock.mockResolvedValue({
+      matter_id: "m-1",
+      recommendations: [],
+    });
+    enqueueRecommendationJobMock.mockRejectedValue(
+      new NetworkError(
+        "The workspace API did not respond within 90 seconds. Try again.",
+        new DOMException("Request deadline exceeded.", "TimeoutError"),
+      ),
+    );
+
+    render(withClient(<RecommendationsPage />));
+    fireEvent.click(await screen.findByTestId("generate-forum-recommendation"));
+
+    const errorCard = await screen.findByTestId("recommendation-last-error");
+    expect(errorCard).toHaveTextContent(/Forum generation took longer than expected/i);
+    expect(errorCard).not.toHaveTextContent(/needs more grounding/i);
+    expect(screen.getByTestId("async-job-refresh-results")).toBeInTheDocument();
   });
 
   it("labels AI recommendations distinctly and excludes lawyer strategy entries", async () => {
@@ -207,15 +303,21 @@ describe("RecommendationsPage", () => {
     );
   });
 
-  it("BUG-016: shows persistent error Card with Try-again button after a failed generate", async () => {
+  it("BUG-016: shows persistent grounding error Card with Try-again button after a 422 job failure", async () => {
     listRecommendationsMock.mockResolvedValue({
       matter_id: "m-1",
       recommendations: [],
     });
-    // The mutation rejects with an Error whose message becomes the
-    // Card's actionable copy via apiErrorMessage fallback.
-    generateRecommendationMock.mockRejectedValue(
-      new Error("Add more detail to the matter description."),
+    enqueueRecommendationJobMock.mockResolvedValue(
+      makeJob({
+        id: "job-422",
+        resource_id: "m-1:authority",
+        status: "failed",
+        error_http_status: 422,
+        error_code: "needs_grounding",
+        error_detail: "Add more detail to the matter description.",
+        result: null,
+      }),
     );
     render(withClient(<RecommendationsPage />));
     const trigger = await screen.findByTestId(
@@ -227,6 +329,9 @@ describe("RecommendationsPage", () => {
         screen.getByTestId("recommendation-last-error"),
       ).toBeInTheDocument(),
     );
+    expect(
+      screen.getByText(/Authority generation needs more grounding/),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/Add more detail to the matter description/),
     ).toBeInTheDocument();
@@ -243,14 +348,19 @@ describe("RecommendationsPage", () => {
       matter_id: "m-1",
       recommendations: [],
     });
-    generateRecommendationMock.mockRejectedValue({
-      name: "ApiError",
-      status: 503,
-      problemType: "llm_quota_exhausted",
-      detail:
-        "Could not generate the recommendation: the configured AI provider quota is exhausted. Restore or top up provider credits, then retry. No output was saved.",
-      data: {},
-    });
+    enqueueRecommendationJobMock.mockResolvedValue(
+      makeJob({
+        id: "job-quota",
+        resource_id: "m-1:remedy",
+        status: "failed",
+        error_http_status: 503,
+        error_code: "quota_exhausted",
+        error_problem_type: "llm_quota_exhausted",
+        error_detail:
+          "Could not generate the recommendation: the configured AI provider quota is exhausted. Restore or top up provider credits, then retry. No output was saved.",
+        result: null,
+      }),
+    );
 
     render(withClient(<RecommendationsPage />));
     fireEvent.click(await screen.findByTestId("generate-remedy-recommendation"));
@@ -277,7 +387,7 @@ describe("RecommendationsPage", () => {
       matter_id: "m-1",
       recommendations: [],
     });
-    generateRecommendationMock.mockRejectedValue(new Error("rejected"));
+    enqueueRecommendationJobMock.mockRejectedValue(new Error("rejected"));
     render(withClient(<RecommendationsPage />));
     const trigger = await screen.findByTestId(
       "generate-authority-recommendation",
@@ -294,9 +404,7 @@ describe("RecommendationsPage", () => {
         screen.queryByTestId("recommendation-last-error"),
       ).not.toBeInTheDocument(),
     );
-    // Dismiss must NOT trigger a retry — only the explicit Try-again
-    // button does that.
-    expect(generateRecommendationMock).toHaveBeenCalledTimes(1);
+    expect(enqueueRecommendationJobMock).toHaveBeenCalledTimes(1);
   });
 
   it("renders LegalHandoffBar when recommendations are loaded with Ask Workspace scoped to matterId", async () => {

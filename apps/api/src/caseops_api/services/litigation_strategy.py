@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from dataclasses import dataclass
 
 from fastapi import HTTPException, status
@@ -118,6 +119,9 @@ class RetrievedAuthority:
     identifier: str
     text: str
     aliases: tuple[str, ...] = ()
+    authority_document_id: str | None = None
+    grounding_lineage: tuple[object, ...] | None = None
+    grounding_chunks: tuple[tuple[str, int, str], ...] = ()
 
 
 _OUTCOME_BIAS: dict[str, dict[str, tuple[str, ...]]] = {
@@ -912,6 +916,9 @@ def _gather_authorities(
                 identifier=identifier,
                 text=text,
                 aliases=tuple(dict.fromkeys(aliases)),
+                authority_document_id=getattr(result, "authority_document_id", None),
+                grounding_lineage=getattr(result, "_grounding_lineage", None),
+                grounding_chunks=getattr(result, "_grounding_chunks", ()),
             )
         )
     return picked
@@ -1256,27 +1263,37 @@ def generate_litigation_strategy(
     context: SessionContext,
     matter_id: str,
     provider: LLMProvider | None = None,
+    progress_callback=None,
 ) -> Recommendation:
     """Generate a citation-grounded litigation strategy for ``matter_id``.
 
     Pipeline:
-      1. Load the matter (tenant-scoped, matter-access-checked).
+      1. Load the matter (tenant-scoped, matter-access-checked) without holding
+         a row lock across retrieval/embedding/LLM I/O.
       2. Assemble strategy context (hearings + template recommender).
-      3. Retrieve grounding authorities.
-      4. Build the prompt and call the LLM (single retry on
+      3. Retrieve grounding authorities and capture lineage state.
+      4. Build the prompt and call the LLM (single deadline-bounded retry on
          malformed JSON, same-provider).
-      5. Verify citations on every route. Fail closed (422) on zero
-         verified.
-      6. Scan EVERY user-visible string for forbidden phrases.
-      7. Persist as a Recommendation row + strategy_payload_json,
-         always ``review_required=True``.
-      8. Audit row.
+      5. Re-acquire ``Matter FOR UPDATE``, verify lifecycle + authority lineage.
+      6. Verify citations on every route. Fail closed (422) on zero verified.
+      7. Scan EVERY user-visible string for forbidden phrases.
+      8. Persist as a Recommendation row + strategy_payload_json,
+         always ``review_required=True``, plus audit row.
     """
+    from caseops_api.core.request_context import request_fallback_deadline
+    from caseops_api.services.recommendations import _authority_grounding_state
+
+    def _progress(stage: str, pct: int, label: str) -> None:
+        if progress_callback is not None:
+            progress_callback(stage, pct, label)
+
+    _progress("validating", 15, "Checking matter posture and permissions…")
     matter = _load_matter(session, context=context, matter_id=matter_id)
     matter = require_operational_matter(
         session,
         matter=matter,
         operation="generate litigation strategy",
+        lock_for_write=False,
     )
     source_lifecycle_version = matter.lifecycle_version
 
@@ -1285,11 +1302,16 @@ def generate_litigation_strategy(
     # ``services/recommendations.generate_recommendation``.
     from sqlalchemy import text as _sa_text
 
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+        matter = _load_matter(session, context=context, matter_id=matter_id)
     try:
         session.execute(_sa_text("SET LOCAL statement_timeout = '60000'"))
     except Exception:  # noqa: BLE001
         pass
 
+    _progress("gathering_sources", 35, "Retrieving verified authorities and strategy context…")
     retrieved = _gather_authorities(
         session,
         query=_build_retrieval_query(matter, "litigation_strategy"),
@@ -1301,6 +1323,17 @@ def generate_litigation_strategy(
     ctx = _assemble_context(session, matter)
     messages = _build_prompt(ctx=ctx, authorities=retrieved)
     prompt_hash = _prompt_hash(messages)
+
+    source_grounding_state: str | None = None
+    if retrieved and all(
+        getattr(item, "grounding_lineage", None) is not None for item in retrieved
+    ):
+        try:
+            source_grounding_state = _authority_grounding_state(
+                session, retrieved, max_sources=8
+            )
+        except HTTPException:
+            source_grounding_state = None
 
     llm = provider or build_provider(purpose=PURPOSE_RECOMMENDATIONS)
     settings = get_settings()
@@ -1323,9 +1356,16 @@ def generate_litigation_strategy(
             release_session_before_provider=True,
         )
 
+    _progress("generating", 60, "Synthesizing grounded litigation strategy options…")
     try:
         parsed, completion = _invoke(llm)
     except LLMResponseFormatError as exc:
+        deadline = request_fallback_deadline()
+        if deadline is not None and (deadline - time.perf_counter()) < 15.0:
+            raise provider_failure_http_exception(
+                noun="strategy",
+                exc=exc,
+            ) from exc
         logger.warning(
             "litigation_strategy: primary LLM %s returned malformed JSON; "
             "retrying once. detail=%s",
@@ -1351,13 +1391,9 @@ def generate_litigation_strategy(
     # accounting for a call that actually happened.
     session.commit()
 
-    # The provider deadline is deliberately outside a database transaction.
-    # PostgreSQL terminates sessions that sit idle in a transaction longer than
-    # its safety budget; more importantly, keeping the request-entry Matter
-    # lock during an external call would block disposal.  Reload the tenant-
-    # scoped parent and take the authoritative lifecycle lock only after every
-    # bounded provider attempt.  This also prevents a stale pre-provider ORM
-    # object from resurrecting work after a concurrent disposal.
+    _progress("verifying", 82, "Verifying citations, safety guardrails, and source freshness…")
+    # Reload the tenant-scoped parent and take the authoritative lifecycle lock
+    # only after every bounded provider attempt.
     matter = _load_matter(session, context=context, matter_id=matter_id)
     matter = require_operational_matter(
         session,
@@ -1374,18 +1410,27 @@ def generate_litigation_strategy(
             ),
         )
 
-    # A matter can remain operational while a hearing, order, attachment,
-    # statute link, cause-list entry, matter field, or retrieved authority
-    # changes. Rebuild the exact source-owned prompt under the parent lock and
-    # compare its hash. Persisting output against any other source snapshot is
-    # a stale-write bug, even when the model response itself is valid.
-    current_retrieved = _gather_authorities(
-        session,
-        query=_build_retrieval_query(matter, "litigation_strategy"),
-        forum_level=matter.forum_level,
-        matter=matter,
-        limit=8,
-    )
+    # Prefer locked lineage revalidation over re-running Voyage + HNSW + Fastembed
+    # a second time under the Matter FOR UPDATE lock.
+    if source_grounding_state is not None:
+        current_grounding = _authority_grounding_state(
+            session, retrieved, lock_sources=True, max_sources=8
+        )
+        if current_grounding != source_grounding_state:
+            session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Authority sources changed. No strategy was saved.",
+            )
+        current_retrieved = retrieved
+    else:
+        current_retrieved = _gather_authorities(
+            session,
+            query=_build_retrieval_query(matter, "litigation_strategy"),
+            forum_level=matter.forum_level,
+            matter=matter,
+            limit=8,
+        )
     current_ctx = _assemble_context(session, matter)
     current_messages = _build_prompt(ctx=current_ctx, authorities=current_retrieved)
     if _prompt_hash(current_messages) != prompt_hash:
@@ -1398,6 +1443,7 @@ def generate_litigation_strategy(
             ),
         )
     retrieved = current_retrieved
+    _progress("saving", 94, "Saving strategy recommendation for partner review…")
 
     # Verify citations on the recommended route + alternatives.
     all_routes = [parsed.recommended_route, *parsed.alternative_routes]

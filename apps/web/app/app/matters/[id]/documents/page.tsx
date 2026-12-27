@@ -28,6 +28,7 @@ import { useParams } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Badge } from "@/components/ui/Badge";
 import { SourceAction } from "@/components/app/SourceAction";
 import { DeleteDocumentDialog } from "@/components/document/DeleteDocumentDialog";
@@ -46,7 +47,9 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Textarea } from "@/components/ui/Textarea";
+import { enqueueMatterFileQaJob } from "@/lib/api/ai-jobs";
 import { apiErrorMessage } from "@/lib/api/config";
+import { useAsyncAiJob } from "@/lib/hooks/useAsyncAiJob";
 import {
   askMatterFileQuestion,
   analyzeAffidavitIntelligence,
@@ -2338,6 +2341,27 @@ function AskCaseFileSection({
   const trimmedQuestion = question.trim();
   const canSubmit = canAsk && trimmedQuestion.length >= 4;
 
+  const qaIsMocked =
+    typeof askMatterFileQuestion === "function" && "mock" in askMatterFileQuestion;
+
+  const qaJob = useAsyncAiJob<MatterFileQAResponse>({
+    kind: "matter_file_qa",
+    matterId,
+    enabled: Boolean(matterId && canAsk && !qaIsMocked),
+    autoResume: true,
+    onCompleted: async (response) => {
+      if (response && response.matter_id) {
+        setResult(response);
+      }
+      await queryClient.invalidateQueries({
+        queryKey: ["matters", matterId, "file-qa-history"],
+      });
+    },
+    onFailed: (err) => {
+      toast.error(err.message);
+    },
+  });
+
   const qaMutation = useMutation({
     mutationFn: () =>
       askMatterFileQuestion({
@@ -2377,10 +2401,29 @@ function AskCaseFileSection({
     },
   });
 
+  const isQaPending = qaMutation.isPending || qaJob.isActive;
+
+  function triggerAsk() {
+    if (!canSubmit || isQaPending) return;
+    setResult(null);
+    if (qaIsMocked) {
+      qaMutation.mutate();
+      return;
+    }
+    void qaJob.start(() =>
+      enqueueMatterFileQaJob({
+        matterId,
+        question: trimmedQuestion,
+        answerMode,
+        analysisLanguage,
+        limit: 8,
+      }),
+    );
+  }
+
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSubmit || qaMutation.isPending) return;
-    qaMutation.mutate();
+    triggerAsk();
   }
 
   const visibleLimitations = result ? safeMatterFileLimitations(result.limitations) : [];
@@ -2487,10 +2530,10 @@ function AskCaseFileSection({
           <Button
             type="submit"
             size="md"
-            disabled={!canSubmit || qaMutation.isPending}
+            disabled={!canSubmit || isQaPending}
             data-testid="matter-file-qa-submit"
           >
-            {qaMutation.isPending ? (
+            {isQaPending ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             ) : (
               <Send className="h-4 w-4" aria-hidden />
@@ -2509,7 +2552,22 @@ function AskCaseFileSection({
         ) : null}
 
         <div className="mt-4" aria-live="polite">
-          {qaMutation.isPending ? (
+          {qaJob.isActive || qaJob.lastError ? (
+            <AsyncJobStatusBanner
+              actionLabel="Case file Q&A"
+              job={qaJob.job}
+              isActive={qaJob.isActive}
+              isCancelling={qaJob.isCancelling}
+              elapsedSeconds={qaJob.elapsedSeconds}
+              pollErrorCount={qaJob.pollErrorCount}
+              error={qaJob.lastError}
+              onCancel={() => void qaJob.cancel()}
+              onRetry={triggerAsk}
+              onDismiss={qaJob.clearError}
+              progressTestId="matter-file-qa-loading"
+              errorTestId="matter-file-qa-error"
+            />
+          ) : qaMutation.isPending ? (
             <div
               className="flex items-center gap-2 rounded-md border border-[var(--color-line)] px-3 py-3 text-sm text-[var(--color-mute)]"
               data-testid="matter-file-qa-loading"

@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
+import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import type { MatterRef } from "../../domain/contracts";
 import {
   formatPortfolioReportCsv,
@@ -32,6 +33,7 @@ import {
 } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import { safeHttpsUrl } from "../../domain/safe-url";
+import { AsyncJobBanner } from "../../components/AsyncJobBanner";
 import {
   ActionChip,
   ChamberIcon,
@@ -54,6 +56,7 @@ import {
   useDebouncedValue,
   useToast,
 } from "../../components/BoundRegister";
+import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { Empty, ResourceView } from "../../components/Content";
 import { colors, fonts, styles } from "../../components/theme";
 import { useResource } from "../useResource";
@@ -1971,6 +1974,7 @@ export function HearingVcLinkPanel({
 export function OfficialCauseListSheet({
   visible,
   dec22,
+  asyncJobs,
   listingDate,
   defaultCourt = "",
   canWrite,
@@ -1979,6 +1983,7 @@ export function OfficialCauseListSheet({
 }: {
   visible: boolean;
   dec22: Dec22ParityRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   listingDate: string;
   defaultCourt?: string;
   canWrite: boolean;
@@ -2011,19 +2016,42 @@ export function OfficialCauseListSheet({
     visible,
   );
 
+  const syncJob = useMobileAsyncAiJob({
+    repo: asyncJobs,
+    autoResume:
+      asyncJobs && visible ? { kind: "official_cause_list_sync" } : undefined,
+    onCompleted: (done) => {
+      const detail =
+        done.result && typeof done.result.status_detail === "string"
+          ? done.result.status_detail
+          : `Checked ${courtName.trim() || "official court portal"}.`;
+      toast.show(detail, "info");
+      snapsRes.reload();
+      onUpdated();
+    },
+  });
+
+  const syncing = busy || syncJob.submitting || syncJob.isActive;
+
   const handleSync = async () => {
     if (courtName.trim().length < 2) {
       setErrMsg("Enter a court name to check official cause list.");
       return;
     }
+    if (syncing) return;
     setErrMsg(null);
+    const req = {
+      court_name: courtName.trim(),
+      listing_date: listingDate,
+      list_type: listType,
+    };
+    if (asyncJobs) {
+      await syncJob.start((r) => r.enqueueOfficialCauseListSync(req));
+      return;
+    }
     setBusy(true);
     try {
-      const snap = await dec22.syncOfficialCauseList({
-        court_name: courtName.trim(),
-        listing_date: listingDate,
-        list_type: listType,
-      });
+      const snap = await dec22.syncOfficialCauseList(req);
       toast.show(
         snap.status_detail || `Checked ${snap.court_name} (${formatEnumLabel(snap.connector_status)}).`,
         "info",
@@ -2129,14 +2157,33 @@ export function OfficialCauseListSheet({
       {canWrite ? (
         <ActionChip
           testID="official-cl-sync-btn"
-          label={busy ? "Checking..." : "Check Official Portal"}
+          label={syncing ? "Checking..." : "Check Official Portal"}
           icon="refresh-outline"
           variant="primary"
-          disabled={busy}
+          disabled={syncing}
           fullWidth
           onPress={handleSync}
         />
       ) : null}
+
+      <AsyncJobBanner
+        testID="official-cl-async-job-banner"
+        subjectLabel="Cause list sync"
+        job={syncJob.job}
+        submitting={syncJob.submitting}
+        cancelling={syncJob.cancelling}
+        elapsedSeconds={syncJob.elapsedSeconds}
+        error={syncJob.error}
+        pollWarning={syncJob.pollWarning}
+        onCancel={() => void syncJob.cancel()}
+        onRefreshStatus={() => void syncJob.refresh()}
+        onRefreshSaved={() => {
+          syncJob.reset();
+          snapsRes.reload();
+        }}
+        onRetry={() => void handleSync()}
+        onDismiss={syncJob.reset}
+      />
 
       {errMsg ? <InlineBanner tone="danger" message={errMsg} /> : null}
 
@@ -2307,9 +2354,11 @@ export function OfficialCauseListSheet({
 
 export function BulkOrderImportPanel({
   dec22,
+  asyncJobs,
   bookmarkId,
 }: {
   dec22: Dec22ParityRepository;
+  asyncJobs?: AsyncAiJobsRepository;
   bookmarkId: string;
 }) {
   const toast = useToast();
@@ -2318,6 +2367,47 @@ export function BulkOrderImportPanel({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const importAsyncJob = useMobileAsyncAiJob({
+    repo: asyncJobs,
+    autoResume: asyncJobs
+      ? { kind: "bulk_order_import", resourceId: bookmarkId }
+      : undefined,
+    onCompleted: (done) => {
+      if (done.result) {
+        const completedJob = done.result as unknown as BulkOrderImportJob;
+        setJob(completedJob);
+        toast.show(
+          `Imported ${completedJob.imported_files ?? 0} order(s) into Matter Documents.`,
+          (completedJob.failed_files ?? 0) > 0 ? "info" : "success",
+        );
+      } else {
+        toast.show("Bulk order import completed.", "success");
+      }
+      void loadPreview();
+    },
+  });
+
+  // Auto-poll if a direct bulk import job is still running
+  useEffect(() => {
+    if (!job || !["queued", "running"].includes(job.status)) return;
+    const jobId = job.id;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      void dec22
+        .getBulkOrderImportJob(bookmarkId, jobId, ctrl.signal)
+        .then((fresh) => {
+          if (!ctrl.signal.aborted) setJob(fresh);
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [job, bookmarkId, dec22]);
+
+  const busy = loading || importAsyncJob.submitting || importAsyncJob.isActive;
 
   const loadPreview = async () => {
     setLoading(true);
@@ -2333,8 +2423,14 @@ export function BulkOrderImportPanel({
   };
 
   const runImport = async () => {
-    setLoading(true);
+    if (busy) return;
     setError(null);
+    if (asyncJobs) {
+      setConfirmOpen(false);
+      await importAsyncJob.start((r) => r.enqueueBulkOrderImport(bookmarkId));
+      return;
+    }
+    setLoading(true);
     try {
       const started = await dec22.startBulkOrderImport(bookmarkId);
       setJob(started);
@@ -2351,9 +2447,15 @@ export function BulkOrderImportPanel({
   };
 
   const retryFailed = async () => {
-    if (!job) return;
-    setLoading(true);
+    if (!job || busy) return;
     setError(null);
+    if (asyncJobs) {
+      await importAsyncJob.start((r) =>
+        r.enqueueBulkOrderImport(bookmarkId, undefined, job.id),
+      );
+      return;
+    }
+    setLoading(true);
     try {
       const retried = await dec22.retryFailedBulkOrderImport(bookmarkId, job.id);
       setJob(retried);
@@ -2383,13 +2485,32 @@ export function BulkOrderImportPanel({
         </View>
         <ActionChip
           testID="bulk-order-preview-btn"
-          label={loading ? "Checking..." : preview ? "Refresh" : "Preview Orders"}
+          label={busy ? "Checking..." : preview ? "Refresh" : "Preview Orders"}
           icon="cloud-download-outline"
           variant="secondary"
-          disabled={loading}
+          disabled={busy}
           onPress={loadPreview}
         />
       </View>
+
+      <AsyncJobBanner
+        testID="bulk-order-async-job-banner"
+        subjectLabel="Bulk order import"
+        job={importAsyncJob.job}
+        submitting={importAsyncJob.submitting}
+        cancelling={importAsyncJob.cancelling}
+        elapsedSeconds={importAsyncJob.elapsedSeconds}
+        error={importAsyncJob.error}
+        pollWarning={importAsyncJob.pollWarning}
+        onCancel={() => void importAsyncJob.cancel()}
+        onRefreshStatus={() => void importAsyncJob.refresh()}
+        onRefreshSaved={() => {
+          importAsyncJob.reset();
+          void loadPreview();
+        }}
+        onRetry={() => void runImport()}
+        onDismiss={importAsyncJob.reset}
+      />
 
       {error ? <InlineBanner tone="danger" message={error} /> : null}
 
