@@ -62,7 +62,7 @@ async function runPersonaFlow(page: Page, persona: Persona): Promise<void> {
   // Dashboard.
   await page.waitForURL("**/app");
   await expect(
-    page.getByRole("heading", { name: /Good to have you back/i }),
+    page.getByRole("heading", { level: 1, name: /^Today$/i }),
   ).toBeVisible();
   // First-time owners land on the three first steps.
   await expect(page.getByTestId("home-first-steps")).toContainText("Create your first matter");

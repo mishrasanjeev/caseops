@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Loader2, Plus, RefreshCw, Smartphone, Trash2 } from "lucide-react";
+import { ExternalLink, Loader2, Plus, RefreshCw, Send, Smartphone, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -18,10 +18,16 @@ import {
   confirmPhoneVerification,
   fetchPhoneContact,
   removePhoneContact,
+  sendPhoneTestMessage,
   setPhoneConsent,
   startPhoneVerification,
 } from "@/lib/api/endpoints";
-import type { PhoneChannel, PhoneContactRecord, PhoneContactStatusResponse } from "@/lib/api/schemas";
+import type {
+  PhoneChannel,
+  PhoneContactRecord,
+  PhoneContactStatusResponse,
+  PhoneTestTemplate,
+} from "@/lib/api/schemas";
 import { externalHref } from "@/lib/safe-href";
 
 const CHANNEL_LABEL: Record<PhoneChannel, string> = {
@@ -215,11 +221,25 @@ export function PhoneChannelPreferences(): React.JSX.Element {
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not save this choice.")),
   });
+  const [lastTest, setLastTest] = useState<Record<PhoneChannel, string | null>>({
+    sms: null,
+    whatsapp: null,
+  });
+  const sendTest = useMutation({
+    mutationFn: (input: { channel: PhoneChannel; template: PhoneTestTemplate }) =>
+      sendPhoneTestMessage(input),
+    onSuccess: (data, input) => {
+      setLastTest((current) => ({ ...current, [input.channel]: data.message }));
+      toast.success(data.message);
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, "Could not send the test message.")),
+  });
   const remove = useMutation({
     mutationFn: (contactId?: string) => removePhoneContact(contactId),
     onSuccess: (data) => {
       settle(data);
       setRemovingContact(null);
+      setLastTest({ sms: null, whatsapp: null });
       toast.success("Mobile number removed");
     },
   });
@@ -639,16 +659,66 @@ export function PhoneChannelPreferences(): React.JSX.Element {
                   <p className="text-xs text-[var(--color-mute)]">{blocked}</p>
                 ) : null}
                 {record.opted_in ? (
-                  <div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={consent.isPending}
-                      onClick={() => consent.mutate({ channel, optedIn: false })}
-                    >
-                      Turn off
-                    </Button>
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {record.deliverable ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={sendTest.isPending || consent.isPending}
+                            data-testid={`phone-test-alert-${channel}`}
+                            onClick={() => sendTest.mutate({ channel, template: "alert" })}
+                          >
+                            {sendTest.isPending &&
+                            sendTest.variables?.channel === channel &&
+                            sendTest.variables?.template === "alert" ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                            ) : (
+                              <Send className="h-3.5 w-3.5" aria-hidden />
+                            )}
+                            Send test alert
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={sendTest.isPending || consent.isPending}
+                            data-testid={`phone-test-hearing-${channel}`}
+                            onClick={() =>
+                              sendTest.mutate({ channel, template: "hearing_reminder" })
+                            }
+                          >
+                            {sendTest.isPending &&
+                            sendTest.variables?.channel === channel &&
+                            sendTest.variables?.template === "hearing_reminder" ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                            ) : (
+                              <Send className="h-3.5 w-3.5" aria-hidden />
+                            )}
+                            Send test reminder
+                          </Button>
+                        </>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={consent.isPending || sendTest.isPending}
+                        onClick={() => consent.mutate({ channel, optedIn: false })}
+                      >
+                        Turn off
+                      </Button>
+                    </div>
+                    {lastTest[channel] ? (
+                      <p
+                        className="text-xs text-[var(--color-ink-2)]"
+                        data-testid={`phone-test-status-${channel}`}
+                      >
+                        {lastTest[channel]}
+                      </p>
+                    ) : null}
                   </div>
                 ) : canOptIn ? (
                   <div className="flex flex-col gap-2">

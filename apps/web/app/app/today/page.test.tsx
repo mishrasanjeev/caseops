@@ -3,8 +3,41 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/use-session", () => ({
+  useSession: () => ({
+    status: "authenticated",
+    token: null,
+    context: {
+      user: { full_name: "QA Owner" },
+      company: { slug: "caseops-qa" },
+      membership: { role: "owner" },
+    },
+    signOut: vi.fn(),
+  }),
+}));
+
+vi.mock("@/lib/api/dec22-enhancements", () => ({
+  createWorkspaceAlertPartyRule: vi.fn(),
+  deleteWorkspaceAlertPartyRule: vi.fn(),
+  fetchWorkspaceAlertPartyRules: vi.fn().mockResolvedValue([]),
+  performWorkspaceAlertAction: vi.fn(),
+}));
+
 import TodayPage from "@/app/app/today/page";
 import * as endpoints from "@/lib/api/endpoints";
+
+const ACTIVE_SUMMARY = {
+  company_id: "company-1",
+  total_visible_count: 3,
+  active_matters_count: 3,
+  intake_matters_count: 0,
+  hearings_next_7_days_count: 1,
+  upcoming_hearings_total_count: 0,
+  upcoming_hearings: [],
+  upcoming_hearings_limit: 50,
+  recent_matters: [],
+  recent_matters_limit: 5,
+};
 
 function renderWithQuery(ui: ReactElement) {
   const qc = new QueryClient({
@@ -17,8 +50,14 @@ describe("TodayPage smoke", () => {
   let originalFetch: typeof globalThis.fetch;
 
   beforeEach(() => {
+    window.localStorage.clear();
     originalFetch = globalThis.fetch;
     globalThis.fetch = vi.fn() as unknown as typeof globalThis.fetch;
+    vi.spyOn(endpoints, "fetchMatterDashboardSummary").mockResolvedValue(ACTIVE_SUMMARY);
+    vi.spyOn(endpoints, "fetchWorkspaceActiveAlerts").mockResolvedValue({
+      alerts: [],
+      next_cursor: null,
+    } as unknown as Awaited<ReturnType<typeof endpoints.fetchWorkspaceActiveAlerts>>);
   });
 
   afterEach(() => {
@@ -32,8 +71,6 @@ describe("TodayPage smoke", () => {
     expect(screen.getByRole("heading", { name: /today/i })).toBeInTheDocument();
   });
 
-  // Nov 24 workbook row 2: a task or deadline opened from Today must land on
-  // that item, not on the Matter overview.
   it("links tasks and deadlines to the exact item on the Matter Tasks page", async () => {
     const matter = { id: "m-9", matter_code: "LIT-9", title: "Kapoor v. Meridian" };
     vi.spyOn(endpoints, "fetchTodayView").mockResolvedValue({
@@ -60,21 +97,21 @@ describe("TodayPage smoke", () => {
 
   it("renders empty-state copy when nothing is due today", async () => {
     vi.spyOn(endpoints, "fetchTodayView").mockResolvedValue({
-      hearings: [],
-      deadlines: [],
-      tasks: [],
+      today: "2026-12-20",
+      horizon_days: 7,
+      hearings_next_7d: [],
+      deadlines_next_7d: [],
+      tasks_due_or_overdue: [],
       drafts_in_review: [],
       overdue_invoices: [],
+      ip_coverage_actions: [],
     } as unknown as endpoints.TodayView);
     renderWithQuery(<TodayPage />);
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /today/i })).toBeInTheDocument();
+      expect(screen.getByText("Nothing demanding attention today")).toBeVisible();
     });
   });
 
-  // Bounds feature: a populated stream flagged truncated must show the
-  // "Showing the first N" affordance; an un-flagged (or metadata-absent)
-  // stream must NOT. Copy must say "first N", never "N total".
   const oneHearingView = (
     truncated: boolean | undefined,
   ): endpoints.TodayView =>
@@ -145,8 +182,6 @@ describe("TodayPage smoke", () => {
     expect(screen.queryByTestId("today-stream-truncated")).toBeNull();
   });
 
-  // IP coverage actions: two personal queues that previously lived only in the
-  // IP workspace, so a transfer could sit unseen while it blocked a colleague.
   const ipView = (
     actions: endpoints.TodayIpCoverageAction[],
   ): endpoints.TodayView =>
@@ -228,7 +263,6 @@ describe("TodayPage smoke", () => {
     renderWithQuery(<TodayPage />);
 
     const card = await screen.findByTestId("today-ip-coverage-actions");
-    // The two kinds ask for different acts and must not read the same.
     expect(within(card).getByText("Decision needed")).toBeVisible();
     expect(within(card).getByText(/1 colleague is waiting on your decision/)).toBeVisible();
     expect(within(card).getByText(/Priya Raghavan holds this until you accept/)).toBeVisible();
@@ -239,8 +273,6 @@ describe("TodayPage smoke", () => {
   });
 
   it("does not claim nothing is due while IP coverage is waiting", async () => {
-    // The empty-state gate has to count this stream, or Today would say
-    // "nothing demanding attention" while a colleague waits on a decision.
     vi.spyOn(endpoints, "fetchTodayView").mockResolvedValue(ipView([ipAction()]));
     renderWithQuery(<TodayPage />);
 
@@ -356,7 +388,6 @@ describe("TodayPage smoke", () => {
 
     const grid = await screen.findByTestId("today-streams-grid");
     const ids = Array.from(grid.children).map((el) => el.id);
-    // Non-empty (tasks, invoices) come first in priority order; empty (hearings, deadlines, drafts) follow.
     expect(ids).toEqual([
       "today-tasks",
       "today-invoices",
@@ -368,18 +399,18 @@ describe("TodayPage smoke", () => {
       expect(document.getElementById(id)).toHaveAttribute("tabindex", "-1");
     }
 
-    const nav = screen.getByTestId("today-section-nav");
+    const nav = screen.getByTestId("home-needs-you");
     const navLinks = within(nav).getAllByRole("link");
     expect(navLinks.map((link) => link.getAttribute("href"))).toEqual([
-      "#today-tasks",
-      "#today-invoices",
       "#today-hearings",
       "#today-deadlines",
+      "#today-tasks",
       "#today-drafts",
+      "#today-invoices",
     ]);
   });
 
-  it("transfers keyboard focus when clicking a Today section nav pill and on initial URL hash", async () => {
+  it("transfers keyboard focus when clicking a Today count tile and on initial URL hash", async () => {
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
     window.history.replaceState(null, "", "/app/today#today-tasks");
@@ -409,14 +440,12 @@ describe("TodayPage smoke", () => {
 
       renderWithQuery(<TodayPage />);
 
-      // Initial hash focus handoff on mount.
       await waitFor(() => {
         expect(document.getElementById("today-tasks")).toHaveFocus();
       });
 
-      // Clicking a nav pill scrolls and transfers focus to the target card.
-      const hearingsPill = screen.getByTestId("today-nav-today-hearings");
-      hearingsPill.click();
+      const hearingsTile = screen.getByTestId("home-tile-hearings");
+      hearingsTile.click();
       await waitFor(() => {
         expect(document.getElementById("today-hearings")).toHaveFocus();
       });

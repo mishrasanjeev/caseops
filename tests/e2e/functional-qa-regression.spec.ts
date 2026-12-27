@@ -51,7 +51,7 @@ async function signIn(page: Page, tenant: BootstrapResult): Promise<void> {
   await page.getByRole("button", { name: /^Sign in$/ }).click();
   await page.waitForURL(/\/app/);
   await expect(
-    page.getByRole("heading", { name: /Good to have you back/i }),
+    page.getByRole("heading", { level: 1, name: /^Today$/i }),
   ).toBeVisible();
 }
 
@@ -169,7 +169,7 @@ test.describe("Functional QA automation spine", () => {
       await expectCaseTrackingBookmark(api, tenant.token, matterCode);
 
       const topLevelSurfaces: Array<[string, RegExp]> = [
-        ["/app", /Good to have you back/i],
+        ["/app", /^Today$/i],
         ["/app/today", /^Today$/i],
         ["/app/matters", /^Matters$/i],
         ["/app/calendar", /^Calendar$/i],

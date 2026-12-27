@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "corpus_id": "caseops-product-guide",
-  "content_version": "2026.12.24.1",
+  "content_version": "2026.12.25.1",
   "display_version": "v7",
   "language": "en-IN",
   "canonical_path": "/guide",
-  "updated_on": "2026-12-24",
+  "updated_on": "2026-12-25",
   "navigation_groups": {
     "primary": "Daily work",
     "ip": "IP",
@@ -17,7 +17,7 @@
     {
       "id": "getting-started",
       "title": "Getting started",
-      "summary": "Create or join a workspace, sign in, recover access, and learn the main navigation used to begin daily legal work.",
+      "summary": "Create or join a workspace, sign in, recover access, and learn the flat seven-link navigation used to begin daily legal work.",
       "keywords": [
         "sign in",
         "workspace",
@@ -50,7 +50,7 @@
     {
       "id": "daily-operations",
       "title": "Today, calendar and portfolio",
-      "summary": "Review urgent work, hearings, deadlines, tasks, docket coverage, and portfolio activity from the daily operating views.",
+      "summary": "Review urgent work, hearings, deadlines, tasks, drafts, recently opened matters, docket coverage, and portfolio activity from Today and Calendar.",
       "keywords": [
         "today",
         "calendar",
@@ -663,7 +663,7 @@
       "href": "/app",
       "icon": "LayoutDashboard",
       "group": "more",
-      "summary": "Open the workspace dashboard.",
+      "summary": "Open the unified Today landing view.",
       "keywords": [
         "dashboard",
         "workspace home",

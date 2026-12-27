@@ -10,12 +10,14 @@ const {
   confirmPhoneVerificationMock,
   fetchPhoneContactMock,
   removePhoneContactMock,
+  sendPhoneTestMessageMock,
   setPhoneConsentMock,
   startPhoneVerificationMock,
 } = vi.hoisted(() => ({
   confirmPhoneVerificationMock: vi.fn(),
   fetchPhoneContactMock: vi.fn(),
   removePhoneContactMock: vi.fn(),
+  sendPhoneTestMessageMock: vi.fn(),
   setPhoneConsentMock: vi.fn(),
   startPhoneVerificationMock: vi.fn(),
 }));
@@ -24,6 +26,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   confirmPhoneVerification: confirmPhoneVerificationMock,
   fetchPhoneContact: fetchPhoneContactMock,
   removePhoneContact: removePhoneContactMock,
+  sendPhoneTestMessage: sendPhoneTestMessageMock,
   setPhoneConsent: setPhoneConsentMock,
   startPhoneVerification: startPhoneVerificationMock,
 }));
@@ -74,6 +77,7 @@ describe("PhoneChannelPreferences", () => {
     confirmPhoneVerificationMock.mockReset();
     fetchPhoneContactMock.mockReset();
     removePhoneContactMock.mockReset();
+    sendPhoneTestMessageMock.mockReset();
     setPhoneConsentMock.mockReset();
     startPhoneVerificationMock.mockReset();
   });
@@ -330,5 +334,80 @@ describe("PhoneChannelPreferences", () => {
     expect(await screen.findByTestId("phone-contact-row-c-1")).toBeInTheDocument();
     expect(await screen.findByTestId("phone-contact-row-c-2")).toBeInTheDocument();
     expect(screen.getByText("VERIFY 991122")).toBeInTheDocument();
+  });
+
+  it("sends self-service alert and hearing reminder template tests for deliverable WhatsApp channels", async () => {
+    const user = userEvent.setup();
+    fetchPhoneContactMock.mockResolvedValue(
+      status({
+        phone_masked: "+91 ••••• 5678",
+        verified: true,
+        channels: {
+          sms: channel("sms", {
+            opted_in: true,
+            provider_ready: false,
+            deliverable: false,
+            blocked_reason: "provider_disabled",
+          }),
+          whatsapp: channel("whatsapp", {
+            opted_in: true,
+            deliverable: true,
+            blocked_reason: null,
+          }),
+        },
+      }),
+    );
+    sendPhoneTestMessageMock
+      .mockResolvedValueOnce({
+        intent_id: "intent-alert-1",
+        channel: "whatsapp",
+        template: "alert",
+        provider: "meta-whatsapp",
+        provider_template_id: "caseops_alert",
+        provider_message_id: "wamid.1",
+        delivery_status: "sent",
+        error_code: null,
+        message: "Accepted by WhatsApp (caseops_alert). Check your phone for delivery.",
+      })
+      .mockResolvedValueOnce({
+        intent_id: "intent-hearing-1",
+        channel: "whatsapp",
+        template: "hearing_reminder",
+        provider: "meta-whatsapp",
+        provider_template_id: "caseops_hearing_reminder",
+        provider_message_id: "wamid.2",
+        delivery_status: "sent",
+        error_code: null,
+        message: "Accepted by WhatsApp (caseops_hearing_reminder). Check your phone for delivery.",
+      });
+
+    render(withClient(<PhoneChannelPreferences />));
+    const whatsapp = await screen.findByTestId("phone-channel-whatsapp");
+    const sms = screen.getByTestId("phone-channel-sms");
+
+    // Non-deliverable SMS channel must not render send-test buttons.
+    expect(within(sms).queryByRole("button", { name: "Send test alert" })).not.toBeInTheDocument();
+
+    await user.click(within(whatsapp).getByRole("button", { name: "Send test alert" }));
+    expect(sendPhoneTestMessageMock).toHaveBeenCalledWith({
+      channel: "whatsapp",
+      template: "alert",
+    });
+    expect(
+      await within(whatsapp).findByText(
+        "Accepted by WhatsApp (caseops_alert). Check your phone for delivery.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(within(whatsapp).getByRole("button", { name: "Send test reminder" }));
+    expect(sendPhoneTestMessageMock).toHaveBeenCalledWith({
+      channel: "whatsapp",
+      template: "hearing_reminder",
+    });
+    expect(
+      await within(whatsapp).findByText(
+        "Accepted by WhatsApp (caseops_hearing_reminder). Check your phone for delivery.",
+      ),
+    ).toBeInTheDocument();
   });
 });
