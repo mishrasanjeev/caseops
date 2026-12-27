@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
 import { ContractError, decodeToday, displayDay, streamKeys } from "./contracts.ts";
+import { SHARED_PAGE_NAMES } from "./shared-wording.ts";
 import { matterFixture, todayFixture } from "./test-fixtures.ts";
 
 function row(key: (typeof streamKeys)[number], index = 0) {
@@ -82,6 +83,10 @@ function render(value: ReturnType<typeof decodeToday>) {
           })),
         },
       }),
+      HeroSpotlightCard: ({ title }: any) => ({
+        type: "Text",
+        props: { children: title },
+      }),
       SectionRule: ({ title }: any) => ({
         type: "Text",
         props: { accessibilityRole: "header", children: title },
@@ -102,6 +107,7 @@ function render(value: ReturnType<typeof decodeToday>) {
     },
     "../../components/theme": { styles: {}, colors: {} },
     "../../domain/contracts": { displayDay },
+    "../../domain/shared-wording": { SHARED_PAGE_NAMES },
     "./CourtIntelScreens": { TodayActiveAlertsBanner: () => null },
     "./WorkRow": { WorkRow: "WorkRow" },
   };

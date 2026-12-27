@@ -108,11 +108,15 @@ test.describe("PG-004 — Today cockpit prod verification", () => {
     // and "active workspace" paths.
     const sectionHeadings = [
       "Hearings (next 7 days)",
+      "Hearings — next 7 days",
+      "Upcoming hearings",
       "Tasks due or overdue",
       "Drafts awaiting review",
       "Overdue invoices",
       "Deadlines (next 7 days)",
+      "Deadlines — due & overdue",
       "All clear for now",
+      "Nothing demanding attention today",
     ];
     let foundCount = 0;
     for (const heading of sectionHeadings) {
@@ -124,13 +128,11 @@ test.describe("PG-004 — Today cockpit prod verification", () => {
     expect(foundCount).toBeGreaterThanOrEqual(1);
   });
 
-  test("/app renders the portfolio dashboard and does NOT redirect to /app/today", async ({
+  test("/app renders the unified Today cockpit and does NOT redirect to /app/today", async ({
     page,
   }) => {
-    // P0-1 (2026-05-15): Home is the portfolio dashboard. Even on a
-    // workspace WITH active matters it must stay on /app and render
-    // the dashboard — the old useEffect redirect to /app/today was
-    // removed. Today stays reachable via its own Sidebar nav item.
+    // R10 merges Home into Today while keeping /app as a direct route with no
+    // client-side redirect to /app/today.
     const matterId = await firstActiveMatterId(page);
     if (!matterId) {
       test.skip(true, "QA workspace has no active matters; this guards the active-workspace path.");
@@ -143,7 +145,7 @@ test.describe("PG-004 — Today cockpit prod verification", () => {
     await page.waitForTimeout(3_000);
     expect(page.url()).toMatch(/\/app$/);
     await expect(
-      page.getByRole("heading", { name: /Good to have you back/i }),
+      page.getByRole("heading", { level: 1, name: /^Today$/i }),
     ).toBeVisible();
   });
 

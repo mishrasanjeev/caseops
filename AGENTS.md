@@ -5218,4 +5218,31 @@ requirements when using the fallback.
   local benchmarks through `CaseOpsSession` (not bare `Session`) with `jit=off`
   matching production, and materialize boolean match predicates over unanalyzed
   CTE fact columns on both portfolio families and renewal-tracker reads.
-
+- Keep cross-app parity guards (such as theme and shared wording checks) under
+  `apps/mobile/src/` rather than `apps/web/`, so web's finite Docker COPY
+  closure and upload allowlists never gain cross-workspace reads.
+- Every grouped navigation strip (`MatterCockpitNav` sub-tabs, hub strips) must
+  give sub-tabs distinct accessible names from their parent primary tab (for
+  example `Documents` -> `Files` / `Drafts`) and keep exactly one visible
+  `aria-current="page"` link per strip; narrow mobile screens must allow hub
+  tab bars (`HubViews`) to wrap (`flex-wrap`) with zero horizontal overflow at
+  360px.
+- When simplifying forms and filter toolbars, initialize controlled combobox
+  defaults once per mount (`useRef`), hide empty popovers so they never mask
+  disclosures, use single-button removable chips (`Dismiss ...`) that satisfy
+  `icon-only-controls` without matching exact filter button names, keep
+  `searchbox` controls visible even on empty lists, and keep table assertions
+  anchored to `td[data-label="Code"]` instead of positional `td:first-child`
+  after adding a leading bulk-selection checkbox.
+- Mobile isolated screen harnesses (`matter-read-facts-screen.test.ts`,
+  `today-screen.test.ts`) transpile screen files with strict module allowlists
+  and lightweight `useState` mocks that do not invoke lazy initializer
+  callbacks: keep type-only helper imports strictly `import type`, pass direct
+  values to `useState(...)`, stub every new `BoundRegister` primitive in the
+  harness, and run the mobile test suite under Python 3.12 (`PYENV_VERSION=3.12.16`)
+  so `expo-multipart.test.ts` executes cleanly.
+- Merging Home (`/app`) into Today (`/app/today`) must render one shared
+  cockpit on both routes without introducing a client-side redirect on `/app`;
+  preserving `/app` stays compatible with existing landing-pathname contracts
+  while eliminating duplicate pages and letting counts-strip tiles jump with
+  keyboard focus transfer to in-page `#today-*` sections.

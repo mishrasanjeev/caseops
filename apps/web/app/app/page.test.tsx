@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,14 @@ const {
 vi.mock("@/lib/api/endpoints", () => ({
   fetchMatterDashboardSummary: fetchMatterDashboardSummaryMock,
   fetchTodayView: fetchTodayViewMock,
+  fetchWorkspaceActiveAlerts: vi.fn().mockResolvedValue({ alerts: [], next_cursor: null }),
+}));
+
+vi.mock("@/lib/api/dec22-enhancements", () => ({
+  createWorkspaceAlertPartyRule: vi.fn(),
+  deleteWorkspaceAlertPartyRule: vi.fn(),
+  fetchWorkspaceAlertPartyRules: vi.fn().mockResolvedValue([]),
+  performWorkspaceAlertAction: vi.fn(),
 }));
 
 const { role, companyType } = vi.hoisted(() => ({
@@ -82,8 +90,9 @@ const EMPTY_SUMMARY = {
 
 const tile = (key: string) => screen.getByTestId(`home-tile-${key}`);
 
-describe("DashboardPage", () => {
+describe("DashboardPage (unified Today cockpit)", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     fetchTodayViewMock.mockReset();
     fetchTodayViewMock.mockResolvedValue(EMPTY_TODAY);
     fetchMatterDashboardSummaryMock.mockReset();
@@ -92,13 +101,8 @@ describe("DashboardPage", () => {
     companyType.current = undefined;
   });
 
-  // P0-1 (2026-05-15): Home (/app) is the portfolio dashboard. It must
-  // NOT redirect active workspaces to /app/today — that hid the
-  // dashboard behind a redirect and contradicted the 2026-05-02
-  // product decision (commit db0fdc2). /app/today remains reachable
-  // via its own Sidebar nav item. This test is the regression guard
-  // against re-introducing the redirect a third time.
-  it("renders the dashboard for active workspaces and does not redirect", async () => {
+  // R10 merges Home into Today without introducing a client redirect on /app.
+  it("renders the unified Today cockpit for active workspaces and does not redirect", async () => {
     fetchMatterDashboardSummaryMock.mockResolvedValue({
       company_id: "company-1",
       total_visible_count: 73,
@@ -127,27 +131,40 @@ describe("DashboardPage", () => {
     render(withClient(<DashboardPage />));
 
     expect(
-      await screen.findByRole("heading", { name: /Good to have you back/i }),
+      await screen.findByRole("heading", { level: 1, name: "Today" }),
     ).toBeInTheDocument();
     await waitFor(() => expect(fetchMatterDashboardSummaryMock).toHaveBeenCalledTimes(1));
     expect(
       await screen.findByText("61 active matters, 12 in intake, 73 in this workspace."),
     ).toBeInTheDocument();
     expect(tile("hearings")).toHaveTextContent("Hearings this week18Across your open matters");
-    expect(tile("hearings")).toHaveAttribute("href", "/app/hearings");
+    expect(tile("hearings")).toHaveAttribute("href", "#today-hearings");
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
-  // UX rework Phase 2 (5 Dec 2026): the landing page leads with the work
-  // waiting for the person. It stays the dashboard at /app (P0-1 above); the
-  // tiles read the Today feed and open Today for the detail.
-  it("leads with the work waiting for the person, each tile opening Today", async () => {
-    fetchMatterDashboardSummaryMock.mockResolvedValue({ ...EMPTY_SUMMARY, total_visible_count: 1, active_matters_count: 1 });
+  it("leads with the work waiting for the person, each tile jumping to its section on Today", async () => {
+    const matter = { id: "m-1", matter_code: "M-1", title: "Alpha v. Beta" };
+    fetchMatterDashboardSummaryMock.mockResolvedValue({
+      ...EMPTY_SUMMARY,
+      total_visible_count: 1,
+      active_matters_count: 1,
+    });
     fetchTodayViewMock.mockResolvedValue({
       ...EMPTY_TODAY,
-      tasks_due_or_overdue: [{ id: "t1", overdue: true }, { id: "t2", overdue: false }, { id: "t3", overdue: true }],
-      deadlines_next_7d: [{ id: "d1", days_until: 3 }],
-      drafts_in_review: Array.from({ length: 25 }, (_, index) => ({ id: `draft-${index}` })),
+      tasks_due_or_overdue: [
+        { id: "t1", matter, title: "Task 1", due_on: "2026-12-01", status: "todo", priority: "high", overdue: true },
+        { id: "t2", matter, title: "Task 2", due_on: "2026-12-08", status: "todo", priority: "normal", overdue: false },
+        { id: "t3", matter, title: "Task 3", due_on: "2026-12-02", status: "todo", priority: "high", overdue: true },
+      ],
+      deadlines_next_7d: [
+        { id: "d1", matter, title: "Reply due", due_on: "2026-12-08", severity: "normal", days_until: 3 },
+      ],
+      drafts_in_review: Array.from({ length: 25 }, (_, index) => ({
+        id: `draft-${index}`,
+        matter,
+        title: `Draft ${index}`,
+        draft_type: "brief",
+      })),
       stream_truncated: { drafts_in_review: true },
     });
 
@@ -156,14 +173,12 @@ describe("DashboardPage", () => {
     await waitFor(() => expect(tile("tasks")).toHaveTextContent("Tasks due or overdue32 overdue"));
     expect(fetchTodayViewMock).toHaveBeenCalledWith({ horizonDays: 7 });
     expect(tile("deadlines")).toHaveTextContent("Deadlines due or overdue1Due in the next 7 days");
-    // A stream that stopped at its cap says so instead of showing the cap as a total.
     expect(tile("drafts")).toHaveTextContent("Drafts to review25+Waiting for a reviewer");
-    for (const key of ["tasks", "deadlines", "drafts"]) {
-      expect(tile(key)).toHaveAttribute("href", "/app/today");
-    }
+    expect(tile("hearings")).toHaveAttribute("href", "#today-hearings");
+    expect(tile("deadlines")).toHaveAttribute("href", "#today-deadlines");
+    expect(tile("tasks")).toHaveAttribute("href", "#today-tasks");
+    expect(tile("drafts")).toHaveAttribute("href", "#today-drafts");
     expect(screen.getByText("1 active matter, 0 in intake, 1 in this workspace.")).toBeInTheDocument();
-    // No system counters on the landing page, and no permanent zero for
-    // work this firm does not have.
     const region = screen.getByRole("region", { name: "Needs you" });
     expect(region.querySelectorAll("a")).toHaveLength(4);
     expect(screen.queryByText(/Authorities indexed/i)).toBeNull();
@@ -172,27 +187,44 @@ describe("DashboardPage", () => {
   });
 
   it("counts a missed deadline as overdue, and does not guess at overdue rows in a capped stream", async () => {
+    const matter = { id: "m-1", matter_code: "M-1", title: "Alpha v. Beta" };
     fetchMatterDashboardSummaryMock.mockResolvedValue({ ...EMPTY_SUMMARY, total_visible_count: 1 });
     fetchTodayViewMock.mockResolvedValue({
       ...EMPTY_TODAY,
-      // The feed carries deadlines missed in the last two weeks as well.
-      deadlines_next_7d: [{ id: "d1", days_until: -3 }, { id: "d2", days_until: 2 }],
-      tasks_due_or_overdue: Array.from({ length: 25 }, (_, index) => ({ id: `t${index}`, overdue: index < 4 })),
+      deadlines_next_7d: [
+        { id: "d1", matter, title: "Missed", due_on: "2026-12-02", severity: "critical", days_until: -3 },
+        { id: "d2", matter, title: "Soon", due_on: "2026-12-07", severity: "normal", days_until: 2 },
+      ],
+      tasks_due_or_overdue: Array.from({ length: 25 }, (_, index) => ({
+        id: `t${index}`,
+        matter,
+        title: `Task ${index}`,
+        due_on: "2026-12-05",
+        status: "todo",
+        priority: "normal",
+        overdue: index < 4,
+      })),
       stream_truncated: { tasks_due_or_overdue: true },
     });
 
     render(withClient(<DashboardPage />));
 
     await waitFor(() => expect(tile("deadlines")).toHaveTextContent("Deadlines due or overdue21 overdue"));
-    expect(tile("tasks")).toHaveTextContent("Tasks due or overdue25+Open Today for the full list");
+    expect(tile("tasks")).toHaveTextContent("Tasks due or overdue25+Showing capped list below");
   });
 
   it("adds IP and invoice tiles only when there is something to act on", async () => {
+    const matter = { id: "m-1", matter_code: "M-1", title: "Alpha v. Beta" };
     fetchMatterDashboardSummaryMock.mockResolvedValue({ ...EMPTY_SUMMARY, total_visible_count: 1 });
     fetchTodayViewMock.mockResolvedValue({
       ...EMPTY_TODAY,
-      ip_coverage_actions: [{ coverage_id: "c1" }, { coverage_id: "c2" }],
-      overdue_invoices: [{ id: "i1" }],
+      ip_coverage_actions: [
+        { coverage_id: "c1", docket_id: "ip-1", docket_title: "TM 1", kind: "acknowledge", critical: true, responsible_label: "You" },
+        { coverage_id: "c2", docket_id: "ip-2", docket_title: "TM 2", kind: "acknowledge", critical: false, responsible_label: "You" },
+      ],
+      overdue_invoices: [
+        { id: "i1", matter, invoice_number: "INV-1", total_amount_minor: 10000, currency: "INR", due_on: "2026-11-01", days_overdue: 10, status: "issued" },
+      ],
     });
 
     render(withClient(<DashboardPage />));
@@ -216,25 +248,22 @@ describe("DashboardPage", () => {
     expect(await screen.findByText("Could not load the work waiting for you")).toBeInTheDocument();
     expect(tile("tasks")).toHaveTextContent("Tasks due or overdue—Could not load");
     expect(tile("deadlines")).toHaveTextContent("—");
-    // The portfolio half of the page is independent of the feed.
     expect(tile("hearings")).toHaveTextContent("Hearings this week2Across your open matters");
   });
 
-  it("keeps first-time workspaces on the dashboard", async () => {
+  it("keeps first-time workspaces on /app with FirstSteps", async () => {
     fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
 
     render(withClient(<DashboardPage />));
 
     expect(
-      await screen.findByRole("heading", { name: /Good to have you back/i }),
+      await screen.findByRole("heading", { level: 1, name: "Today" }),
     ).toBeInTheDocument();
     await waitFor(() => expect(fetchMatterDashboardSummaryMock).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("Your workspace is ready. It has no matters yet.")).toBeInTheDocument();
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
-  // UX rework Phase 5 (5 Dec 2026): a workspace with no matter gets three
-  // steps and one button, not a page of zeros and empty lists.
   it("shows a new workspace the three first steps and nothing else", async () => {
     fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
 
@@ -247,7 +276,6 @@ describe("DashboardPage", () => {
       "Add its next hearing date",
       "Upload its first document",
     ]);
-    // One button on the page, and it opens New matter directly.
     const links = screen.getAllByRole("link");
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveTextContent("Create a matter");
@@ -255,6 +283,7 @@ describe("DashboardPage", () => {
     expect(screen.queryByTestId("home-needs-you")).toBeNull();
     expect(screen.queryByText("Upcoming hearings")).toBeNull();
     expect(screen.queryByText("Recently opened")).toBeNull();
+    expect(screen.queryByTestId("today-finish-setup")).toBeNull();
   });
 
   it("shows neither the tiles nor the first steps until the count is known", async () => {
@@ -263,7 +292,6 @@ describe("DashboardPage", () => {
 
     render(withClient(<DashboardPage />));
 
-    // A new workspace must not flash the work tiles and then swap to the steps.
     expect(await screen.findByTestId("home-loading")).toBeInTheDocument();
     expect(screen.queryByTestId("home-needs-you")).toBeNull();
     expect(screen.queryByTestId("home-first-steps")).toBeNull();
@@ -282,13 +310,10 @@ describe("DashboardPage", () => {
     expect(await screen.findByText("Could not load your portfolio")).toBeInTheDocument();
     expect(screen.queryByTestId("home-first-steps")).toBeNull();
     expect(screen.getByTestId("home-needs-you")).toBeInTheDocument();
-    // Not known to be empty, so nothing says "no matters".
     expect(screen.queryByText(/No matters/)).toBeNull();
     expect(screen.queryByText("Recently opened")).toBeNull();
   });
 
-  // Walls, restrictions and team scoping hide matters from everyone but the
-  // owner. Seeing none is not the workspace having none.
   it.each(["admin", "member", "viewer"])(
     "does not tell a %s who can see no matter that the workspace is empty",
     async (membershipRole) => {
@@ -310,7 +335,9 @@ describe("DashboardPage", () => {
     fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
     fetchTodayViewMock.mockResolvedValue({
       ...EMPTY_TODAY,
-      ip_coverage_actions: [{ coverage_id: "c1" }],
+      ip_coverage_actions: [
+        { coverage_id: "c1", docket_id: "ip-1", docket_title: "TM 1", kind: "acknowledge", critical: true, responsible_label: "You" },
+      ],
     });
 
     render(withClient(<DashboardPage />));
@@ -321,7 +348,7 @@ describe("DashboardPage", () => {
     );
   });
 
-  it("AISH-02 formats upcoming hearing dates on Home in DD-MM-YYYY format", async () => {
+  it("AISH-02 formats upcoming hearing dates on Today in DD-MM-YYYY format", async () => {
     fetchMatterDashboardSummaryMock.mockResolvedValue({
       ...EMPTY_SUMMARY,
       total_visible_count: 1,
@@ -369,7 +396,7 @@ describe("DashboardPage", () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveTextContent("Create a matter");
     expect(links[0]).toHaveAttribute("href", "/app/matters?new=1");
-    expect(screen.queryByTestId("home-quick-actions")).toBeNull();
+    expect(screen.queryByTestId("today-finish-setup")).toBeNull();
   });
 
   it("adapts FirstSteps for solo empty workspaces while keeping 3 steps and 1 CTA link", async () => {
@@ -393,7 +420,7 @@ describe("DashboardPage", () => {
     expect(links[0]).toHaveAttribute("href", "/app/matters?new=1");
   });
 
-  it("renders quick actions on non-empty Home and gates Invite team by company:manage_users", async () => {
+  it("renders a dismissible Finish setup checklist that gates Invite team by capability and hides when dismissed or completed", async () => {
     fetchMatterDashboardSummaryMock.mockResolvedValue({
       ...EMPTY_SUMMARY,
       total_visible_count: 2,
@@ -401,21 +428,27 @@ describe("DashboardPage", () => {
     });
 
     const { unmount } = render(withClient(<DashboardPage />));
-    const ownerQuickActions = await screen.findByTestId("home-quick-actions");
-    expect(ownerQuickActions.querySelector('a[href="/app/assistant"]')).toHaveTextContent("Ask Workspace");
-    expect(ownerQuickActions.querySelector('a[href="/app/imports"]')).toHaveTextContent("Import matters/docs");
-    expect(ownerQuickActions.querySelector('a[href="/app/admin/employees"]')).toHaveTextContent("Invite team");
-    expect(ownerQuickActions.querySelector('a[href="/app/calendar"]')).toHaveTextContent("Connect calendar");
-    // Needs-you strip stays at 4 tiles undisturbed.
+    const ownerSetup = await screen.findByTestId("today-finish-setup");
+    expect(ownerSetup.querySelector('a[href="/app/imports"]')).not.toBeNull();
+    expect(ownerSetup.querySelector('a[href="/app/calendar"]')).not.toBeNull();
+    expect(ownerSetup.querySelector('a[href="/app/admin/employees"]')).not.toBeNull();
+    expect(ownerSetup.querySelector('a[href="/app/assistant"]')).not.toBeNull();
     expect(screen.getByTestId("home-needs-you").querySelectorAll("a")).toHaveLength(4);
+
+    // Dismissing hides Finish setup and persists across reloads.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Finish setup" }));
+    expect(screen.queryByTestId("today-finish-setup")).toBeNull();
     unmount();
 
+    // Member without company:manage_users sees no Invite team item, and completing all hides it.
+    window.localStorage.clear();
     role.current = "member";
     render(withClient(<DashboardPage />));
-    const memberQuickActions = await screen.findByTestId("home-quick-actions");
-    expect(memberQuickActions.querySelector('a[href="/app/assistant"]')).toHaveTextContent("Ask Workspace");
-    expect(memberQuickActions.querySelector('a[href="/app/imports"]')).toHaveTextContent("Import matters/docs");
-    expect(memberQuickActions.querySelector('a[href="/app/admin/employees"]')).toBeNull();
-    expect(memberQuickActions.querySelector('a[href="/app/calendar"]')).toHaveTextContent("Connect calendar");
+    const memberSetup = await screen.findByTestId("today-finish-setup");
+    expect(memberSetup.querySelector('a[href="/app/admin/employees"]')).toBeNull();
+    for (const box of memberSetup.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+      fireEvent.click(box);
+    }
+    expect(screen.queryByTestId("today-finish-setup")).toBeNull();
   });
 });

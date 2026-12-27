@@ -72,7 +72,7 @@ async function signIn(page: Page, tenant: Pick<Tenant, "slug" | "email" | "passw
   await page.locator("#password").fill(tenant.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(/\/app(?:[/?]|$)/);
-  await expect(page.getByRole("heading", { name: /Good to have you back/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Today$/ })).toBeVisible();
 }
 
 async function newMatter(page: Page, tenant: Tenant, title: string): Promise<{ id: string; code: string }> {
@@ -234,7 +234,7 @@ test("[local-only] the search box finds a notice and opens the Notices page on i
   // not to the same page a second time.
   await page.goBack();
   await expect(page).toHaveURL(/\/app$/);
-  await expect(page.getByRole("heading", { name: /Good to have you back/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Today$/ })).toBeVisible();
 
   // New notice: an action, first in the list, that opens the form; a reload does not reopen it.
   const actions = await searchFor(page, "new notice");

@@ -91,6 +91,7 @@ describe("SidebarBody R5 flat navigation and capability gating", () => {
   );
 
   it.each([
+    ["/app", "Today"],
     ["/app/matters/record-id/documents", "Matters"],
     ["/app/intake", "Matters"],
     ["/app/portfolio", "Matters"],

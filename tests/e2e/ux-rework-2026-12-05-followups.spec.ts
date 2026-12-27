@@ -77,7 +77,7 @@ async function signIn(page: Page, tenant: Pick<Tenant, "slug" | "email" | "passw
   await page.locator("#password").fill(tenant.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(/\/app(?:[/?]|$)/);
-  await expect(page.getByRole("heading", { name: /Good to have you back/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Today$/ })).toBeVisible();
 }
 
 async function newMatter(
