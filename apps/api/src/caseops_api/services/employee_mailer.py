@@ -24,6 +24,7 @@ def send_employee_account_link(
     company_display_name: str,
     token: str,
     purpose: str,
+    reset_code: str | None = None,
 ) -> tuple[bool, str | None]:
     settings = get_settings()
     if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
@@ -35,22 +36,26 @@ def send_employee_account_link(
     if purpose == "password_reset":
         subject = f"Reset your {company_display_name} CaseOps password"
         intro = (
-            f"{company_display_name} generated a password reset link for "
-            "your CaseOps employee account."
+            f"{company_display_name} generated a password reset request for your CaseOps account."
         )
-        expiry = "This link is single-use and expires in 60 minutes."
+        expiry = "The link is single-use and expires in 60 minutes."
     else:
         subject = f"Set up your {company_display_name} CaseOps account"
-        intro = (
-            f"{company_display_name} created a CaseOps employee account "
-            "for you."
-        )
+        intro = f"{company_display_name} created a CaseOps employee account for you."
         expiry = "This link is single-use and expires in 24 hours."
+
+    code_block = ""
+    if purpose == "password_reset" and reset_code:
+        code_block = (
+            f"Your 6-digit password reset code: {reset_code}\n"
+            "(Expires in 10 minutes — enter this code directly on the Forgot Password page.)\n\n"
+            "Or reset with one click:\n"
+        )
 
     body_text = (
         f"Hi {full_name},\n\n"
         f"{intro}\n\n"
-        f"{account_url}\n\n"
+        f"{code_block}{account_url}\n\n"
         f"{expiry} CaseOps will never email you a raw password.\n\n"
         "If you did not expect this message, contact your workspace admin.\n\n"
         "- CaseOps"
@@ -64,9 +69,7 @@ def send_employee_account_link(
                 "Content-Type": "application/json",
             },
             json={
-                "personalizations": [
-                    {"to": [{"email": to_email, "name": full_name}]}
-                ],
+                "personalizations": [{"to": [{"email": to_email, "name": full_name}]}],
                 "from": {
                     "email": settings.sendgrid_sender_email,
                     "name": settings.sendgrid_sender_name,

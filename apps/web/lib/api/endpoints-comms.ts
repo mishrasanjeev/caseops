@@ -267,20 +267,37 @@ export async function fetchPhoneContact(options?: EndpointRequestOptions): Promi
 export async function startPhoneVerification(input: {
   phoneNumber: string;
   channel: PhoneChannel;
+  label?: string;
+  contactId?: string;
 }): Promise<PhoneContactStatusResponse> {
+  const body: Record<string, unknown> = {
+    phone_number: input.phoneNumber,
+    channel: input.channel,
+  };
+  if (input.label && input.label.trim()) {
+    body.label = input.label.trim();
+  }
+  if (input.contactId) {
+    body.contact_id = input.contactId;
+  }
   const data = await apiRequest<unknown>("/api/notification-preferences/phone/verification", {
     method: "POST",
-    body: { phone_number: input.phoneNumber, channel: input.channel },
+    body,
   });
   return phoneContactStatusResponse.parse(data);
 }
 
 export async function confirmPhoneVerification(
   code: string,
+  contactId?: string,
 ): Promise<PhoneContactStatusResponse> {
+  const body: Record<string, unknown> = { code };
+  if (contactId) {
+    body.contact_id = contactId;
+  }
   const data = await apiRequest<unknown>(
     "/api/notification-preferences/phone/verification/confirm",
-    { method: "POST", body: { code } },
+    { method: "POST", body },
   );
   return phoneContactStatusResponse.parse(data);
 }
@@ -289,20 +306,28 @@ export async function setPhoneConsent(input: {
   channel: PhoneChannel;
   optedIn: boolean;
   consentTextVersion?: string;
+  contactId?: string;
 }): Promise<PhoneContactStatusResponse> {
+  const body: Record<string, unknown> = {
+    channel: input.channel,
+    opted_in: input.optedIn,
+    consent_text_version: input.optedIn ? input.consentTextVersion : undefined,
+  };
+  if (input.contactId) {
+    body.contact_id = input.contactId;
+  }
   const data = await apiRequest<unknown>("/api/notification-preferences/phone/consent", {
     method: "POST",
-    body: {
-      channel: input.channel,
-      opted_in: input.optedIn,
-      consent_text_version: input.optedIn ? input.consentTextVersion : undefined,
-    },
+    body,
   });
   return phoneContactStatusResponse.parse(data);
 }
 
-export async function removePhoneContact(): Promise<PhoneContactStatusResponse> {
-  const data = await apiRequest<unknown>("/api/notification-preferences/phone", {
+export async function removePhoneContact(contactId?: string): Promise<PhoneContactStatusResponse> {
+  const path = contactId
+    ? `/api/notification-preferences/phone/${encodeURIComponent(contactId)}`
+    : "/api/notification-preferences/phone";
+  const data = await apiRequest<unknown>(path, {
     method: "DELETE",
   });
   return phoneContactStatusResponse.parse(data);

@@ -8,6 +8,7 @@ const {
   createNotificationRuleMock,
   deleteNotificationRuleMock,
   fetchMatterMock,
+  fetchTenantNotificationPreferencesMock,
   listMattersMock,
   listAdminNotificationsMock,
   listCompanyUsersMock,
@@ -17,11 +18,13 @@ const {
   recoverNotificationIntentMock,
   testCurrentUserNotificationMock,
   updateNotificationRuleMock,
+  updateTenantNotificationPreferencesMock,
   useCapabilityMock,
 } = vi.hoisted(() => ({
   createNotificationRuleMock: vi.fn(),
   deleteNotificationRuleMock: vi.fn(),
   fetchMatterMock: vi.fn(),
+  fetchTenantNotificationPreferencesMock: vi.fn(),
   listMattersMock: vi.fn(),
   listAdminNotificationsMock: vi.fn(),
   listCompanyUsersMock: vi.fn(),
@@ -31,6 +34,7 @@ const {
   recoverNotificationIntentMock: vi.fn(),
   testCurrentUserNotificationMock: vi.fn(),
   updateNotificationRuleMock: vi.fn(),
+  updateTenantNotificationPreferencesMock: vi.fn(),
   useCapabilityMock: vi.fn(),
 }));
 
@@ -38,6 +42,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   createNotificationRule: createNotificationRuleMock,
   deleteNotificationRule: deleteNotificationRuleMock,
   fetchMatter: fetchMatterMock,
+  fetchTenantNotificationPreferences: fetchTenantNotificationPreferencesMock,
   listMatters: listMattersMock,
   listAdminNotifications: listAdminNotificationsMock,
   listCompanyUsers: listCompanyUsersMock,
@@ -47,6 +52,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   recoverNotificationIntent: recoverNotificationIntentMock,
   testCurrentUserNotification: testCurrentUserNotificationMock,
   updateNotificationRule: updateNotificationRuleMock,
+  updateTenantNotificationPreferences: updateTenantNotificationPreferencesMock,
 }));
 
 // The phone-channel admin card has its own suite (PhoneChannelAdminCard.test.tsx).
@@ -71,6 +77,27 @@ describe("AdminNotificationsPage", () => {
   beforeEach(() => {
     createNotificationRuleMock.mockReset();
     deleteNotificationRuleMock.mockReset();
+    fetchTenantNotificationPreferencesMock.mockReset().mockResolvedValue({
+      tenant: {
+        channels: {
+          in_app: { enabled: true, provider_configured: true, external_delivery_enabled: true },
+          email: { enabled: true, provider_configured: true, external_delivery_enabled: true },
+          sms: { enabled: false, provider_configured: false, external_delivery_enabled: false },
+          whatsapp: { enabled: true, provider_configured: true, external_delivery_enabled: true },
+        },
+      },
+      user: {
+        channels: {
+          in_app: { enabled: true, provider_configured: true, external_delivery_enabled: true },
+          email: { enabled: true, provider_configured: true, external_delivery_enabled: true },
+          sms: { enabled: false, provider_configured: false, external_delivery_enabled: false },
+          whatsapp: { enabled: false, provider_configured: true, external_delivery_enabled: false },
+        },
+      },
+      external_delivery_enabled: true,
+      provider_configured: { in_app: true, email: true, sms: false, whatsapp: true },
+    });
+    updateTenantNotificationPreferencesMock.mockReset().mockResolvedValue({});
     listAdminNotificationsMock.mockReset();
     listCompanyUsersMock.mockReset().mockResolvedValue({
       company_id: "company-1",
@@ -163,7 +190,10 @@ describe("AdminNotificationsPage", () => {
     render(withClient(<AdminNotificationsPage />));
     expect(await screen.findByText("Notification delivery and recovery")).toBeInTheDocument();
     expect(await screen.findByText("Notification rules")).toBeInTheDocument();
-    expect(screen.getByText(/Durable foundation available/i)).toBeInTheDocument();
+    expect(screen.getByText(/In-app, email & WhatsApp/i)).toBeInTheDocument();
+    expect(screen.getByTestId("email-delivery-admin-card")).toBeInTheDocument();
+    expect(screen.getByTestId("notification-rule-channel-email")).toBeInTheDocument();
+    expect(screen.getByTestId("notification-rule-channel-whatsapp")).toBeInTheDocument();
     expect(screen.getByTestId("notification-rule-create")).toBeInTheDocument();
     expect(screen.getByTestId("notification-rule-rule-1")).toBeInTheDocument();
     expect(screen.getByText("Due")).toBeInTheDocument();

@@ -69,7 +69,9 @@ class Company(Base):
     # Default false means teams are metadata-only; flipping this on is
     # a deliberate governance decision per-tenant.
     team_scoping_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False,
+        Boolean,
+        default=False,
+        nullable=False,
         server_default=false(),
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -248,8 +250,7 @@ class CompanyMembership(Base):
         foreign_keys="MatterAttachment.uploaded_by_membership_id",
     )
     logged_time_entries: Mapped[list[Any]] = relationship(
-        "MatterTimeEntry",
-        back_populates="author_membership"
+        "MatterTimeEntry", back_populates="author_membership"
     )
     issued_invoices: Mapped[list[Any]] = relationship(
         "MatterInvoice",
@@ -296,12 +297,10 @@ class CompanyMembership(Base):
         back_populates="requested_by_membership",
         foreign_keys="DocumentProcessingJob.requested_by_membership_id",
     )
-    created_outside_counsel_assignments: Mapped[list[Any]] = (
-        relationship(
-            "MatterOutsideCounselAssignment",
-            back_populates="assigned_by_membership",
-            foreign_keys="MatterOutsideCounselAssignment.assigned_by_membership_id",
-        )
+    created_outside_counsel_assignments: Mapped[list[Any]] = relationship(
+        "MatterOutsideCounselAssignment",
+        back_populates="assigned_by_membership",
+        foreign_keys="MatterOutsideCounselAssignment.assigned_by_membership_id",
     )
     recorded_outside_counsel_spend_records: Mapped[list[Any]] = relationship(
         "OutsideCounselSpendRecord",
@@ -365,11 +364,15 @@ class CustomRole(Base):
     base_role: Mapped[str | None] = mapped_column(String(20), nullable=True)
     permissions_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     is_system: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False,
+        Boolean,
+        default=False,
+        nullable=False,
         server_default=false(),
     )
     is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False,
+        Boolean,
+        default=True,
+        nullable=False,
         server_default=true(),
     )
     revoked_at: Mapped[datetime | None] = mapped_column(
@@ -588,7 +591,7 @@ class AccountSetupToken(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -603,6 +606,81 @@ class AccountSetupToken(Base):
     )
     created_by_membership: Mapped[CompanyMembership | None] = relationship(
         foreign_keys=[created_by_membership_id],
+    )
+
+
+class PasswordResetChallenge(Base):
+    """Short-lived password reset challenge for Email 6-digit codes and WhatsApp resets.
+
+    Stores only keyed hashes (``destination_ref``, ``code_hash``, ``poll_key_hash``)
+    so neither raw phone numbers nor plaintext reset secrets rest in SQL.
+    Unmatched anti-enumeration challenges keep ``company_id``, ``user_id``, and
+    ``membership_id`` NULL and stay pending until expiry.
+    """
+
+    __tablename__ = "password_reset_challenges"
+    __table_args__ = (
+        UniqueConstraint("poll_key_hash", name="uq_password_reset_challenges_poll_key_hash"),
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_password_reset_challenges_membership_company",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "channel IN ('email', 'whatsapp')",
+            name="ck_password_reset_challenges_channel",
+        ),
+        CheckConstraint(
+            "verification_mode IN ('outbound_code', 'inbound_whatsapp')",
+            name="ck_password_reset_challenges_mode",
+        ),
+        CheckConstraint(
+            "attempts >= 0",
+            name="ck_password_reset_challenges_attempts",
+        ),
+        Index(
+            "ix_password_reset_challenges_membership_company",
+            "membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_password_reset_challenges_dest_mode",
+            "destination_ref",
+            "channel",
+            "verification_mode",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str | None] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    membership_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    verification_mode: Mapped[str] = mapped_column(String(24), nullable=False)
+    destination_ref: Mapped[str] = mapped_column(String(64), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    poll_key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
+    )
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
     )
 
 
@@ -666,8 +744,8 @@ class EmployeeBulkImportJob(Base):
         DateTime(timezone=True),
         default=lambda: utcnow() + timedelta(hours=24),
         nullable=False,
-            index=True,
-)
+        index=True,
+    )
     committed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -866,11 +944,15 @@ class TenantSecurityPolicy(Base):
         nullable=False,
     )
     tenant_admin_mfa_required: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     all_users_mfa_required: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     mfa_grace_period_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
@@ -987,17 +1069,19 @@ class Client(Base):
     kyc_verified_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-)
+    )
     kyc_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     kyc_documents_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     is_active: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1041,7 +1125,9 @@ class Team(Base):
     department: Mapped[str | None] = mapped_column(String(120), nullable=True)
     practice_area: Mapped[str | None] = mapped_column(String(120), nullable=True)
     is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False,
+        Boolean,
+        default=True,
+        nullable=False,
         server_default=true(),
     )
 
@@ -1073,7 +1159,9 @@ class TeamMembership(Base):
         index=True,
     )
     is_lead: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False,
+        Boolean,
+        default=False,
+        nullable=False,
         server_default=false(),
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -1366,9 +1454,7 @@ class AccessReviewCampaign(Base):
         Index("ix_review_page", "company_id", "created_at", "id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT")
-    )
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"))
     matter_id: Mapped[str | None] = mapped_column(String(36))
     ip_docket_id: Mapped[str | None] = mapped_column(String(36))
     title: Mapped[str] = mapped_column(String(200))
@@ -1444,9 +1530,7 @@ class LegalHoldReleaseRequest(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT")
-    )
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"))
     legal_hold_id: Mapped[str] = mapped_column(String(36), nullable=False)
     dry_run_id: Mapped[str] = mapped_column(String(36), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -1754,7 +1838,9 @@ class TenantDataOperationItem(Base):
     estimated_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     legal_hold_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     safe_to_execute: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     detail_redacted: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -2062,6 +2148,7 @@ __all__ = [
     "LegalHold",
     "LegalHoldItem",
     "LegalHoldReleaseRequest",
+    "PasswordResetChallenge",
     "Team",
     "TeamMembership",
     "TenantDataDispositionCheckpoint",

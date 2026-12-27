@@ -45,6 +45,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import {
   createNotificationRule,
   deleteNotificationRule,
+  fetchTenantNotificationPreferences,
   type HearingReminderListResponse,
   type HearingReminderRecord,
   type HearingReminderStatus,
@@ -56,6 +57,7 @@ import {
   testCurrentUserNotification,
   type NotificationRuleInput,
   updateNotificationRule,
+  updateTenantNotificationPreferences,
 } from "@/lib/api/endpoints";
 import { isApiErrorShape } from "@/lib/api/config";
 import type { Matter, NotificationRuleRecord } from "@/lib/api/schemas";
@@ -138,6 +140,27 @@ export default function AdminNotificationsPage() {
     queryKey: ["notification-rules"],
     queryFn: listNotificationRules,
     enabled: canManageNotifications,
+  });
+  const tenantPrefsQuery = useQuery({
+    queryKey: ["admin", "notification-preferences"],
+    queryFn: fetchTenantNotificationPreferences,
+    enabled: canManageNotifications,
+  });
+  const toggleEmailDeliveryMutation = useMutation({
+    mutationFn: (enabled: boolean) =>
+      updateTenantNotificationPreferences({ channels: { email: enabled } }),
+    onSuccess: async (_data, enabled) => {
+      toast.success(
+        enabled
+          ? "External email delivery enabled for this workspace."
+          : "External email delivery disabled for this workspace.",
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "notification-preferences"] }),
+        queryClient.invalidateQueries({ queryKey: ["notification-preferences"] }),
+      ]);
+    },
+    onError: (error) => toast.error(String(error)),
   });
   const createRuleMutation = useMutation({
     mutationFn: createNotificationRule,
@@ -282,6 +305,55 @@ export default function AdminNotificationsPage() {
         </CardContent>
       </Card>
 
+      <Card data-testid="email-delivery-admin-card">
+        <CardContent className="flex min-w-0 flex-col gap-3 pt-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-[var(--color-ink)]">
+                External email delivery
+              </h2>
+              <Badge
+                tone={
+                  tenantPrefsQuery.data?.tenant.channels.email?.external_delivery_enabled
+                    ? "success"
+                    : "neutral"
+                }
+              >
+                {tenantPrefsQuery.data?.tenant.channels.email?.external_delivery_enabled
+                  ? "Active"
+                  : tenantPrefsQuery.data?.provider_configured.email
+                    ? "Paused by workspace"
+                    : "Provider not configured"}
+              </Badge>
+            </div>
+            <p className="mt-1 max-w-[70ch] text-xs text-[var(--color-mute)]">
+              Allows outbound hearing reminders, cause-list digests, Matter compose emails, and
+              notification rule alerts to be sent to external recipients via SendGrid.
+            </p>
+          </div>
+          {tenantPrefsQuery.data ? (
+            <Button
+              type="button"
+              size="sm"
+              variant={
+                tenantPrefsQuery.data.tenant.channels.email?.enabled ? "outline" : "primary"
+              }
+              disabled={toggleEmailDeliveryMutation.isPending}
+              onClick={() =>
+                toggleEmailDeliveryMutation.mutate(
+                  !tenantPrefsQuery.data.tenant.channels.email?.enabled,
+                )
+              }
+              data-testid="toggle-external-email-delivery"
+            >
+              {tenantPrefsQuery.data.tenant.channels.email?.enabled
+                ? "Disable email delivery"
+                : "Enable email delivery"}
+            </Button>
+          ) : null}
+        </CardContent>
+      </Card>
+
       <PhoneChannelAdminCard />
 
       <Card>
@@ -292,11 +364,11 @@ export default function AdminNotificationsPage() {
                 Notification rules
               </h2>
               <p className="mt-1 text-xs text-[var(--color-mute)]">
-                In-app rules use the durable delivery foundation. External
-                automated delivery is blocked pending provider approval.
+                Configure company, Matter, or colleague rules across in-app, external email, and
+                opted-in WhatsApp channels. SMS setup is planned for later.
               </p>
             </div>
-            <Badge tone="success">Durable foundation available</Badge>
+            <Badge tone="success">In-app, email & WhatsApp</Badge>
           </div>
 
           <div
@@ -419,9 +491,39 @@ export default function AdminNotificationsPage() {
                 Choose the {ruleForm.scope_type === "matter" ? "Matter" : "colleague"} this rule applies to.
               </p>
             ) : null}
-            <div className="text-xs text-[var(--color-mute)] md:col-span-6">
-              Channel: in-app. Rule-driven email, SMS, and WhatsApp automation remain
-              unavailable; hearing reminders use the text and WhatsApp settings above.
+            <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--color-ink-2)] md:col-span-6">
+              <span className="font-medium text-[var(--color-mute)]">Channels:</span>
+              {(
+                [
+                  { id: "in_app", label: "In-app" },
+                  { id: "email", label: "Email" },
+                  { id: "whatsapp", label: "WhatsApp" },
+                ] as const
+              ).map((ch) => {
+                const checked = ruleForm.channels.includes(ch.id);
+                return (
+                  <label key={ch.id} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event) =>
+                        setRuleForm((f) => {
+                          const next = event.target.checked
+                            ? Array.from(new Set([...f.channels, ch.id]))
+                            : f.channels.filter((item) => item !== ch.id);
+                          return {
+                            ...f,
+                            channels: next.length > 0 ? next : ["in_app"],
+                          };
+                        })
+                      }
+                      data-testid={`notification-rule-channel-${ch.id}`}
+                    />
+                    {ch.label}
+                  </label>
+                );
+              })}
+              <span className="text-[var(--color-mute)]">(SMS planned for later)</span>
             </div>
           </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Loader2, RefreshCw, Smartphone } from "lucide-react";
+import { ExternalLink, Loader2, Plus, RefreshCw, Smartphone, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -21,12 +21,12 @@ import {
   setPhoneConsent,
   startPhoneVerification,
 } from "@/lib/api/endpoints";
-import type { PhoneChannel, PhoneContactStatusResponse } from "@/lib/api/schemas";
+import type { PhoneChannel, PhoneContactRecord, PhoneContactStatusResponse } from "@/lib/api/schemas";
 import { externalHref } from "@/lib/safe-href";
 
 const CHANNEL_LABEL: Record<PhoneChannel, string> = {
-  sms: "Text message (SMS)",
   whatsapp: "WhatsApp",
+  sms: "Text message (SMS)",
 };
 
 // services/phone_notifications.py phone_admission reasons, in plain words.
@@ -37,12 +37,25 @@ export const PHONE_BLOCK_COPY: Record<string, string> = {
   mock_transport_outside_local: "Not set up for this deployment yet.",
   workspace_channel_disabled: "A workspace admin has not turned this on.",
   phone_requires_workspace_member: "Only workspace members can receive these.",
-  phone_not_registered: "Add and verify your mobile number first.",
+  phone_not_registered: "Add and verify a mobile number first.",
   phone_not_verified: "Verify your mobile number first.",
   phone_consent_missing: "Off. Turn it on to receive reminders here.",
   phone_opted_out: "Off. You turned this off.",
   sms_requires_indian_number: "Text messages need an Indian (+91) number.",
 };
+
+function blockCopyForChannel(channel: PhoneChannel, reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  if (
+    channel === "sms" &&
+    (reason === "provider_disabled" ||
+      reason === "provider_incomplete" ||
+      reason === "mock_transport_outside_local")
+  ) {
+    return "SMS will be set up later. Use WhatsApp or email reminders in the meantime.";
+  }
+  return PHONE_BLOCK_COPY[reason] ?? "Not available.";
+}
 
 function consentText(channel: PhoneChannel): string {
   const via = channel === "sms" ? "text message" : "WhatsApp";
@@ -55,6 +68,7 @@ function consentText(channel: PhoneChannel): string {
 }
 
 interface InboundChallenge {
+  contactId: string | null;
   code: string;
   url: string | null;
   displayNumber: string | null;
@@ -65,19 +79,29 @@ export function PhoneChannelPreferences(): React.JSX.Element {
   const query = useQuery({
     queryKey: ["notification-phone"],
     queryFn: fetchPhoneContact,
-    refetchInterval: (current) =>
-      current.state.data?.verification_pending &&
-      current.state.data?.verification_mode === "inbound_whatsapp"
-        ? 4000
-        : false,
+    refetchInterval: (current) => {
+      const data = current.state.data;
+      if (!data) return false;
+      const anyInboundPending =
+        (data.verification_pending && data.verification_mode === "inbound_whatsapp") ||
+        (data.contacts ?? []).some(
+          (contact) =>
+            contact.verification_pending && contact.verification_mode === "inbound_whatsapp",
+        );
+      return anyInboundPending ? 4000 : false;
+    },
   });
   const [phoneNumber, setPhoneNumber] = useState("");
-  const [codeChannel, setCodeChannel] = useState<PhoneChannel>("sms");
+  const [phoneLabel, setPhoneLabel] = useState("");
+  const [codeChannel, setCodeChannel] = useState<PhoneChannel>("whatsapp");
   const [code, setCode] = useState("");
-  const [editing, setEditing] = useState(false);
-  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [addingNumber, setAddingNumber] = useState(false);
+  const [removingContact, setRemovingContact] = useState<{
+    id?: string;
+    masked: string;
+  } | null>(null);
   const [inboundChallenge, setInboundChallenge] = useState<InboundChallenge | null>(null);
-  const [agreed, setAgreed] = useState<Record<PhoneChannel, boolean>>({
+  const [agreed, setAgreed] = useState<Record<string, boolean>>({
     sms: false,
     whatsapp: false,
   });
@@ -88,29 +112,71 @@ export function PhoneChannelPreferences(): React.JSX.Element {
   };
 
   useEffect(() => {
-    if (!inboundChallenge) return;
-    if (query.data?.verified) {
+    if (!inboundChallenge || !query.data) return;
+    const contacts = query.data.contacts ?? [];
+    if (inboundChallenge.contactId && contacts.length > 0) {
+      const target = contacts.find((c) => c.id === inboundChallenge.contactId);
+      if (target?.verified) {
+        setInboundChallenge(null);
+        setAddingNumber(false);
+        setPhoneNumber("");
+        setPhoneLabel("");
+        void queryClient.invalidateQueries({ queryKey: ["notification-preferences"] });
+        toast.success("Mobile number verified");
+      } else if (target && !target.verification_pending) {
+        setInboundChallenge(null);
+      }
+      return;
+    }
+    if (query.data.verified) {
       setInboundChallenge(null);
-      setEditing(false);
+      setAddingNumber(false);
       setPhoneNumber("");
+      setPhoneLabel("");
       void queryClient.invalidateQueries({ queryKey: ["notification-preferences"] });
       toast.success("Mobile number verified");
-    } else if (query.data && !query.data.verification_pending) {
+    } else if (!query.data.verification_pending) {
       setInboundChallenge(null);
     }
   }, [inboundChallenge, query.data, queryClient]);
 
   const sendCode = useMutation({
-    mutationFn: (channel: PhoneChannel) => startPhoneVerification({ phoneNumber, channel }),
+    mutationFn: (channel: PhoneChannel) =>
+      startPhoneVerification({
+        phoneNumber,
+        channel,
+        ...(phoneLabel.trim() ? { label: phoneLabel.trim() } : {}),
+      }),
     onSuccess: (data) => {
       settle(data);
       setCode("");
-      if (data.verification_mode === "inbound_whatsapp" && data.verification_inbound_code) {
+      const pendingInboundContact = (data.contacts ?? []).find(
+        (c) =>
+          c.verification_pending &&
+          c.verification_mode === "inbound_whatsapp" &&
+          c.verification_inbound_code,
+      );
+      if (pendingInboundContact && pendingInboundContact.verification_inbound_code) {
         setInboundChallenge({
+          contactId: pendingInboundContact.id,
+          code: pendingInboundContact.verification_inbound_code,
+          url: pendingInboundContact.verification_whatsapp_url ?? null,
+          displayNumber: pendingInboundContact.verification_whatsapp_display_number ?? null,
+        });
+        setAddingNumber(false);
+        setPhoneNumber("");
+        setPhoneLabel("");
+        toast.success("Send the verification message on WhatsApp to finish");
+      } else if (data.verification_mode === "inbound_whatsapp" && data.verification_inbound_code) {
+        setInboundChallenge({
+          contactId: null,
           code: data.verification_inbound_code,
           url: data.verification_whatsapp_url ?? null,
           displayNumber: data.verification_whatsapp_display_number ?? null,
         });
+        setAddingNumber(false);
+        setPhoneNumber("");
+        setPhoneLabel("");
         toast.success("Send the verification message on WhatsApp to finish");
       } else {
         setInboundChallenge(null);
@@ -120,33 +186,40 @@ export function PhoneChannelPreferences(): React.JSX.Element {
     onError: (error) => toast.error(apiErrorMessage(error, "Could not send the code.")),
   });
   const verify = useMutation({
-    mutationFn: () => confirmPhoneVerification(code),
+    mutationFn: (contactId?: string) =>
+      contactId ? confirmPhoneVerification(code, contactId) : confirmPhoneVerification(code),
     onSuccess: (data) => {
       settle(data);
       setInboundChallenge(null);
-      setEditing(false);
+      setAddingNumber(false);
       setPhoneNumber("");
+      setPhoneLabel("");
+      setCode("");
       toast.success("Mobile number verified");
     },
     onError: (error) => toast.error(apiErrorMessage(error, "That code did not work.")),
   });
   const consent = useMutation({
-    mutationFn: (input: { channel: PhoneChannel; optedIn: boolean }) =>
+    mutationFn: (input: { channel: PhoneChannel; optedIn: boolean; contactId?: string }) =>
       setPhoneConsent({
-        ...input,
+        channel: input.channel,
+        optedIn: input.optedIn,
         consentTextVersion: query.data?.consent_text_version,
+        ...(input.contactId ? { contactId: input.contactId } : {}),
       }),
     onSuccess: (data, input) => {
       settle(data);
-      setAgreed((current) => ({ ...current, [input.channel]: false }));
+      const key = input.contactId ? `${input.contactId}:${input.channel}` : input.channel;
+      setAgreed((current) => ({ ...current, [key]: false }));
       toast.success(input.optedIn ? "Reminders turned on" : "Reminders turned off");
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not save this choice.")),
   });
   const remove = useMutation({
-    mutationFn: removePhoneContact,
+    mutationFn: (contactId?: string) => removePhoneContact(contactId),
     onSuccess: (data) => {
       settle(data);
+      setRemovingContact(null);
       toast.success("Mobile number removed");
     },
   });
@@ -172,42 +245,188 @@ export function PhoneChannelPreferences(): React.JSX.Element {
   }
 
   const status = query.data;
-  const channels: PhoneChannel[] = ["sms", "whatsapp"];
+  const contacts: PhoneContactRecord[] = status.contacts ?? [];
+  const maxContacts = status.max_contacts ?? 10;
+  const channels: PhoneChannel[] = ["whatsapp", "sms"];
   const codeChannels = channels.filter(
     (channel) => status.channels[channel].tenant_enabled && status.channels[channel].provider_ready,
   );
   const selectedCodeChannel = codeChannels.includes(codeChannel) ? codeChannel : codeChannels[0];
-  const showEntry = !status.verified || editing;
+  const hasAnyNumber = contacts.length > 0 || status.verified;
+  const canAddMore = contacts.length < maxContacts;
+  const showEntry = (!hasAnyNumber || addingNumber) && canAddMore;
+
+  const pendingContact = contacts.find((c) => c.verification_pending) ?? null;
+  const showPendingInbound =
+    (pendingContact && pendingContact.verification_mode === "inbound_whatsapp") ||
+    (!pendingContact && status.verification_pending && status.verification_mode === "inbound_whatsapp");
+  const showPendingOutbound =
+    (pendingContact && pendingContact.verification_mode !== "inbound_whatsapp") ||
+    (!pendingContact && status.verification_pending && status.verification_mode !== "inbound_whatsapp");
+  const pendingMasked = pendingContact?.phone_masked ?? status.phone_masked;
+  const activeInboundDisplay =
+    inboundChallenge?.displayNumber ??
+    pendingContact?.verification_whatsapp_display_number ??
+    status.verification_whatsapp_display_number ??
+    null;
 
   return (
     <Card data-testid="phone-channel-preferences">
       <CardHeader>
-        <CardTitle as="h2">Text and WhatsApp reminders</CardTitle>
-        <CardDescription>
-          Off unless you verify a mobile number and turn a channel on. Messages carry only the
-          Matter code, hearing date, time and court.
-        </CardDescription>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle as="h2">WhatsApp and text reminders</CardTitle>
+            <CardDescription>
+              Verify one or more mobile numbers for WhatsApp alerts (for example, your primary phone
+              plus a chamber or clerk number). Messages carry only the Matter code, hearing date,
+              time and court.
+            </CardDescription>
+          </div>
+          {hasAnyNumber && codeChannels.length > 0 && canAddMore && !addingNumber ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setAddingNumber(true)}
+              data-testid="add-another-phone-button"
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+              Add another number
+            </Button>
+          ) : null}
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        {status.verified && !editing ? (
+        {contacts.length > 0 ? (
+          <div className="flex flex-col gap-2" data-testid="phone-contacts-list">
+            {contacts.map((contact) => {
+              const wa = contact.channels.whatsapp;
+              const waAgreeKey = `${contact.id}:whatsapp`;
+              return (
+                <div
+                  key={contact.id}
+                  data-testid={`phone-contact-row-${contact.id}`}
+                  className="flex flex-col gap-3 rounded-md border border-[var(--color-line)] bg-white px-4 py-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <Smartphone className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
+                      <span className="font-medium tabular-nums text-[var(--color-ink)]">
+                        {contact.phone_masked}
+                      </span>
+                      {contact.label ? (
+                        <span className="text-xs text-[var(--color-mute)]">· {contact.label}</span>
+                      ) : null}
+                      {contact.is_primary && contacts.length > 1 ? (
+                        <Badge tone="brand">Primary</Badge>
+                      ) : null}
+                      <Badge tone={contact.verified ? "success" : "warning"}>
+                        {contact.verified ? "Verified" : "Pending verification"}
+                      </Badge>
+                      {contact.verified && wa.deliverable ? (
+                        <Badge tone="success">WhatsApp on</Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {contact.verified && wa.opted_in ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={consent.isPending}
+                          onClick={() =>
+                            consent.mutate({
+                              channel: "whatsapp",
+                              optedIn: false,
+                              contactId: contact.id,
+                            })
+                          }
+                        >
+                          Turn off WhatsApp
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={remove.isPending}
+                        onClick={() =>
+                          setRemovingContact({ id: contact.id, masked: contact.phone_masked })
+                        }
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                  {contact.verified && !wa.opted_in && wa.tenant_enabled && wa.provider_ready ? (
+                    <div className="flex flex-col gap-2 border-t border-[var(--color-line)] pt-2">
+                      <label
+                        htmlFor={`consent-${waAgreeKey}`}
+                        className="flex items-start gap-2 text-xs text-[var(--color-ink-2)]"
+                      >
+                        <input
+                          id={`consent-${waAgreeKey}`}
+                          type="checkbox"
+                          className="mt-0.5 h-4 w-4"
+                          checked={Boolean(agreed[waAgreeKey])}
+                          onChange={(event) =>
+                            setAgreed((current) => ({
+                              ...current,
+                              [waAgreeKey]: event.target.checked,
+                            }))
+                          }
+                        />
+                        <span className="max-w-[70ch]">{consentText("whatsapp")}</span>
+                      </label>
+                      <div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={!agreed[waAgreeKey] || consent.isPending}
+                          onClick={() =>
+                            consent.mutate({
+                              channel: "whatsapp",
+                              optedIn: true,
+                              contactId: contact.id,
+                            })
+                          }
+                        >
+                          Turn on WhatsApp for this number
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : status.verified && !addingNumber ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--color-line)] bg-white px-4 py-3">
             <div className="flex items-center gap-2 text-sm">
               <Smartphone className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
-              <span className="tabular-nums tabular-nums text-[var(--color-ink)]">
+              <span className="tabular-nums text-[var(--color-ink)]">
                 {status.phone_masked}
               </span>
               <Badge tone="success">Verified</Badge>
             </div>
             <div className="flex gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>
-                Change number
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setAddingNumber(true)}
+              >
+                Add another number
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 disabled={remove.isPending}
-                onClick={() => setConfirmingRemove(true)}
+                onClick={() =>
+                  setRemovingContact({ masked: status.phone_masked ?? "your mobile number" })
+                }
               >
                 Remove number
               </Button>
@@ -223,24 +442,63 @@ export function PhoneChannelPreferences(): React.JSX.Element {
             </p>
           ) : (
             <form
-              className="grid gap-3 md:grid-cols-[minmax(0,16rem)_auto_auto] md:items-end"
+              className="flex flex-col gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (selectedCodeChannel) sendCode.mutate(selectedCodeChannel);
               }}
             >
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="phone-number">Mobile number</Label>
-                <Input
-                  id="phone-number"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="+91 98123 45678"
-                  value={phoneNumber}
-                  onChange={(event) => setPhoneNumber(event.target.value)}
-                  required
-                />
+              <div className="grid gap-3 md:grid-cols-[minmax(0,15rem)_minmax(0,12rem)_auto] md:items-end">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="phone-number">Mobile number</Label>
+                  <Input
+                    id="phone-number"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    placeholder="+91 98123 45678"
+                    value={phoneNumber}
+                    onChange={(event) => setPhoneNumber(event.target.value)}
+                    required
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="phone-label">Label (optional)</Label>
+                  <Input
+                    id="phone-label"
+                    type="text"
+                    maxLength={80}
+                    placeholder="e.g. Primary, Clerk, Backup"
+                    value={phoneLabel}
+                    onChange={(event) => setPhoneLabel(event.target.value)}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="submit"
+                    size="md"
+                    disabled={sendCode.isPending || !phoneNumber.trim()}
+                  >
+                    {sendCode.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                    ) : null}
+                    Send code
+                  </Button>
+                  {addingNumber ? (
+                    <Button
+                      type="button"
+                      size="md"
+                      variant="ghost"
+                      onClick={() => {
+                        setAddingNumber(false);
+                        setPhoneNumber("");
+                        setPhoneLabel("");
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  ) : null}
+                </div>
               </div>
               {codeChannels.length > 1 ? (
                 <fieldset className="flex gap-3 text-sm text-[var(--color-ink-2)]">
@@ -261,17 +519,11 @@ export function PhoneChannelPreferences(): React.JSX.Element {
                   ))}
                 </fieldset>
               ) : null}
-              <Button type="submit" size="md" disabled={sendCode.isPending || !phoneNumber.trim()}>
-                {sendCode.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                ) : null}
-                Send code
-              </Button>
             </form>
           )
         ) : null}
 
-        {status.verification_pending && status.verification_mode === "inbound_whatsapp" ? (
+        {showPendingInbound ? (
           <div
             data-testid="whatsapp-inbound-verification"
             className="flex flex-col gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-sm text-[var(--color-ink)]"
@@ -279,22 +531,17 @@ export function PhoneChannelPreferences(): React.JSX.Element {
             <p className="max-w-[70ch]">
               {inboundChallenge ? (
                 <>
-                  Send this one-time message from your WhatsApp ({status.phone_masked}) to{" "}
+                  Send this one-time message from your WhatsApp ({pendingMasked}) to{" "}
                   <span className="font-medium tabular-nums">
-                    {inboundChallenge.displayNumber ??
-                      status.verification_whatsapp_display_number ??
-                      "CaseOps WhatsApp"}
+                    {activeInboundDisplay ?? "CaseOps WhatsApp"}
                   </span>
                   :
                 </>
               ) : (
                 <>
-                  Waiting for your verification message from {status.phone_masked} on WhatsApp
-                  {status.verification_whatsapp_display_number
-                    ? ` to ${status.verification_whatsapp_display_number}`
-                    : ""}
-                  . If you closed WhatsApp before sending it, wait a minute and click Send code
-                  again.
+                  Waiting for your verification message from {pendingMasked} on WhatsApp
+                  {activeInboundDisplay ? ` to ${activeInboundDisplay}` : ""}. If you closed
+                  WhatsApp before sending it, wait a minute and click Send code again.
                 </>
               )}
             </p>
@@ -333,25 +580,23 @@ export function PhoneChannelPreferences(): React.JSX.Element {
               This page checks automatically every few seconds once WhatsApp delivers your message.
             </p>
           </div>
-        ) : status.verification_pending ? (
+        ) : showPendingOutbound ? (
           <form
             className="grid gap-3 md:grid-cols-[minmax(0,10rem)_auto] md:items-end"
             onSubmit={(event) => {
               event.preventDefault();
-              verify.mutate();
+              verify.mutate(pendingContact?.id);
             }}
           >
             <div className="flex flex-col gap-1">
-              <Label htmlFor="phone-code">
-                Code sent to {status.phone_masked}
-              </Label>
+              <Label htmlFor="phone-code">Code sent to {pendingMasked}</Label>
               <Input
                 id="phone-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 pattern="[0-9]{6}"
                 maxLength={6}
-                className="tabular-nums tabular-nums"
+                className="tabular-nums"
                 value={code}
                 onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
                 required
@@ -366,20 +611,28 @@ export function PhoneChannelPreferences(): React.JSX.Element {
         <ul className="flex flex-col divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)] bg-white">
           {channels.map((channel) => {
             const record = status.channels[channel];
-            const blocked = record.blocked_reason
-              ? PHONE_BLOCK_COPY[record.blocked_reason] ?? "Not available."
-              : null;
+            const blocked = blockCopyForChannel(channel, record.blocked_reason);
             const canOptIn =
               status.verified && !record.opted_in && record.tenant_enabled && record.provider_ready;
             const consentId = `phone-consent-${channel}`;
             return (
-              <li key={channel} className="flex flex-col gap-3 px-4 py-3" data-testid={`phone-channel-${channel}`}>
+              <li
+                key={channel}
+                className="flex flex-col gap-3 px-4 py-3"
+                data-testid={`phone-channel-${channel}`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-[var(--color-ink)]">
                     {CHANNEL_LABEL[channel]}
                   </span>
                   <Badge tone={record.deliverable ? "success" : "neutral"}>
-                    {record.deliverable ? "On" : record.opted_in ? "On, not deliverable" : "Off"}
+                    {record.deliverable
+                      ? "On"
+                      : record.opted_in
+                        ? "On, not deliverable"
+                        : channel === "sms" && !record.provider_ready
+                          ? "Planned later"
+                          : "Off"}
                   </Badge>
                 </div>
                 {!record.deliverable && blocked ? (
@@ -399,14 +652,20 @@ export function PhoneChannelPreferences(): React.JSX.Element {
                   </div>
                 ) : canOptIn ? (
                   <div className="flex flex-col gap-2">
-                    <label htmlFor={consentId} className="flex items-start gap-2 text-sm text-[var(--color-ink-2)]">
+                    <label
+                      htmlFor={consentId}
+                      className="flex items-start gap-2 text-sm text-[var(--color-ink-2)]"
+                    >
                       <input
                         id={consentId}
                         type="checkbox"
                         className="mt-1 h-4 w-4"
-                        checked={agreed[channel]}
+                        checked={Boolean(agreed[channel])}
                         onChange={(event) =>
-                          setAgreed((current) => ({ ...current, [channel]: event.target.checked }))
+                          setAgreed((current) => ({
+                            ...current,
+                            [channel]: event.target.checked,
+                          }))
                         }
                       />
                       <span className="max-w-[70ch]">{consentText(channel)}</span>
@@ -427,17 +686,17 @@ export function PhoneChannelPreferences(): React.JSX.Element {
             );
           })}
         </ul>
-        {confirmingRemove ? (
+        {removingContact ? (
           <ConfirmDialog
             open
             onOpenChange={(open) => {
-              if (!open) setConfirmingRemove(false);
+              if (!open) setRemovingContact(null);
             }}
-            title={`Remove ${status.phone_masked ?? "your mobile number"}?`}
-            description="Text and WhatsApp hearing reminders stop at once. Adding a number again needs a new verification code."
+            title={`Remove ${removingContact.masked}?`}
+            description="Reminders to this number stop at once. Adding it again needs a new verification."
             confirmLabel="Remove number"
             pendingLabel="Removing…"
-            onConfirm={() => remove.mutateAsync()}
+            onConfirm={() => remove.mutateAsync(removingContact.id)}
             errorFallback="Could not remove the number."
             testId="phone-remove-dialog"
           />

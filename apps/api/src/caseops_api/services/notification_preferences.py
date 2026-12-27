@@ -33,6 +33,16 @@ _CHANNELS = ("in_app", "email", "sms", "whatsapp")
 _PHONE_CHANNELS = ("sms", "whatsapp")
 
 
+def _email_external_delivery_ready() -> bool:
+    settings = get_settings()
+    return bool(
+        settings.notification_external_delivery_enabled
+        and settings.notification_external_delivery_provider == "sendgrid"
+        and settings.sendgrid_api_key
+        and settings.sendgrid_sender_email
+    )
+
+
 def _provider_configured() -> dict[str, bool]:
     settings = get_settings()
     return {
@@ -44,7 +54,22 @@ def _provider_configured() -> dict[str, bool]:
 
 
 def _default_channels() -> dict[str, bool]:
-    return {"in_app": True, "email": False, "sms": False, "whatsapp": False}
+    return {
+        "in_app": True,
+        "email": _email_external_delivery_ready(),
+        "sms": False,
+        "whatsapp": False,
+    }
+
+
+def _tenant_email_enabled(row: TenantNotificationPreference) -> bool:
+    channels = row.channels_json if isinstance(row.channels_json, dict) else {}
+    if (
+        row.external_delivery_policy == "disabled_until_configured"
+        and _email_external_delivery_ready()
+    ):
+        return True
+    return bool(channels.get("email", _email_external_delivery_ready()))
 
 
 def _default_categories() -> dict[str, bool]:
@@ -62,26 +87,34 @@ def _channel_preferences(
     *,
     phone_enabled: dict[str, bool] | None = None,
     phone_deliverable: dict[str, bool] | None = None,
+    email_enabled_override: bool | None = None,
+    tenant_email_allowed: bool = True,
 ) -> dict[str, NotificationChannelPreference]:
     """Render channel state. SMS/WhatsApp ``enabled`` is the tenant switch for
     the tenant record and the recipient's recorded consent for the user record;
     ``external_delivery_enabled`` is true only when a send would be admitted."""
 
     configured = _provider_configured()
+    email_external_ready = _email_external_delivery_ready()
     values = {**_default_channels(), **(raw or {})}
     result: dict[str, NotificationChannelPreference] = {}
     for channel in _CHANNELS:
         if channel in _PHONE_CHANNELS:
             enabled = (
-                phone_enabled[channel]
-                if phone_enabled is not None
-                else values.get(channel) is True
+                phone_enabled[channel] if phone_enabled is not None else values.get(channel) is True
             )
             external = bool(
                 phone_deliverable[channel]
                 if phone_deliverable is not None
                 else configured[channel] and enabled
             )
+        elif channel == "email":
+            enabled = (
+                email_enabled_override
+                if email_enabled_override is not None
+                else bool(values.get("email", False))
+            )
+            external = bool(email_external_ready and tenant_email_allowed and enabled)
         else:
             enabled = bool(values.get(channel, False))
             external = channel == "in_app"
@@ -111,7 +144,9 @@ def _tenant_row(session: Session, *, context: SessionContext) -> TenantNotificat
             digest_frequency=NotificationDigestFrequency.IMMEDIATE,
             quiet_hours_json=NotificationQuietHours().model_dump(),
             escalation_rules_json=[],
-            external_delivery_policy="disabled_until_configured",
+            external_delivery_policy=(
+                "enabled" if _email_external_delivery_ready() else "disabled_until_configured"
+            ),
         )
         session.add(row)
         session.flush()
@@ -142,33 +177,59 @@ def _user_row(session: Session, *, context: SessionContext) -> UserNotificationP
 
 
 def _tenant_record(row: TenantNotificationPreference) -> NotificationPreferenceRecord:
+    email_enabled = _tenant_email_enabled(row)
+    channels = _channel_preferences(
+        row.channels_json,
+        email_enabled_override=email_enabled,
+        tenant_email_allowed=email_enabled,
+    )
+    any_external = any(
+        channels[ch].external_delivery_enabled for ch in ("email", "sms", "whatsapp")
+    )
+    policy = (
+        "enabled"
+        if any_external
+        else (
+            row.external_delivery_policy
+            if row.external_delivery_policy != "disabled_until_configured"
+            else "disabled_until_configured"
+        )
+    )
     return NotificationPreferenceRecord(
         id=row.id,
         company_id=row.company_id,
         membership_id=None,
         scope="tenant",
-        channels=_channel_preferences(row.channels_json),
+        channels=channels,
         event_categories={**_default_categories(), **(row.event_categories_json or {})},
         digest_frequency=row.digest_frequency,  # type: ignore[arg-type]
         quiet_hours=_quiet_hours(row.quiet_hours_json),
         escalation_rules=list(row.escalation_rules_json or []),
         opt_out_categories=[],
-        external_delivery_policy=row.external_delivery_policy,
+        external_delivery_policy=policy,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
 
 
 def _user_record(
-    session: Session, row: UserNotificationPreference
+    session: Session,
+    row: UserNotificationPreference,
+    *,
+    tenant_email_allowed: bool,
 ) -> NotificationPreferenceRecord:
-    contact = session.scalar(
-        select(NotificationPhoneContact).where(
-            NotificationPhoneContact.company_id == row.company_id,
-            NotificationPhoneContact.membership_id == row.membership_id,
-        )
+    contacts = list(
+        session.scalars(
+            select(NotificationPhoneContact).where(
+                NotificationPhoneContact.company_id == row.company_id,
+                NotificationPhoneContact.membership_id == row.membership_id,
+            )
+        ).all()
     )
-    phone_enabled = {channel: consent_active(contact, channel) for channel in _PHONE_CHANNELS}
+    phone_enabled = {
+        channel: any(consent_active(contact, channel) for contact in contacts)
+        for channel in _PHONE_CHANNELS
+    }
     phone_deliverable = {
         channel: phone_admission(
             session,
@@ -178,22 +239,27 @@ def _user_record(
         ).allowed
         for channel in _PHONE_CHANNELS
     }
+    channels = _channel_preferences(
+        row.channels_json,
+        phone_enabled=phone_enabled,
+        phone_deliverable=phone_deliverable,
+        tenant_email_allowed=tenant_email_allowed,
+    )
+    any_external = any(
+        channels[ch].external_delivery_enabled for ch in ("email", "sms", "whatsapp")
+    )
     return NotificationPreferenceRecord(
         id=row.id,
         company_id=row.company_id,
         membership_id=row.membership_id,
         scope="user",
-        channels=_channel_preferences(
-            row.channels_json,
-            phone_enabled=phone_enabled,
-            phone_deliverable=phone_deliverable,
-        ),
+        channels=channels,
         event_categories={**_default_categories(), **(row.event_categories_json or {})},
         digest_frequency=row.digest_frequency,  # type: ignore[arg-type]
         quiet_hours=_quiet_hours(row.quiet_hours_json),
         escalation_rules=list(row.escalation_rules_json or []),
         opt_out_categories=list(row.opt_out_categories_json or []),
-        external_delivery_policy="disabled_until_configured",
+        external_delivery_policy="enabled" if any_external else "disabled_until_configured",
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -206,10 +272,18 @@ def notification_preferences(
 ) -> NotificationPreferenceResponse:
     tenant = _tenant_row(session, context=context)
     user = _user_row(session, context=context)
+    tenant_email_allowed = _tenant_email_enabled(tenant)
+    tenant_rec = _tenant_record(tenant)
+    user_rec = _user_record(session, user, tenant_email_allowed=tenant_email_allowed)
+    external_active = any(
+        tenant_rec.channels[ch].external_delivery_enabled
+        or user_rec.channels[ch].external_delivery_enabled
+        for ch in ("email", "sms", "whatsapp")
+    )
     return NotificationPreferenceResponse(
-        tenant=_tenant_record(tenant),
-        user=_user_record(session, user),
-        external_delivery_enabled=False,
+        tenant=tenant_rec,
+        user=user_rec,
+        external_delivery_enabled=external_active,
         provider_configured=_provider_configured(),  # type: ignore[arg-type]
     )
 
@@ -223,8 +297,18 @@ def update_tenant_notification_preferences(
     row = _tenant_row(session, context=context)
     before = _tenant_phone_channels(row)
     _apply_update(row, payload, tenant=True)
+    if payload.channels is not None and "email" in payload.channels:
+        row.external_delivery_policy = (
+            "enabled"
+            if payload.channels["email"] and _email_external_delivery_ready()
+            else "admin_configured"
+        )
     session.add(row)
     after = _tenant_phone_channels(row)
+    external_active = bool(
+        (_tenant_email_enabled(row) and _email_external_delivery_ready())
+        or any(after[ch] and phone_channel_readiness(ch).ready for ch in _PHONE_CHANNELS)
+    )
     record_from_context(
         session,
         context,
@@ -232,7 +316,7 @@ def update_tenant_notification_preferences(
         target_type="tenant_notification_preference",
         target_id=row.id,
         metadata={
-            "external_delivery_enabled": False,
+            "external_delivery_enabled": external_active,
             "phone_channels_enabled": after,
             "phone_channels_changed": sorted(c for c in _PHONE_CHANNELS if before[c] != after[c]),
         },
@@ -283,13 +367,19 @@ def update_user_notification_preferences(
     row = _user_row(session, context=context)
     _apply_update(row, payload, tenant=False)
     session.add(row)
+    tenant = _tenant_row(session, context=context)
+    email_active = bool(
+        _email_external_delivery_ready()
+        and _tenant_email_enabled(tenant)
+        and bool((row.channels_json or {}).get("email", False))
+    )
     record_from_context(
         session,
         context,
         action="notification_preferences.user_updated",
         target_type="user_notification_preference",
         target_id=row.id,
-        metadata={"external_delivery_enabled": False},
+        metadata={"external_delivery_enabled": email_active},
     )
     session.commit()
     return notification_preferences(session, context=context)

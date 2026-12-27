@@ -16,8 +16,8 @@ import {
 import type { PhoneChannel } from "@/lib/api/schemas";
 
 const LABEL: Record<PhoneChannel, { name: string; provider: string }> = {
-  sms: { name: "Text message (SMS)", provider: "MSG91, DLT templates" },
-  whatsapp: { name: "WhatsApp", provider: "Meta WhatsApp Cloud API" },
+  whatsapp: { name: "WhatsApp", provider: "Meta WhatsApp Cloud API (multiple numbers supported)" },
+  sms: { name: "Text message (SMS)", provider: "MSG91, DLT templates (planned for later)" },
 };
 
 const NOT_READY_COPY: Record<string, string> = {
@@ -51,12 +51,13 @@ export function PhoneChannelAdminCard(): React.JSX.Element {
       <CardContent className="flex flex-col gap-4 pt-5">
         <div>
           <h2 className="text-base font-semibold text-[var(--color-ink)]">
-            Text and WhatsApp reminders
+            WhatsApp and text reminders
           </h2>
           <p className="mt-1 max-w-[70ch] text-xs text-[var(--color-mute)]">
-            Enabling a channel lets colleagues opt in with a verified number. Nothing is sent to
-            anyone who has not opted in. Each message uses an approved template with the Matter
-            code, hearing date, time and court, and counts against the workspace provider budget.
+            Enabling a channel lets colleagues verify one or more mobile numbers and opt in.
+            Nothing is sent to anyone who has not opted in. SMS setup is optional and can be
+            configured later. Each message uses an approved template with the Matter code, hearing
+            date, time and court, and counts against the workspace provider budget.
           </p>
         </div>
         {query.isPending ? (
@@ -80,11 +81,12 @@ export function PhoneChannelAdminCard(): React.JSX.Element {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-line)]">
-                {(["sms", "whatsapp"] as const).map((channel) => {
+                {(["whatsapp", "sms"] as const).map((channel) => {
                   const row = query.data.channels[channel];
                   const reason = row.not_ready_reason
                     ? NOT_READY_COPY[row.not_ready_reason] ?? "Not available."
                     : null;
+                  const optedInNumbers = row.opted_in_numbers ?? row.opted_in_members;
                   return (
                     <tr key={channel} data-testid={`phone-admin-${channel}`}>
                       <td data-label="Channel" className="py-3 pr-3 align-top">
@@ -96,7 +98,7 @@ export function PhoneChannelAdminCard(): React.JSX.Element {
                         </div>
                       </td>
                       <td data-label="Provider" className="py-3 pr-3 align-top">
-                        <Badge tone={row.provider_ready ? "success" : "warning"}>
+                        <Badge tone={row.provider_ready ? "success" : channel === "sms" ? "neutral" : "warning"}>
                           {row.provider_ready ? "Ready" : "Not ready"}
                         </Badge>
                         {reason ? (
@@ -115,8 +117,13 @@ export function PhoneChannelAdminCard(): React.JSX.Element {
                           {row.tenant_enabled ? "Enabled" : "Disabled"}
                         </Badge>
                       </td>
-                      <td data-label="Opted in" className="py-3 pr-3 text-right align-top tabular-nums tabular-nums">
-                        {row.opted_in_members}
+                      <td data-label="Opted in" className="py-3 pr-3 text-right align-top tabular-nums">
+                        <div>{row.opted_in_members}</div>
+                        {optedInNumbers > row.opted_in_members ? (
+                          <div className="text-xs text-[var(--color-mute)]">
+                            {optedInNumbers} numbers
+                          </div>
+                        ) : null}
                       </td>
                       <td data-label="Action" className="py-3 text-right align-top">
                         <Button

@@ -29729,6 +29729,16 @@
           "sql_type": "VARCHAR(36)",
           "nullable": false
         },
+        "is_primary": {
+          "category_id": "domain_attribute",
+          "sql_type": "BOOLEAN",
+          "nullable": false
+        },
+        "label": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
         "membership_id": {
           "category_id": "tenant_or_access_identifier",
           "sql_type": "VARCHAR(36)",
@@ -30525,6 +30535,85 @@
           "category_id": "temporal_or_version_metadata",
           "sql_type": "DATETIME",
           "nullable": false
+        }
+      }
+    },
+    {
+      "id": "password_reset_challenges",
+      "table_name": "password_reset_challenges",
+      "purpose": "Repository SQL persistence class `password_reset_challenges`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "tenant_operational_record",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "attempts": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "channel": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(16)",
+          "nullable": false
+        },
+        "code_hash": {
+          "category_id": "lifecycle_or_audit_evidence",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "destination_ref": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "expires_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "poll_key_hash": {
+          "category_id": "lifecycle_or_audit_evidence",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "used_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "user_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "verification_mode": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(24)",
+          "nullable": false
+        },
+        "verified_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
         }
       }
     },
@@ -38605,12 +38694,12 @@
       }
     }
   ],
-  "schema_fingerprint": "5ac8f55b51f41cb3f67bfbc6ebd583baf0d15901e8b84cfbdaa2ec05a412f7a3",
+  "schema_fingerprint": "8cd0e7e8e9ee266db2c7b0495945060c45434885702fdee7b4123191f04d326d",
   "index_inventory": {
-    "orm_index_count": 1720,
-    "orm_index_fingerprint": "57e33407c4b2d86b00ab7eaaf40ccbe66af99b145beff37c40d0be9ec35480d7",
-    "migration_index_count": 2004,
-    "migration_index_fingerprint": "ee1ed34398057ab0bd391d6dd20e5307702cde261d09da95ca9d6aa951da5551",
+    "orm_index_count": 1725,
+    "orm_index_fingerprint": "56286b09529bfb851564cd88f1b378f241633042c083fbcc7dcf2535f164ab23",
+    "migration_index_count": 2009,
+    "migration_index_fingerprint": "f0a70deac63d4d517ed2f45a55fcbb6871267741aaba8e32b153d1ab1568af16",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

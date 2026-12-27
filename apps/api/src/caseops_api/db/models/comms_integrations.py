@@ -258,11 +258,15 @@ class TenantOutlookConfiguration(Base):
     redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     oauth_consent_model_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     scopes_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     # Legacy mixed-revision columns. They are intentionally retained so an
@@ -270,19 +274,27 @@ class TenantOutlookConfiguration(Base):
     # or writes these operator-entered internal acknowledgements. Retry,
     # disable and redaction controls are executable, versioned code policy.
     durable_runbook_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     rollback_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     redaction_rules_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     last_test_status: Mapped[str] = mapped_column(
@@ -370,38 +382,54 @@ class TenantGoogleWorkspaceConfiguration(Base):
     drive_redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     oauth_consent_model_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     scopes_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     # Legacy mixed-revision columns; see TenantOutlookConfiguration. Current
     # readiness derives webhook/disable and redaction controls from versioned
     # configuration and executable checks instead of these stored booleans.
     webhook_runbook_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     redaction_rules_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     calendar_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     gmail_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     drive_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     last_test_status: Mapped[str] = mapped_column(
@@ -1128,27 +1156,39 @@ class TenantMicrosoft365Configuration(Base):
     redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     admin_consent_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     scopes_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     mail_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     calendar_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     drive_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     last_test_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_run")
@@ -1202,7 +1242,9 @@ class DriveSyncControl(Base):
     allowed_mime_types_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     mode: Mapped[str] = mapped_column(String(32), nullable=False, default="review_import")
     auto_import_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean,
+        nullable=False,
+        default=False,
         server_default=false(),
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -1720,12 +1762,12 @@ class UserNotificationPreference(Base):
 
 
 class NotificationPhoneContact(Base):
-    """One verified phone destination per tenant membership.
+    """Verified phone destinations per tenant membership (supports multiple numbers).
 
     SMS and WhatsApp delivery are strictly opt-in: a send needs a verified
-    number plus an un-withdrawn, timestamped consent for that channel. The
-    number is personal data and is scoped to the membership, so consent given
-    inside one workspace never authorizes delivery for another.
+    number plus an un-withdrawn, timestamped consent for that channel. Each
+    number is personal data scoped to the membership, so consent given inside
+    one workspace never authorizes delivery for another.
     """
 
     __tablename__ = "notification_phone_contacts"
@@ -1733,7 +1775,8 @@ class NotificationPhoneContact(Base):
         UniqueConstraint(
             "company_id",
             "membership_id",
-            name="uq_notification_phone_contact_membership",
+            "phone_number",
+            name="uq_notification_phone_contact_membership_phone",
         ),
         ForeignKeyConstraint(
             ["company_id", "membership_id"],
@@ -1756,6 +1799,13 @@ class NotificationPhoneContact(Base):
     membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     # E.164 with the leading plus, for example +919812345678.
     phone_number: Mapped[str] = mapped_column(String(20), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verification_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     verification_channel: Mapped[str | None] = mapped_column(String(16), nullable=True)
@@ -1818,7 +1868,9 @@ class NotificationRule(Base):
     channels_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     offset_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
+        Boolean,
+        nullable=False,
+        default=True,
         server_default=true(),
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
@@ -1861,7 +1913,10 @@ class InAppNotification(Base):
         ),
         Index(
             "ix_inapp_company_recipient_created_id",
-            "company_id", "recipient_membership_id", "created_at", "id",
+            "company_id",
+            "recipient_membership_id",
+            "created_at",
+            "id",
         ),
         UniqueConstraint(
             "recipient_membership_id",
@@ -2136,8 +2191,7 @@ class NotificationDeliveryIntent(Base):
 
     company: Mapped[Any] = relationship("Company", overlaps="matter")
     recipient_membership: Mapped[Any | None] = relationship(
-        "CompanyMembership",
-        foreign_keys=[recipient_membership_id]
+        "CompanyMembership", foreign_keys=[recipient_membership_id]
     )
     matter: Mapped[Any | None] = relationship("Matter", overlaps="company")
     notification_rule: Mapped[NotificationRule | None] = relationship()
@@ -2338,12 +2392,10 @@ class CompanyNotice(Base):
 
     company: Mapped[Any] = relationship("Company")
     owner_membership: Mapped[Any | None] = relationship(
-        "CompanyMembership",
-        foreign_keys=[owner_membership_id]
+        "CompanyMembership", foreign_keys=[owner_membership_id]
     )
     created_by_membership: Mapped[Any | None] = relationship(
-        "CompanyMembership",
-        foreign_keys=[created_by_membership_id]
+        "CompanyMembership", foreign_keys=[created_by_membership_id]
     )
     matter_links: Mapped[list[CompanyNoticeMatterLink]] = relationship(
         back_populates="notice",
@@ -2689,8 +2741,8 @@ class EmailCalendarCandidate(Base):
     duplicate_of_candidate_id: Mapped[str | None] = mapped_column(
         ForeignKey("email_calendar_candidates.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
-)
+        index=True,
+    )
     created_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
@@ -2698,11 +2750,11 @@ class EmailCalendarCandidate(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-)
+    )
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-)
+    )
     reviewed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

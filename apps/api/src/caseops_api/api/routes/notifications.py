@@ -481,13 +481,27 @@ def set_phone_contact_consent(
 @preferences_router.delete(
     "/phone",
     response_model=PhoneContactStatusResponse,
-    summary="Remove the current user's mobile number and stop phone reminders.",
+    summary="Remove the current user's mobile number(s) and stop phone reminders.",
 )
 def delete_phone_contact(
     context: PreferenceContext,
     session: DbSession,
+    contact_id: Annotated[str | None, Query(max_length=36)] = None,
 ) -> PhoneContactStatusResponse:
-    return remove_phone_contact(session, context=context)
+    return remove_phone_contact(session, context=context, contact_id=contact_id)
+
+
+@preferences_router.delete(
+    "/phone/{contact_id}",
+    response_model=PhoneContactStatusResponse,
+    summary="Remove one specific mobile number while keeping other verified numbers.",
+)
+def delete_specific_phone_contact(
+    contact_id: str,
+    context: PreferenceContext,
+    session: DbSession,
+) -> PhoneContactStatusResponse:
+    return remove_phone_contact(session, context=context, contact_id=contact_id)
 
 
 def _verify_whatsapp_signature(body: bytes, signature: str | None) -> None:

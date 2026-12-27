@@ -25,6 +25,7 @@ Failure mode: 403 with a problem-detail body. Keep the response shape
 identical to the rest of the API so the web client surfaces an
 actionable toast via the existing ``apiErrorMessage`` helper.
 """
+
 from __future__ import annotations
 
 import hmac
@@ -57,43 +58,47 @@ _PROTECTED_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # Routes exempt from CSRF: pre-auth endpoints (no cookie yet) and
 # server-to-server webhooks (signed by their own provider secret).
 # Match by exact path, by prefix, or by suffix.
-_EXEMPT_PATHS = frozenset({
-    "/api/platform-console/auth/login",
-    "/api/platform-console/auth/invitations/complete",
-    "/api/platform-console/auth/invitations/inspect",
-    "/api/platform-console/auth/invitations/resend",
-    "/api/platform-console/auth/password-reset/start",
-    "/api/platform-console/auth/password-reset/complete",
-    "/api/auth/login",
-    "/api/auth/refresh",
-    # These routes accept only a code/refresh secret, never cookie authority.
-    "/api/auth/native/token",
-    "/api/auth/native/refresh",
-    "/api/auth/native/logout",
-    "/api/auth/account-setup/complete",
-    "/api/auth/password-reset/start",
-    "/api/auth/password-reset/complete",
-    "/api/bootstrap/company",
-    # Server-to-server readiness writer authenticates the exact body with a
-    # dedicated HMAC key and never accepts browser/app session authority.
-    "/api/internal/machine-readiness/evidence",
-    # Dedicated exact-body HMAC; browser/app JWTs cannot authorize this worker.
-    "/api/internal/portfolio-exports/run",
-    "/api/billing/trials",
-    "/api/billing/trials/otp/send",
-    "/api/billing/trials/otp/verify",
-    "/api/billing/enrollments/demo-request",
-    # Provider-signed webhooks. Each carries its own integrity check
-    # (Pine Labs signature, Gmail Pub/Sub verification token, inbound
-    # email HMAC); CSRF would only break them. EH-SGR-06: these used to
-    # be matched by the suffix ``/webhook``, which exempted ANY future
-    # route whose path happened to end that way - including one with no
-    # provider signature at all. A new webhook is exempted by adding its
-    # exact path here, next to a note of what authenticates it.
-    "/api/payments/pine-labs/webhook",
-    "/api/mailbox/gmail/webhook",
-    "/api/mailbox/inbound/webhook",
-})
+_EXEMPT_PATHS = frozenset(
+    {
+        "/api/platform-console/auth/login",
+        "/api/platform-console/auth/invitations/complete",
+        "/api/platform-console/auth/invitations/inspect",
+        "/api/platform-console/auth/invitations/resend",
+        "/api/platform-console/auth/password-reset/start",
+        "/api/platform-console/auth/password-reset/complete",
+        "/api/auth/login",
+        "/api/auth/refresh",
+        # These routes accept only a code/refresh secret, never cookie authority.
+        "/api/auth/native/token",
+        "/api/auth/native/refresh",
+        "/api/auth/native/logout",
+        "/api/auth/account-setup/complete",
+        "/api/auth/password-reset/start",
+        "/api/auth/password-reset/status",
+        "/api/auth/password-reset/complete",
+        "/api/auth/password-reset/complete-challenge",
+        "/api/bootstrap/company",
+        # Server-to-server readiness writer authenticates the exact body with a
+        # dedicated HMAC key and never accepts browser/app session authority.
+        "/api/internal/machine-readiness/evidence",
+        # Dedicated exact-body HMAC; browser/app JWTs cannot authorize this worker.
+        "/api/internal/portfolio-exports/run",
+        "/api/billing/trials",
+        "/api/billing/trials/otp/send",
+        "/api/billing/trials/otp/verify",
+        "/api/billing/enrollments/demo-request",
+        # Provider-signed webhooks. Each carries its own integrity check
+        # (Pine Labs signature, Gmail Pub/Sub verification token, inbound
+        # email HMAC); CSRF would only break them. EH-SGR-06: these used to
+        # be matched by the suffix ``/webhook``, which exempted ANY future
+        # route whose path happened to end that way - including one with no
+        # provider signature at all. A new webhook is exempted by adding its
+        # exact path here, next to a note of what authenticates it.
+        "/api/payments/pine-labs/webhook",
+        "/api/mailbox/gmail/webhook",
+        "/api/mailbox/inbound/webhook",
+    }
+)
 _EXEMPT_PREFIXES = (
     # Catches any path under /api/webhooks/* if added in the future.
     "/api/webhooks/",
@@ -201,7 +206,7 @@ class CSRFMiddleware:
         # a forged cross-site request carrying a live session cookie plus a
         # dummy Bearer header fails closed with 401 instead of authenticating
         # via the cookie.
-        if auth_header.startswith("Bearer ") and auth_header[len("Bearer "):].strip():
+        if auth_header.startswith("Bearer ") and auth_header[len("Bearer ") :].strip():
             return None
 
         return _check_pair(

@@ -2137,6 +2137,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/password-reset/complete-challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete a password reset using an Email/WhatsApp code or verified WhatsApp challenge */
+        post: operations["password_reset_complete_challenge_api_auth_password_reset_complete_challenge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/password-reset/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report available self-service password reset channels (Email / WhatsApp) */
+        get: operations["get_password_reset_options_api_auth_password_reset_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/password-reset/start": {
         parameters: {
             query?: never;
@@ -2146,8 +2180,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Request a password-reset link without revealing account existence */
+        /** Start a password reset via Email or WhatsApp without revealing account existence */
         post: operations["password_reset_start_api_auth_password_reset_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/password-reset/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check whether a WhatsApp password reset verification has been confirmed */
+        post: operations["password_reset_status_api_auth_password_reset_status_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15003,8 +15054,25 @@ export interface paths {
         get: operations["get_phone_contact_api_notification_preferences_phone_get"];
         put?: never;
         post?: never;
-        /** Remove the current user's mobile number and stop phone reminders. */
+        /** Remove the current user's mobile number(s) and stop phone reminders. */
         delete: operations["delete_phone_contact_api_notification_preferences_phone_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notification-preferences/phone/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one specific mobile number while keeping other verified numbers. */
+        delete: operations["delete_specific_phone_contact_api_notification_preferences_phone__contact_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -56913,6 +56981,32 @@ export interface components {
             /** Snippet */
             snippet: string;
         };
+        /** PasswordResetCompleteChallengeRequest */
+        PasswordResetCompleteChallengeRequest: {
+            /** Challenge Id */
+            challenge_id: string;
+            /** Code */
+            code?: string | null;
+            /** Password */
+            password: string;
+            /** Poll Key */
+            poll_key: string;
+        };
+        /** PasswordResetOptionsResponse */
+        PasswordResetOptionsResponse: {
+            /**
+             * Email Enabled
+             * @default true
+             */
+            email_enabled: boolean;
+            /**
+             * Whatsapp Enabled
+             * @default false
+             */
+            whatsapp_enabled: boolean;
+            /** Whatsapp Mode */
+            whatsapp_mode?: ("outbound_code" | "inbound_whatsapp") | null;
+        };
         /** PasswordResetReadinessResponse */
         PasswordResetReadinessResponse: {
             /** Debug Tokens Allowed */
@@ -56954,16 +57048,31 @@ export interface components {
         };
         /** PasswordResetStartRequest */
         PasswordResetStartRequest: {
-            /** Company Slug */
-            company_slug: string;
             /**
-             * Email
-             * Format: email
+             * Channel
+             * @default email
+             * @enum {string}
              */
-            email: string;
+            channel: "email" | "whatsapp";
+            /** Company Slug */
+            company_slug?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Phone Number */
+            phone_number?: string | null;
         };
         /** PasswordResetStartResponse */
         PasswordResetStartResponse: {
+            /** Challenge Id */
+            challenge_id?: string | null;
+            /**
+             * Channel
+             * @default email
+             * @enum {string}
+             */
+            channel: "email" | "whatsapp";
+            /** Debug Code */
+            debug_code?: string | null;
             /** Debug Token */
             debug_token?: string | null;
             /**
@@ -56971,6 +57080,39 @@ export interface components {
              * @default true
              */
             delivered: boolean;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Poll Key */
+            poll_key?: string | null;
+            /**
+             * Verification Mode
+             * @default outbound_code
+             * @enum {string}
+             */
+            verification_mode: "outbound_code" | "inbound_whatsapp";
+            /** Whatsapp Code */
+            whatsapp_code?: string | null;
+            /** Whatsapp Display Number */
+            whatsapp_display_number?: string | null;
+            /** Whatsapp Url */
+            whatsapp_url?: string | null;
+        };
+        /** PasswordResetStatusRequest */
+        PasswordResetStatusRequest: {
+            /** Challenge Id */
+            challenge_id: string;
+            /** Poll Key */
+            poll_key: string;
+        };
+        /** PasswordResetStatusResponse */
+        PasswordResetStatusResponse: {
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "verified" | "expired";
         };
         /** PatentAddressSnapshot */
         PatentAddressSnapshot: {
@@ -58118,6 +58260,11 @@ export interface components {
              */
             opted_in_members: number;
             /**
+             * Opted In Numbers
+             * @default 0
+             */
+            opted_in_numbers: number;
+            /**
              * Provider
              * @enum {string}
              */
@@ -58172,8 +58319,52 @@ export interface components {
             channel: "sms" | "whatsapp";
             /** Consent Text Version */
             consent_text_version?: "2026-11-22" | null;
+            /** Contact Id */
+            contact_id?: string | null;
             /** Opted In */
             opted_in: boolean;
+        };
+        /** PhoneContactRecord */
+        PhoneContactRecord: {
+            /** Channels */
+            channels: {
+                [key: string]: components["schemas"]["PhoneChannelConsentRecord"];
+            };
+            /** Id */
+            id: string;
+            /**
+             * Is Primary
+             * @default false
+             */
+            is_primary: boolean;
+            /** Label */
+            label?: string | null;
+            /** Phone Masked */
+            phone_masked: string;
+            /** Verification Channel */
+            verification_channel?: ("sms" | "whatsapp") | null;
+            /** Verification Expires At */
+            verification_expires_at?: string | null;
+            /** Verification Inbound Code */
+            verification_inbound_code?: string | null;
+            /** Verification Mode */
+            verification_mode?: ("outbound_code" | "inbound_whatsapp") | null;
+            /**
+             * Verification Pending
+             * @default false
+             */
+            verification_pending: boolean;
+            /** Verification Whatsapp Display Number */
+            verification_whatsapp_display_number?: string | null;
+            /** Verification Whatsapp Url */
+            verification_whatsapp_url?: string | null;
+            /**
+             * Verified
+             * @default false
+             */
+            verified: boolean;
+            /** Verified At */
+            verified_at?: string | null;
         };
         /** PhoneContactStatusResponse */
         PhoneContactStatusResponse: {
@@ -58186,6 +58377,13 @@ export interface components {
              * @default 2026-11-22
              */
             consent_text_version: string;
+            /** Contacts */
+            contacts?: components["schemas"]["PhoneContactRecord"][];
+            /**
+             * Max Contacts
+             * @default 10
+             */
+            max_contacts: number;
             /** Phone Masked */
             phone_masked?: string | null;
             /** Verification Channel */
@@ -58217,6 +58415,8 @@ export interface components {
         PhoneVerificationConfirmRequest: {
             /** Code */
             code: string;
+            /** Contact Id */
+            contact_id?: string | null;
         };
         /** PhoneVerificationStartRequest */
         PhoneVerificationStartRequest: {
@@ -58226,6 +58426,10 @@ export interface components {
              * @enum {string}
              */
             channel: "sms" | "whatsapp";
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Label */
+            label?: string | null;
             /** Phone Number */
             phone_number: string;
         };
@@ -72357,6 +72561,59 @@ export interface operations {
             };
         };
     };
+    password_reset_complete_challenge_api_auth_password_reset_complete_challenge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetCompleteChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_password_reset_options_api_auth_password_reset_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordResetOptionsResponse"];
+                };
+            };
+        };
+    };
     password_reset_start_api_auth_password_reset_start_post: {
         parameters: {
             query?: never;
@@ -72377,6 +72634,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasswordResetStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    password_reset_status_api_auth_password_reset_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordResetStatusResponse"];
                 };
             };
             /** @description Validation Error */
@@ -99553,7 +99843,9 @@ export interface operations {
     };
     delete_phone_contact_api_notification_preferences_phone_delete: {
         parameters: {
-            query?: never;
+            query?: {
+                contact_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -99567,6 +99859,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PhoneContactStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_specific_phone_contact_api_notification_preferences_phone__contact_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneContactStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
