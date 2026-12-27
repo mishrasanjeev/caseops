@@ -203,7 +203,7 @@ test.describe("Ram 2026-08-03 deployed saved research source actions", () => {
       await expect(page.getByText(/2026:DHC:303/)).toBeVisible();
       const unverified = page.getByTestId("source-action-unverified");
       await expect(unverified).toBeVisible();
-      await expect(unverified).toHaveText("unverified");
+      await expect(unverified).toHaveText("Unverified");
       await expect(unverified.locator("a")).toHaveCount(0);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),

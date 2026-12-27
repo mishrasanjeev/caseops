@@ -89,10 +89,10 @@ test("IPLF-056B production exposes one truthful IP provider control plane", asyn
 
   await page.goto(`${BASE_URL}/app/admin/provider-operations`);
   await expect(page.getByTestId("readiness-ipindia-registry")).toContainText(
-    "external calls off",
+    "External calls off",
   );
   await expect(page.getByTestId("readiness-indian-kanoon")).toContainText(
-    "external calls on",
+    "External calls on",
   );
   const visibleText = await page.locator("body").innerText();
   expect(visibleText).not.toContain(token);
