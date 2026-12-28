@@ -181,7 +181,7 @@ def test_original_orm_defaults_sql_null_and_effective_entitlement_parity(databas
     after = datetime.now(UTC)
     old, new = rows(database, original["company_id"])[0], rows(database, replacement["company_id"])[0]
     expected_columns = {column.name for column in m.BillingSubscription.__table__.columns}
-    assert len(expected_columns) == 24
+    assert len(expected_columns) == 29
     assert set(old) == set(new) == expected_columns
     volatile = {"id", "company_id", "created_at", "updated_at"}
     assert {key: old[key] for key in old.keys() - volatile} == {key: new[key] for key in new.keys() - volatile}
@@ -191,6 +191,7 @@ def test_original_orm_defaults_sql_null_and_effective_entitlement_parity(databas
         assert row["billing_interval"] == "month"
         assert row["cancel_at_period_end"] is False
         assert row["externally_billable"] is False
+        assert row["mandate_status"] == "none"
         assert row["entitlement_overrides_json"] == {"ip_workspace": True}
         assert row["metadata_json"] is None
         with database.engine.connect() as connection:

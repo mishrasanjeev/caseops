@@ -381,14 +381,20 @@ def _signature_values(signature: str | None) -> list[str]:
     values: list[str] = []
     for token in signature.replace(";", ",").split(","):
         cleaned = token.strip()
-        if not cleaned:
+        if not cleaned or cleaned.lower() == "v1":
             continue
         if "=" in cleaned:
-            cleaned = cleaned.split("=", 1)[1].strip()
-        if cleaned and cleaned.lower() != "v1":
+            prefix, remainder = cleaned.split("=", 1)
+            if (
+                prefix.strip().lower() in {"v1", "sig", "signature", "sha256", "hmac"}
+                and remainder.strip()
+            ):
+                cleaned = remainder.strip()
+        if cleaned and cleaned not in values:
             values.append(cleaned)
-    if signature.strip() not in values:
-        values.append(signature.strip())
+    stripped = signature.strip()
+    if stripped and stripped not in values:
+        values.append(stripped)
     return values
 
 

@@ -116,13 +116,16 @@ class Admission(unittest.TestCase):
     def test_row_has_exactly_two_nonbillable_entitlements_and_no_provider_authority(self):
         q, _ = fixture(); stamp = datetime.fromtimestamp(NOW, UTC)
         row = module.subscription_values(q, stamp)
-        self.assertEqual(len(row), 24)
+        self.assertEqual(len(row), 29)
         self.assertEqual(row["entitlement_overrides_json"], {"ip_workspace": True, "ip_rule_governance": True})
         self.assertIs(row["externally_billable"], False)
+        self.assertEqual(row["mandate_status"], "none")
         self.assertEqual((row["id"], row["company_id"], row["source"], row["status"]),
                          (q["subscriptionId"], q["companyId"], "mobile_v1_fixture", "manual_active"))
         for name in ("billing_account_id", "plan_version_id", "provider", "provider_customer_id",
-                     "provider_subscription_id", "provider_mandate_id", "current_period_start", "current_period_end",
+                     "provider_subscription_id", "provider_mandate_id", "mandate_payment_mode",
+                     "mandate_max_amount_minor", "mandate_next_debit_at", "mandate_last_debited_at",
+                     "current_period_start", "current_period_end",
                      "trial_start", "trial_end", "cancelled_at", "grace_until"):
             self.assertIsNone(row[name])
         self.assertEqual(row["created_at"], stamp); self.assertEqual(row["updated_at"], stamp)
