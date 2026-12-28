@@ -6657,9 +6657,20 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   const currentStaleForgeBytes = Buffer.from(JSON.stringify(currentStaleForge, null, 2) + '\n');
   assert.equal(currentStaleForgeBytes.length, bytes.length);
   assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), 'ef422e0123eb7b60f353c2a9203265a3945f1d011607dca36eff597753348956');
+  // The exact pre-GHSA-q5xr-2c22-5qfr / GHSA-9qhm-wq3j-j774 lock (node-forge 1.4.4) must be refused,
+  // and every earlier witness below is derived from it so all historical hashes stay pinned.
+  const preForge150 = JSON.parse(bytes);
+  Object.assign(preForge150.packages['node_modules/node-forge'], {
+    version: '1.4.4',
+    resolved: 'https://registry.npmjs.org/node-forge/-/node-forge-1.4.4.tgz',
+    integrity: 'sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==',
+  });
+  const preForge150Bytes = Buffer.from(JSON.stringify(preForge150, null, 2) + '\n');
+  assert.equal(preForge150Bytes.length, 266676);
+  assert.equal(createHash('sha256').update(preForge150Bytes).digest('hex'), '2b3dd927c5dcdfacd86ae014e6af135ca1c6bbd6796f64bd59eba2fae337351b');
   // The exact pre-GHSA-rwwr-mcmf-whxp lock (plist 3.1.1) must be refused,
   // and every earlier witness below is derived from it so all historical hashes stay pinned.
-  const prePlist = JSON.parse(bytes);
+  const prePlist = structuredClone(preForge150);
   prePlist.packages['node_modules/plist'] = {
     version: '3.1.1',
     resolved: 'https://registry.npmjs.org/plist/-/plist-3.1.1.tgz',
@@ -6804,7 +6815,7 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   assert.equal(oldBytes.length, 266715);
   assert.equal(createHash('sha256').update(oldBytes).digest('hex'), '53c67dc370ed29978716f044794098ef3f67ad16cb888eab02c3618a7df72cdc');
   for (const [rejectedBytes, expectedError] of [[oldBytes, /IOS_HOST_FILE_IDENTITY/], [historicalForgeBytes, /IOS_HOST_FILE_IDENTITY/], [staleForgeBytes, /IOS_HOST_FILE_IDENTITY/],
-    [preCrossSpawnBytes, /IOS_HOST_FILE_IDENTITY/], [preWsBytes, /IOS_HOST_FILE_IDENTITY/], [pre20261206Bytes, /IOS_HOST_FILE_IDENTITY/], [preSemverBytes, /IOS_HOST_FILE_IDENTITY/], [prePlistBytes, /IOS_HOST_FILE_IDENTITY/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
+    [preCrossSpawnBytes, /IOS_HOST_FILE_IDENTITY/], [preWsBytes, /IOS_HOST_FILE_IDENTITY/], [pre20261206Bytes, /IOS_HOST_FILE_IDENTITY/], [preSemverBytes, /IOS_HOST_FILE_IDENTITY/], [prePlistBytes, /IOS_HOST_FILE_IDENTITY/], [preForge150Bytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
     try {
       fs.writeFileSync(lock, rejectedBytes);
       fs.openSync = (file, ...rest) => { if (file === path.join(root, relative)) archiveOpens++; return open(file, ...rest); };
