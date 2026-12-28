@@ -173,6 +173,11 @@ for (const phone of [false, true]) {
         await expect(page.getByTestId("draft-body-readonly")).toHaveText(body);
         for (const action of ["submit", "approve", "finalize"]) {
           await press(page.getByTestId(`draft-${action}`));
+          if (action === "finalize") {
+            await expect(page.getByTestId("draft-finalize-dialog")).toBeVisible();
+            await press(page.getByTestId("draft-finalize-court-rules-checkbox"));
+            await press(page.getByTestId("draft-finalize-confirm"));
+          }
           await expect.poll(async () => (await read()).status).toBe({ submit: "in_review", approve: "approved", finalize: "finalized" }[action]);
         }
         await page.reload();
@@ -228,7 +233,8 @@ for (const phone of [false, true]) {
         const profile = profiles.profiles.find(row => row.key === "generic");
         if (!profile) throw new Error("Generic document layout is absent.");
         const renderedPages = await assertDraftPdfRender(page, profile, {
-          title: saved.title, body, citations: third.citations, presentationFamily: presentationFamilyFromManifest(third.template_manifest),
+          title: saved.title, body, citations: third.citations, reviewRequired: saved.review_required,
+          isFinalized: true, presentationFamily: presentationFamilyFromManifest(third.template_manifest),
           pdfTitle: await readDraftPdfTitle(displayedBytes),
         }, hasTouch, async index => {
           await info.attach(`synthetic-format-pdf-page-${index}.png`, {
