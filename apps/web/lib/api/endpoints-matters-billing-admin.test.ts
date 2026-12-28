@@ -264,6 +264,72 @@ describe("matters-ext, endpoints-auth, endpoints-billing, endpoints-admin, and e
       ownerEmail: "a@firm.in",
       ownerPassword: "pw!",
     });
+
+    await billingApi.fetchMatterInvoiceNotifications({ matterId: "m-1", invoiceId: "i-1" });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingAccountRecord));
+    await billingApi.updateBillingAccount({
+      billing_name: "Sharma & Associates LLP",
+      billing_email: "billing@sharma.in",
+      gstin: "09AANCM5923C1ZD",
+      billing_mode: "hybrid",
+      low_balance_alert_minor: 50000,
+    });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingCheckoutResponse));
+    await billingApi.createWalletTopupCheckout({
+      amountMinor: 100000,
+      successUrl: "https://caseops.ai/app/admin/billing?wallet_topup=success",
+      cancelUrl: "https://caseops.ai/app/admin/billing?wallet_topup=cancelled",
+    });
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingCheckoutResponse));
+    await billingApi.createWalletTopupCheckout({ amountMinor: 50000 });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingWalletLedgerResponse));
+    await billingApi.fetchBillingWalletLedger();
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingWalletLedgerResponse));
+    await billingApi.fetchBillingWalletLedger({
+      direction: "debit",
+      category: "ai_usage",
+      q: "drafting",
+      limit: 50,
+      offset: 10,
+    });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingCheckoutResponse));
+    await billingApi.createBillingUpiMandate({ planCode: "solo_pro" });
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingCheckoutResponse));
+    await billingApi.createBillingUpiMandate({
+      planCode: "firm_growth",
+      interval: "year",
+      successUrl: "https://caseops.ai/app/admin/billing?mandate=ok",
+      cancelUrl: "https://caseops.ai/app/admin/billing?mandate=cancel",
+    });
+
+    for (const action of ["pause", "resume", "cancel", "sync"] as const) {
+      apiRequestMock
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce(zodSample(schemas.billingCurrentResponse));
+      await billingApi.manageBillingUpiMandate(action);
+    }
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.invoicePaymentLinkResponse));
+    await billingApi.createSaasInvoicePaymentLink("inv-1");
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.invoicePaymentLinkResponse));
+    await billingApi.createSaasInvoicePaymentLink("inv-1", { sendEmail: false, forceNew: true });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.invoiceResendResponse));
+    await billingApi.resendSaasInvoiceEmail("inv-1");
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingPaymentListResponse));
+    await billingApi.fetchBillingPayments();
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingPaymentListResponse));
+    await billingApi.fetchBillingPayments(25);
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingTaxSummaryResponse));
+    await billingApi.fetchBillingTaxSummary();
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.billingTaxSummaryResponse));
+    await billingApi.fetchBillingTaxSummary("FY2627");
   });
 
   it("covers all endpoints-admin.ts and endpoints-platform.ts functions", async () => {
@@ -460,6 +526,48 @@ describe("matters-ext, endpoints-auth, endpoints-billing, endpoints-admin, and e
     await platformApi.fetchPlatformFinanceReport("mrr");
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.caseTrackingSupportMatrixAdminResponse));
     await platformApi.fetchPlatformSupportMatrix();
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformSellerProfileRecord));
+    await platformApi.fetchPlatformSellerProfile();
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformSellerProfileRecord));
+    await platformApi.updatePlatformSellerProfile({
+      legal_name: "Orchestrum Technologies LLP",
+      trade_name: "CaseOps",
+      gstin: "09AANCM5923C1ZD",
+      pan: "AANCM5923C",
+      state_name: "Uttar Pradesh",
+      state_code: "09",
+      sac_code: "998314",
+      registered_address: "Noida, Uttar Pradesh, India",
+      billing_email: "billing@caseops.ai",
+      reason: "Initial verification",
+    });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformReconcilePineLabsResponse));
+    await platformApi.triggerPlatformPineLabsReconciliation();
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformReconcilePineLabsResponse));
+    await platformApi.triggerPlatformPineLabsReconciliation({
+      sync_pending_orders: true,
+      include_settlements: true,
+      sync_mandates: true,
+      send_pending_invoice_links: false,
+      days_back: 14,
+      reason: "Weekly audit",
+    });
+
+    apiRequestMock.mockResolvedValueOnce({ status: "resolved" });
+    await platformApi.resolvePlatformReconciliationException("exc-1", {
+      resolution_status: "resolved",
+      resolution_notes: "Matched UTR",
+    });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.invoicePaymentLinkResponse));
+    await platformApi.sendPlatformManualInvoicePaymentLink("inv-1");
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.invoicePaymentLinkResponse));
+    await platformApi.sendPlatformManualInvoicePaymentLink("inv-1", {
+      sendEmail: false,
+      forceNew: true,
+    });
   });
 
   it("covers all 92 functions in endpoints-matters.ts", async () => {

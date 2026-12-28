@@ -5,8 +5,14 @@ import {
   CheckCircle2,
   CreditCard,
   Download,
+  ExternalLink,
   Eye,
+  Mail,
+  PauseCircle,
+  PlayCircle,
+  Receipt,
   RefreshCw,
+  Repeat,
   RotateCcw,
   ShoppingCart,
   XCircle,
@@ -15,6 +21,8 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { BillingPaymentsAndTaxPanel } from "@/components/billing/BillingPaymentsAndTaxPanel";
+import { WalletAndPassbookPanel } from "@/components/billing/WalletAndPassbookPanel";
 import { PdfPreviewDialog } from "@/components/document/PdfPreviewDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -32,11 +40,13 @@ import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { apiErrorMessage } from "@/lib/api/config";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import {
   cancelBillingSubscription,
   createBillingAddOnCheckout,
   createBillingCheckout,
+  createBillingUpiMandate,
+  createSaasInvoicePaymentLink,
   downloadApiFile,
   fetchBillingAddOns,
   fetchBillingCheckout,
@@ -44,7 +54,9 @@ import {
   fetchBillingInvoices,
   fetchBillingPlans,
   fetchCurrentBilling,
+  manageBillingUpiMandate,
   reactivateBillingSubscription,
+  resendSaasInvoiceEmail,
   syncBillingCheckout,
 } from "@/lib/api/endpoints";
 import type {
@@ -67,8 +79,8 @@ function statusTone(status: string): "neutral" | "brand" | "success" | "warning"
   if (["active", "paid", "manual_active", "completed", "succeeded"].includes(status)) {
     return "success";
   }
-  if (["trialing", "pending", "requires_provider_action"].includes(status)) return "warning";
-  if (["cancelled", "failed", "provider_disabled", "suspended"].includes(status)) return "neutral";
+  if (["trialing", "pending", "paused", "requires_provider_action"].includes(status)) return "warning";
+  if (["cancelled", "failed", "halted", "provider_disabled", "suspended"].includes(status)) return "neutral";
   return "brand";
 }
 
@@ -206,7 +218,7 @@ function BillingPageLoading() {
 
 function checkoutMessage(checkout: BillingCheckoutResponse) {
   if (checkout.status === "paid" || checkout.status === "completed") {
-    return "Payment verified by backend. Subscription or credits are active.";
+    return "Payment verified by backend. Subscription, wallet credits, and GST invoice/receipt are active.";
   }
   if (checkout.provider_disabled) {
     return "Provider-disabled mode created a safe checkout record. No payment has been marked successful.";
@@ -221,10 +233,14 @@ export default function TenantBillingPage() {
   const canAdmin = useCapability("workspace:admin");
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
-  const checkoutId = searchParams.get("checkout_session") ?? searchParams.get("session_id");
+  const checkoutId =
+    searchParams.get("checkout_session") ??
+    searchParams.get("session_id") ??
+    searchParams.get("checkout");
   const [lastCheckout, setLastCheckout] = useState<BillingCheckoutResponse | null>(null);
   const [selectedPlan, setSelectedPlan] = useState("solo_pro");
   const [interval, setInterval] = useState<"month" | "year">("month");
+  const [couponCode, setCouponCode] = useState("");
   const [selectedAddOn, setSelectedAddOn] = useState("addon_ai_250");
   const [addOnQuantity, setAddOnQuantity] = useState("1");
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -272,12 +288,14 @@ export default function TenantBillingPage() {
   );
   const current = currentQuery.data;
   const currentPlan = current?.subscription?.plan_code ?? "none";
+  const mandateStatus = current?.subscription?.mandate_status ?? "none";
 
   const planCheckoutMutation = useMutation({
     mutationFn: () =>
       createBillingCheckout({
         planCode: selectedPlan,
         interval,
+        couponCode: couponCode.trim() || null,
         successUrl:
           typeof window === "undefined"
             ? null
@@ -296,6 +314,42 @@ export default function TenantBillingPage() {
       }
     },
     onError: (err) => toast.error(apiErrorMessage(err, "Could not start checkout.")),
+  });
+
+  const upiMandateMutation = useMutation({
+    mutationFn: () =>
+      createBillingUpiMandate({
+        planCode: selectedPlan,
+        interval,
+        successUrl:
+          typeof window === "undefined"
+            ? null
+            : `${window.location.origin}/app/admin/billing?mandate=success`,
+        cancelUrl:
+          typeof window === "undefined"
+            ? null
+            : `${window.location.origin}/app/admin/billing?mandate=cancelled`,
+      }),
+    onSuccess: (checkout) => {
+      setLastCheckout(checkout);
+      queryClient.invalidateQueries({ queryKey: ["billing"] });
+      toast.success("UPI AutoPay mandate checkout created.");
+      const safeUrl = safeExternalHttpsUrl(checkout.provider_checkout_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
+      }
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Could not start UPI AutoPay mandate.")),
+  });
+
+  const manageMandateMutation = useMutation({
+    mutationFn: (action: "pause" | "resume" | "cancel" | "sync") =>
+      manageBillingUpiMandate(action),
+    onSuccess: (data, action) => {
+      queryClient.setQueryData(["billing", "current"], data);
+      toast.success(`UPI AutoPay mandate ${action} completed.`);
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Could not update UPI AutoPay mandate.")),
   });
 
   const addOnCheckoutMutation = useMutation({
@@ -321,6 +375,41 @@ export default function TenantBillingPage() {
       }
     },
     onError: (err) => toast.error(apiErrorMessage(err, "Could not start add-on checkout.")),
+  });
+
+  const payInvoiceLinkMutation = useMutation({
+    mutationFn: (invoiceId: string) =>
+      createSaasInvoicePaymentLink(invoiceId, { sendEmail: true }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["billing"] });
+      if (res.provider_disabled) {
+        toast.info("Pine Labs gateway is currently disabled in this environment.");
+        return;
+      }
+      toast.success(
+        res.emailed
+          ? `Payment link generated & emailed for ${res.invoice_number}.`
+          : `Payment link ready for ${res.invoice_number}.`,
+      );
+      const safeUrl = safeExternalHttpsUrl(res.payment_link_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
+      }
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Could not create invoice payment link.")),
+  });
+
+  const resendInvoiceMutation = useMutation({
+    mutationFn: (invoiceId: string) => resendSaasInvoiceEmail(invoiceId),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["billing", "invoices"] });
+      toast.success(
+        res.emailed
+          ? `Email sent for ${res.invoice_number}.`
+          : `Prepared ${res.invoice_number} email (${res.email_error ?? "check billing email"}).`,
+      );
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Could not send invoice email.")),
   });
 
   const syncMutation = useMutation({
@@ -375,7 +464,7 @@ export default function TenantBillingPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Billing"
-        description="Plan, usage, invoices and credits. Payment status changes only after backend verification or a verified Pine Labs webhook."
+        description="Plans, UPI AutoPay mandates, prepaid INR wallet, GST invoices, payment receipts, and tax filings powered by Pine Labs Online."
         actions={
           <div className="flex gap-2">
             <Button href="/app/admin/billing/usage" variant="outline">
@@ -405,9 +494,9 @@ export default function TenantBillingPage() {
           <Card>
             <CardHeader className="flex-row items-start justify-between gap-4">
               <div>
-                <CardTitle as="h2">Current plan</CardTitle>
+                <CardTitle as="h2">Current plan &amp; UPI AutoPay</CardTitle>
                 <CardDescription>
-                  Tenant-scoped billing account and entitlement state.
+                  Tenant-scoped billing account, recurring UPI mandate, and entitlement state.
                 </CardDescription>
               </div>
               <CreditCard className="h-5 w-5 text-[var(--color-brand-700)]" aria-hidden />
@@ -423,6 +512,11 @@ export default function TenantBillingPage() {
                 <span className="text-sm text-[var(--color-mute)]">
                   {current.subscription?.billing_interval ?? ""}
                 </span>
+                {mandateStatus && mandateStatus !== "none" ? (
+                  <Badge tone={statusTone(mandateStatus)} data-testid="upi-mandate-status-badge">
+                    UPI AutoPay: {enumLabel(mandateStatus)}
+                  </Badge>
+                ) : null}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
@@ -460,6 +554,50 @@ export default function TenantBillingPage() {
                     Cancel at period end
                   </Button>
                 )}
+                {mandateStatus === "active" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!canAdmin || manageMandateMutation.isPending}
+                    onClick={() => manageMandateMutation.mutate("pause")}
+                  >
+                    <PauseCircle className="h-4 w-4" aria-hidden />
+                    Pause UPI mandate
+                  </Button>
+                ) : null}
+                {mandateStatus === "paused" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!canAdmin || manageMandateMutation.isPending}
+                    onClick={() => manageMandateMutation.mutate("resume")}
+                  >
+                    <PlayCircle className="h-4 w-4" aria-hidden />
+                    Resume UPI mandate
+                  </Button>
+                ) : null}
+                {mandateStatus && mandateStatus !== "none" && mandateStatus !== "cancelled" ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!canAdmin || manageMandateMutation.isPending}
+                      onClick={() => manageMandateMutation.mutate("sync")}
+                    >
+                      <RefreshCw className="h-4 w-4" aria-hidden />
+                      Sync mandate
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!canAdmin || manageMandateMutation.isPending}
+                      onClick={() => manageMandateMutation.mutate("cancel")}
+                    >
+                      <XCircle className="h-4 w-4" aria-hidden />
+                      Cancel mandate
+                    </Button>
+                  </>
+                ) : null}
               </div>
             </CardContent>
           </Card>
@@ -468,7 +606,7 @@ export default function TenantBillingPage() {
             <CardHeader>
               <CardTitle as="h2">Usage summary</CardTitle>
               <CardDescription>
-                Top-up credits are shown separately from included monthly credits.
+                Top-up credits and prepaid INR wallet balance are tracked alongside included monthly quotas.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -477,9 +615,17 @@ export default function TenantBillingPage() {
                   <Metric key={metric.label} {...metric} />
                 ))}
               </div>
-              <div className="mt-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3 text-sm text-[var(--color-ink-2)]">
-                Top-up credits available:{" "}
-                <span className="font-semibold">{current.usage.topup_credits_available}</span>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3 text-sm text-[var(--color-ink-2)]">
+                <span>
+                  Top-up credits available:{" "}
+                  <span className="font-semibold">{current.usage.topup_credits_available}</span>
+                </span>
+                <span>
+                  Prepaid wallet:{" "}
+                  <span className="font-semibold">
+                    {formatMoneyMinor(current.billing_account?.wallet_balance_minor ?? 0, "INR")}
+                  </span>
+                </span>
               </div>
             </CardContent>
           </Card>
@@ -521,9 +667,10 @@ export default function TenantBillingPage() {
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <Card>
           <CardHeader>
-            <CardTitle as="h2">Change plan</CardTitle>
+            <CardTitle as="h2">Change plan (Cards, UPI &amp; UPI AutoPay Mandate)</CardTitle>
             <CardDescription>
-              Checkout creates a backend order first; redirects are provisional.
+              Pay once via Pine Labs Hosted Checkout (Cards, UPI, NetBanking, Wallets) or set up
+              automated monthly billing via UPI AutoPay mandate.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -566,6 +713,16 @@ export default function TenantBillingPage() {
                   <option value="year">Annual</option>
                 </select>
               </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="billing-coupon">Coupon code (optional)</Label>
+                <Input
+                  id="billing-coupon"
+                  className="w-40"
+                  placeholder="PROMO20"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                />
+              </div>
               <Button
                 type="button"
                 disabled={!canAdmin || planCheckoutMutation.isPending}
@@ -573,6 +730,16 @@ export default function TenantBillingPage() {
               >
                 <ShoppingCart className="h-4 w-4" aria-hidden />
                 Start checkout
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!canAdmin || upiMandateMutation.isPending}
+                onClick={() => upiMandateMutation.mutate()}
+                data-testid="subscribe-upi-mandate-button"
+              >
+                <Repeat className="h-4 w-4" aria-hidden />
+                Subscribe via UPI AutoPay
               </Button>
             </div>
           </CardContent>
@@ -632,12 +799,15 @@ export default function TenantBillingPage() {
         </Card>
       </div>
 
-          <Card>
-        <CardHeader className="flex-row items-start justify-between gap-4">
+      <WalletAndPassbookPanel canAdmin={canAdmin} onCheckoutCreated={setLastCheckout} />
+
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-start justify-between gap-4">
           <div>
-            <CardTitle as="h2">Invoices and downloads</CardTitle>
+            <CardTitle as="h2">Invoices, Receipts and downloads</CardTitle>
             <CardDescription>
-              Downloads are tenant-scoped and audited by the API.
+              Pay pending invoices online via Pine Labs Payment Link, download GST Tax Invoices and
+              official Payment Receipts, and export reports for tax filings.
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -691,24 +861,55 @@ export default function TenantBillingPage() {
             <table className="min-w-full text-left text-sm @max-[40rem]:stacked-table">
               <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                 <tr>
-                  <th className="py-2 pr-4">Invoice</th>
+                  <th className="py-2 pr-4">Invoice / Receipt</th>
                   <th className="py-2 pr-4">Status</th>
-                  <th className="py-2 pr-4">Total</th>
+                  <th className="py-2 pr-4">Total (Incl. GST)</th>
                   <th className="py-2 pr-4">Issued</th>
                   <th className="py-2 pr-4">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {(invoicesQuery.data?.invoices ?? []).map((invoice) => (
+                {(invoicesQuery.data?.invoices ?? []).map((invoice) => {
+                  const isPaid = invoice.status === "paid";
+                  const isPayable = invoice.status !== "paid" && invoice.status !== "void";
+                  return (
                   <tr key={invoice.id} className="border-b border-[var(--color-line-2)]">
-                    <td data-label="Invoice" className="py-3 pr-4 font-medium">{invoice.invoice_number}</td>
-                    <td data-label="Status" className="py-3 pr-4">{codeLabel(invoice.status, INVOICE_STATUS_LABELS)}</td>
+                    <td data-label="Invoice" className="py-3 pr-4">
+                      <div className="font-medium">{invoice.invoice_number}</div>
+                      {invoice.receipt_number ? (
+                        <div className="text-xs text-[var(--color-mute)]">
+                          Receipt: {invoice.receipt_number}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td data-label="Status" className="py-3 pr-4">
+                      <Badge tone={statusTone(invoice.status)}>
+                        {codeLabel(invoice.status, INVOICE_STATUS_LABELS)}
+                      </Badge>
+                    </td>
                     <td data-label="Total" className="py-3 pr-4">
-                      {formatMoneyMinor(invoice.total_amount_minor, invoice.currency)}
+                      <div>{formatMoneyMinor(invoice.total_amount_minor, invoice.currency)}</div>
+                      {invoice.tax_amount_minor > 0 ? (
+                        <div className="text-xs text-[var(--color-mute)]">
+                          incl. {formatMoneyMinor(invoice.tax_amount_minor, invoice.currency)} GST
+                        </div>
+                      ) : null}
                     </td>
                     <td data-label="Issued" className="py-3 pr-4">{invoice.issued_on ? formatLegalDate(invoice.issued_on) : "-"}</td>
                     <td data-label="Actions" className="py-3 pr-4">
                       <div className="flex flex-wrap gap-2">
+                      {isPayable ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={!canAdmin || payInvoiceLinkMutation.isPending}
+                          onClick={() => payInvoiceLinkMutation.mutate(invoice.id)}
+                          data-testid={`saas-invoice-pay-${invoice.id}`}
+                        >
+                          <ExternalLink className="h-4 w-4" aria-hidden />
+                          Pay Now
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         size="sm"
@@ -734,6 +935,23 @@ export default function TenantBillingPage() {
                         <Download className="h-4 w-4" aria-hidden />
                         Invoice
                       </Button>
+                      {isPaid || invoice.amount_received_minor > 0 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            runDownload(
+                              `/api/billing/invoices/${encodeURIComponent(invoice.id)}/receipt`,
+                              `caseops-receipt-${invoice.receipt_number || invoice.id}.pdf`,
+                            )
+                          }
+                          data-testid={`saas-invoice-receipt-${invoice.id}`}
+                        >
+                          <Receipt className="h-4 w-4" aria-hidden />
+                          Receipt
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         size="sm"
@@ -748,10 +966,22 @@ export default function TenantBillingPage() {
                         <Download className="h-4 w-4" aria-hidden />
                         JSON
                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!canAdmin || resendInvoiceMutation.isPending}
+                        onClick={() => resendInvoiceMutation.mutate(invoice.id)}
+                        data-testid={`saas-invoice-resend-${invoice.id}`}
+                      >
+                        <Mail className="h-4 w-4" aria-hidden />
+                        {isPaid ? "Email Receipt" : "Email Link"}
+                      </Button>
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 {(invoicesQuery.data?.invoices ?? []).length === 0 ? (
                   <tr>
                     <td className="py-4 text-[var(--color-mute)]" colSpan={5}>
@@ -780,10 +1010,14 @@ export default function TenantBillingPage() {
         testId="saas-invoice-view-dialog"
       />
 
+      <BillingPaymentsAndTaxPanel canAdmin={canAdmin} account={current?.billing_account ?? null} />
+
       <Card>
         <CardHeader>
           <CardTitle as="h2">Recent credit ledger</CardTitle>
-          <CardDescription>Tenant-visible credit grants, debits, refunds, and expiry.</CardDescription>
+          <CardDescription>
+            Tenant-visible credit grants, timestamped usage deductions with narration, refunds, and expiry.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {ledgerQuery.isError ? (
@@ -807,9 +1041,9 @@ export default function TenantBillingPage() {
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                 <tr>
-                  <th className="py-2 pr-4">Date</th>
+                  <th className="py-2 pr-4">Date &amp; Time</th>
                   <th className="py-2 pr-4">Bucket</th>
-                  <th className="py-2 pr-4">Event</th>
+                  <th className="py-2 pr-4">Event &amp; Usage Narration</th>
                   <th className="py-2 pr-4">Delta</th>
                   <th className="py-2 pr-4">Balance</th>
                 </tr>
@@ -817,9 +1051,14 @@ export default function TenantBillingPage() {
               <tbody>
                 {visibleRows.map((row) => (
                   <tr key={row.id} className="border-b border-[var(--color-line-2)]">
-                    <td className="py-3 pr-4">{formatLegalDate(row.created_at)}</td>
+                    <td className="py-3 pr-4 whitespace-nowrap">{formatLegalDateTime(row.created_at)}</td>
                     <td className="py-3 pr-4">{row.credit_bucket}</td>
-                    <td className="py-3 pr-4">{enumLabel(row.event_type)}</td>
+                    <td className="py-3 pr-4">
+                      <div className="font-medium">{enumLabel(row.event_type)}</div>
+                      {row.reason ? (
+                        <div className="text-xs text-[var(--color-mute)]">{row.reason}</div>
+                      ) : null}
+                    </td>
                     <td className="py-3 pr-4">{row.delta}</td>
                     <td className="py-3 pr-4">{row.balance_after}</td>
                   </tr>
@@ -838,7 +1077,7 @@ export default function TenantBillingPage() {
             </CappedList>
           ) : null}
         </CardContent>
-          </Card>
+      </Card>
         </>
       )}
     </div>

@@ -471,6 +471,31 @@ class BillingCreditLedgerEventType(StrEnum):
     PLAN_CHANGE_ADJUSTMENT = "plan_change_adjustment"
 
 
+class BillingWalletEntryType(StrEnum):
+    WALLET_TOPUP = "wallet_topup"
+    USAGE_DEBIT = "usage_debit"
+    INVOICE_SETTLEMENT = "invoice_settlement"
+    MANUAL_CREDIT = "manual_credit"
+    REFUND_CREDIT = "refund_credit"
+    ADJUSTMENT = "adjustment"
+
+
+class BillingMandateStatus(StrEnum):
+    NONE = "none"
+    PENDING = "pending"
+    ACTIVE = "active"
+    PAUSED = "paused"
+    HALTED = "halted"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+class BillingMode(StrEnum):
+    SUBSCRIPTION = "subscription"
+    PREPAID_WALLET = "prepaid_wallet"
+    HYBRID = "hybrid"
+
+
 class ProviderCostCategory(StrEnum):
     CASE_REFRESH = "case_refresh"
     BULK_CASE_REFRESH = "bulk_case_refresh"
@@ -1213,8 +1238,11 @@ __all__ = [
     "AuthorityIngestionStatus",
     "BillingCheckoutStatus",
     "BillingCreditLedgerEventType",
+    "BillingMandateStatus",
+    "BillingMode",
     "BillingPaymentOrderStatus",
     "BillingSubscriptionStatus",
+    "BillingWalletEntryType",
     "CalendarConnectionStatus",
     "CalendarEventCandidateStatus",
     "CalendarEventSyncStatus",

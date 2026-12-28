@@ -57,6 +57,8 @@ from caseops_api.schemas.provider_costs import (
     ProviderCostProfileUpdateRequest,
 )
 from caseops_api.schemas.saas_billing import (
+    InvoicePaymentLinkRequest,
+    InvoicePaymentLinkResponse,
     PlatformAddOnMutation,
     PlatformCouponCreateRequest,
     PlatformGrantCreditsRequest,
@@ -65,6 +67,11 @@ from caseops_api.schemas.saas_billing import (
     PlatformOveragePolicyRequest,
     PlatformOverviewResponse,
     PlatformReasonRequest,
+    PlatformReconcilePineLabsRequest,
+    PlatformReconcilePineLabsResponse,
+    PlatformResolveExceptionRequest,
+    PlatformSellerProfileRecord,
+    PlatformSellerProfileUpdateRequest,
     PlatformSubscriptionMutation,
     PlatformTrialExtendRequest,
     PlatformTrialRecord,
@@ -84,7 +91,6 @@ from caseops_api.services.forum_catalog import (
 )
 from caseops_api.services.integrations import connector_registry
 from caseops_api.services.platform_admin import (
-    request_provider_event_reprocess,
     require_platform_admin,
 )
 from caseops_api.services.platform_audit import record_platform_audit
@@ -809,6 +815,32 @@ def mark_manual_invoice_paid(
     )
 
 
+@router.post(
+    "/manual-invoices/{invoice_id}/send-payment-link",
+    response_model=InvoicePaymentLinkResponse,
+)
+def send_manual_invoice_payment_link(
+    invoice_id: str,
+    route_context: PlatformBillingManager,
+    session: DbSession,
+    payload: InvoicePaymentLinkRequest | None = None,
+) -> InvoicePaymentLinkResponse:
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        send_platform_manual_invoice_payment_link,
+    )
+
+    req = payload or InvoicePaymentLinkRequest()
+    result = send_platform_manual_invoice_payment_link(
+        session,
+        invoice_id=invoice_id,
+        send_email=req.send_email,
+        force_new=req.force_new,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
+    )
+    return InvoicePaymentLinkResponse(**result)
+
+
 @router.get("/provider-events")
 def search_provider_events(
     context: PlatformContext,
@@ -840,7 +872,9 @@ def reprocess_provider_event(
     route_context: PlatformPaymentReconciler,
     session: DbSession,
 ) -> dict[str, object]:
-    return request_provider_event_reprocess(
+    from caseops_api.services.saas_reconciliation import reprocess_provider_event_now
+
+    return reprocess_provider_event_now(
         session,
         event_id=event_id,
         reason=payload.reason,
@@ -1176,6 +1210,64 @@ def get_platform_operational_readiness_evidence(
     return rows
 
 
+@router.get("/seller-profile", response_model=PlatformSellerProfileRecord)
+def get_platform_seller_profile(
+    route_context: PlatformBillingManager,
+    session: DbSession,
+) -> PlatformSellerProfileRecord:
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        get_active_seller_profile,
+        seller_snapshot_dict,
+    )
+
+    profile = get_active_seller_profile(session)
+    record_platform_audit(
+        session,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
+        action="platform.seller_profile.viewed",
+        target_type="billing_seller_profile",
+        target_id=profile.id,
+        commit=True,
+    )
+    return PlatformSellerProfileRecord(**seller_snapshot_dict(profile))
+
+
+@router.put("/seller-profile", response_model=PlatformSellerProfileRecord)
+def put_platform_seller_profile(
+    payload: PlatformSellerProfileUpdateRequest,
+    route_context: PlatformBillingManager,
+    session: DbSession,
+) -> PlatformSellerProfileRecord:
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        seller_snapshot_dict,
+        upsert_seller_profile,
+    )
+
+    require_recent_step_up(
+        session,
+        context=route_context.context,
+        purpose="billing_export",
+        platform_admin=route_context.platform_admin,
+    )
+    profile = upsert_seller_profile(
+        session,
+        legal_name=payload.legal_name,
+        trade_name=payload.trade_name,
+        gstin=payload.gstin,
+        pan=payload.pan,
+        state_name=payload.state_name,
+        state_code=payload.state_code,
+        sac_code=payload.sac_code,
+        registered_address=payload.registered_address,
+        billing_email=str(payload.billing_email),
+        reason=payload.reason,
+        platform_admin=route_context.platform_admin,
+        context=route_context.context,
+    )
+    return PlatformSellerProfileRecord(**seller_snapshot_dict(profile))
+
+
 @router.post("/finance/settlement-imports", response_model=SettlementImportResponse)
 def post_settlement_import(
     payload: SettlementImportRequest,
@@ -1193,6 +1285,59 @@ def post_settlement_import(
         context=route_context.context,
         platform_admin=route_context.platform_admin,
         payload=payload,
+    )
+
+
+@router.post("/finance/reconcile-pine-labs", response_model=PlatformReconcilePineLabsResponse)
+def post_reconcile_pine_labs(
+    route_context: PlatformPaymentReconciler,
+    session: DbSession,
+    payload: PlatformReconcilePineLabsRequest | None = None,
+) -> PlatformReconcilePineLabsResponse:
+    from caseops_api.services.saas_reconciliation import run_full_reconciliation
+
+    require_recent_step_up(
+        session,
+        context=route_context.context,
+        purpose="billing_export",
+        platform_admin=route_context.platform_admin,
+    )
+    req = payload or PlatformReconcilePineLabsRequest()
+    result = run_full_reconciliation(
+        session,
+        sync_pending_orders=req.sync_pending_orders,
+        include_settlements=req.include_settlements,
+        sync_mandates=req.sync_mandates,
+        send_pending_invoice_links=req.send_pending_invoice_links,
+        days_back=req.days_back,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
+    )
+    return PlatformReconcilePineLabsResponse(**result)
+
+
+@router.post("/finance/reconciliation-exceptions/{exception_id}/resolve")
+def post_resolve_reconciliation_exception(
+    exception_id: str,
+    payload: PlatformResolveExceptionRequest,
+    route_context: PlatformPaymentReconciler,
+    session: DbSession,
+) -> dict[str, object]:
+    from caseops_api.services.saas_reconciliation import resolve_reconciliation_exception
+
+    require_recent_step_up(
+        session,
+        context=route_context.context,
+        purpose="billing_export",
+        platform_admin=route_context.platform_admin,
+    )
+    return resolve_reconciliation_exception(
+        session,
+        exception_id=exception_id,
+        resolution_notes=payload.resolution_notes,
+        resolution_status=payload.resolution_status,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
     )
 
 

@@ -316,6 +316,7 @@ export class JsonTransport {
         "Cache-Control": "no-store",
         Pragma: "no-cache",
         "X-CaseOps-Client": "native",
+        "X-CaseOps-Client-Platform": client.platform,
         "X-CaseOps-Client-Version": client.version,
       });
       if (this.automated)
@@ -580,6 +581,7 @@ export class JsonTransport {
         "Cache-Control": "no-store",
         Pragma: "no-cache",
         "X-CaseOps-Client": "native",
+        "X-CaseOps-Client-Platform": client.platform,
         "X-CaseOps-Client-Version": client.version,
       });
       if (this.automated)
@@ -804,6 +806,7 @@ export class JsonTransport {
     if (
       headers.has("Cookie") ||
       headers.has("Authorization") ||
+      headers.has("X-CaseOps-Client-Platform") ||
       headers.has("X-CaseOps-Client-Version")
     ) {
       throw new Error("The session owns authentication headers.");
@@ -811,6 +814,7 @@ export class JsonTransport {
     headers.set("Accept", "application/json");
     headers.set("Cache-Control", "no-store");
     headers.set("X-CaseOps-Client", "native");
+    headers.set("X-CaseOps-Client-Platform", client.platform);
     headers.set("X-CaseOps-Client-Version", client.version);
     if (this.automated)
       headers.set("X-CaseOps-Automated-Test", "no-paid-providers");

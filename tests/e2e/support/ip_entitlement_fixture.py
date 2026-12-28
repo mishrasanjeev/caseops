@@ -31,11 +31,14 @@ INSERT INTO billing_subscriptions (
   id, company_id, billing_account_id, plan_version_id, status, segment,
   billing_interval, current_period_start, current_period_end, trial_start, trial_end,
   cancel_at_period_end, cancelled_at, grace_until, provider, provider_customer_id,
-  provider_subscription_id, provider_mandate_id, source, externally_billable,
+  provider_subscription_id, provider_mandate_id, mandate_status, mandate_payment_mode,
+  mandate_max_amount_minor, mandate_next_debit_at, mandate_last_debited_at,
+  source, externally_billable,
   entitlement_overrides_json, metadata_json, created_at, updated_at
 )
 SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-       %s, %s, %s, %s, %s, %s, %s, %s, CAST(%s AS JSON), %s, %s, %s
+       %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+       %s, %s, CAST(%s AS JSON), %s, %s, %s
 WHERE EXISTS (
 """ + SCOPE_SQL + ")"
 
@@ -141,6 +144,7 @@ def subscription_values(company_id: str, sqlite: bool) -> tuple:
     return (
         str(uuid4()), company_id, None, None, "manual_active", "law_firm", "month",
         None, None, None, None, False, None, None, None, None, None, None,
+        "none", None, None, None, None,
         SOURCE, False, json.dumps({"ip_workspace": True}), None, created, updated,
     )
 

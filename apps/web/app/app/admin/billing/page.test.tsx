@@ -22,7 +22,7 @@ vi.mock("@/components/document/PdfPreviewDialog", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
 import TenantBillingPage from "@/app/app/admin/billing/page";
@@ -219,5 +219,253 @@ describe("TenantBillingPage", () => {
     );
     expect(screen.queryByRole("link", { name: /Public pricing/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Public pricing/i)).not.toBeInTheDocument();
+  });
+
+  it("supports Pine Labs prepaid wallet + 18% GST top-up, UPI AutoPay mandate, GSTR-2B export, and GST profile save", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<TenantBillingPage />);
+
+    const breakdown = await screen.findByTestId("wallet-gst-breakdown");
+    expect(breakdown).toHaveTextContent("₹1,000");
+    expect(breakdown).toHaveTextContent("₹180");
+    expect(breakdown).toHaveTextContent("₹1,180");
+
+    await user.click(screen.getByTestId("wallet-preset-2500"));
+    expect(screen.getByTestId("wallet-gst-breakdown")).toHaveTextContent("₹2,950");
+
+    await user.click(screen.getByTestId("wallet-load-submit"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/wallet/topup") &&
+            init?.method === "POST" &&
+            String(init?.body ?? "").includes("250000"),
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(screen.getByTestId("subscribe-upi-mandate-button"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/subscriptions/mandate") &&
+            init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+
+    const taxCard = screen.getByTestId("tax-filing-summary-card");
+    expect(taxCard).toHaveTextContent("Orchestrum Technologies LLP");
+    expect(taxCard).toHaveTextContent("09AANCM5923C1ZD");
+
+    await user.click(screen.getByTestId("tax-summary-export-csv"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/api/billing/tax-summary/export"),
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(screen.getByTestId("save-billing-profile-button"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/account") && init?.method === "PATCH",
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("handles active/paused UPI AutoPay mandate controls, pending invoice Pay Now & Email Link, receipt download, and checkout sync", async () => {
+    const user = userEvent.setup();
+    const baseFetch = fetchMock.getMockImplementation()!;
+    let mandateState: "active" | "paused" = "active";
+
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/billing/current")) {
+        return Promise.resolve(
+          jsonResponse({
+            ...currentBilling,
+            subscription: {
+              ...currentBilling.subscription,
+              mandate_status: mandateState,
+            },
+          }),
+        );
+      }
+      if (url.includes("/api/billing/subscriptions/mandate/pause")) {
+        mandateState = "paused";
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+      if (url.includes("/api/billing/subscriptions/mandate/resume")) {
+        mandateState = "active";
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+      if (url.includes("/api/billing/subscriptions/mandate/sync")) {
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+      if (url.includes("/api/billing/subscriptions/mandate/cancel")) {
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+      if (url.includes("/api/billing/invoices") && !url.includes("/download") && !url.includes("/receipt") && !url.includes("/pay-link") && !url.includes("/resend")) {
+        return Promise.resolve(
+          jsonResponse({
+            invoices: [
+              {
+                id: "inv-pending",
+                invoice_number: "CASEOPS/26-27/0002",
+                invoice_type: "subscription",
+                receipt_number: null,
+                amount_minor: 100000,
+                tax_amount_minor: 18000,
+                total_amount_minor: 118000,
+                amount_received_minor: 0,
+                currency: "INR",
+                status: "issued",
+                issued_on: "2026-12-27",
+                due_on: "2027-01-03",
+                paid_on: null,
+              },
+              {
+                id: "inv-paid",
+                invoice_number: "CASEOPS/26-27/0001",
+                invoice_type: "wallet_topup",
+                receipt_number: "RCPT-2627-0001",
+                amount_minor: 100000,
+                tax_amount_minor: 18000,
+                total_amount_minor: 118000,
+                amount_received_minor: 118000,
+                currency: "INR",
+                status: "paid",
+                issued_on: "2026-12-26",
+                due_on: "2026-12-26",
+                paid_on: "2026-12-26",
+              },
+            ],
+          }),
+        );
+      }
+      if (url.includes("/api/billing/invoices/inv-pending/pay-link")) {
+        return Promise.resolve(
+          jsonResponse({
+            invoice_id: "inv-pending",
+            invoice_number: "CASEOPS/26-27/0002",
+            payment_link_url: null,
+            amount_due_minor: 118000,
+            provider_disabled: false,
+            emailed: true,
+          }),
+        );
+      }
+      if (url.includes("/api/billing/invoices/inv-pending/resend")) {
+        return Promise.resolve(
+          jsonResponse({
+            invoice_id: "inv-pending",
+            invoice_number: "CASEOPS/26-27/0002",
+            emailed: true,
+            kind: "invoice_payment_link",
+          }),
+        );
+      }
+      if (url.includes("/api/billing/invoices/inv-paid/receipt")) {
+        return Promise.resolve(
+          new Response("%PDF-1.4\n", {
+            status: 200,
+            headers: {
+              "content-type": "application/pdf",
+              "content-disposition": 'attachment; filename="caseops-receipt.pdf"',
+            },
+          }),
+        );
+      }
+      if (url.includes("/api/billing/checkout/chk-1/sync")) {
+        return Promise.resolve(
+          jsonResponse({
+            id: "chk-1",
+            checkout_type: "new_subscription",
+            status: "paid",
+            amount_minor: 199900,
+            tax_amount_minor: 0,
+            total_amount_minor: 199900,
+            currency: "INR",
+            provider: "pine_labs_plural",
+            provider_checkout_url: null,
+            provider_order_id: "pl-1",
+            provider_disabled: false,
+            next_action: "none",
+            created_at: "2026-12-27T00:00:00Z",
+            expires_at: "2026-12-27T01:00:00Z",
+          }),
+        );
+      }
+      if (url.includes("/api/billing/subscription/cancel")) {
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+      return baseFetch(input, init);
+    });
+
+    renderWithQuery(<TenantBillingPage />);
+
+    expect(await screen.findByTestId("upi-mandate-status-badge")).toHaveTextContent(
+      "UPI AutoPay: Active",
+    );
+
+    await user.click(screen.getByRole("button", { name: /Pause UPI mandate/i }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Resume UPI mandate/i })).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Resume UPI mandate/i }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Pause UPI mandate/i })).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Sync mandate/i }));
+    await user.click(screen.getByRole("button", { name: /Cancel mandate/i }));
+    await user.click(screen.getByRole("button", { name: /Cancel at period end/i }));
+
+    // Pending invoice Pay Now & Email Link + Paid invoice Receipt PDF
+    await user.click(screen.getByTestId("saas-invoice-pay-inv-pending"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/api/billing/invoices/inv-pending/pay-link"),
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(screen.getByTestId("saas-invoice-resend-inv-pending"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/api/billing/invoices/inv-pending/resend"),
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(screen.getByTestId("saas-invoice-receipt-inv-paid"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/api/billing/invoices/inv-paid/receipt"),
+        ),
+      ).toBe(true),
+    );
+
+    // Export buttons + checkout sync
+    await user.click(screen.getByRole("button", { name: /Payment export/i }));
+    await user.click(screen.getByRole("button", { name: /Credit ledger export/i }));
+    await user.selectOptions(screen.getByLabelText("Interval"), "year");
+    await user.type(screen.getByLabelText(/Coupon code/i), "promo20");
+    await user.click(screen.getByRole("button", { name: /Start checkout/i }));
+    await user.click(await screen.findByRole("button", { name: /Sync backend status/i }));
+    expect(
+      await screen.findByText(/Payment verified by backend/i),
+    ).toBeInTheDocument();
   });
 });

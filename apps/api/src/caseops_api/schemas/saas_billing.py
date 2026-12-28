@@ -12,7 +12,18 @@ from caseops_api.services.field_validation import (
 )
 
 BillingInterval = Literal["month", "year", "one_time", "custom"]
-CheckoutType = Literal["new_subscription", "renewal", "upgrade", "topup", "addon", "manual_invoice"]
+CheckoutType = Literal[
+    "new_subscription",
+    "renewal",
+    "upgrade",
+    "topup",
+    "addon",
+    "manual_invoice",
+    "wallet_topup",
+    "subscription_mandate",
+]
+BillingModeLiteral = Literal["subscription", "prepaid_wallet", "hybrid"]
+MandateActionLiteral = Literal["pause", "resume", "cancel", "sync"]
 
 
 class BillingPriceRecord(BaseModel):
@@ -52,8 +63,27 @@ class BillingAccountRecord(BaseModel):
     billing_name: str | None
     billing_phone: str | None
     gstin: str | None
+    pan: str | None = None
+    billing_state: str | None = None
+    billing_state_code: str | None = None
     billing_address: dict[str, Any] | None
     tax_treatment: str | None
+    wallet_balance_minor: int = 0
+    billing_mode: str = "subscription"
+    low_balance_alert_minor: int = 25000
+
+
+class BillingAccountUpdateRequest(BaseModel):
+    billing_name: str | None = Field(default=None, max_length=255)
+    billing_email: EmailStr | None = None
+    billing_phone: str | None = Field(default=None, max_length=40)
+    gstin: str | None = Field(default=None, max_length=20)
+    pan: str | None = Field(default=None, max_length=20)
+    billing_state: str | None = Field(default=None, max_length=80)
+    billing_state_code: str | None = Field(default=None, max_length=4)
+    billing_address: dict[str, Any] | None = None
+    billing_mode: BillingModeLiteral | None = None
+    low_balance_alert_minor: int | None = Field(default=None, ge=0, le=50_000_000)
 
 
 class BillingSubscriptionRecord(BaseModel):
@@ -69,6 +99,12 @@ class BillingSubscriptionRecord(BaseModel):
     cancel_at_period_end: bool
     externally_billable: bool
     source: str
+    provider_subscription_id: str | None = None
+    mandate_status: str | None = None
+    mandate_payment_mode: str | None = None
+    mandate_max_amount_minor: int | None = None
+    mandate_next_debit_at: datetime | None = None
+    mandate_last_debited_at: datetime | None = None
 
 
 class BillingUsageSnapshot(BaseModel):
@@ -118,6 +154,24 @@ class AddOnCheckoutRequest(BaseModel):
     cancel_url: str | None = Field(default=None, max_length=1000)
 
 
+class WalletTopupRequest(BaseModel):
+    """Load INR into the prepaid wallet.
+
+    Amount is GST-exclusive wallet credit; 18% GST is added on top.
+    """
+
+    amount_minor: int = Field(ge=10_000, le=50_000_000)
+    success_url: str | None = Field(default=None, max_length=1000)
+    cancel_url: str | None = Field(default=None, max_length=1000)
+
+
+class UpiMandateCheckoutRequest(BaseModel):
+    plan_code: str = Field(min_length=2, max_length=80)
+    interval: Literal["month", "year"] = "month"
+    success_url: str | None = Field(default=None, max_length=1000)
+    cancel_url: str | None = Field(default=None, max_length=1000)
+
+
 class BillingCheckoutResponse(BaseModel):
     id: str
     checkout_type: str
@@ -150,6 +204,39 @@ class BillingCreditLedgerRecord(BaseModel):
 
 class BillingCreditLedgerResponse(BaseModel):
     rows: list[BillingCreditLedgerRecord]
+
+
+class WalletLedgerEntryRecord(BaseModel):
+    id: str
+    entry_type: str
+    direction: str
+    amount_minor: int
+    balance_after_minor: int
+    currency: str
+    narration: str
+    category: str
+    feature_key: str | None = None
+    provider_key: str | None = None
+    quantity: int = 1
+    unit: str = "unit"
+    actor_name: str | None = None
+    matter_reference: str | None = None
+    payment_order_id: str | None = None
+    invoice_id: str | None = None
+    reference_code: str | None = None
+    created_at: datetime
+    timestamp_ist: str
+
+
+class BillingWalletLedgerResponse(BaseModel):
+    wallet_balance_minor: int
+    billing_mode: str
+    low_balance_alert_minor: int
+    currency: str = "INR"
+    credit_rate_minor: int = 100
+    total_credited_minor: int = 0
+    total_debited_minor: int = 0
+    entries: list[WalletLedgerEntryRecord]
 
 
 class BillingUsageBreakdownRow(BaseModel):
@@ -190,19 +277,144 @@ class BillingInvoiceRecord(BaseModel):
     id: str
     invoice_number: str
     invoice_type: str
+    financial_year: str | None = None
+    receipt_number: str | None = None
+    sac_code: str = "998314"
+    place_of_supply: str | None = None
+    place_of_supply_code: str | None = None
     amount_minor: int
     tax_amount_minor: int
+    cgst_amount_minor: int = 0
+    sgst_amount_minor: int = 0
+    igst_amount_minor: int = 0
     total_amount_minor: int
     amount_received_minor: int
+    tds_deducted_minor: int = 0
     currency: str
     status: str
     issued_on: date | None
     due_on: date | None
     paid_on: date | None
+    payment_mode: str | None = None
+    payment_reference: str | None = None
+    payment_utr: str | None = None
+    payment_link_url: str | None = None
+    payment_link_expires_at: datetime | None = None
+    invoice_emailed_at: datetime | None = None
+    receipt_emailed_at: datetime | None = None
 
 
 class BillingInvoiceListResponse(BaseModel):
     invoices: list[BillingInvoiceRecord]
+
+
+class InvoicePaymentLinkRequest(BaseModel):
+    send_email: bool = True
+    force_new: bool = False
+
+
+class InvoicePaymentLinkResponse(BaseModel):
+    invoice_id: str
+    invoice_number: str
+    checkout_session_id: str | None = None
+    payment_link_id: str | None = None
+    payment_link_url: str | None = None
+    expires_at: datetime | None = None
+    amount_due_minor: int
+    provider_disabled: bool = False
+    emailed: bool = False
+    email_error: str | None = None
+
+
+class InvoiceResendResponse(BaseModel):
+    invoice_id: str
+    invoice_number: str
+    emailed: bool
+    email_error: str | None = None
+    kind: str
+
+
+class BillingPaymentOrderRecord(BaseModel):
+    id: str
+    checkout_session_id: str | None = None
+    checkout_type: str
+    merchant_reference: str
+    provider_order_id: str | None = None
+    provider_payment_id: str | None = None
+    status: str
+    amount_minor: int
+    tax_amount_minor: int
+    total_amount_minor: int
+    amount_paid_minor: int
+    currency: str
+    payment_mode: str | None = None
+    payment_method_summary: str | None = None
+    acquirer_rrn: str | None = None
+    client_platform: str = "web"
+    invoice_id: str | None = None
+    invoice_number: str | None = None
+    receipt_number: str | None = None
+    paid_at: datetime | None = None
+    paid_at_ist: str | None = None
+    created_at: datetime
+    created_at_ist: str
+
+
+class BillingPaymentListResponse(BaseModel):
+    payments: list[BillingPaymentOrderRecord]
+
+
+class TaxFilingTotalsRecord(BaseModel):
+    invoice_count: int
+    paid_count: int
+    pending_count: int
+    taxable_total_minor: int
+    cgst_total_minor: int
+    sgst_total_minor: int
+    igst_total_minor: int
+    tax_total_minor: int
+    grand_total_minor: int
+    amount_paid_minor: int
+    tds_total_minor: int
+    outstanding_minor: int
+
+
+class TaxFilingInvoiceRow(BaseModel):
+    id: str
+    invoice_number: str
+    receipt_number: str | None = None
+    financial_year: str
+    invoice_type: str
+    issued_on: str
+    paid_on: str | None = None
+    status: str
+    sac_code: str
+    seller_legal_name: str
+    seller_gstin: str
+    buyer_legal_name: str
+    buyer_gstin: str | None = None
+    place_of_supply: str | None = None
+    place_of_supply_code: str | None = None
+    taxable_amount_minor: int
+    cgst_amount_minor: int
+    sgst_amount_minor: int
+    igst_amount_minor: int
+    tax_amount_minor: int
+    total_amount_minor: int
+    amount_received_minor: int
+    tds_deducted_minor: int
+    payment_mode: str | None = None
+    payment_reference: str | None = None
+    currency: str = "INR"
+
+
+class BillingTaxSummaryResponse(BaseModel):
+    financial_year: str
+    available_financial_years: list[str]
+    seller: dict[str, Any]
+    buyer: dict[str, Any]
+    totals: TaxFilingTotalsRecord
+    invoices: list[TaxFilingInvoiceRow]
 
 
 class TrialStartRequest(BaseModel):
@@ -413,4 +625,54 @@ class PlatformTrialsResponse(BaseModel):
 class PlatformTrialExtendRequest(BaseModel):
     extension_days: int = Field(ge=1, le=90)
     reason: str = Field(min_length=3, max_length=500)
+
+
+class PlatformSellerProfileRecord(BaseModel):
+    id: str
+    legal_name: str
+    trade_name: str
+    gstin: str
+    pan: str | None = None
+    state_name: str
+    state_code: str
+    sac_code: str
+    registered_address: str
+    billing_email: str
+
+
+class PlatformSellerProfileUpdateRequest(BaseModel):
+    legal_name: str = Field(min_length=2, max_length=255)
+    trade_name: str = Field(default="CaseOps", min_length=2, max_length=160)
+    gstin: str = Field(min_length=15, max_length=20)
+    pan: str | None = Field(default=None, max_length=20)
+    state_name: str = Field(min_length=2, max_length=80)
+    state_code: str | None = Field(default=None, max_length=4)
+    sac_code: str = Field(default="998314", min_length=4, max_length=16)
+    registered_address: str = Field(min_length=4, max_length=1000)
+    billing_email: EmailStr
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class PlatformReconcilePineLabsRequest(BaseModel):
+    sync_pending_orders: bool = True
+    include_settlements: bool = True
+    sync_mandates: bool = True
+    send_pending_invoice_links: bool = True
+    days_back: int = Field(default=7, ge=1, le=90)
+    reason: str = Field(
+        default="Manual Pine Labs reconciliation trigger", min_length=3, max_length=500
+    )
+
+
+class PlatformReconcilePineLabsResponse(BaseModel):
+    ran_at: str
+    pending_orders: dict[str, int]
+    settlements: dict[str, int]
+    mandates_and_invoices: dict[str, int]
+
+
+class PlatformResolveExceptionRequest(BaseModel):
+    resolution_status: Literal["resolved", "ignored"] = "resolved"
+    resolution_notes: str = Field(min_length=3, max_length=1000)
+
 

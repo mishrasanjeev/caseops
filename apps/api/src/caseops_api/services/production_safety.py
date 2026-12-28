@@ -17,6 +17,7 @@ from caseops_api.db.models import (
     AgentGrant,
     AIGovernanceApproval,
     BillingChargebackDispute,
+    BillingCheckoutSession,
     BillingCreditNote,
     BillingManualInvoice,
     BillingPaymentOrder,
@@ -1316,7 +1317,12 @@ def import_settlement_rows(
                     "actual_fee_minor": item.provider_fee_minor,
                 },
             )
-        if item.tax_minor and order.tax_amount_minor and item.tax_minor != order.tax_amount_minor:
+        expected_tax = (
+            round(item.provider_fee_minor * 18 / 100)
+            if item.provider_fee_minor > 0
+            else order.tax_amount_minor
+        )
+        if item.tax_minor and expected_tax and abs(item.tax_minor - expected_tax) > 1:
             exceptions += 1
             _record_exception(
                 session,
@@ -1324,9 +1330,9 @@ def import_settlement_rows(
                 settlement_row_id=row.id,
                 payment_order_id=order.id,
                 exception_type="tax_mismatch",
-                amount_delta_minor=item.tax_minor - order.tax_amount_minor,
+                amount_delta_minor=item.tax_minor - expected_tax,
                 details={
-                    "expected_tax_minor": order.tax_amount_minor,
+                    "expected_tax_minor": expected_tax,
                     "actual_tax_minor": item.tax_minor,
                 },
             )
@@ -1393,6 +1399,7 @@ class FinanceReferences:
     company_id: str | None
     subscription_id: str | None = None
     payment_order_id: str | None = None
+    checkout_session_id: str | None = None
     refund_record_id: str | None = None
     invoice_id: str | None = None
     credit_note_id: str | None = None
@@ -1402,6 +1409,7 @@ class FinanceReferences:
 # firm, and a payment order, the provider's own evidence, decides it first.
 _FINANCE_REFERENCES = (
     ("payment_order_id", BillingPaymentOrder, "Payment order not found."),
+    ("checkout_session_id", BillingCheckoutSession, "Checkout session not found."),
     ("subscription_id", BillingSubscription, "Subscription not found."),
     ("invoice_id", BillingManualInvoice, "Invoice not found."),
     ("credit_note_id", BillingCreditNote, "Credit note not found."),
@@ -1425,6 +1433,7 @@ def resolve_finance_references(
     company_id: str | None,
     subscription_id: str | None = None,
     payment_order_id: str | None = None,
+    checkout_session_id: str | None = None,
     refund_record_id: str | None = None,
     invoice_id: str | None = None,
     credit_note_id: str | None = None,
@@ -1452,6 +1461,7 @@ def resolve_finance_references(
             )
     requested = {
         "payment_order_id": payment_order_id,
+        "checkout_session_id": checkout_session_id,
         "subscription_id": subscription_id,
         "invoice_id": invoice_id,
         "credit_note_id": credit_note_id,

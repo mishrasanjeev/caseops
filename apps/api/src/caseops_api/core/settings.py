@@ -203,11 +203,23 @@ class Settings(BaseSettings):
     pine_labs_payment_link_path: str | None = Field(default=None)
     pine_labs_payment_status_path: str | None = Field(default=None)
     pine_labs_payment_order_path: str | None = Field(default=None)
+    pine_labs_customer_path: str = Field(default="/api/v1/customer")
     pine_labs_subscription_plan_path: str | None = Field(default=None)
     pine_labs_subscription_path: str | None = Field(default=None)
     pine_labs_subscription_status_path: str | None = Field(default=None)
+    pine_labs_subscription_presentation_path: str = Field(
+        default="/ps/api/v1/public/subscriptions/{subscription_id}/presentations"
+    )
+    pine_labs_subscription_notify_path: str = Field(
+        default="/ps/api/v1/public/subscriptions/notify"
+    )
+    pine_labs_subscription_execute_path: str = Field(
+        default="/ps/api/v1/public/subscriptions/execute"
+    )
+    pine_labs_subscription_retry_path: str = Field(default="/api/v1/mandate/merchant-retry")
     pine_labs_refund_path: str | None = Field(default=None)
     pine_labs_settlement_path: str | None = Field(default=None)
+    pine_labs_settlement_detail_path: str = Field(default="/api/settlements/v1/detail/{utr}")
     pine_labs_merchant_id: str | None = Field(default=None)
     pine_labs_api_key: str | None = Field(default=None)
     pine_labs_api_secret: str | None = Field(default=None)
@@ -217,18 +229,27 @@ class Settings(BaseSettings):
     pine_labs_webhook_timestamp_header: str = Field(default="webhook-timestamp")
     pine_labs_webhook_tolerance_seconds: int = Field(default=300, ge=30)
     pine_labs_request_timeout_seconds: int = Field(default=30)
+    pine_labs_live_checkout_enabled: bool = Field(default=False)
     pine_labs_subscriptions_enabled: bool = Field(default=False)
     pine_labs_payment_links_enabled: bool = Field(default=True)
     pine_labs_provider_limit_max_amount_minor: int = Field(default=100000000, ge=1)
     pine_labs_allowed_payment_methods: list[str] = Field(
-        default_factory=lambda: ["CARD", "UPI", "NETBANKING"],
+        default_factory=lambda: ["CARD", "UPI", "NETBANKING", "WALLET"],
     )
     pine_labs_mdr_bps_upi: int = Field(default=0, ge=0)
     pine_labs_mdr_bps_card: int = Field(default=200, ge=0)
     pine_labs_mdr_bps_netbanking: int = Field(default=200, ge=0)
     pine_labs_fixed_fee_minor: int = Field(default=0, ge=0)
     platform_super_admin_email: str | None = Field(default=None)
+    billing_seller_legal_name: str = Field(default="Orchestrum Technologies LLP")
     billing_company_gstin: str = Field(default="09AANCM5923C1ZD")
+    billing_seller_pan: str = Field(default="AANCM5923C")
+    billing_seller_state: str = Field(default="Uttar Pradesh")
+    billing_seller_state_code: str = Field(default="09")
+    billing_seller_sac_code: str = Field(default="998314")
+    billing_seller_address: str = Field(default="Noida, Uttar Pradesh, India")
+    billing_seller_email: str = Field(default="billing@caseops.ai")
+    billing_wallet_credit_rate_minor: int = Field(default=100, ge=1)
     billing_case_refresh_cost_minor: int = Field(default=2, ge=0)
     billing_llm_cost_minor_per_credit: int = Field(default=100, ge=0)
     billing_payment_gateway_fee_bps: int = Field(default=200, ge=0)

@@ -568,6 +568,65 @@ def _migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
                 )
                 conn.execute(text("ALTER TABLE matter_hearings ADD COLUMN item_number VARCHAR(80)"))
                 conn.execute(text("ALTER TABLE matter_hearings ADD COLUMN cause_list_notes TEXT"))
+                # Migration 20261228_0001 added additive Pine Labs billing/wallet
+                # and UPI AutoPay mandate columns queried during entitlement checks.
+                conn.execute(text("ALTER TABLE billing_accounts ADD COLUMN pan VARCHAR(20)"))
+                conn.execute(
+                    text("ALTER TABLE billing_accounts ADD COLUMN billing_state VARCHAR(80)")
+                )
+                conn.execute(
+                    text("ALTER TABLE billing_accounts ADD COLUMN billing_state_code VARCHAR(4)")
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE billing_accounts ADD COLUMN provider_customer_id VARCHAR(255)"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE billing_accounts ADD COLUMN wallet_balance_minor INTEGER "
+                        "NOT NULL DEFAULT 0"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE billing_accounts ADD COLUMN billing_mode VARCHAR(32) "
+                        "NOT NULL DEFAULT 'subscription'"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE billing_accounts ADD COLUMN low_balance_alert_minor INTEGER "
+                        "NOT NULL DEFAULT 25000"
+                    )
+                )
+                conn.execute(
+                    text("ALTER TABLE billing_subscriptions ADD COLUMN mandate_status VARCHAR(32)")
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE billing_subscriptions ADD COLUMN mandate_payment_mode "
+                        "VARCHAR(32)"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE billing_subscriptions ADD COLUMN mandate_max_amount_minor "
+                        "INTEGER"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE billing_subscriptions ADD COLUMN mandate_next_debit_at "
+                        "DATETIME"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE billing_subscriptions ADD COLUMN mandate_last_debited_at "
+                        "DATETIME"
+                    )
+                )
         finally:
             tmp_engine.dispose()
     finally:

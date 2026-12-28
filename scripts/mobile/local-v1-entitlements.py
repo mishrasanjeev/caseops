@@ -92,6 +92,8 @@ def subscription_values(q, stamp):
             "current_period_start": None, "current_period_end": None, "trial_start": None, "trial_end": None,
             "cancel_at_period_end": False, "cancelled_at": None, "grace_until": None, "provider": None,
             "provider_customer_id": None, "provider_subscription_id": None, "provider_mandate_id": None,
+            "mandate_status": "none", "mandate_payment_mode": None, "mandate_max_amount_minor": None,
+            "mandate_next_debit_at": None, "mandate_last_debited_at": None,
             "source": "mobile_v1_fixture", "externally_billable": False, "entitlement_overrides_json": dict(ENTITLEMENTS),
             "metadata_json": {"synthetic_native_v1_run_id": q["runId"], "nonbillable": True},
             "created_at": stamp, "updated_at": stamp}

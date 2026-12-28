@@ -125,6 +125,11 @@ import {
   BriefAnalyzerScreen,
   ProductGuideScreen,
 } from "./screens/BriefGuideAdminScreens";
+import { BillingCheckoutScreen } from "./screens/BillingCheckoutScreen";
+import {
+  createMobileBillingRepository,
+  isInAppCheckoutAllowedForPlatform,
+} from "../domain/billing";
 
 export type { MobileApplicationProps } from "./types";
 
@@ -164,6 +169,7 @@ type Route =
   | { type: "brief-analyzer" }
   | { type: "product-guide" }
   | { type: "admin-hub" }
+  | { type: "billing-checkout" }
   | { type: "cause-list"; initialDate?: string }
   | { type: "case-tracking" }
   | { type: "active-alerts" }
@@ -331,6 +337,8 @@ function routeTitle(route: Route): string {
       return "Help";
     case "admin-hub":
       return "Firm admin";
+    case "billing-checkout":
+      return "Billing & Wallet";
     case "cause-list":
       return "Cause list";
     case "case-tracking":
@@ -594,6 +602,10 @@ function ApplicationContent({
   );
   const asyncJobs = useMemo(
     () => createAsyncAiJobsRepository(request),
+    [request],
+  );
+  const billingRepo = useMemo(
+    () => createMobileBillingRepository(request, Platform.OS),
     [request],
   );
   const conduct = useMemo(() => workspaceConductRepository(request), [request]);
@@ -958,6 +970,11 @@ function ApplicationContent({
         break;
       case "admin-hub":
         push({ type: "admin-hub" });
+        break;
+      case "billing-checkout":
+        if (isInAppCheckoutAllowedForPlatform(Platform.OS)) {
+          push({ type: "billing-checkout" });
+        }
         break;
       case "case-tracking":
         push({ type: "case-tracking" });
@@ -2012,6 +2029,11 @@ function ApplicationContent({
                 repo={workflowsSpacesAdmin}
                 capabilities={identity.capabilities}
                 backHandler={screenBackRef}
+              />
+            ) : route.type === "billing-checkout" ? (
+              <BillingCheckoutScreen
+                repo={billingRepo}
+                capabilities={identity.capabilities}
               />
             ) : route.type === "cause-list" ? (
               <CauseListScreen
