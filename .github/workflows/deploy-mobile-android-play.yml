@@ -1,0 +1,246 @@
+name: Deploy mobile Android (Google Play internal)
+
+# Canonical GitHub Actions runner for scripts/deploy-mobile-android-play.py.
+#
+# Security boundaries:
+#   - Triggered ONLY by explicit workflow_dispatch (never PRs or arbitrary pushes).
+#   - Fails closed before reading Play signing/API secrets unless running on
+#     refs/heads/main and HEAD == origin/main == inputs.expected_sha (40-hex).
+#   - Serialized via concurrency.cancel-in-progress=false so monotonic versionCode
+#     assignments and Play edits never race.
+#   - cache-mode: none prevents reading or writing GitHub Actions caches during
+#     a signed store release.
+#   - Targets internal/alpha/beta testing tracks only (default: internal); never
+#     promotes to the public production track from this workflow.
+#
+# See docs/runbooks/android-play-internal-deploy.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Exact 40-character canonical main commit SHA to build and release"
+        required: true
+        type: string
+      version_name:
+        description: "Semantic marketing version (e.g. 1.7.0)"
+        required: true
+        type: string
+      version_code:
+        description: "Explicit integer versionCode (> Play max) or 'auto' (Play max + 1)"
+        required: false
+        default: "auto"
+        type: string
+      track:
+        description: "Target Google Play testing track (default: internal)"
+        required: false
+        default: "internal"
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+      release_notes:
+        description: "en-US release notes (max 500 characters)"
+        required: false
+        default: "CaseOps Option A simplified interface and navigation update for internal QA testing."
+        type: string
+      dry_run:
+        description: "Build and run full signed AAB postflight without uploading to Google Play"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: deploy-mobile-android-play
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# Service-enforced scoped cache tokens: signed store release may neither restore nor save.
+cache-mode: none
+
+jobs:
+  deploy-android-play:
+    name: Build, verify, and upload signed Android AAB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check out canonical main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify canonical main branch, exact expected SHA, and Play secrets
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          PLAY_TRACK: ${{ inputs.track }}
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "::error::Android Play release may run only on refs/heads/main (got ${GITHUB_REF})."
+            exit 1
+          fi
+          current_branch="$(git symbolic-ref --quiet --short HEAD || true)"
+          if [[ "${current_branch}" != "main" ]]; then
+            echo "::error::Checked-out branch must be local main (got ${current_branch:-detached})."
+            exit 1
+          fi
+          if [[ ! "${EXPECTED_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::expected_sha must be a lowercase 40-character hexadecimal git commit SHA."
+            exit 1
+          fi
+          if [[ ! "${VERSION_NAME}" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+            echo "::error::version_name must be a valid semver string (e.g. 1.7.0)."
+            exit 1
+          fi
+          if [[ "${VERSION_CODE}" != "auto" && ! "${VERSION_CODE}" =~ ^[1-9][0-9]{0,9}$ ]]; then
+            echo "::error::version_code must be 'auto' or a positive integer."
+            exit 1
+          fi
+          if [[ "${PLAY_TRACK}" != "internal" && "${PLAY_TRACK}" != "alpha" && "${PLAY_TRACK}" != "beta" ]]; then
+            echo "::error::track must be internal, alpha, or beta."
+            exit 1
+          fi
+          git fetch --quiet origin main
+          head_sha="$(git rev-parse HEAD)"
+          origin_main_sha="$(git rev-parse refs/remotes/origin/main)"
+          if [[ "${head_sha}" != "${EXPECTED_SHA}" || "${origin_main_sha}" != "${EXPECTED_SHA}" ]]; then
+            echo "::error::Refusing release: HEAD (${head_sha}) and origin/main (${origin_main_sha}) must both equal expected_sha (${EXPECTED_SHA})."
+            exit 1
+          fi
+          if [[ -z "${PLAY_UPLOAD_KEYSTORE_BASE64}" || -z "${PLAY_UPLOAD_STORE_PASSWORD}" || -z "${PLAY_UPLOAD_KEY_PASSWORD}" || -z "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON}" ]]; then
+            echo "::error::Missing required Play release secrets (PLAY_UPLOAD_KEYSTORE_BASE64, PLAY_UPLOAD_STORE_PASSWORD, PLAY_UPLOAD_KEY_PASSWORD, GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)."
+            echo "See docs/runbooks/android-play-internal-deploy.md."
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.14"
+
+      - name: Set up JDK 17 toolchain
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Record JDK 17 toolchain path
+        run: echo "CASEOPS_ANDROID_JDK17_HOME=${JAVA_HOME}" >> "${GITHUB_ENV}"
+
+      - name: Set up JDK 21 runtime
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+
+      - name: Prepare reviewed Node trust
+        uses: ./.github/actions/node-trust
+        id: node_trust
+
+      - name: Install exact locked mobile dependencies
+        working-directory: apps/mobile
+        env:
+          NPM_CONFIG_UPDATE_NOTIFIER: "false"
+          NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
+          SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
+          SSL_CERT_DIR: ${{ steps.node_trust.outputs.SSL_CERT_DIR }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_FILE: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_FILE }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_SHA256: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_SHA256 }}
+          NPM_CONFIG_USERCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_USERCONFIG }}
+          NPM_CONFIG_GLOBALCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_GLOBALCONFIG }}
+          NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
+          NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
+        run: node ../../scripts/mobile/npm-tooling.mjs ci --no-audit --no-fund
+
+      - name: Ensure exact pinned Android SDK packages are installed
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "${sdk_root}" || ! -d "${sdk_root}" ]]; then
+            echo "::error::ANDROID_HOME is not provisioned on this runner."
+            exit 1
+          fi
+          sdkmgr="${sdk_root}/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "${sdkmgr}" ]]; then
+            echo "::error::Android sdkmanager not found at ${sdkmgr}."
+            exit 1
+          fi
+          "${sdkmgr}" --sdk_root="${sdk_root}" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0" \
+            "build-tools;37.0.0" \
+            "ndk;27.1.12297006" \
+            "cmake;3.30.5"
+
+      - name: Verify clean frozen checkout before release build
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+            echo "::error::Frozen release worktree is dirty before Android AAB build."
+            exit 1
+          fi
+
+      - name: Build, verify, and upload signed Android AAB
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          PLAY_TRACK: ${{ inputs.track }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GRADLE_USER_HOME: ${{ runner.temp }}/caseops-play-gradle
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
+          SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
+          SSL_CERT_DIR: ${{ steps.node_trust.outputs.SSL_CERT_DIR }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_FILE: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_FILE }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_SHA256: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_SHA256 }}
+          NPM_CONFIG_USERCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_USERCONFIG }}
+          NPM_CONFIG_GLOBALCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_GLOBALCONFIG }}
+          NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
+          NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
+        run: |
+          set -euo pipefail
+          receipt="${RUNNER_TEMP}/caseops-android-play-receipt.json"
+          args=(
+            --expected-sha "${EXPECTED_SHA}"
+            --version-name "${VERSION_NAME}"
+            --version-code "${VERSION_CODE}"
+            --track "${PLAY_TRACK}"
+            --release-notes "${RELEASE_NOTES}"
+            --receipt-out "${receipt}"
+          )
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/deploy-mobile-android-play.py "${args[@]}"
+
+      - name: Upload sanitized Android Play release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-play-release-receipt
+          path: ${{ runner.temp }}/caseops-android-play-receipt.json
+          if-no-files-found: ignore
+          retention-days: 30

@@ -155,6 +155,7 @@ apps/api/vendor/fpdf2-2.8.9/provenance.json text eol=lf
 apps/api/vendor/fpdf2-2.8.9/verify.py text eol=lf
 apps/api/vendor/fpdf2-2.8.9/fpdf2-2.8.9.tar.gz -text
 apps/web/native-links/production.json -text
+apps/mobile/release/privacy-policy.production.json -text
 
 # Exact original API shaping-engine notices; separate from the JS registry.
 apps/api/vendor/uharfbuzz-0.57.0/LICENSE -text
