@@ -24,6 +24,7 @@ import {
   type AssistantMatterField,
   type AssistantProposedAction,
 } from "@/lib/api/workspace-assistant";
+import { meaningfulTextError } from "@/lib/field-validation";
 import { internalAppHref } from "@/lib/safe-href";
 
 const MATTER_FIELDS: Array<{ value: AssistantMatterField; label: string }> = [
@@ -47,14 +48,33 @@ type Props = {
   onConfirmed: (preview: AssistantActionPreview) => void;
 };
 
+function deriveConciseProposalTitle(action: AssistantProposedAction): string {
+  const serverSuggested = action.suggested_title?.trim();
+  if (serverSuggested) return serverSuggested;
+  const raw = (action.instruction ?? "").replace(/\s+/g, " ").trim();
+  if (!raw) {
+    return action.action_type === "draft" ? "Workspace draft" : "Workspace follow-up task";
+  }
+  const stripped = raw
+    .replace(
+      /^(?:please\s+)?(?:can you\s+|could you\s+)?(?:prepare|create|draft|write|make|add|list|show|tell me|which|what|provide)\s+(?:a\s+|an\s+|the\s+)?(?:task\s+proposal\s+for\s+|draft\s+proposal\s+for\s+|task\s+to\s+|draft\s+for\s+)?/i,
+      "",
+    )
+    .replace(/[?.!]+$/, "")
+    .trim();
+  const base = (stripped || raw).split(/,\s+and\s+/i)[0]?.trim() || raw;
+  const short = base.length > 72 ? `${base.slice(0, 72).replace(/\s+\S*$/, "")}` : base;
+  return short.charAt(0).toUpperCase() + short.slice(1);
+}
+
 function initialInput(action: AssistantProposedAction): AssistantActionInput {
   if (action.action_type === "field_update") {
     return { field_name: "description", field_value: "" };
   }
   if (action.action_type === "draft") {
-    return { title: action.instruction ?? "", draft_type: "memo" };
+    return { title: deriveConciseProposalTitle(action), draft_type: "memo" };
   }
-  return { title: action.instruction ?? "", priority: "medium" };
+  return { title: deriveConciseProposalTitle(action), priority: "medium" };
 }
 
 export function AssistantActionDialog({
@@ -71,6 +91,18 @@ export function AssistantActionDialog({
   const [error, setError] = useState<string | null>(null);
 
   async function review() {
+    if (action.action_type === "task" || action.action_type === "draft") {
+      const label = action.action_type === "draft" ? "Draft title" : "Task title";
+      const validationError = meaningfulTextError(input.title ?? "", label, {
+        required: true,
+        minLength: 2,
+        maxLength: 160,
+      });
+      if (validationError) {
+        setError(validationError);
+        return;
+      }
+    }
     setBusy("preview");
     setError(null);
     try {

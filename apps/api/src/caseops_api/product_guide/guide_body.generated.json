@@ -1,0 +1,575 @@
+{
+  "schema_version": 1,
+  "content_version": "2026.12.25.1",
+  "catalog_fingerprint": "e1e33be66870d12055ef978d6a156b495ebb6ec975b8122623952042ac842ec0",
+  "sections": [
+    {
+      "id": "getting-started",
+      "title": "1 \u00b7 Getting started",
+      "summary": "Create or join a workspace, sign in, recover access, and learn the flat seven-link navigation used to begin daily legal work.",
+      "steps": [
+        "<> Create a workspace. Visit /sign-in, pick New workspace, and enter your firm or company name. You become the workspace Owner.",
+        "<> Recover access. Use /account/forgot-password from the sign-in page to request a single-use reset link. The request message is intentionally generic so it never confirms whether a workspace or email exists.",
+        "<> Add colleagues. Open Admin \u2192 Employees and assign an Owner-managed built-in or custom role. The available actions remain capability-gated by the API.",
+        "<> Verify the brand. Add your firm logo and a default contact email so draft dispatches and invoices carry them.",
+        "<> Secure your account. Open Account security to enrol MFA, save recovery codes, and complete recent MFA step-up before protected actions when policy requires it.",
+        "<> Open your first matter. Continue through daily operations, roles, and optional conflict review before opening or working an active file."
+      ],
+      "paragraphs": [
+        "CaseOps is a workspace for running a legal practice end to end \u2014 matters, documents, notices, drafting, hearings, contracts, outside counsel, billing, and the audit trail that ties them together. After sign in, use the flat left navigation ( Today, Matters, Calendar, Notices, Research, Documents, and Clients, plus IP when enabled and Settings ), the top-bar search and Ask button, or the user menu for Notifications, User guide, and Sign out."
+      ],
+      "bullets": [],
+      "callouts": [
+        "New to matter-graph systems?: A matter is the unit of work. Documents, drafts, hearings, invoices and activity all hang off a matter. You do not keep drafts in a folder and hearings in a calendar \u2014 the matter is the folder and the calendar.",
+        "Phones, tablets and the mobile app: The web app works in a phone or tablet browser; the menu folds behind the button at the top left. The Android app is on Google Play; sign in with your existing CaseOps account. The iOS app is not yet in the App Store; on iPhone and iPad, use the browser."
+      ]
+    },
+    {
+      "id": "status-labels",
+      "title": "2 \u00b7 Product status labels",
+      "summary": "Understand live, preview, limited, unavailable, stale, and source-status labels before relying on a workflow.",
+      "steps": [],
+      "paragraphs": [
+        "Public CaseOps claims use six labels. Live means the capability is available in the product. Review-first means the system proposes or drafts, but a human must approve the substantive result. Provider-gated means CaseOps has internal readiness but needs external provider credentials, consent, or UAT evidence. Founder-only means the surface is restricted to the platform super-admin. Disabled until UAT means code and evidence scaffolding exist but production activation is intentionally blocked. Planned means the public claim is roadmap/readiness only."
+      ],
+      "bullets": [],
+      "callouts": [
+        "Current gated claims: Pine Labs production payments are disabled until UAT and founder go/no-go. OIDC/SAML SSO, SCIM, private enterprise deployment, and autonomous scoped-agent execution are planned/readiness-only. Google Workspace, Microsoft 365, inbound email, SMS, WhatsApp, and court-provider automation stay provider-gated where external credentials, admin consent, or legal source proof is missing."
+      ]
+    },
+    {
+      "id": "daily-operations",
+      "title": "3 \u00b7 Today, calendar and portfolio",
+      "summary": "Review urgent work, hearings, deadlines, tasks, drafts, recently opened matters, docket coverage, and portfolio activity from Today and Calendar.",
+      "steps": [],
+      "paragraphs": [
+        "Start routine work at Today (also the workspace landing page at /app ). It brings together a jump strip of priority counts, hearings and deadlines in the next seven days, overdue or due-soon tasks, drafts pending review, overdue invoices, recently opened matters, and a dismissible setup checklist across the matters you can see."
+      ],
+      "bullets": [
+        "Act from the source. Each Today item links back to its matter, hearing, draft, or billing surface. Today is a prioritised feed; the underlying list remains the source of truth.",
+        "Know when a stream is capped. A note appears when a stream reaches its server-side limit. Open the relevant list view to see the complete set.",
+        "Use Calendar for date work. Calendar combines visible legal filing deadlines, internal targets, hearings/listings, renewals, and task dates with distinct labels. IP legal dates link back to their docket. Provider sync conflicts stay reviewable rather than overwriting manually protected dates.",
+        "Inspect an IP deadline before relying on it. In the IP workspace, open calculation provenance to see the stored trigger, rule, working calendar, approved extension input, override, and predecessor chain. An extension application alone does not move the legal date.",
+        "Use Portfolio for the roll-up. Portfolio groups matters by lifecycle status, forum, and practice area and calls out work that needs attention."
+      ],
+      "callouts": []
+    },
+    {
+      "id": "workspace",
+      "title": "4 \u00b7 Workspace and roles",
+      "summary": "Manage the tenant workspace, memberships, fixed and custom roles, capabilities, teams, and access boundaries.",
+      "steps": [],
+      "paragraphs": [
+        "Every workspace is an isolated tenant. Data never crosses tenant boundaries \u2014 the query layer, storage layer and audit trail all filter by tenant id. Users inside a workspace see what their role permits, and matter-level access restrictions can further narrow visibility."
+      ],
+      "bullets": [
+        "Owner. Workspace owner with the broadest built-in access, including ownership-sensitive employee administration.",
+        "Admin. Manages employees, roles, teams, workspace settings, provider operations, billing configuration, and audit tools according to assigned capabilities.",
+        "Partner. Runs matters and can receive approval and conflict-resolution capabilities without becoming a workspace owner.",
+        "Member. The standard fee-earner or legal-team role for day-to-day matter work.",
+        "Paralegal. A narrower operational role for permitted matter, document, task, and hearing work.",
+        "Viewer. Read-oriented access where the capability grid permits it. Custom roles can be configured from Admin \u2192 Roles.",
+        "Create teams. Open Admin \u2192 Teams, select New team, and choose its kind: team, department or practice area.",
+        "Add members and leads. Select Members on a team, pick a colleague and tick Team lead where it applies. Leads show as \"(lead)\" in the list.",
+        "Team-scoped matter visibility. When an admin turns scoping on, non-owners see only their teams' matters plus firm-wide matters with no team. Owners always see every matter.",
+        "What a lead flag does today. The flag is recorded, audited and carried over to a replacement during offboarding. It does not yet give the lead extra permissions; team changes stay with owners and admins."
+      ],
+      "callouts": [
+        "Roles do not replace matter access: The API is the source of truth for every capability. Owners and admins can review an employee's matter access from Admin \u2192 Employees. The dedicated ethical-walls admin UI is still status-gated and must not be treated as a live self-service surface."
+      ]
+    },
+    {
+      "id": "intake-conflicts",
+      "title": "5 \u00b7 Intake, clients and optional conflict review",
+      "summary": "Capture a legal request, identify the client and parties, run an optional conflict review, and promote approved intake into a matter.",
+      "steps": [
+        "<> Capture the request, requester, business context, priority, target date, and proposed matter code where known.",
+        "<> Triage through New, Triaging, and In progress; reject or complete requests with a recorded reason when appropriate.",
+        "<> Promote an approved request to a matter. Client records live in Clients for users with client capabilities.",
+        "<> On the matter Overview, run Conflict check against workspace clients and matters, including the opposing and related parties entered for the scan.",
+        "<> A partner or admin reviews candidate overlaps and records Cleared, Conflicted, or an explicit Waiver with a note. The result is auditable review evidence, not a precondition for creating or activating the matter."
+      ],
+      "paragraphs": [
+        "Use Intake for inbound business requests before they become matters. Users with the relevant capabilities can submit, triage, assign, update, reject, complete, or promote a request once its scope is clear."
+      ],
+      "bullets": [],
+      "callouts": [
+        "Review evidence is not a status gate: Candidate matching is a review aid. A pending or conflicted result is not the same as clearance, but it does not block creation or a move to Active. After a material party change or matter reopen, the earlier result remains historical; run a fresh check before calling the matter currently cleared."
+      ]
+    },
+    {
+      "id": "matters",
+      "title": "6 \u00b7 Opening and running a matter",
+      "summary": "Create, assign, update, dispose, reopen, and operate a matter while preserving lifecycle, access, and audit controls.",
+      "steps": [
+        "<> Go to Matters \u2192 New matter. Give it a clear plain-English title (e.g. Arbitral award challenge \u2014 Acme v. Kappa ).",
+        "<> Enter a unique matter code, practice area, client, and opposing party. These fields make lists and conflict review more useful.",
+        "<> Select the structured court/forum. If the catalog is unavailable, use the explicit uncatalogued fallback instead of saving stale forum metadata.",
+        "<> Open More details for the optional fields: the Temporary E-Case number, case number, CNR, next hearing date, claim, status and description. All of them can also be added from the matter later.",
+        "<> New Matter starts Active by default. If your team chooses to keep a pre-engagement file in Intake while its conflict check is pending, it can still move to Active. Conflict review remains optional and available before or after that change.",
+        "<> Create the matter, then attach the first batch of documents. See section 7 for indexing and OCR."
+      ],
+      "paragraphs": [
+        "A new matter takes about a minute to open and is the anchor for every other workflow. Create the shell with enough identifying detail to support conflict review, then add parties, documents, dates, and work from the cockpit.",
+        "Owners, Admins, and users with a delegated Matter Manager capability can select Bulk upload matters from the Matter portfolio. Download the canonical 21-column XLSX template for status, forum, date, people, and team guidance; CSV is also available for migration tooling. Court stores the name, while Court Forum Number separately stores an optional court, bench, room, or forum reference.",
+        "Open Import activity to review accessible trademark, matter, and employee import jobs in one status view. Filter by workflow, inspect the input manifest, download a normalized row-error report, or follow the row action back to the canonical import screen. The activity view is read-only: matter and employee history stays in its existing owner and is never copied or rewritten. Older employee jobs may show checksum not recorded because that legacy workflow did not persist one.",
+        "Trademark files continue through Trademark portfolio import, matter files through Bulk upload matters, and employee files through Admin \u2192 Employees. Access to each history and its manifest/error report follows the same capability and tenant boundary as its canonical workflow.",
+        "Opening any matter puts you in the cockpit. The top bar shows parties, forum and next hearing. Seven flat tabs are always in view: Overview, Hearings, Documents (Files and Drafts), Tasks, Billing, Insights (AI recommendations, Strategy plan, Predictive intelligence, Intelligence review, and Knowledge graph), and Activity (Timeline, Notices, Communications, Outside counsel, and Matter audit). Research and Statutes open directly from the Overview actions bar."
+      ],
+      "bullets": [
+        "Enter one matter per row. Matter Title, Matter Code, Practice Area, and Forum are required. Client Name is optional. Leave Matter Status blank to create the matter as Active.",
+        "Upload a CSV/XLSX file of at most 500 non-empty rows and 2 MB, then select Validate data before import. Validation does not create matters. CSV accepts UTF-8, BOM-marked UTF-16, or Windows-1252 with comma, semicolon, tab, or pipe separators. Quote any field that contains the selected separator.",
+        "CaseOps accepts the documented client-register heading aliases and can find a header below report-title rows or an import table on a later XLSX worksheet. Status and Forum ignore case and presentation separators: for example, On Hold and on_hold match.",
+        "A valid non-catalog Practice Area is preserved. Normal business punctuation is supported in applicable text and reference fields. Client Email is limited to a valid 254-character address. Common ISO, Indian day-first, month-name, and fractional Excel dates are accepted; an XLSX workbook's 1900/1904 date system is honored and its time-of-day fraction is discarded.",
+        "Review every row error. CaseOps checks required/type rules, duplicates, dates, email and phone formats, status/forum values, active users and teams, tenant boundaries, team scoping, and unsafe formulas.",
+        "Confirm the job to create every row that remains valid. Invalid rows are retained for correction, so a mixed file may complete with both successful and failed counts.",
+        "Download the error CSV and use Import History to search by file or uploader and review upload date, status, totals, imported, and failed counts.",
+        "Timeline. Review hearings, orders, documents, deadlines, tasks, and material activity together; filter by event type and sort oldest- or newest-first.",
+        "Tasks & Deadlines. Keep operational work and legal dates on the matter. Source-backed compliance and notice workflows may create linked deadlines; review their source before changing status.",
+        "Status. Active matters use the normal lifecycle states. A completed matter is marked Disposed in the UI and is stored by the API as disposed. Older integrations that still submit closed are normalized to disposed during the compatibility window.",
+        "Next hearing. The header shows the date plus its source: manual, case tracking, court sync, proceeding intelligence, cause list, or unknown. A manually locked date is never overwritten. An exact, verified provider match updates an unlocked date directly; ambiguous or mismatched provider results are rejected.",
+        "History. Every next-hearing change records old date, new date, actor or system source, reason, source reference, timestamp, and whether the manual lock was active."
+      ],
+      "callouts": [
+        "Identifiers and spreadsheet safety stay strict: Matter Code is 2-80 characters after trimming and uppercasing, starts and ends with a letter or digit, and permits only letters, digits, and internal hyphens. Formula nodes in the selected import header/data cells and formula-like selected-table text remain blocked. A phone needs 7-20 main-number digits and may have a trailing ext, ext., or x followed by 1-10 digits. Only Client Contact Number may begin with +; after it, the formula-safe grammar permits digits, spaces, parentheses, and hyphens before the optional extension. Without +, periods, commas, #, slashes, and & are also allowed.",
+        "Safe and recoverable imports: Validation expires after 24 hours and is repeated at confirmation. Repeating confirmation for a completed job creates no duplicates. The upload, validation failures, completion, row outcomes, cancellation, and error-report download remain tenant-scoped and audited. XLSX files must be unencrypted, remain inside standard Excel A-XFD/1-1,048,576 coordinates, and pass bounded archive checks before parsing."
+      ]
+    },
+    {
+      "id": "documents",
+      "title": "7 \u00b7 Documents and indexing",
+      "summary": "Upload governed files, follow processing and indexing states, inspect source metadata, and use matter or IP document views.",
+      "steps": [
+        "<> Select the exact active applicant-side rule and working calendar, enter the trigger date and certainty, then propose the counterstatement deadline.",
+        "<> Confirm the calculated deadline with distinct primary and backup membership owners. The linked operational Matter is required before confirmation.",
+        "<> At the counterstatement stage, record the TM-O filing reference, final signed document, filing evidence, signatory, authority, verification place/date, paragraph ranges, and knowledge basis.",
+        "<> Record service separately. At the applicant-evidence stage, propose and confirm the Rule 46 deadline and explicitly choose either filed evidence or reliance on pleaded facts; no action is never treated as an election.",
+        "<> Confirm the sourced opponent profile, relied-on rights, client instruction, and limitation date. A watch hit can be closed with evidence without marking an opposition filed; missing instruction is escalated through an urgent shared task before limitation.",
+        "<> Propose and confirm the notice deadline from the exact active opponent rule and working calendar with distinct primary and backup owners. Record the signed TM-O notice, filing receipt, verification, source, and lawyer reason.",
+        "<> If the Registry rejects the filing, record the rejection evidence and corrective due date. CaseOps opens a corrective task and keeps the filed stage blocked until an accepted corrected notice is recorded.",
+        "<> Record notice service separately. At the evidence stages, confirm the governed deadlines and make explicit Rule 45 and Rule 47 elections; filed-evidence elections require final document and filing evidence references.",
+        "<> Generate from the confirmed application and opposition identifiers, current proceeding, linked immutable document versions, and retrieved authorities. Conflicting required identifiers block generation.",
+        "<> Save every lawyer change as a new revision and open the revision comparison before review. The original generated and previously filed bodies remain available unchanged.",
+        "<> Clear every blocker before approval: unresolved placeholders, changed proceeding context or deadlines, lost authorities, missing or changed source hashes, and unmapped exhibit references fail closed. Warnings remain visible for lawyer resolution.",
+        "<> Finalize the approved revision and download the filing bundle. The Registry-formatted DOCX is separated from the internal generation manifest and filing checklist inside the ZIP."
+      ],
+      "paragraphs": [
+        "Every document uploaded to a matter is queued for extraction and embedding so you can search it semantically alongside the CaseOps public corpus. Expect PDFs, DOCX, emails (EML) and scanned pages. Scanned pages run through OCR before indexing.",
+        "Manual court orders can be uploaded from the matter or hearings view as PDF, DOC, DOCX, or image files within the configured file-size limit. Extraction starts only after the file-safety gate passes. If text is not available immediately, the order shows OCR pending; failed OCR or extraction shows a redacted error and a Retry action.",
+        "In IP docket, select New trademark to create the docket, trademark asset, application, class scope, representation, parties, and any application number as one controlled operation. A draft or pre-filing record does not require an application number. A filed record requires either a confirmed application number or an explicit registry-source statement that allocation is pending.",
+        "Open Registry reconciliation to connect an application or proceeding to one IP-office identifier. Record the office, jurisdiction, identifier type, source URL, and match evidence, then confirm or reject the match with a written reason before adding source snapshots.",
+        "Open Madrid portfolio to docket an outbound Indian basic-mark filing, an international registration, or each designated member as a separate controlled record. The international registration retains WIPO status; every designation retains its own national status, local agent, deadlines, documents, fees, and source history.",
+        "Open Post-registration for assignment, transmission, registered-user, licence, name/address, association, division, limitation, disclaimer, certified-copy and well-known-mark work. Renewal and restoration remain in Trademark renewals; cancellation, rectification and non-use remain separate proceedings.",
+        "Open Foreign associates for application- or search-led instructions to approved local counsel.",
+        "Open Journal watch to define docket-specific word, phonetic, device, class, proprietor, and jurisdiction criteria. Every profile records its check frequency, notification recipients, provider, and cost ceiling. A cost ceiling or unavailable provider visibly pauses the profile instead of silently skipping a check."
+      ],
+      "bullets": [
+        "Upload. Drag and drop onto the Documents tab, or paste a file list. Files above 50 MB are rejected at the edge.",
+        "Status pills. Queued \u2192 Indexed. OCR pending appears on scans and typically clears in a few minutes.",
+        "Retry. A failed extraction shows a Retry button. Re-indexing a document does not duplicate chunks.",
+        "Private by matter. Documents inherit the matter's server-side access restrictions. They are never pooled across tenants or used for cross-tenant training.",
+        "Delete. Members with documents:delete (Owner and Admin by default; other employees only through a custom role in Admin \u2192 Roles) see Delete on the document row and in the viewer. The dialog lists every linked record first and asks for a reason. A notice with a reply or an open reply deadline must be resolved first. Deleting hides the document everywhere and retains it for audit; linked records keep their own data and show the source as removed.",
+        "Application, registration, opposition, rectification, cancellation, non-use removal, appeal, and court identifiers retain separate labels and legal owners. An opposition or post-registration proceeding number is never displayed or stored as the trademark application number.",
+        "Punctuation and spacing variants are normalized for matching while the source form remains visible. A possible duplicate is saved for review and cannot silently merge records or enter filed phase.",
+        "Duplicate review shows the accessible candidates and blocking reasons before a decision. Confirming a separate filing or superseding a number requires a current preview and a written reason; supersession does not delete or merge either docket.",
+        "Correcting a number creates a new identifier version. The prior source value, effective range, correction reason, and audit evidence remain in history.",
+        "Manual intake stores both the source JSON and normalized register JSON with retrieval time, parser version, attribution, and SHA-256 hashes. A correction supersedes its predecessor with a reason; source snapshots cannot be edited or deleted.",
+        "Every changed field remains a candidate until it is accepted, rejected, mapped, or deferred. Proprietor, status, deadline, refusal, opposition, cancellation, registration, and renewal fields are high risk and require IP approval. Mapping a provider field to one of those canonical paths applies the same approval rule.",
+        "Accepting a change records candidate and reconciled IP docket events. A deadline field also queues a durable calculation proposal; CaseOps does not invent or confirm a legal deadline without an approved rule and calendar version."
+      ],
+      "callouts": [
+        "No unsafe court-source bypass: CaseOps does not bypass captcha, login, or session-gated court sources. Orders can come from configured lawful adapters, manual entry, or uploaded documents that pass file-safety checks.",
+        "What gets embedded: Only extracted text goes into the search index \u2014 not the raw file. An audit entry records who uploaded and who retrieved it. The original PDF stays in the document store and is served over a short-lived signed URL when a user opens it.",
+        "IP workspace availability and registry data: The IP workspace is included in every CaseOps plan; a workspace admin completes setup before the team adds records. Registry data is entered or imported by your team: there is no live IP India or WIPO feed, and journal watch compares the journal entries you record rather than fetching journals. Curated links to official IP India pages and forms are references, not live records.",
+        "Exceptions remain evidence-backed: An extension, waiver, skipped stage, supersession, or closure requires its source, evidence, authority, and authorized confirmation. Withdrawing the opposition does not close the linked Matter."
+      ]
+    },
+    {
+      "id": "notices",
+      "title": "8 \u00b7 Notices and reply deadlines",
+      "summary": "Record notices, calculate and review response deadlines, assign responsibility, and preserve deadline evidence and overrides.",
+      "steps": [
+        "<> Open Notices, choose New notice, and set the direction to Received or Sent.",
+        "<> Record the subject, date, type, authority or counterparty, department, optional owner, summary, status, and received-notice reply due details where relevant.",
+        "<> Optionally select any number of accessible matters. Leave every matter clear when the notice is not yet associated with a case.",
+        "<> Optionally attach the primary notice file. CaseOps saves the notice record before uploading the file, so a file error cannot erase or duplicate the notice itself.",
+        "<> Track work from the register by changing an editable notice's status or owner. Use linked matter chips to return to the relevant matter workspace."
+      ],
+      "paragraphs": [
+        "Open Notices from the main navigation to manage incoming and outgoing notices across the workspace. A notice can be standalone, linked to one matter, or linked to several matters. Existing matter attachment notices also appear in this register with a clear read-only legacy label."
+      ],
+      "bullets": [
+        "Dashboard. Received, sent, replies-due, and overdue counters summarize the tenant-safe register.",
+        "Filters. Use received and sent tabs, full-text search, status, matter, owner, and reply-due date filters.",
+        "Permissions. documents:upload enables creation and first-file upload; documents:manage enables metadata updates. Linked matter visibility remains server-enforced."
+      ],
+      "callouts": [
+        "Legacy notice boundary: Legacy notices created as matter attachments stay downloadable and searchable in the global register, but they are read-only there. Use the matter's Notices tab for its older attachment-specific reply and supporting-document workflow. Sent notices do not create reply deadlines."
+      ]
+    },
+    {
+      "id": "communications",
+      "title": "9 \u00b7 Communications and review queues",
+      "summary": "Log client and matter communications, use approved templates, and work through governed review and follow-up queues.",
+      "steps": [],
+      "paragraphs": [
+        "Use a matter's Communications tab to review platform messages, imported email, attachment references, internal notes, and client- or outside-counsel-visible updates in chronological order. Permitted users can log phone, meeting, note, SMS, or email activity and send a template email when an approved delivery provider is configured."
+      ],
+      "bullets": [
+        "Mailbox. Mailbox is a Gmail and Outlook metadata review queue. Link safe metadata to a matter, request content import, or ignore a candidate. The queue does not import raw bodies or attachment bytes by default.",
+        "Drive. Drive reviews Google Drive and OneDrive/SharePoint candidates. Link metadata, explicitly import a file through the document safety pipeline, retry failures, or ignore the candidate.",
+        "Notification preferences. Notifications controls in-app, email, SMS, and WhatsApp choices. An external channel remains disabled unless its provider and delivery controls are ready.",
+        "Client and outside-counsel portals. External users request a 30-minute one-time link at Portal sign in. Clients see only explicitly granted matters. Outside counsel is routed to its assigned-matter portal for permitted work product, time, and invoice submission; cross-counsel visibility is off unless enabled."
+      ],
+      "callouts": [
+        "Provider-gated imports and delivery: Connector sync, content import, and external messaging require the relevant credentials, consent, signing, and UAT evidence. A visible queue or preference does not mean an external provider is active."
+      ]
+    },
+    {
+      "id": "drafting",
+      "title": "10 \u00b7 Drafting with citations",
+      "summary": "Create legal drafts, supply facts and source material, generate cited content, compare revisions, review, and finalize.",
+      "steps": [
+        "<> Click New draft from Documents \u2192 Drafting (choose the matter, then pick a template or start from scratch) or open Documents \u2192 Drafts \u2192 New draft inside a matter.",
+        "<> Add a focus note \u2014 one or two lines of what this draft must argue. This is the single most load-bearing field.",
+        "<> Press Generate. Generation time depends on source coverage and provider availability. Inspect the proposed citations and available grounding context when the draft opens.",
+        "<> Review for: fact placeholders to resolve, citations to verify, and statute attribution. The reviewer findings block at the foot of the draft calls these out.",
+        "<> Request approval from a partner. Approval is recorded in the audit trail alongside the draft version."
+      ],
+      "paragraphs": [
+        "Open Documents \u2192 Drafting (or a matter's Documents \u2192 Drafts tab) to see drafts awaiting review and recent drafts first, or click New draft to pick a matter and template. The Drafting Studio prepares a first draft from available matter context and retrieved sources. Proposed citations and factual statements can be wrong or incomplete. Open the cited authorities, compare them with the draft and verify the facts before use."
+      ],
+      "bullets": [],
+      "callouts": [
+        "Verify generated facts and citations: Missing facts may be marked as [____] placeholders. A refusal or placeholder does not prove that every unsupported fact was detected. Check FIR numbers, dates, amounts and witness names against the record; do not use an unsupported statement."
+      ]
+    },
+    {
+      "id": "hearings",
+      "title": "11 \u00b7 Hearing preparation",
+      "summary": "Schedule hearings, prepare source-backed packs and coaching material, and synchronize permitted calendar events.",
+      "steps": [],
+      "paragraphs": [
+        "The Hearings tab shows manual hearings, tracked case updates, and cause-list entries linked to the matter. Open the next hearing and press Compile pack. CaseOps stitches a pack in under a minute, from the matter record and the authority corpus:",
+        "In an IP docket, record an exact time, a named session, or time not published. CaseOps keeps date-based reminders active for an unpublished time and asks for the published time later; it never inserts a default hearing time. Rescheduling or confirming the time preserves the cancelled reminder generation and labels the current replacement, so the team can inspect what changed before relying on it."
+      ],
+      "bullets": [
+        "A chronology built from the matter's documents and activity \u2014 no manual entry.",
+        "The last order and its operative portion extracted and pinned.",
+        "A short oral points list \u2014 the arguments you actually want to make, keyed to the matter record.",
+        "Source-backed bench context with sample size, linked sources, and limitation notes where the corpus supports it.",
+        "The source list shows available references. Some pack items may have no source reference; check missing links and factual support against the matter record before use."
+      ],
+      "callouts": [
+        "Cause-list and tracking sources: Cause-list entries land in matter_cause_list_entries via manual entry, import, or configured lawful adapters. Active matters with a reliable CNR or exact case-number-plus-court identity are linked in bounded batches; explicit bookmarks remain supported. The bench resolver normalises free-text rosters like \"Justice X & Justice Y\" into clickable judge profiles using the high-quality confidence floor - no silent guesses. Per-court source adapters ship only after lawful access and source-quality proof."
+      ]
+    },
+    {
+      "id": "case-tracking",
+      "title": "12 \u00b7 Case tracking refresh",
+      "summary": "Track supported court cases, request or review refreshes, and inspect source, freshness, and provider status.",
+      "steps": [],
+      "paragraphs": [
+        "Case tracking uses the configured, approved provider. Active matters with a reliable CNR or exact case-number-plus-court identity are linked in a bounded backfill, while user-created bookmarks remain supported. Closed, Disposed, ambiguous, mismatched, and unsupported records are not updated."
+      ],
+      "bullets": [
+        "Court sync. Separately from provider tracking, partners and above can select Run sync on a matter's Hearings tab for the Supreme Court of India and the Delhi, Bombay, Karnataka, Madras and Telangana High Courts. The matter needs its court set and must not be disposed. Suggested next-hearing dates arrive with their source for a lawyer to accept or reject. Other courts use case tracking or hearings entered by hand.",
+        "Daily window. Scheduled production runs start at 6 PM IST, inside the 6 PM\u20138 PM execution window. No new provider calls start after 8 PM IST unless an operator uses an explicit force or local override.",
+        "Backlog. Unfinished work persists and resumes on the next five-minute continuation inside the execution window. Batches are fair across tenants so one tenant cannot consume the entire window. A queued provider refresh is checked for completion before another refresh is purchased.",
+        "Provider safety. Disabled or misconfigured providers make no external calls. The run records skipped or blocked state instead of failing silently.",
+        "Operations view. Admins can review attempted, refreshed, changed, skipped, blocked, provider-call, error, window, started, ended, partial, and backlog counts in provider operations.",
+        "Freshness and cost. Each bookmarked case shows its provider, last attempt, last good result, next scheduled refresh, freshness, response class, redacted current error, and recorded refresh cost. Stale data remains visible and is labelled stale for lawyer and AI review.",
+        "Verified hearing identity. CNR is the primary exact identifier. Without it, matching requires the court and a public case or filing number with year, corroborated by the supplied case details. Missing, conflicting, multiple or incomplete matches do not update a Matter. Party names alone never identify a case. A verified result updates Next Hearing with the nearest upcoming date; it never reopens a closed or disposed Matter.",
+        "Summary processing. Eligible new order summaries are processed asynchronously under the workspace AI policy. A model failure does not undo the saved provider update. Current access, source identity and Matter lifecycle are checked again before a summary is published.",
+        "Workspace provider budget. Live human searches, refreshes, scheduled eligible refreshes and source downloads count toward one shared Indian Kanoon and eCourts account budget. The default is INR 1,000 per month; Admin > Billing > Usage separates provider contribution from total budget use, limit, remaining amount, and any explicit unlimited policy.",
+        "Scheduled eligibility. Configured credentials do not guarantee that a workspace is eligible for unattended refresh. Provider status reports the current scheduled policy separately from live-human access. Automated tests and configured persistent QA workspaces cannot consume paid provider credits.",
+        "Manual fallback. Manual refresh is rate-limited, cost-attributed, and disabled when provider health is red or the row is quarantined. Existing evidence remains available and the page directs the user to manual docketing while the connector is degraded.",
+        "Replay and quarantine. Admin replay is previewed, tenant-scoped, limited to 25 rows, step-up protected where MFA policy applies, and executed by the next bounded poll. A poison record can be quarantined without stopping other cases. Rate limits, timeouts and temporary outages use bounded automatic recovery, not permanent quarantine or mandatory manual replay. Incident closure requires a successful canary plus root-cause and prevention evidence."
+      ],
+      "callouts": []
+    },
+    {
+      "id": "compliance",
+      "title": "13 \u00b7 Court-order compliance review",
+      "summary": "Extract and review obligations from court orders, assign action owners, and preserve the source and lawyer checks.",
+      "steps": [],
+      "paragraphs": [
+        "Court orders can produce compliance items, tasks, and deadlines, but the default workflow is review-first. Deterministic proceeding extraction runs before AI. AI extraction runs only when the tenant AI policy allows it, and the output must pass JSON schema validation before it creates review-required compliance items."
+      ],
+      "bullets": [
+        "Source-backed fields. Each item shows description, responsible party, due date if supported, timeline text, filing requirement, court direction, next action, source order or attachment, snippet, page or paragraph, confidence label, status, review status, generated task or deadline link, and dedupe key.",
+        "Deadline caution. Calendar-day calculations use the default convention shown in the item. Court holidays are not assumed unless a court calendar exists. Ambiguous phrases such as \"from today\", \"within two weeks\", \"next date\", or a missing order date stay review-required. CaseOps never invents a due date.",
+        "Activation. Generated tasks and deadlines stay draft or review-linked unless a tenant/admin setting allows auto-activation. A lawyer confirms, edits, assigns, rejects, waives, completes, or retries items from the matter-level compliance panel.",
+        "Rejections. Rejected items do not appear as active compliance, and every confirm, reject, waive, complete, and retry action is audited."
+      ],
+      "callouts": []
+    },
+    {
+      "id": "cause-list",
+      "title": "14 \u00b7 Date-wise cause lists",
+      "summary": "Review supported date-wise cause-list entries, court and bench context, source coverage, and matching status.",
+      "steps": [],
+      "paragraphs": [
+        "The cause-list workspace at /app/cause-list creates a printable date-wise list from hearings, imported cause-list entries, or both. Use it for daily court preparation, team allocation, and court clerk handoff. It opens with tomorrow's list already shown; change the dates or any other filter and select Preview for another day."
+      ],
+      "bullets": [
+        "Filters. Pick date or date range, court, practice area, matter status, include/exclude disposed matters, source, and sort order. Sorting includes date, court, or lawyer.",
+        "Required columns. Serial number, file number, court name, case number, case title, judge name, court number, item number, lawyers appearing, and hearing date. Missing data appears as Not available or a preview warning instead of a blank cell.",
+        "Fix source data first. The page has no per-row override editor. If preview data is incomplete, update the underlying matter, hearing, or imported cause-list entry and run the preview again.",
+        "PDF audit. Each download records filters, row count, actor, timestamp, checksum, and file name."
+      ],
+      "callouts": []
+    },
+    {
+      "id": "litigation-intelligence",
+      "title": "15 \u00b7 Litigation Intelligence",
+      "summary": "Use matter-scoped source-backed analysis for issues, proceedings, evidence gaps, authorities, and lawyer review.",
+      "steps": [],
+      "paragraphs": [
+        "Litigation Intelligence is the matter-level workspace for source-backed preparation and review. It pulls together proceeding sheets, affidavits, mock-hearing sessions, predictive context, legal-source readiness, a matter knowledge graph, and transcript-first coaching without changing the rule that a lawyer reviews substantive output."
+      ],
+      "bullets": [
+        "Proceeding Sheet Intelligence. Court orders and order sheets are parsed from raw order text only. Next hearing dates, compliance directions, affidavit deadlines, and generated tasks keep the source order, snippet, confidence, and review-required status.",
+        "Affidavit Intelligence. Mark a document as an affidavit, chief affidavit, or counter-affidavit to extract key statements, dates, figures, entities, annexures, gaps, contradictions, and source-grounded cross-examination questions.",
+        "Mock Hearing and Coach. The simulator is typed-text only and uses LI affidavit question banks. The coach requires a session acknowledgement and scores observable preparation markers such as whether the question was answered, whether a source reference was used, and whether unsupported assertions were added.",
+        "Predictive and bench context. Predictive Intelligence shows observed historical patterns only when indexed source evidence exists. Supported signals display sample size, confidence band, source links, snapshot references, and limitation notes.",
+        "Review queue and knowledge graph. The Litigation Intelligence review page groups pending review items and lets permitted users accept, reject, mark reviewed, or edit notes. The knowledge graph materializes matter-scoped nodes and edges from source-backed LI records with bounded snippets.",
+        "Strategy Plan. The matter strategy surface lays out current posture, primary and alternative routes, forum sequence, recommended draft pack, missing facts, risks, authorities, and a lawyer-review workflow. It remains decision support, not an automatic filing instruction."
+      ],
+      "callouts": [
+        "Decision support, not legal advice: These tools are preparation and review aids. They do not replace legal judgment, do not create court filings automatically, and do not use audio, voice analysis, emotion detection, biometric signals, psychological scoring, mental-health inference, or broad external scraping."
+      ]
+    },
+    {
+      "id": "bench-strategy",
+      "title": "16 \u00b7 Bench-aware appeal drafting",
+      "summary": "Review judge and bench context, mapped decisions, confidence and coverage before using the material in appeal strategy.",
+      "steps": [],
+      "paragraphs": [
+        "When you generate an appeal_memorandum draft for a matter that has an upcoming listing, CaseOps doesn't just pull authorities from the court at large \u2014 it pulls authorities authored by the specific bench scheduled to hear the appeal and prefers ones that align with the matter's practice area. The advocate-bias selection is editorial: the system surfaces the citations that support your grounds. Adverse-authority duties to the court remain yours."
+      ],
+      "bullets": [
+        "Career timeline on every judge profile \u2014 /app/courts/judges/&#123;id&#125; shows every court the judge has served on, with source-attributed evidence.",
+        "Bench resolver on the matter hearings tab \u2014 \"Justice X & Justice Y\" renders as clickable links to each judge's profile.",
+        "Appeal Strength panel on the appeal stepper flags per-ground citation coverage and weak-evidence paths."
+      ],
+      "callouts": [
+        "No outcome-forecast copy: Bench-aware drafting stays on source selection, citation coverage, and limitation notes. Selection of supporting citations is allowed and required - that's what advocates do - but the system never claims an outcome."
+      ]
+    },
+    {
+      "id": "judge-mapping",
+      "title": "Judge mapping and authority review",
+      "summary": "Browse canonical judge identities, appointments, aliases, source-backed decisions, coverage, and curator review without predictive scoring.",
+      "steps": [],
+      "paragraphs": [
+        "Judge profiles use canonical judge-to-judgment mappings rather than a free-text name coincidence. Each mapped judgment shows the court, citation, date, source action, mapping confidence, and retained source evidence. Filters and bounded pagination keep longer decision histories usable without scanning the authority corpus in the browser."
+      ],
+      "bullets": [
+        "Coverage is explicit. The profile distinguishes a court with no mapped corpus from a mapped court with no judgments for the selected judge, and separately labels filters with no matches.",
+        "Analytics fail closed. Low-confidence mappings remain visible for review but do not enter descriptive analytics. Counts carry sample and coverage limitations and never become judge scores or outcome forecasts.",
+        "Curator controls. Staff can resolve each collision evidence slot, add sourced judge or bench aliases, merge duplicate identities with record versions, and reprocess an authority. Every write remains capability-gated and audited.",
+        "Research handoff. A judge profile can start a research query constrained by the canonical judge and court, while every listed judgment retains its own source action."
+      ],
+      "callouts": [
+        "Automated refresh remains governed: The judge-mapping refresh job is deployed but paused until source, provider, legal, and UAT approval is complete. CaseOps does not bypass captcha, login, or session-gated court sources."
+      ]
+    },
+    {
+      "id": "statutes",
+      "title": "17 \u00b7 Statutes and sections",
+      "summary": "Browse bare acts and sections, inspect complete text and sources, and link relevant provisions to a matter.",
+      "steps": [],
+      "paragraphs": [
+        "Visit /app/statutes to browse the structured catalog of central Indian Acts. The live catalog separates catalogued provisions from verified selectable provisions, including the Constitution, BNSS, BNS, BSA, CrPC, IPC, CPC, major commercial and regulatory Acts, and source links to indiacode.gov.in \u2014 the Government of India's official Acts repository."
+      ],
+      "bullets": [
+        "Attach to a matter. The Statutes sub-tab on the matter cockpit lets you mark which sections this matter cites, opposes, or holds in context.",
+        "Fed into drafting. When you generate an appeal-memorandum draft, the prompt receives the bare text of each attached section. The LLM is instructed to quote verbatim instead of paraphrasing.",
+        "Explicit Act identity. Structured references distinguish BNSS from BNS. Review the Act and subsection before use. This identity does not guarantee correct attribution in generated text.",
+        "Catalog visibility. An Act page lists every catalogued section, including pending, quarantined, and retired rows, with its available source and trust state. Only fully verified sections can be attached or used for drafting and AI grounding."
+      ],
+      "callouts": [
+        "Verified source coverage: Catalog coverage remains incomplete. An Act name or a section count is not proof of verified text. Selectable provisions require official text, its hash, publisher, issuing body, exact source version and a checked provision-level link. The source and trust state remain visible; pending or quarantined content cannot be attached or used as verified grounding. Historical provisions retain their source edition and applicability limitations."
+      ]
+    },
+    {
+      "id": "research",
+      "title": "18 \u00b7 Research and authorities",
+      "summary": "Search judgments and legal authorities, inspect citations and source links, save frozen research, and run lawyer-gated intelligent review.",
+      "steps": [],
+      "paragraphs": [
+        "Open /app/research from the left navigation to run open-ended queries without tying the query to a specific draft. Use the single search bar with the Authorities / Answer switch, and refine results with the filters panel beside the list (or below results on a phone). Choose the CaseOps corpus or, where your workspace has completed every provider gate, the licensed Indian Kanoon API."
+      ],
+      "bullets": [
+        "Query. Type natural language, a citation (such as AIR 1973 SC 1461 or (1973) 4 SCC 225 ), party names ( X v. Y ), or a statutory section ( Section 138 NI Act ). Research automatically picks citation, party, or statute mode when a query matches and lets you switch back to keyword search in one click.",
+        "Results. Authority cards show the available title, citation, publisher, court/date metadata, extract, and source action. Licensed results also show required attribution, cache freshness, provider cost, and unreviewed authority/binding status.",
+        "Save. Saving a result creates a tenant-private entry in the workspace research notebook. It is not automatically attached to the matter currently open in another tab.",
+        "Intelligent review. Save a frozen report, then choose Start intelligent review from Saved research. Select one permitted Matter or IP docket, state the issue, record facts and conflicting values, reference existing documents, and confirm the authority set. The asynchronous review separates relevant facts, applicable provisions, supporting and contrary passages, factual analogies, gaps, unresolved contradictions, and lawyer checks. Every authority retains its citation, court, date, passage, relevance, source URL, content hash, and source version. A link containing the server-owned review ID opens that exact permission-visible review even when it is outside the bounded history list; access is rechecked by the review API before any detail is shown.",
+        "Lawyer gate. An authorized lawyer can include or exclude authorities and add notes. Removing any citation behind an assertion makes the review visibly incomplete and blocks finalization. A finalized review can be published only into the existing Draft lifecycle, where the approved Draft remains separate from generated analysis and follows the normal review and finalization controls. An IP-docket review can be finalized as analysis, but publishing it into the trademark pleading workspace also requires a selected opposition proceeding from that docket.",
+        "Ask this Workspace. Open /app/assistant and select Use the whole workspace to ask across every record you are permitted to see, or search for the permitted client, matter, docket, IP right, proceeding, or document records you want to include and apply that explicit scope. Answers show exact record citations and source links. The assistant abstains when permitted verified evidence is insufficient and routes legal-proposition research back here. It can suggest navigation, searches, drafts, tasks, or field updates, but it does not execute a write without the separate preview-and-confirm workflow. Opening a citation rechecks your access and the source version and is recorded in the audit log; if either changed, you are asked to ask again. The assistant is off until a workspace owner enables it under the workspace AI policy. Conversations can be exported, archived, or cleared; destructive deletion remains blocked until legal-hold-aware retention is implemented.",
+        "Licensed source. Indian Kanoon is available to authenticated human users when contract, terms, server-only credentials, permitted uses, retention, legal coverage, and a positive verified INR cost profile all pass. By default, Indian Kanoon and eCourts share one INR 1,000 monthly account limit; Billing > Usage publishes each provider's contribution, total budget use, and remaining budget. CaseOps never scrapes Indian Kanoon public pages.",
+        "Automation is nonbillable. Automated verification may read CaseOps readiness and recorded balances, but it cannot execute a paid search, detail, refresh, retrieval, or download request. A test-looking workspace name does not block a normal human request."
+      ],
+      "callouts": [
+        "No result, unavailable, and changed sources: A genuine zero-result is separate from disabled access, expired terms, quota or budget exhaustion, authentication failure, provider outage, removed content, and a changed provider contract. A bounded stale cache is labelled during an outage. Imported content is hashed; a changed version resets two-person legal review and invalidates linked frozen research reports.",
+        "Intelligent-review safety boundary: The review abstains when accessible frozen sources are insufficient, rejects citations that cannot be matched to source text, rechecks target and source access after provider work, and labels stale sources. It does not produce judge favourability, outcome probability, guaranteed strategy, or a claim of exhaustive research. The displayed review keeps its template, prompt-policy, model-run, source-freshness, and output-hash evidence for audit."
+      ]
+    },
+    {
+      "id": "contracts",
+      "title": "19 \u00b7 Contracts and playbooks",
+      "summary": "Create and review contracts, apply governed playbooks, inspect clause findings, and retain source and decision context.",
+      "steps": [],
+      "paragraphs": [
+        "Contracts live in the top-level Contracts workspace. A contract record can hold its document, extracted clauses, playbook comparison, obligations, and a parsed redline view."
+      ],
+      "bullets": [
+        "Upload. Add the contract (.pdf,.doc,.docx or.txt) with its role, such as primary contract, amendment or annexure. Clause extraction proposes clauses with a risk badge for review.",
+        "Playbook compare. Install the default playbook or compare against a firm playbook; each position is marked matched, deviation or missing. Firm-wide playbooks are set up through the API.",
+        "Obligations. Payment, reporting, consent and termination obligations lift into the Obligations list with due dates and owners.",
+        "Redlines. Select View redline on a.docx the other side marked up. The viewer reads Word's own tracked changes: insertions, deletions, moved passages (counted once, not as a deletion plus an insertion) and formatting, with author and time. An amber warning means the file holds tracked changes it cannot display, such as images, tables, numbering, headers, footers, notes or comments; review those in Word. It does not compare two separate files, accept or reject changes, or export a newly tracked Word document."
+      ],
+      "callouts": []
+    },
+    {
+      "id": "recommendations",
+      "title": "20 \u00b7 Recommendations",
+      "summary": "Generate source-backed recommendations, review cited support and counter-material, and record an authorized decision.",
+      "steps": [],
+      "paragraphs": [
+        "CaseOps produces explainable recommendations \u2014 forum choice, supporting authorities, next best action \u2014 with rationale, assumptions, missing facts and a confidence label. Recommendations must show the source trail and limitation note before anyone accepts them."
+      ],
+      "bullets": [
+        "Rationale. A model-proposed explanation. Verify that available authorities and the matter record support it; citations do not guarantee that the explanation is correct.",
+        "Assumptions. Facts the system took as given. Wrong assumptions are your signal to reject the recommendation.",
+        "Missing facts. Fields the system flagged as absent or too thin. Filling these in and re-running sharpens the output.",
+        "Confidence. High / Medium / Low. Low-confidence recommendations are deliberately surfaced, not hidden."
+      ],
+      "callouts": [
+        "Human review is the default: No recommendation auto-acts. Accepting a recommendation is a tracked action; the audit log records who accepted, when, and against what version of the underlying draft or pack. If the first structured output uses prohibited prediction or final-instruction wording, CaseOps may make one corrective generation attempt. It never makes a third provider call; a still-unsafe or failed repair is refused, audited, and saves no recommendation."
+      ]
+    },
+    {
+      "id": "outside-counsel",
+      "title": "21 \u00b7 Outside counsel and spend",
+      "summary": "Manage external counsel panels, matter assignments, recommendations, budgets, performance context, and spend review.",
+      "steps": [],
+      "paragraphs": [
+        "General Counsel teams run Outside counsel from the top-level navigation. The live directory records counsel and firm profiles, contacts, jurisdictions, practice areas, panel status, and notes. A matter can carry one or more counsel assignments."
+      ],
+      "bullets": [
+        "Profiles. Add and maintain the panel identity, contact information, jurisdiction, and practice-area coverage used when selecting counsel.",
+        "Assignments. From a matter's Outside Counsel surface, assign a panel record and record the fee arrangement, budget, scope, dates, and assignment status supported by the form.",
+        "Spend and payment state. Record assignment-level spend and payment status where available. The current UI does not promise rate cards, outcome history, generated brief packets, budget alert enforcement, realization, or aging roll-ups."
+      ],
+      "callouts": []
+    },
+    {
+      "id": "billing",
+      "title": "22 \u00b7 Matter billing and invoices",
+      "summary": "Record time and costs, review matter billing, issue invoices, track payment status, and apply finance permissions.",
+      "steps": [],
+      "paragraphs": [
+        "Matter billing is separate from CaseOps SaaS subscription billing. Tenant admins configure law-firm billing at /app/admin/matter-billing, then users generate invoices from unbilled matter work, expenses, fixed fees, milestones, retainers, advance adjustments, and manual line items."
+      ],
+      "bullets": [
+        "Profiles. Store firm legal name, address, GSTIN, PAN, invoice prefix and sequence, default currency, payment terms, default SAC/HSN or service classification, footer/note, and logo or header where tenant branding supports it.",
+        "Rates and arrangements. Resolve hourly rates by user, role, practice area, or default. Fixed-fee matters, milestone templates, retainers or advances, expense/reimbursement categories, and manual line items can be added where applicable.",
+        "Tax and adjustments. Tax is calculated server-side from invoice data: client billing name/address/GSTIN where available, place of supply, taxable value, CGST/SGST/IGST split, totals, grand total, amount paid, outstanding amount, and TDS deduction/payment adjustment fields where recorded.",
+        "Double-billing guard. Time entries already attached to an invoice cannot be billed again unless the original invoice path is voided or adjusted under the tenant's audit rules.",
+        "PDF export. Downloadable invoice PDFs are rendered server-side from stored invoice data. Invoice downloads and billing profile or rate changes are audited. External payment links are used only when a tenant has explicitly configured an approved provider."
+      ],
+      "callouts": []
+    },
+    {
+      "id": "admin",
+      "title": "23 \u00b7 Admin, audit and access controls",
+      "summary": "Configure workspace settings, users, integrations, notifications, audit exports, and governed administrative controls.",
+      "steps": [],
+      "paragraphs": [
+        "Admins run the workspace from /app/admin. The important subsections are Employees, Roles, Teams, AI policy, provider and connector operations, Audit export, and Matter billing. CaseOps SaaS subscription billing stays separate from matter/client billing. The page opens on people, roles and teams; the other admin pages are grouped below them by what they are for."
+      ],
+      "bullets": [
+        "Employees and roles. Add employees, assign built-in or custom roles, update employment state, and review per-employee matter access. Prior activity remains attributed after deactivation.",
+        "Teams. Organize employees for practice and operational workflows; continue to enforce permissions and matter access through the server-side capability model.",
+        "AI policy. Cap the providers, models and context shapes the workspace is allowed to use. AI actions outside the policy are blocked before any token is spent.",
+        "Provider operations. Review scheduled case-tracking runs, blocked/skipped reasons, provider-disabled states, last attempt, last good state, response class, freshness, partial backlog, refresh window, and per-tenant batching metrics. Replayable rows require a short-lived scope-and-cost preview before an audited confirmation; enrolled MFA also requires recent step-up.",
+        "Provider spend. Billing > Usage publishes this workspace's Indian Kanoon and eCourts spend independently, including the monthly limit, remaining amount, currency, and unlimited state.",
+        "Matter billing. Manage billing profiles, rate cards, invoice numbering, tax split settings, expense categories, and invoice templates for law-firm matter billing.",
+        "Audit export. On its own page, under Records and audit on the Admin page. JSONL or CSV for the dates you choose; the file downloads when it is ready. Storage use and enterprise readiness have pages of their own in the same group."
+      ],
+      "callouts": [
+        "Status-gated admin surfaces: The dedicated ethical-walls UI is marked Coming soon on the Admin page. Do not promise self-service wall creation or dissolution until that surface and its production evidence are live."
+      ]
+    },
+    {
+      "id": "security",
+      "title": "24 \u00b7 Security and data boundaries",
+      "summary": "Understand tenant isolation, permissions, source access, upload scanning, auditability, retention, and fail-closed behavior.",
+      "steps": [],
+      "paragraphs": [
+        "Security is not a tab \u2014 it is the way every other tab is built. The short version:"
+      ],
+      "bullets": [
+        "Tenant-private data isolation at query and storage boundaries. Shared public authority records remain deliberately separate from tenant-owned records and embeddings.",
+        "Matter access restrictions are enforced server-side in addition to the workspace role and capability grid.",
+        "Audit on material and sensitive events \u2014 including administrative changes, exports, AI runs and review decisions, recommendation decisions, document activity, and payment state changes where implemented.",
+        "Provider and AI data minimisation. Tenant-facing screens do not expose provider tokens, raw provider payloads, raw prompts, raw LLM responses, internal costs, or tenant-private data to unauthorized users.",
+        "Notification safety. Scheduled job failures, compliance review events, and provider-blocked states create durable in-app notification intents. Email, SMS, and WhatsApp delivery are not sent unless an approved provider is explicitly configured.",
+        "No cross-tenant training. Your documents and matter activity are not pooled into model training without an explicit opt-in.",
+        "Encryption in transit and at rest, signed URLs for document downloads, and short-lived session tokens.",
+        "Hardened browser headers \u2014 CSP, HSTS, X-Frame DENY, strict Permissions-Policy \u2014 reduce client-side exposure."
+      ],
+      "callouts": [
+        "Request a security review: Availability, documentation and any agreement are confirmed separately."
+      ]
+    },
+    {
+      "id": "troubleshooting",
+      "title": "25 \u00b7 Troubleshooting",
+      "summary": "Resolve common sign-in, upload, indexing, source, permission, notification, calendar, and stale-data problems.",
+      "steps": [],
+      "paragraphs": [
+        "Check the status pill in Documents. Most failures are OCR timeouts on very large scans \u2014 press Retry. Persistent failures usually mean the PDF has no extractable text and no OCR layer; convert to DOCX or re-scan at a higher DPI.",
+        "Use the grounding panel on the right side of the Drafting Studio to inspect available source references. Check each citation against its source; generated text may contain errors. If an authority is wrong for the point, open it, remove it from the shortlist, and regenerate. The reviewer findings block at the foot of the draft also flags likely mismatches.",
+        "The query may be too generic ( bail ) or the indexed corpus may not cover that jurisdiction and year. Rewrite with the issue, statute, forum, and date range rather than assuming the system will narrow it.",
+        "Ask an owner or admin to review the employee's built-in/custom role, capabilities, active status, and matter access under Admin \u2192 Employees. The dedicated ethical-walls UI is not yet a live self-service remedy.",
+        "Open provider operations. Skipped and blocked runs show the reason: outside the 6 PM-8 PM IST window, provider disabled, missing configuration, source blocked, tenant batch limit, or backlog carried forward. Disabled providers make no external calls. A configured connector with no recent successful check is shown as unhealthy, never as healthy merely because it is enabled. Preview any replay, review its bounded scope and cost basis, then confirm and monitor the durable job.",
+        "Check the source snippet and confidence label. Ambiguous text, missing order date, missing court calendar, or phrases like \"next date\" keep the item review-required. Add the date manually only after lawyer review; CaseOps will not invent one.",
+        "Refresh the matter compliance panel and inspect the review status. A rejected item should not appear as active compliance. If it does, export the audit trail for the matter and contact support with the item ID.",
+        "Confirm the record is a primary received notice, Reply required is enabled, and a reply due date is present. To complete the linked deadline, upload via Reply document or use Mark reply sent; a supporting document alone does not change reply status."
+      ],
+      "bullets": [],
+      "callouts": []
+    },
+    {
+      "id": "glossary",
+      "title": "26 \u00b7 Glossary",
+      "summary": "Find plain-language definitions and approved aliases for CaseOps, litigation, IP, registry, deadline, and governance terms.",
+      "steps": [],
+      "paragraphs": [],
+      "bullets": [],
+      "callouts": []
+    },
+    {
+      "id": "patents",
+      "title": "28. Patent intake and source records",
+      "summary": "Record restricted invention families, separate applications, sourced parties and priority relationships, corrections, retained history, and explicit record closure. Intake records do not establish legal entitlement or automate prosecution.",
+      "steps": [
+        "<> Record the disclosure. Select the client, enter the disclosure date and narrative, then retain the source document in the family Documents area. Family membership does not establish priority.",
+        "<> Add separate applications. Record the application type, jurisdiction, office, dates, identifiers and exact source versions. Applications keep their own record lifecycle and correction history.",
+        "<> Record parties. Use Parties for inventor, applicant, proprietor, agent and licensee facts. Pin the address and source version; replace an incorrect fact with a reason instead of overwriting history.",
+        "<> Record priority and parents. Open an application's Priorities area, select an authorized parent application and the relationship type, then record the priority date and source. A parent may belong to another family without moving either application. The family Relationships area shows the recorded links.",
+        "<> Correct or withdraw a record. Corrections and withdrawals append new evidence and preserve the original source. A withdrawal here withdraws the recorded link, not the patent application. Historical evidence for a closed parent remains readable; a new link requires an active parent and an active child.",
+        "<> Review and close explicitly. Inspect recorded review notes, download the exact retained source version, and use Lifecycle for an authorized closure with an impact preview. Source edits and relationship changes do not reopen closed records."
+      ],
+      "paragraphs": [
+        "Open Patent intake to maintain restricted invention families and separate application records. Application, publication and grant identifiers retain their source form; an application number may be explicitly recorded as pending allocation.",
+        "These are intake and evidence records. They do not confirm legal priority, grant, ownership or filing, calculate patent deadlines, or complete a prosecution or maintenance action. Verify the governing source and the domain availability shown in the workspace before relying on automation."
+      ],
+      "bullets": [],
+      "callouts": []
+    }
+  ]
+}

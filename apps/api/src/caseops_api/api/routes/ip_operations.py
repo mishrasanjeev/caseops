@@ -37,6 +37,7 @@ from caseops_api.schemas.drafts import (
     DraftListResponse,
     DraftRecord,
     DraftReviewRequest,
+    DraftTitleUpdateRequest,
     IpDraftLifecycleRequest,
     IpDraftValidationReportRecord,
     IpPleadingDraftCreateRequest,
@@ -303,6 +304,7 @@ from caseops_api.services.drafting import (
     render_ip_version_docx,
     transition_ip_draft,
     transition_ip_draft_lifecycle,
+    update_ip_draft_title,
     validate_ip_draft,
 )
 from caseops_api.services.ip_audit import list_ip_docket_audit_events
@@ -3869,6 +3871,30 @@ def patch_ip_pleading_draft(
     return DraftRecord.model_validate(load_draft_record(draft))
 
 
+@router.patch(
+    "/dockets/{docket_id}/proceedings/{proceeding_id}/drafts/{draft_id}/title",
+    response_model=DraftRecord,
+    summary="Update an IP pleading draft's title without modifying content or citations",
+)
+def patch_ip_pleading_draft_title(
+    docket_id: str,
+    proceeding_id: str,
+    draft_id: str,
+    payload: DraftTitleUpdateRequest,
+    context: IpDraftEditor,
+    session: DbSession,
+) -> DraftRecord:
+    draft = update_ip_draft_title(
+        session,
+        context=context,
+        docket_id=docket_id,
+        proceeding_id=proceeding_id,
+        draft_id=draft_id,
+        title=payload.title,
+    )
+    return DraftRecord.model_validate(load_draft_record(draft))
+
+
 @router.post(
     "/dockets/{docket_id}/proceedings/{proceeding_id}/drafts/{draft_id}/generate",
     response_model=DraftRecord,
@@ -3910,6 +3936,7 @@ def _transition_ip_pleading(
         draft_id=draft_id,
         action=action,  # type: ignore[arg-type]
         notes=payload.notes,
+        court_rules_reviewed=payload.court_rules_reviewed,
     )
     return DraftRecord.model_validate(load_draft_record(draft))
 

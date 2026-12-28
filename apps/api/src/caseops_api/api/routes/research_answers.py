@@ -13,12 +13,15 @@ from caseops_api.schemas.research_answers import (
     ResearchAnswerListResponse,
     ResearchAnswerRecord,
     ResearchAnswerSaveRequest,
+    ResearchPolishRequest,
+    ResearchPolishResponse,
 )
 from caseops_api.services.document_dispatch import dispatch_ai_job
 from caseops_api.services.research_answers import (
     create_research_answer,
     get_research_answer,
     list_research_answers,
+    polish_research_text,
     run_research_answer_job,
     save_research_answer_to_matter,
     serialize_research_answer,
@@ -34,6 +37,31 @@ ResearchGenerator = Annotated[
 ]
 ResearchReader = Annotated[SessionContext, Depends(require_capability("authorities:search"))]
 ResearchSaver = Annotated[SessionContext, Depends(require_capability("matters:edit"))]
+
+
+@router.post(
+    "/polish",
+    response_model=ResearchPolishResponse,
+    summary=(
+        "Polish written research text for grammar, spelling, and clarity "
+        "without changing facts or citations"
+    ),
+)
+@limiter.limit(ai_route_rate_limit, key_func=tenant_aware_key)
+def polish_research(
+    request: Request,
+    payload: ResearchPolishRequest,
+    context: ResearchGenerator,
+    session: DbSession,
+) -> ResearchPolishResponse:
+    return ResearchPolishResponse.model_validate(
+        polish_research_text(
+            session,
+            context=context,
+            text=payload.text,
+            context_label=payload.context_label,
+        )
+    )
 
 
 @router.post(

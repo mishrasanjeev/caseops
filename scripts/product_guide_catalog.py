@@ -244,6 +244,176 @@ def validate_document(document: dict[str, Any]) -> list[str]:
     return errors
 
 
+API_GUIDE_BODY_PATH = (
+    REPO_ROOT
+    / "apps"
+    / "api"
+    / "src"
+    / "caseops_api"
+    / "product_guide"
+    / "guide_body.generated.json"
+)
+_SECTION_BLOCK_RE = re.compile(
+    r'<Section\s+id="([a-z0-9-]+)"\s+title="([^"]+)">(.*?)</Section>',
+    re.DOTALL,
+)
+_STEPS_BLOCK_RE = re.compile(r"<Steps\s+items=\{\[(.*?)\]\}\s*/>", re.DOTALL)
+_TAG_TEXT_RE = re.compile(r"<[^>]+>")
+_JSX_EXPR_STRING_RE = re.compile(r"\{\s*['\"]([^'\"]*)['\"]\s*\}")
+_JSX_BRACE_RE = re.compile(r"\{[^{}]*\}")
+_HTML_ENTITY_MAP = {
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&#39;": "'",
+    "&apos;": "'",
+    "&mdash;": "—",
+    "&ndash;": "–",
+    "&rarr;": "→",
+    "&hellip;": "…",
+    "&nbsp;": " ",
+    "&ldquo;": '"',
+    "&rdquo;": '"',
+    "&lsquo;": "'",
+    "&rsquo;": "'",
+    "&middot;": "·",
+}
+
+
+def _clean_jsx_text(fragment: str) -> str:
+    text = fragment
+    text = _JSX_EXPR_STRING_RE.sub(r"\1", text)
+    text = text.replace("{siteConfig.name}", "CaseOps")
+    text = text.replace("{siteConfig.supportEmail}", "support@caseops.ai")
+    text = re.sub(r"<br\s*/?>", " ", text)
+    text = _TAG_TEXT_RE.sub(" ", text)
+    text = _JSX_BRACE_RE.sub(" ", text)
+    for entity, replacement in _HTML_ENTITY_MAP.items():
+        text = text.replace(entity, replacement)
+    text = " ".join(text.split()).strip()
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    return text
+
+
+def _split_steps_items(raw_items: str) -> list[str]:
+    """Split a top-level JSX array passed to `<Steps items={[...]} />`."""
+    items: list[str] = []
+    depth_angle = 0
+    depth_brace = 0
+    depth_paren = 0
+    in_quote: str | None = None
+    buf: list[str] = []
+    idx = 0
+    length = len(raw_items)
+    while idx < length:
+        ch = raw_items[idx]
+        nxt = raw_items[idx + 1] if idx + 1 < length else ""
+        if in_quote:
+            buf.append(ch)
+            if ch == "\\" and idx + 1 < length:
+                idx += 1
+                buf.append(raw_items[idx])
+            elif ch == in_quote:
+                in_quote = None
+            idx += 1
+            continue
+        if ch in ('"', "'", "`") and depth_angle == 0:
+            in_quote = ch
+            buf.append(ch)
+            idx += 1
+            continue
+        if ch == "<" and nxt == "/":
+            depth_angle = max(0, depth_angle - 1)
+            buf.append(ch)
+            idx += 1
+            continue
+        if ch == "<" and nxt != " " and nxt != "=":
+            depth_angle += 1
+            buf.append(ch)
+            idx += 1
+            continue
+        if ch == "/" and nxt == ">" and depth_angle > 0:
+            depth_angle = max(0, depth_angle - 1)
+            buf.append("/>")
+            idx += 2
+            continue
+        if ch == "{":
+            depth_brace += 1
+        elif ch == "}":
+            depth_brace = max(0, depth_brace - 1)
+        elif ch == "(":
+            depth_paren += 1
+        elif ch == ")":
+            depth_paren = max(0, depth_paren - 1)
+        if ch == "," and depth_angle == 0 and depth_brace == 0 and depth_paren == 0:
+            cleaned = _clean_jsx_text("".join(buf)).strip("\"'` ")
+            if cleaned:
+                items.append(cleaned)
+            buf = []
+            idx += 1
+            continue
+        buf.append(ch)
+        idx += 1
+    tail = _clean_jsx_text("".join(buf)).strip("\"'` ")
+    if tail:
+        items.append(tail)
+    return items
+
+
+def build_guide_body_document(catalog_doc: dict[str, Any]) -> dict[str, Any]:
+    guide_source = GUIDE_CONTENT_PATH.read_text(encoding="utf-8")
+    sections_out: list[dict[str, Any]] = []
+    by_id: dict[str, tuple[str, str]] = {}
+    for match in _SECTION_BLOCK_RE.finditer(guide_source):
+        by_id[match.group(1)] = (match.group(2), match.group(3))
+
+    for section in catalog_doc["sections"]:
+        sec_id = str(section["id"])
+        title, body_jsx = by_id.get(sec_id, (str(section["title"]), ""))
+        steps: list[str] = []
+        for steps_match in _STEPS_BLOCK_RE.finditer(body_jsx):
+            steps.extend(_split_steps_items(steps_match.group(1)))
+        body_without_steps = _STEPS_BLOCK_RE.sub(" ", body_jsx)
+        paragraphs: list[str] = []
+        for p_match in re.finditer(r"<p(?:\s[^>]*)?>(.*?)</p>", body_without_steps, re.DOTALL):
+            cleaned = _clean_jsx_text(p_match.group(1))
+            if cleaned and len(cleaned) >= 12:
+                paragraphs.append(cleaned)
+        bullets: list[str] = []
+        for li_match in re.finditer(r"<li(?:\s[^>]*)?>(.*?)</li>", body_without_steps, re.DOTALL):
+            cleaned = _clean_jsx_text(li_match.group(1))
+            if cleaned and len(cleaned) >= 10:
+                bullets.append(cleaned)
+        callouts: list[str] = []
+        for c_match in re.finditer(
+            r'<Callout[^>]*title="([^"]+)"[^>]*>(.*?)</Callout>',
+            body_without_steps,
+            re.DOTALL,
+        ):
+            c_title = _clean_jsx_text(c_match.group(1))
+            c_body = _clean_jsx_text(c_match.group(2))
+            if c_body:
+                callouts.append(f"{c_title}: {c_body}" if c_title else c_body)
+        sections_out.append(
+            {
+                "id": sec_id,
+                "title": _clean_jsx_text(title) or str(section["title"]),
+                "summary": str(section["summary"]),
+                "steps": steps[:12],
+                "paragraphs": paragraphs[:8],
+                "bullets": bullets[:12],
+                "callouts": callouts[:4],
+            }
+        )
+    return {
+        "schema_version": 1,
+        "content_version": catalog_doc["content_version"],
+        "catalog_fingerprint": catalog_fingerprint(catalog_doc),
+        "sections": sections_out,
+    }
+
+
 def validate() -> list[str]:
     try:
         document = _load()
@@ -259,6 +429,14 @@ def validate() -> list[str]:
                 f"stale or hand-edited projection: {_display_path(path)}; "
                 "run `python scripts/product_guide_catalog.py render`"
             )
+    expected_body = _canonical_bytes(build_guide_body_document(document))
+    if not API_GUIDE_BODY_PATH.is_file():
+        errors.append(f"missing generated guide body: {_display_path(API_GUIDE_BODY_PATH)}")
+    elif API_GUIDE_BODY_PATH.read_bytes().replace(b"\r\n", b"\n") != expected_body:
+        errors.append(
+            f"stale or hand-edited guide body: {_display_path(API_GUIDE_BODY_PATH)}; "
+            "run `python scripts/product_guide_catalog.py render`"
+        )
     return errors
 
 
@@ -272,6 +450,10 @@ def render() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(payload)
         print(f"rendered {path.relative_to(REPO_ROOT)}")
+    body_payload = _canonical_bytes(build_guide_body_document(document))
+    API_GUIDE_BODY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    API_GUIDE_BODY_PATH.write_bytes(body_payload)
+    print(f"rendered {API_GUIDE_BODY_PATH.relative_to(REPO_ROOT)}")
     print(f"catalog fingerprint: {hashlib.sha256(payload).hexdigest()}")
 
 

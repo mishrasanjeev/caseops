@@ -951,10 +951,22 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                               )}
                             >
                               <span className="min-w-0 flex-1">
-                                <span className="block truncate font-medium">
+                                <span
+                                  title={client.name}
+                                  className="block truncate font-medium"
+                                >
                                   {client.name}
                                 </span>
-                                <span className="block truncate text-xs text-[var(--color-mute)]">
+                                <span
+                                  title={[
+                                    client.client_type,
+                                    client.city,
+                                    needsKyc ? "KYC verification required" : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                  className="block truncate text-xs text-[var(--color-mute)]"
+                                >
                                   {[
                                     client.client_type,
                                     client.city,

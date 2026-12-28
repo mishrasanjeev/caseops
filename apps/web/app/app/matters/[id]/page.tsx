@@ -470,11 +470,15 @@ function MatterDetail({
       <div className="text-xs leading-5 text-[var(--color-mute)]">
         {label}
       </div>
-      <div className="break-words text-sm text-[var(--color-ink)]">
+      <div
+        title={value || undefined}
+        className="break-words text-sm text-[var(--color-ink)]"
+      >
         {value && href ? (
           // BUG-007 (2026-12-21): navigate to internal Case Tracking in the same browser tab.
           <Link
             href={href}
+            title={value}
             className="font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
           >
             {value}
@@ -1031,30 +1035,45 @@ export default function MatterOverviewPage() {
           there's no task-creation UI on the overview today, so an
           always-visible empty card reads as a broken promise. */}
       {activeTasks.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Open tasks</CardTitle>
-            <CardDescription>Across this matter.</CardDescription>
+        <Card data-testid="matter-overview-open-tasks">
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+            <div>
+              <CardTitle>Open tasks</CardTitle>
+              <CardDescription>Across this matter.</CardDescription>
+            </div>
+            <Link
+              href={`/app/matters/${params.id}/tasks`}
+              data-testid="matter-overview-view-all-tasks"
+              className="shrink-0 text-xs font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+            >
+              View all tasks
+            </Link>
           </CardHeader>
-          <CardContent className="py-1">
-            <ul className="flex flex-col">
+          <CardContent className="py-2">
+            <ul className="flex flex-col gap-2" data-testid="matter-overview-open-tasks-list">
               {activeTasks.map((task) => (
-                <li
-                  key={task.id}
-                  className="flex flex-col gap-1 border-b border-[var(--color-line-2)] py-2 last:border-0"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-semibold text-[var(--color-ink)]">
-                      {task.title}
-                    </span>
-                    <StatusBadge status={task.status} />
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-[var(--color-mute)]">
-                    <span>{task.owner_name ?? "Unassigned"}</span>
-                    <span>
-                      {task.due_on ? formatDate(task.due_on) : "No due date"}
-                    </span>
-                  </div>
+                <li key={task.id}>
+                  <Link
+                    href={`/app/matters/${params.id}/tasks?task=${encodeURIComponent(task.id)}`}
+                    data-testid={`matter-overview-task-link-${task.id}`}
+                    className="flex flex-col gap-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 transition-colors hover:border-[var(--color-brand-500)] hover:bg-[var(--color-bg-2)]/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        title={task.title}
+                        className="text-sm font-semibold text-[var(--color-ink)]"
+                      >
+                        {task.title}
+                      </span>
+                      <StatusBadge status={task.status} />
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-[var(--color-mute)]">
+                      <span>{task.owner_name ?? "Unassigned"}</span>
+                      <span>
+                        {task.due_on ? formatDate(task.due_on) : "No due date"}
+                      </span>
+                    </div>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -1095,7 +1114,10 @@ export default function MatterOverviewPage() {
                 {latestOrder.title ?? "Order"}
               </h3>
               {latestOrder.summary ? (
-                <p className="line-clamp-4 text-sm text-[var(--color-mute)]">
+                <p
+                  title={latestOrder.summary}
+                  className="line-clamp-4 text-sm text-[var(--color-mute)]"
+                >
                   {latestOrder.summary}
                 </p>
               ) : null}
@@ -1143,7 +1165,15 @@ export default function MatterOverviewPage() {
                   >
                     View order document
                   </Link>
-                ) : null}
+                ) : (
+                  <Link
+                    href={`/app/matters/${params.id}/hearings`}
+                    className="text-xs font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+                    data-testid="matter-overview-last-order-link"
+                  >
+                    View in hearings
+                  </Link>
+                )}
               </div>
             </div>
           </CardContent>

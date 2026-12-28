@@ -316,6 +316,21 @@ class ContractUpdateRequest(BaseModel):
         return self
 
 
+ContractArchiveScopeLiteral = Literal["active", "archived", "all"]
+ContractActiveStatusLiteral = Literal[
+    "draft",
+    "under_review",
+    "negotiation",
+    "executed",
+    "expired",
+]
+
+
+class ContractRestoreRequest(BaseModel):
+    target_status: ContractActiveStatusLiteral | None = None
+    expected_updated_at: datetime | None = None
+
+
 class ContractRecord(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -330,6 +345,9 @@ class ContractRecord(BaseModel):
     contract_type_key: ContractTypeKeyLiteral | None = None
     contract_type_notes: str | None = None
     status: ContractStatusLiteral
+    previous_status: ContractStatusLiteral | None = None
+    archived_at: datetime | None = None
+    is_archived: bool = False
     jurisdiction: str | None
     effective_on: date | None
     expires_on: date | None
@@ -348,6 +366,7 @@ class ContractListResponse(BaseModel):
     next_cursor: str | None = None
     # Every contract matching `q` across all pages; only with include_total=true.
     total_count: int | None = None
+    archived_count: int | None = None
 
 
 class ContractWorkspaceMembership(BaseModel):

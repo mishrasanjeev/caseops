@@ -72,9 +72,6 @@ class CaseTrackingSearchRequest(BaseModel):
     @field_validator("cnr_number")
     @classmethod
     def _validate_cnr(cls, value: str | None) -> str | None:
-        normalized = _normalized_cnr(value)
-        if normalized is not None and len(normalized) < 8:
-            raise ValueError("CNR number looks too short.")
         return value
 
     @field_validator("court_code")
@@ -96,8 +93,14 @@ class CaseTrackingSearchRequest(BaseModel):
 
     @model_validator(mode="after")
     def _require_identity(self) -> CaseTrackingSearchRequest:
-        if not self.query and not self.cnr_number and not self.case_number:
-            raise ValueError("Provide a search query, CNR number, or case number.")
+        has_other = bool(self.query or self.case_number or self.court_code)
+        normalized_cnr = _normalized_cnr(self.cnr_number)
+        if not has_other and not normalized_cnr:
+            raise ValueError(
+                "Provide a search query, CNR number, case number, or court code."
+            )
+        if not has_other and normalized_cnr is not None and len(normalized_cnr) < 8:
+            raise ValueError("CNR number looks too short.")
         return self
 
 

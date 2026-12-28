@@ -430,6 +430,30 @@ def queue_invoice_client_notifications(
         payment_reference=payment_reference,
     )
 
+    if event_ref:
+        ref_token = event_ref
+    elif payment_id:
+        ref_token = f"payment:{payment_id}"
+    elif event_type == "invoice_issued":
+        ref_token = "issued"
+    else:
+        ref_token = f"received:{invoice.amount_received_minor}"
+    existing_keys = _existing_dedup_keys(
+        session,
+        company_id=matter.company_id,
+        matter_id=matter.id,
+    )
+    pending_recipients: list[tuple[str | None, str | None, str, str]] = []
+    for client_id, recipient_name, email in recipients:
+        dedup_key = f"{event_type}:{invoice.id}:{ref_token}:{email.lower()}"
+        if dedup_key in existing_keys:
+            continue
+        existing_keys.add(dedup_key)
+        pending_recipients.append((client_id, recipient_name, email, dedup_key))
+
+    if not pending_recipients:
+        return []
+
     attachments_payload: list[dict[str, str]] | None = None
     attachment_filename: str | None = None
     if company is not None and event_type in {"invoice_issued", "invoice_full_payment"}:
@@ -442,11 +466,13 @@ def queue_invoice_client_notifications(
                 )
                 or invoice
             )
-            pdf_bytes, filename, _sha = render_invoice_pdf_bytes(
-                session,
-                company=company,
-                invoice=loaded_invoice,
-            )
+            with session.begin_nested():
+                pdf_bytes, filename, _sha = render_invoice_pdf_bytes(
+                    session,
+                    company=company,
+                    invoice=loaded_invoice,
+                    generated_by_membership_id=actor_membership_id,
+                )
             attachment_filename = filename
             attachments_payload = [
                 {
@@ -463,27 +489,8 @@ def queue_invoice_client_notifications(
                 exc_info=True,
             )
 
-    if event_ref:
-        ref_token = event_ref
-    elif payment_id:
-        ref_token = f"payment:{payment_id}"
-    elif event_type == "invoice_issued":
-        ref_token = "issued"
-    else:
-        ref_token = f"received:{invoice.amount_received_minor}"
-    existing_keys = _existing_dedup_keys(
-        session,
-        company_id=matter.company_id,
-        matter_id=matter.id,
-    )
-
     queued: list[Communication] = []
-    for client_id, recipient_name, email in recipients:
-        dedup_key = f"{event_type}:{invoice.id}:{ref_token}:{email.lower()}"
-        if dedup_key in existing_keys:
-            continue
-        existing_keys.add(dedup_key)
-
+    for client_id, recipient_name, email, dedup_key in pending_recipients:
         comm = Communication(
             company_id=matter.company_id,
             matter_id=matter.id,

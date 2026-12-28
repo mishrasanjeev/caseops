@@ -22,6 +22,7 @@ from caseops_api.db.models import (
     ContractObligation,
     ContractPlaybookRule,
     ContractReviewStatus,
+    ContractStatus,
     ContractTermSuggestion,
     ContractTypeKey,
     DocumentProcessingAction,
@@ -33,6 +34,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.schemas.contracts import (
     ContractActivityRecord,
+    ContractArchiveScopeLiteral,
     ContractAttachmentMetadataUpdateRequest,
     ContractAttachmentRecord,
     ContractClauseCreateRequest,
@@ -51,6 +53,7 @@ from caseops_api.schemas.contracts import (
     ContractPlaybookRuleCreateRequest,
     ContractPlaybookRuleRecord,
     ContractRecord,
+    ContractRestoreRequest,
     ContractTermSuggestionCreateRequest,
     ContractTermSuggestionRecord,
     ContractTermSuggestionUpdateRequest,
@@ -185,6 +188,10 @@ def _contract_record(
     updates: dict[str, object] = {
         "contract_type_key": resolved_key,
         "contract_type_notes": resolved_notes,
+        "is_archived": bool(
+            contract.archived_at is not None
+            or contract.status == ContractStatus.TERMINATED
+        ),
     }
     if not linked_matter_visible:
         updates["linked_matter_id"] = None
@@ -1042,6 +1049,7 @@ def create_contract(
         contract_type_key=contract_type_key,
         contract_type_notes=contract_type_notes,
         status=payload.status,
+        archived_at=utcnow() if payload.status == ContractStatus.TERMINATED else None,
         jurisdiction=payload.jurisdiction.strip() if payload.jurisdiction else None,
         effective_on=payload.effective_on,
         expires_on=payload.expires_on,
@@ -1088,6 +1096,7 @@ def list_contracts(
     cursor: str | None = None,
     q: str | None = None,
     include_total: bool = False,
+    archive_scope: ContractArchiveScopeLiteral = "active",
 ) -> ContractListResponse:
     from sqlalchemy import and_, func, or_
 
@@ -1102,7 +1111,20 @@ def list_contracts(
 
     # Search runs on the server over every contract, so a contract on a page
     # the browser has not loaded is still found (Nov 24 workbook adjacent path).
+    archived_cond = or_(
+        Contract.archived_at.is_not(None),
+        Contract.status == ContractStatus.TERMINATED,
+    )
+    active_cond = and_(
+        Contract.archived_at.is_(None),
+        Contract.status != ContractStatus.TERMINATED,
+    )
     scope = [Contract.company_id == context.company.id]
+    if archive_scope == "active":
+        scope.append(active_cond)
+    elif archive_scope == "archived":
+        scope.append(archived_cond)
+
     needle = (q or "").strip()
     if needle:
         pattern = f"%{needle}%"
@@ -1118,6 +1140,17 @@ def list_contracts(
         )
     total_count = (
         session.scalar(select(func.count(Contract.id)).where(*scope)) or 0
+        if include_total
+        else None
+    )
+    archived_count = (
+        session.scalar(
+            select(func.count(Contract.id)).where(
+                Contract.company_id == context.company.id,
+                archived_cond,
+            )
+        )
+        or 0
         if include_total
         else None
     )
@@ -1163,6 +1196,7 @@ def list_contracts(
         ],
         next_cursor=next_cursor,
         total_count=total_count,
+        archived_count=archived_count,
     )
 
 
@@ -1201,6 +1235,7 @@ def update_contract(
                                     new_linked_matter_id=raw_updates.get("linked_matter_id"),
                                     owner_membership_id=raw_updates.get("owner_membership_id"))
     _assert_contract_version(contract, payload.expected_updated_at)
+    before_status = contract.status
     before_values = {field: getattr(contract, field) for field in raw_updates}
     metadata_before = _contract_metadata_snapshot(contract)
 
@@ -1257,14 +1292,43 @@ def update_contract(
             ),
         )
 
+    archived_now = False
+    restored_now = False
+    if contract.status == ContractStatus.TERMINATED and before_status != ContractStatus.TERMINATED:
+        contract.previous_status = before_status
+        contract.archived_at = utcnow()
+        archived_now = True
+    elif contract.status != ContractStatus.TERMINATED and (
+        before_status == ContractStatus.TERMINATED or contract.archived_at is not None
+    ):
+        contract.archived_at = None
+        contract.previous_status = None
+        restored_now = True
+
     session.add(contract)
     _append_activity(
         session,
         contract_id=contract.id,
         actor_membership_id=context.membership.id,
-        event_type="contract_updated",
-        title="Contract updated",
-        detail=f"Status is now {contract.status}.",
+        event_type=(
+            "contract_archived"
+            if archived_now
+            else ("contract_restored" if restored_now else "contract_updated")
+        ),
+        title=(
+            "Contract archived"
+            if archived_now
+            else ("Contract restored" if restored_now else "Contract updated")
+        ),
+        detail=(
+            "Marked as terminated and automatically moved to Archived contracts."
+            if archived_now
+            else (
+                f"Restored to active contracts with status {contract.status}."
+                if restored_now
+                else f"Status is now {contract.status}."
+            )
+        ),
     )
     record_from_context(
         session,
@@ -1276,8 +1340,34 @@ def update_contract(
             "contract_code": contract.contract_code,
             "status": contract.status,
             "fields": sorted(original_update_keys),
+            "archived": contract.archived_at is not None,
         },
     )
+    if archived_now:
+        record_from_context(
+            session,
+            context,
+            action="contract.archived",
+            target_type="contract",
+            target_id=contract.id,
+            metadata={
+                "contract_code": contract.contract_code,
+                "previous_status": contract.previous_status,
+                "status": contract.status,
+            },
+        )
+    elif restored_now:
+        record_from_context(
+            session,
+            context,
+            action="contract.restored",
+            target_type="contract",
+            target_id=contract.id,
+            metadata={
+                "contract_code": contract.contract_code,
+                "status": contract.status,
+            },
+        )
     metadata_after = _contract_metadata_snapshot(contract)
     if metadata_after != metadata_before:
         record_from_context(
@@ -1288,6 +1378,60 @@ def update_contract(
             target_id=contract.id,
             metadata={"before": metadata_before, "after": metadata_after},
         )
+    session.commit()
+    session.refresh(contract)
+    return _contract_record(
+        contract,
+        linked_matter_visible=_contract_linked_matter_visible(
+            session, context=context, matter_id=contract.linked_matter_id
+        ),
+    )
+
+
+def restore_contract(
+    session: Session,
+    *,
+    context: SessionContext,
+    contract_id: str,
+    payload: ContractRestoreRequest,
+) -> ContractRecord:
+    """Restore a terminated/archived contract back to active contracts without data loss."""
+    contract = _get_locked_contract(session, context=context, contract_id=contract_id)
+    _assert_contract_version(contract, payload.expected_updated_at)
+    if contract.archived_at is None and contract.status != ContractStatus.TERMINATED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Contract is already active.",
+        )
+    fallback_status = (
+        contract.previous_status
+        if contract.previous_status and contract.previous_status != ContractStatus.TERMINATED
+        else ContractStatus.DRAFT
+    )
+    next_status = payload.target_status or fallback_status
+    contract.status = next_status
+    contract.archived_at = None
+    contract.previous_status = None
+    session.add(contract)
+    _append_activity(
+        session,
+        contract_id=contract.id,
+        actor_membership_id=context.membership.id,
+        event_type="contract_restored",
+        title="Contract restored",
+        detail=f"Restored from Archived contracts to status {next_status}.",
+    )
+    record_from_context(
+        session,
+        context,
+        action="contract.restored",
+        target_type="contract",
+        target_id=contract.id,
+        metadata={
+            "contract_code": contract.contract_code,
+            "status": next_status,
+        },
+    )
     session.commit()
     session.refresh(contract)
     return _contract_record(

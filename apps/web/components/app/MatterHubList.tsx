@@ -117,8 +117,18 @@ export function MatterHubList({
                   data-testid={`${testIdPrefix}-open-${matter.matter_code}`}
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-[var(--color-ink)]">{matter.title}</div>
-                    <div className="truncate text-xs text-[var(--color-mute)]">
+                    <div
+                      title={matter.title}
+                      className="truncate text-sm font-medium text-[var(--color-ink)]"
+                    >
+                      {matter.title}
+                    </div>
+                    <div
+                      title={[matter.matter_code, matter.practice_area, matter.client_name]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      className="truncate text-xs text-[var(--color-mute)]"
+                    >
                       {matter.matter_code}
                       {matter.practice_area ? ` · ${matter.practice_area}` : ""}
                       {matter.client_name ? ` · ${matter.client_name}` : ""}

@@ -252,3 +252,237 @@ def search_product_guide(
             else ["matters", "trademark deadlines", "research", "billing"]
         ),
     }
+
+
+GUIDE_BODY_PATH = (
+    Path(__file__).resolve().parents[1] / "product_guide" / "guide_body.generated.json"
+)
+MAX_ASK_CHARS = 400
+_LEGAL_ADVICE_MARKERS = (
+    "section ",
+    "article ",
+    "cpc",
+    "crpc",
+    "bns",
+    "bnss",
+    "ipc",
+    "arbitration and conciliation act",
+    "indian contract act",
+    "negotiable instruments act",
+    "limitation act",
+    "supreme court",
+    "high court judgment",
+    "case law",
+    "precedent",
+    "statute",
+    "legal advice",
+    "is this clause enforceable",
+    "analyze the arbitration clause",
+)
+
+
+@lru_cache(maxsize=1)
+def load_product_guide_body() -> dict[str, Any]:
+    if not GUIDE_BODY_PATH.is_file():
+        return {"schema_version": 1, "sections": []}
+    document = json.loads(GUIDE_BODY_PATH.read_bytes())
+    if document.get("schema_version") != 1:
+        raise RuntimeError("Unsupported Product Guide body schema")
+    return document
+
+
+def _looks_like_legal_advice_question(question: str) -> bool:
+    folded = " ".join(question.casefold().split())
+    if not any(marker in folded for marker in _LEGAL_ADVICE_MARKERS):
+        return False
+    has_product_how_to = any(
+        marker in folded
+        for marker in ("how do i", "how to", "where do i", "caseops", "user guide", "in the app")
+    )
+    return not has_product_how_to
+
+
+def ask_product_guide(
+    question: str,
+    *,
+    capabilities: set[str],
+    client_version: str | None = None,
+) -> dict[str, Any]:
+    """Answer 'how to use CaseOps' questions strictly from the compiled User Guide."""
+    catalog = load_product_guide_catalog()
+    body_doc = load_product_guide_body()
+    body_by_id = {
+        str(section["id"]): section
+        for section in body_doc.get("sections", [])
+        if section.get("id")
+    }
+    clean_question = " ".join(question.split()).strip()[:MAX_ASK_CHARS]
+    version_status: Literal["current", "stale"] = (
+        "stale"
+        if client_version is not None and client_version != catalog["content_version"]
+        else "current"
+    )
+    suggested_questions = [
+        "How do I create a new matter?",
+        "How do I upload documents to a matter?",
+        "How do I create and finalize a draft?",
+        "How do I manage hearings and reminders?",
+        "How do I generate billing invoices and receipts?",
+    ]
+
+    if _looks_like_legal_advice_question(clean_question):
+        return {
+            "status": "out_of_scope_legal",
+            "version_status": version_status,
+            "content_version": catalog["content_version"],
+            "catalog_fingerprint": catalog["fingerprint"],
+            "question": clean_question,
+            "answer": (
+                "The User Guide helper only answers questions about using CaseOps features "
+                "and workflows. For legal analysis, statutes, or questions about your matters "
+                "and uploaded documents, switch back to Ask Workspace (with Case Law & Statutes "
+                "enabled if needed) or use Research."
+            ),
+            "steps": [],
+            "sources": [],
+            "quick_actions": [],
+            "permission": None,
+            "suggested_questions": suggested_questions,
+        }
+
+    normalized_query = _normalize(clean_question)
+    tokens = tuple(
+        token
+        for token in dict.fromkeys(normalized_query.split())
+        if len(token) >= 2 and token not in _SEARCH_STOPWORDS
+    )
+    search_result = search_product_guide(
+        clean_question[:MAX_QUERY_CHARS],
+        capabilities=capabilities,
+        limit=6,
+        client_version=client_version,
+    )
+
+    section_scores: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
+    for idx, section in enumerate(catalog["sections"]):
+        sec_id = str(section["id"])
+        body_sec = body_by_id.get(sec_id, {})
+        base = _score(
+            normalized_query,
+            tokens,
+            title=section["title"],
+            keywords=section["keywords"],
+            aliases=section["aliases"],
+            summary=section["summary"],
+        )
+        body_text = " ".join(
+            [
+                *body_sec.get("steps", []),
+                *body_sec.get("paragraphs", []),
+                *body_sec.get("bullets", []),
+            ]
+        )
+        body_tokens = frozenset(_normalize(body_text).split())
+        body_hits = sum(token in body_tokens for token in tokens) if tokens else 0
+        total = base + (body_hits * 12)
+        if total > 0:
+            section_scores.append((total, idx, section, body_sec))
+
+    section_scores.sort(key=lambda item: (-item[0], item[1]))
+
+    if search_result["status"] == "permission_required" and not section_scores:
+        return {
+            "status": "permission_required",
+            "version_status": version_status,
+            "content_version": catalog["content_version"],
+            "catalog_fingerprint": catalog["fingerprint"],
+            "question": clean_question,
+            "answer": (
+                search_result["permission"]["message"]
+                if search_result.get("permission")
+                else "Your current workspace role does not have permission for this feature."
+            ),
+            "steps": [],
+            "sources": [],
+            "quick_actions": [],
+            "permission": search_result.get("permission"),
+            "suggested_questions": suggested_questions,
+        }
+
+    if not section_scores:
+        return {
+            "status": "no_match",
+            "version_status": version_status,
+            "content_version": catalog["content_version"],
+            "catalog_fingerprint": catalog["fingerprint"],
+            "question": clean_question,
+            "answer": (
+                "I could not find a matching CaseOps User Guide section for that question. "
+                "Try asking about creating matters, uploading documents, drafting, hearings, "
+                "notices, contracts, research, or billing, or open the full User Guide."
+            ),
+            "steps": [],
+            "sources": [
+                {
+                    "id": "overview",
+                    "title": "CaseOps User Guide",
+                    "summary": "Browse every workflow and role guide end to end.",
+                    "href": "/app/guide",
+                }
+            ],
+            "quick_actions": [],
+            "permission": search_result.get("permission"),
+            "suggested_questions": suggested_questions,
+        }
+
+    top_score, _top_idx, primary_sec, primary_body = section_scores[0]
+    related = [
+        item for item in section_scores[:3] if item[0] >= max(24, int(top_score * 0.45))
+    ]
+    raw_steps: list[str] = list(primary_body.get("steps", []))
+    if not raw_steps:
+        raw_steps = list(primary_body.get("bullets", []))[:6]
+    if not raw_steps:
+        raw_steps = list(primary_body.get("paragraphs", []))[:4]
+    steps = [step[:280] for step in raw_steps[:8]]
+
+    lines: list[str] = [f"{primary_sec['title']}: {primary_sec['summary']}"]
+    if steps:
+        lines.append("")
+        lines.append("Step-by-step:")
+        for step_num, step_text in enumerate(steps, start=1):
+            lines.append(f"{step_num}. {step_text}")
+    elif primary_body.get("paragraphs"):
+        lines.append("")
+        lines.append(primary_body["paragraphs"][0][:400])
+
+    if primary_body.get("callouts"):
+        lines.append("")
+        lines.append(f"Note: {primary_body['callouts'][0][:300]}")
+
+    sources = [
+        {
+            "id": str(sec["id"]),
+            "title": str(sec["title"]),
+            "summary": str(sec["summary"]),
+            "href": f"/app/guide#{sec['id']}",
+        }
+        for _score, _idx, sec, _body in related
+    ]
+    quick_actions = [
+        item for item in search_result.get("results", []) if item.get("kind") == "command"
+    ][:4]
+
+    return {
+        "status": "answered",
+        "version_status": version_status,
+        "content_version": catalog["content_version"],
+        "catalog_fingerprint": catalog["fingerprint"],
+        "question": clean_question,
+        "answer": "\n".join(lines),
+        "steps": steps,
+        "sources": sources,
+        "quick_actions": quick_actions,
+        "permission": search_result.get("permission"),
+        "suggested_questions": suggested_questions,
+    }

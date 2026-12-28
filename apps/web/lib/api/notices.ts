@@ -59,6 +59,10 @@ export type NoticeRecord = {
   has_file: boolean;
   content_type: string | null;
   size_bytes: number | null;
+  last_emailed_at?: string | null;
+  last_emailed_to?: string | null;
+  last_email_status?: string | null;
+  last_email_error?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -272,3 +276,100 @@ export async function downloadNoticeFile(
   const fallback = nameWithExtension(fallbackName, blob.type, "notice-document.pdf");
   saveBlob(blob, fileNameFromDisposition(headers.get("content-disposition"), fallback));
 }
+
+export type NoticeEmailRecipientOption = {
+  email: string;
+  name: string | null;
+  source: string;
+  matter_id: string | null;
+  matter_title: string | null;
+  client_id: string | null;
+};
+
+export type NoticeEmailRecipientsResponse = {
+  notice_id: string;
+  default_subject: string;
+  default_body: string;
+  has_file: boolean;
+  filename: string | null;
+  recipients: NoticeEmailRecipientOption[];
+};
+
+export type NoticeEmailPreviewInput = {
+  recipient_email: string;
+  recipient_name?: string | null;
+  subject?: string | null;
+  body?: string | null;
+  include_attachment?: boolean;
+  matter_id?: string | null;
+  client_id?: string | null;
+};
+
+export type NoticeEmailPreviewResponse = {
+  notice_id: string;
+  source_kind: NoticeSourceKind;
+  recipient_email: string;
+  recipient_name: string | null;
+  subject: string;
+  body: string;
+  include_attachment: boolean;
+  attachment_filename: string | null;
+  attachment_size_bytes: number | null;
+  matter_id: string | null;
+  preview_token: string;
+  expires_at: string;
+};
+
+export type NoticeEmailSendInput = NoticeEmailPreviewInput & {
+  preview_token: string;
+};
+
+export type NoticeEmailSendResponse = {
+  notice_id: string;
+  source_kind: NoticeSourceKind;
+  recipient_email: string;
+  recipient_name: string | null;
+  subject: string;
+  status: "sent" | "failed";
+  communication_id: string | null;
+  matter_id: string | null;
+  attachment_filename: string | null;
+  provider_message_id: string | null;
+  sent_at: string;
+  detail: string;
+};
+
+export async function getNoticeEmailRecipients(
+  noticeId: string,
+): Promise<NoticeEmailRecipientsResponse> {
+  return apiRequest<NoticeEmailRecipientsResponse>(
+    `/api/notices/${encodeURIComponent(noticeId)}/email-recipients`,
+  );
+}
+
+export async function previewNoticeEmail(
+  noticeId: string,
+  input: NoticeEmailPreviewInput,
+): Promise<NoticeEmailPreviewResponse> {
+  return apiRequest<NoticeEmailPreviewResponse>(
+    `/api/notices/${encodeURIComponent(noticeId)}/preview-email`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+}
+
+export async function sendNoticeEmail(
+  noticeId: string,
+  input: NoticeEmailSendInput,
+): Promise<NoticeEmailSendResponse> {
+  return apiRequest<NoticeEmailSendResponse>(
+    `/api/notices/${encodeURIComponent(noticeId)}/send-email`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+}
+

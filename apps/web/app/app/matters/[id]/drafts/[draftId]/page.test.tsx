@@ -23,6 +23,7 @@ const {
   saveDraftEditsMock,
   submitDraftMock,
   updateDraftCourtProfileMock,
+  updateDraftTitleMock,
   useCapabilityMock,
   useMatterWorkspaceMock,
 } = vi.hoisted(() => ({
@@ -39,6 +40,7 @@ const {
   saveDraftEditsMock: vi.fn(),
   submitDraftMock: vi.fn(),
   updateDraftCourtProfileMock: vi.fn(),
+  updateDraftTitleMock: vi.fn(),
   useCapabilityMock: vi.fn(),
   useMatterWorkspaceMock: vi.fn(),
 }));
@@ -55,6 +57,10 @@ vi.mock("@/lib/api/endpoints", () => ({
   requestDraftChanges: requestDraftChangesMock,
   saveDraftEdits: saveDraftEditsMock,
   submitDraft: submitDraftMock,
+}));
+
+vi.mock("@/lib/api/endpoints-drafting", () => ({
+  updateDraftTitle: updateDraftTitleMock,
 }));
 
 vi.mock("@/lib/api/drafting-enhancements", () => ({
@@ -1520,4 +1526,76 @@ describe("MatterDraftDetailPage", () => {
     );
     expect(window.localStorage.getItem(autosaveKey)).toBeNull();
   });
+
+  it("U-1 & U-2: edits draft title inline with validation and requires court-rules confirmation on finalize", async () => {
+    const user = userEvent.setup();
+    updateDraftTitleMock.mockReset();
+    let currentDraft: Omit<typeof BASE_DRAFT, "status"> & {
+      status: "approved" | "finalized";
+    } = {
+      ...BASE_DRAFT,
+      status: "approved",
+      review_required: true,
+    };
+    fetchDraftMock.mockImplementation(async () => currentDraft);
+    updateDraftTitleMock.mockImplementation(async ({ title }: { title: string }) => {
+      currentDraft = { ...currentDraft, title };
+      return currentDraft;
+    });
+    finalizeDraftMock.mockImplementation(async () => {
+      currentDraft = { ...currentDraft, status: "finalized" as const, review_required: false };
+      return currentDraft;
+    });
+    useCapabilityMock.mockReturnValue(true);
+
+    render(withClient(<DraftDetailPage />));
+    expect(await screen.findByTestId("draft-title-heading")).toHaveTextContent("Bail application");
+
+    // U-1: numeric-only title is rejected client-side; meaningful title persists via PATCH /title
+    await user.click(screen.getByTestId("draft-edit-title-trigger"));
+    const titleInput = screen.getByTestId("draft-title-input");
+    await user.clear(titleInput);
+    await user.type(titleInput, "12345");
+    await user.click(screen.getByTestId("draft-title-save"));
+    expect(await screen.findByTestId("draft-title-error")).toBeInTheDocument();
+    expect(updateDraftTitleMock).not.toHaveBeenCalled();
+
+    await user.clear(titleInput);
+    await user.type(titleInput, "Amended Bail Application");
+    await user.click(screen.getByTestId("draft-title-save"));
+    await waitFor(() =>
+      expect(updateDraftTitleMock).toHaveBeenCalledWith({
+        matterId: "m-1",
+        draftId: "d-1",
+        title: "Amended Bail Application",
+      }),
+    );
+    expect(await screen.findByTestId("draft-title-heading")).toHaveTextContent(
+      "Amended Bail Application",
+    );
+
+    // U-2: Finalize requires explicit court-rules review confirmation checkbox
+    await user.click(screen.getByTestId("draft-finalize"));
+    expect(await screen.findByTestId("draft-finalize-dialog")).toBeInTheDocument();
+    const confirmBtn = screen.getByTestId("draft-finalize-confirm");
+    expect(confirmBtn).toBeDisabled();
+    await user.click(screen.getByTestId("draft-finalize-court-rules-checkbox"));
+    expect(confirmBtn).toBeEnabled();
+    await user.click(confirmBtn);
+    await waitFor(() =>
+      expect(finalizeDraftMock).toHaveBeenCalledWith("m-1", "d-1", undefined, {
+        courtRulesReviewed: true,
+      }),
+    );
+
+    // Finalized draft hides Edit title trigger and shows clean lawyer-reviewed PDF notice
+    await waitFor(() =>
+      expect(screen.queryByTestId("draft-edit-title-trigger")).not.toBeInTheDocument(),
+    );
+    await user.click(screen.getByRole("tab", { name: /PDF preview/i }));
+    expect(await screen.findByTestId("draft-pdf-rules-notice")).toHaveTextContent(
+      /Lawyer review confirmed on finalization/i,
+    );
+  });
 });
+

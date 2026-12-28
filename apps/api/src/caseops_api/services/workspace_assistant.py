@@ -21,6 +21,7 @@ from caseops_api.core.problem_details import ProblemHTTPException
 from caseops_api.db.models import (
     AssistantCitation,
     AssistantSession,
+    AssistantSessionAttachment,
     AssistantSessionScope,
     AssistantSessionStatus,
     AssistantTurn,
@@ -72,6 +73,8 @@ from caseops_api.schemas.workspace_assistant import (
     AssistantScopeOption,
     AssistantScopeRecord,
     AssistantScopeSearchResponse,
+    AssistantSessionAttachmentListResponse,
+    AssistantSessionAttachmentRecord,
     AssistantSessionExportResponse,
     AssistantSessionListResponse,
     AssistantSessionRecord,
@@ -499,6 +502,83 @@ def _scope_inputs(rows: list[AssistantSessionScope]) -> list[AssistantScopeInput
     return [AssistantScopeInput(scope_type=row.scope_type, scope_id=row.scope_id) for row in rows]
 
 
+MAX_SESSION_ATTACHMENTS = 5
+
+
+def _serialize_session_attachment(
+    row: AssistantSessionAttachment,
+) -> AssistantSessionAttachmentRecord:
+    return AssistantSessionAttachmentRecord(
+        id=row.id,
+        filename=row.filename,
+        char_count=row.char_count,
+        page_count=row.page_count,
+        content_sha256=row.content_sha256,
+        created_at=row.created_at,
+    )
+
+
+def _load_active_session_attachments(
+    session: Session,
+    *,
+    company_id: str,
+    session_id: str,
+) -> list[AssistantSessionAttachment]:
+    now = datetime.now(UTC)
+    return list(
+        session.scalars(
+            select(AssistantSessionAttachment)
+            .where(
+                AssistantSessionAttachment.company_id == company_id,
+                AssistantSessionAttachment.session_id == session_id,
+                AssistantSessionAttachment.retention_expires_at > now,
+            )
+            .order_by(AssistantSessionAttachment.created_at.asc())
+            .limit(MAX_SESSION_ATTACHMENTS)
+        ).all()
+    )
+
+
+def _persist_session_attachments(
+    session: Session,
+    *,
+    context: SessionContext,
+    assistant_session: AssistantSession,
+    ad_hoc_files: list[AssistantEphemeralAttachmentInput],
+) -> list[AssistantSessionAttachment]:
+    existing = _load_active_session_attachments(
+        session,
+        company_id=context.company.id,
+        session_id=assistant_session.id,
+    )
+    by_sha = {row.content_sha256: row for row in existing}
+    now = datetime.now(UTC)
+    for item in ad_hoc_files:
+        digest = hashlib.sha256(item.content_text.encode("utf-8")).hexdigest()
+        if digest in by_sha:
+            continue
+        if len(by_sha) >= MAX_SESSION_ATTACHMENTS:
+            break
+        page_count = max(1, len(PAGE_MARKER_PATTERN.findall(item.content_text)))
+        row = AssistantSessionAttachment(
+            company_id=context.company.id,
+            session_id=assistant_session.id,
+            created_by_membership_id=context.membership.id,
+            filename=item.filename[:255],
+            content_sha256=digest,
+            char_count=len(item.content_text),
+            page_count=page_count,
+            content_text=item.content_text[:MAX_EPHEMERAL_CONTENT_CHARS],
+            retention_expires_at=assistant_session.retention_expires_at,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(row)
+        by_sha[digest] = row
+        existing.append(row)
+    return existing
+
+
 def _serialize_session(
     session: Session,
     *,
@@ -531,6 +611,11 @@ def _serialize_session(
         for scope in scope_rows
         if (scope.scope_type, scope.scope_id) in resolved
     ]
+    attachment_rows = _load_active_session_attachments(
+        session,
+        company_id=context.company.id,
+        session_id=row.id,
+    )
     return AssistantSessionRecord(
         id=row.id,
         title=row.title,
@@ -539,10 +624,149 @@ def _serialize_session(
         policy_version=row.policy_version,
         scope_state="current" if len(visible_scopes) == len(scope_rows) else "permission_changed",
         scopes=visible_scopes,
+        attachments=[_serialize_session_attachment(item) for item in attachment_rows],
         retention_expires_at=row.retention_expires_at,
         archived_at=row.archived_at,
         created_at=row.created_at,
         updated_at=row.updated_at,
+    )
+
+
+def list_assistant_session_attachments(
+    session: Session,
+    *,
+    context: SessionContext,
+    session_id: str,
+) -> AssistantSessionAttachmentListResponse:
+    row = _session_or_404(session, context=context, session_id=session_id)
+    rows = _load_active_session_attachments(
+        session,
+        company_id=context.company.id,
+        session_id=row.id,
+    )
+    return AssistantSessionAttachmentListResponse(
+        items=[_serialize_session_attachment(item) for item in rows]
+    )
+
+
+def attach_file_to_assistant_session(
+    session: Session,
+    *,
+    context: SessionContext,
+    session_id: str,
+    filename: str | None,
+    payload_bytes: bytes,
+) -> AssistantSessionAttachmentRecord:
+    _assistant_policy_or_403(session, context=context)
+    row = _session_or_404(session, context=context, session_id=session_id)
+    if row.status != AssistantSessionStatus.ACTIVE:
+        raise ProblemHTTPException(
+            status_code=409,
+            problem_type="assistant_session_archived",
+            detail="Archived sessions cannot accept new attachments.",
+        )
+    extracted = extract_assistant_ephemeral_attachment(
+        session,
+        context=context,
+        filename=filename,
+        payload_bytes=payload_bytes,
+    )
+    existing = _load_active_session_attachments(
+        session,
+        company_id=context.company.id,
+        session_id=row.id,
+    )
+    digest = hashlib.sha256(extracted.content_text.encode("utf-8")).hexdigest()
+    for current in existing:
+        if current.content_sha256 == digest:
+            return _serialize_session_attachment(current)
+    if len(existing) >= MAX_SESSION_ATTACHMENTS:
+        raise ProblemHTTPException(
+            status_code=422,
+            problem_type="assistant_attachment_limit_reached",
+            detail=(
+                f"Up to {MAX_SESSION_ATTACHMENTS} files can be attached to a conversation. "
+                "Remove an attached file before adding another."
+            ),
+        )
+    now = datetime.now(UTC)
+    attachment = AssistantSessionAttachment(
+        company_id=context.company.id,
+        session_id=row.id,
+        created_by_membership_id=context.membership.id,
+        filename=extracted.filename[:255],
+        content_sha256=digest,
+        char_count=extracted.char_count,
+        page_count=extracted.page_count,
+        content_text=extracted.content_text[:MAX_EPHEMERAL_CONTENT_CHARS],
+        retention_expires_at=row.retention_expires_at,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(attachment)
+    session.flush()
+    record_from_context(
+        session,
+        context,
+        action="workspace_assistant.attachment_added",
+        target_type="assistant_session",
+        target_id=row.id,
+        metadata={
+            "attachment_id": attachment.id,
+            "content_sha256": digest,
+            "char_count": attachment.char_count,
+            "page_count": attachment.page_count,
+        },
+    )
+    session.commit()
+    session.refresh(attachment)
+    return _serialize_session_attachment(attachment)
+
+
+def delete_assistant_session_attachment(
+    session: Session,
+    *,
+    context: SessionContext,
+    session_id: str,
+    attachment_id: str,
+) -> AssistantSessionAttachmentListResponse:
+    row = _session_or_404(session, context=context, session_id=session_id)
+    if row.status != AssistantSessionStatus.ACTIVE:
+        raise ProblemHTTPException(
+            status_code=409,
+            problem_type="assistant_session_archived",
+            detail="Archived sessions cannot modify attachments.",
+        )
+    target = session.scalar(
+        select(AssistantSessionAttachment).where(
+            AssistantSessionAttachment.company_id == context.company.id,
+            AssistantSessionAttachment.session_id == row.id,
+            AssistantSessionAttachment.id == attachment_id,
+        )
+    )
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Assistant session attachment not found.",
+        )
+    removed_sha = target.content_sha256
+    session.delete(target)
+    record_from_context(
+        session,
+        context,
+        action="workspace_assistant.attachment_removed",
+        target_type="assistant_session",
+        target_id=row.id,
+        metadata={"attachment_id": attachment_id, "content_sha256": removed_sha},
+    )
+    session.commit()
+    remaining = _load_active_session_attachments(
+        session,
+        company_id=context.company.id,
+        session_id=row.id,
+    )
+    return AssistantSessionAttachmentListResponse(
+        items=[_serialize_session_attachment(item) for item in remaining]
     )
 
 
@@ -2607,6 +2831,102 @@ def _proposal_id(
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
 
 
+_PROPOSAL_LEAD_RE = re.compile(
+    r"^(?:"
+    r"(?:please\s+|kindly\s+)?"
+    r"(?:can\s+you\s+|could\s+you\s+|would\s+you\s+|help\s+me\s+|i\s+need\s+(?:you\s+)?to\s+|"
+    r"let\s+me\s+know\s+|tell\s+me\s+|show\s+me\s+|list\s+|give\s+me\s+|find\s+)?"
+    r"(?:prepare\s+(?:a\s+|an\s+)?(?:task|draft|field[\s-]+change)\s+proposal\s+(?:for|about|on|to)\s+|"
+    r"(?:create|prepare|make|generate|draft|write|add|set\s+up|open)\s+(?:a\s+|an\s+)?"
+    r"(?:new\s+)?(?:draft\s+)?"
+    r"(?:task|draft|memo|memorandum|reply|notice|proposal|reminder|brief|letter|pleading|application)\s+"
+    r"(?:for|about|on|to|regarding)\s+|"
+    r"(?:which|what)\s+)"
+    r")+",
+    re.IGNORECASE,
+)
+_PROPOSAL_TAIL_RE = re.compile(
+    r"(?:,\s*and\s+(?:provide|include|give|show|list|share|tell|mention)\b.*|"
+    r"\s+and\s+(?:provide|include|give|show|list|share|tell|mention)\s+their\b.*|"
+    r"\s+without\s+assigning\b.*|"
+    r"\s+please\s*$)",
+    re.IGNORECASE,
+)
+_PROPOSAL_MATTER_CODE_RE = re.compile(r"\b([A-Z]{2,8}-[A-Z0-9-]{2,20})\b")
+
+
+def _synthesize_proposal_title(
+    *,
+    action_type: Literal["draft", "task", "field_update"],
+    question: str,
+    target_label: str | None = None,
+) -> str:
+    clean_q = " ".join(question.split()).strip().rstrip("?.!;:,")
+    # Remove trailing clauses like "and provide their matter codes..." or "without assigning..."
+    core = _PROPOSAL_TAIL_RE.sub("", clean_q).strip().rstrip("?.!;:,")
+    # Strip conversational / imperative lead-in phrases
+    stripped = _PROPOSAL_LEAD_RE.sub("", core).strip().strip(" \"'“”‘’:-–—")
+    # Handle "deadlines are overdue across all matters" -> "overdue deadlines"
+    lower_stripped = stripped.casefold()
+    if lower_stripped.startswith("deadlines are overdue"):
+        stripped = (
+            "Overdue deadline follow-up"
+            if action_type == "task"
+            else "Overdue deadline review"
+        )
+    elif lower_stripped.startswith("the "):
+        stripped = stripped[4:].strip()
+
+    if len(stripped) < 4 or not any(ch.isalpha() for ch in stripped):
+        stripped = core if any(ch.isalpha() for ch in core) else ""
+
+    if not stripped:
+        stripped = (
+            "Follow-up task"
+            if action_type == "task"
+            else ("Draft document" if action_type == "draft" else "Matter field update")
+        )
+
+    # Capitalize first character without wrecking acronyms or proper nouns
+    if stripped and stripped[0].islower():
+        stripped = stripped[0].upper() + stripped[1:]
+
+    # Add natural action prefix for bare noun-phrase task titles like "Overdue deadline Rejoner"
+    if (
+        action_type == "task"
+        and not re.match(
+            r"^(?:Review|Follow|Prepare|Draft|File|Send|Update|Check|Schedule|Remind|Verify|Submit|Complete|Respond)\b",
+            stripped,
+            re.IGNORECASE,
+        )
+        and len(stripped) <= 56
+    ):
+        stripped = f"Review and follow up on {stripped[0].lower()}{stripped[1:]}"
+
+    # Truncate gracefully at a word boundary
+    if len(stripped) > 68:
+        cut = stripped[:68].rsplit(" ", 1)[0].rstrip(" ,;:-–—")
+        stripped = cut if len(cut) >= 12 else stripped[:68].rstrip()
+
+    # Append matter/docket code suffix when helpful and not already present
+    target_code: str | None = None
+    if target_label:
+        code_match = _PROPOSAL_MATTER_CODE_RE.search(target_label)
+        if code_match:
+            target_code = code_match.group(1)
+        elif "·" in target_label:
+            head = target_label.split("·", 1)[0].strip()
+            if 3 <= len(head) <= 24 and any(ch.isalpha() for ch in head):
+                target_code = head
+
+    if target_code and target_code.casefold() not in stripped.casefold():
+        candidate = f"{stripped} – {target_code}"
+        if len(candidate) <= 96:
+            stripped = candidate
+
+    return stripped[:100]
+
+
 def _proposed_actions(
     *,
     session_id: str,
@@ -2653,6 +2973,15 @@ def _proposed_actions(
                 "Add a permitted Matter or compatible IP record to this conversation "
                 "before reviewing this write."
             )
+        suggested_title = (
+            _synthesize_proposal_title(
+                action_type=action_type,
+                question=question,
+                target_label=target.label if target is not None else None,
+            )
+            if write and action_type in {"draft", "task", "field_update"}
+            else None
+        )
         actions.append(
             AssistantProposedAction(
                 proposal_id=_proposal_id(
@@ -2669,6 +2998,7 @@ def _proposed_actions(
                 target_version=target.source_version if target is not None else None,
                 target_label=target.label if target is not None else None,
                 instruction=question if write else None,
+                suggested_title=suggested_title,
                 requires_confirmation=write,
                 execution_available=write and target is not None,
                 unavailable_reason=unavailable_reason,
@@ -2678,7 +3008,10 @@ def _proposed_actions(
     if not abstained and not legal:
         if any(term in normalized for term in ("draft", "prepare", "write a reply")):
             append("draft", "Prepare a draft proposal", write=True)
-        if any(term in normalized for term in ("task", "remind", "schedule", "assign")):
+        if any(
+            term in normalized
+            for term in ("task", "remind", "schedule", "assign", "overdue", "deadline")
+        ):
             append("task", "Prepare a task proposal", write=True)
         if any(term in normalized for term in ("update", "change", "set status", "record ")):
             append("field_update", "Prepare a field-change proposal", write=True)
@@ -2882,6 +3215,20 @@ def _manifest_actions(payload: dict, *, abstained: bool) -> list[AssistantPropos
             )
         elif abstained:
             continue
+        elif (
+            action.action_type in {"draft", "task", "field_update"}
+            and not action.suggested_title
+            and action.instruction
+        ):
+            action = action.model_copy(
+                update={
+                    "suggested_title": _synthesize_proposal_title(
+                        action_type=action.action_type,
+                        question=action.instruction,
+                        target_label=action.target_label,
+                    )
+                }
+            )
         actions.append(action)
     return actions
 
@@ -3214,6 +3561,88 @@ def _query_keywords(text: str) -> list[str]:
     return seen
 
 
+_ATTACHMENT_BASIC_STOPWORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "that",
+        "this",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "whom",
+        "whose",
+        "how",
+        "why",
+        "are",
+        "was",
+        "were",
+        "been",
+        "being",
+        "have",
+        "has",
+        "had",
+        "does",
+        "did",
+        "will",
+        "would",
+        "should",
+        "could",
+        "can",
+        "may",
+        "might",
+        "must",
+        "about",
+        "into",
+        "onto",
+        "upon",
+        "over",
+        "under",
+        "between",
+        "among",
+        "through",
+        "during",
+        "before",
+        "after",
+        "above",
+        "below",
+        "please",
+        "tell",
+        "give",
+        "show",
+        "provide",
+        "mention",
+        "mentioned",
+        "based",
+        "attached",
+        "chat",
+        "here",
+        "there",
+        "their",
+        "them",
+        "they",
+        "your",
+        "our",
+    }
+)
+MAX_CHUNKS_PER_ATTACHMENT = 4
+
+
+def _attachment_query_tokens(text: str) -> set[str]:
+    tokens = set()
+    for tok in re.findall(r"[a-z0-9]+", text.casefold()):
+        if tok.isdigit():
+            tokens.add(tok)
+        elif len(tok) >= 2 and tok not in _ATTACHMENT_BASIC_STOPWORDS:
+            tokens.add(tok)
+    return tokens
+
+
 def _ephemeral_attachment_sources(
     *,
     question: str,
@@ -3223,12 +3652,11 @@ def _ephemeral_attachment_sources(
 
     if not ephemeral_attachments:
         return []
-    keywords = set(_query_keywords(question))
+    keywords = _attachment_query_tokens(question)
     sources: list[_SourceCandidate] = []
-    for index, attachment in enumerate(ephemeral_attachments[:5]):
+    for attachment in ephemeral_attachments[:MAX_SESSION_ATTACHMENTS]:
         raw_content = attachment.content_text
         digest = hashlib.sha256(raw_content.encode("utf-8")).hexdigest()
-        source_id = f"ephemeral-{index + 1}-{digest[:16]}"
 
         # Split by `[Page N]` boundaries first when page provenance is present so
         # multi-page PDFs never collapse distinct pages into a single short chunk.
@@ -3237,47 +3665,77 @@ def _ephemeral_attachment_sources(
             pages, _formatted, _count = extract_pdf_pages_and_text(raw_content)
             seq_idx = 0
             for page_num, page_body in pages:
-                page_chunks = chunk_text(page_body, target_size=900, max_size=1800) or [page_body]
+                page_chunks = chunk_text(page_body, target_size=900, max_size=1350) or [page_body]
                 for subchunk in page_chunks:
                     chunk_with_page = (
                         subchunk
                         if PAGE_MARKER_PATTERN.match(subchunk.lstrip())
                         else f"[Page {page_num}] {subchunk}"
                     )
-                    chunk_tokens = set(re.findall(r"[a-z0-9]{3,}", subchunk.casefold()))
+                    chunk_tokens = _attachment_query_tokens(subchunk)
                     score = len(keywords & chunk_tokens)
                     annotated_chunks.append((score, seq_idx, chunk_with_page))
                     seq_idx += 1
         else:
-            raw_chunks = chunk_text(raw_content, target_size=900, max_size=1800) or [raw_content]
+            raw_chunks = chunk_text(raw_content, target_size=900, max_size=1350) or [raw_content]
             for chunk_idx, chunk in enumerate(raw_chunks):
-                chunk_tokens = set(re.findall(r"[a-z0-9]{3,}", chunk.casefold()))
+                chunk_tokens = _attachment_query_tokens(chunk)
                 score = len(keywords & chunk_tokens)
                 annotated_chunks.append((score, chunk_idx, chunk))
 
+        if not annotated_chunks:
+            continue
         ranked = sorted(annotated_chunks, key=lambda item: (-item[0], item[1]))
-        primary = ranked[0]
-        chosen = [primary]
-        if len(ranked) > 1 and (ranked[1][0] > 0 or primary[0] == 0):
-            chosen.append(ranked[1])
-        chosen.sort(key=lambda item: item[1])
-        excerpt_body = " ".join(item[2] for item in chosen)
-        page_number = infer_page_number_from_chunk(primary[2])
-        label = (
-            f"{attachment.filename} (p. {page_number})"
-            if page_number is not None
-            else attachment.filename
-        )
-        sources.append(
-            _source(
-                scope_type="ephemeral_attachment",
-                scope_id=source_id,
-                version=digest[:64],
-                label=label,
-                text=f"Uploaded file {attachment.filename}. {excerpt_body}",
-                href="",
+        selected_indices: list[int] = []
+        selected_map: dict[int, tuple[int, int, str]] = {}
+        # Take top keyword-matched chunks first
+        for item in ranked:
+            if len(selected_indices) >= MAX_CHUNKS_PER_ATTACHMENT:
+                break
+            if item[0] > 0 or not selected_indices:
+                selected_indices.append(item[1])
+                selected_map[item[1]] = item
+        # Always include chunk 0 (document intro/parties/title/value) if room remains
+        # or if it wasn't already selected, and fill remaining slots in document order
+        # for summary/broad queries so multi-page agreements aren't clipped to page 1.
+        if 0 not in selected_map:
+            first_item = annotated_chunks[0]
+            if len(selected_indices) >= MAX_CHUNKS_PER_ATTACHMENT:
+                drop_idx = selected_indices.pop()
+                selected_map.pop(drop_idx, None)
+            selected_indices.append(first_item[1])
+            selected_map[first_item[1]] = first_item
+        if all(item[0] == 0 for item in selected_map.values()):
+            for item in annotated_chunks:
+                if len(selected_indices) >= MAX_CHUNKS_PER_ATTACHMENT:
+                    break
+                if item[1] not in selected_map:
+                    selected_indices.append(item[1])
+                    selected_map[item[1]] = item
+
+        chosen = sorted(selected_map.values(), key=lambda item: item[1])
+        for _score, seq_idx, chunk_body in chosen:
+            page_number = infer_page_number_from_chunk(chunk_body)
+            label = (
+                f"{attachment.filename} (p. {page_number})"
+                if page_number is not None
+                else attachment.filename
             )
-        )
+            source_id = (
+                f"ephemeral-{digest[:16]}"
+                if seq_idx == 0 and len(chosen) == 1
+                else f"ephemeral-{digest[:16]}-c{seq_idx}"
+            )
+            sources.append(
+                _source(
+                    scope_type="ephemeral_attachment",
+                    scope_id=source_id,
+                    version=digest[:64],
+                    label=label,
+                    text=f"Uploaded file {attachment.filename}. {chunk_body}",
+                    href="",
+                )
+            )
     return sources
 
 
@@ -3864,13 +4322,17 @@ def _synthesize_mock_hybrid_response(
             continue
         ranked = sorted(items, key=lambda pair: -pair[0])
         best_score, best_cand = ranked[0]
-        # Include a bucket when it matches question terms, or when it is the
-        # primary scoped Matter / Statute / Authority in an explicit hybrid turn
-        # where another bucket also matched.
+        # Include a bucket when it matches question terms, when an uploaded chat
+        # file is attached (e.g., broad "summarize the agreement" prompts), or
+        # when it is the primary scoped Matter / Statute / Authority in an
+        # explicit hybrid turn where another bucket also matched.
         if best_score <= 0 and not (
-            include_public_law
-            and best_cand.source_type in {"matter", "statute_section", "authority_document"}
-            and base_parsed.status == "answered"
+            best_cand.source_type == "ephemeral_attachment"
+            or (
+                include_public_law
+                and best_cand.source_type in {"matter", "statute_section", "authority_document"}
+                and base_parsed.status == "answered"
+            )
         ):
             continue
         snippet = " ".join(best_cand.text.split()[:45])
@@ -4182,6 +4644,28 @@ def _run_assistant_ask_steps(
     starting_version = int(assistant_session.version)
     starting_policy_version = int(policy.policy_version)
 
+    persisted_rows = _load_active_session_attachments(
+        session,
+        company_id=context.company.id,
+        session_id=assistant_session_id,
+    )
+    combined_files: list[AssistantEphemeralAttachmentInput] = []
+    seen_attachment_shas: set[str] = set()
+    for persisted in persisted_rows:
+        seen_attachment_shas.add(persisted.content_sha256)
+        combined_files.append(
+            AssistantEphemeralAttachmentInput(
+                filename=persisted.filename,
+                content_text=persisted.content_text,
+            )
+        )
+    for item in ad_hoc_files:
+        digest = hashlib.sha256(item.content_text.encode("utf-8")).hexdigest()
+        if digest in seen_attachment_shas or len(combined_files) >= MAX_SESSION_ATTACHMENTS:
+            continue
+        seen_attachment_shas.add(digest)
+        combined_files.append(item)
+
     yield (
         "status",
         {
@@ -4208,7 +4692,7 @@ def _run_assistant_ask_steps(
     )
     ephemeral_sources = _ephemeral_attachment_sources(
         question=question,
-        ephemeral_attachments=ad_hoc_files,
+        ephemeral_attachments=combined_files,
     )
     public_law_sources: list[_SourceCandidate] = []
     public_full_texts: list[str] = []
@@ -4521,7 +5005,7 @@ def _run_assistant_ask_steps(
         verified_answer, quotes_valid = _verify_grounded_quotes(
             answer,
             sources=provider_sources_current,
-            extra_texts=[*[item.content_text for item in ad_hoc_files], *public_full_texts],
+            extra_texts=[*[item.content_text for item in combined_files], *public_full_texts],
         )
         if quotes_valid:
             answer = verified_answer
@@ -4604,6 +5088,13 @@ def _run_assistant_ask_steps(
         )
         session.add(model_run)
         session.flush()
+    if ad_hoc_files:
+        _persist_session_attachments(
+            session,
+            context=context,
+            assistant_session=locked,
+            ad_hoc_files=ad_hoc_files,
+        )
     user_turn, assistant_turn = _persist_turn_pair(
         session,
         context=context,

@@ -13,6 +13,11 @@ from caseops_api.api.dependencies import (
 )
 from caseops_api.schemas.notices import (
     NoticeCreateRequest,
+    NoticeEmailPreviewRequest,
+    NoticeEmailPreviewResponse,
+    NoticeEmailRecipientsResponse,
+    NoticeEmailSendRequest,
+    NoticeEmailSendResponse,
     NoticeListFilters,
     NoticeListResponse,
     NoticeOwnerOption,
@@ -22,6 +27,11 @@ from caseops_api.schemas.notices import (
     NoticeUpdateRequest,
 )
 from caseops_api.schemas.storage_governance import StorageUploadPolicy
+from caseops_api.services.notice_email import (
+    list_notice_email_recipients,
+    preview_notice_email,
+    send_notice_email,
+)
 from caseops_api.services.notices import (
     create_notice,
     get_notice,
@@ -49,6 +59,10 @@ NoticeManager = Annotated[
 NoticeFileUploader = Annotated[
     SessionContext,
     Depends(require_capability("documents:upload")),
+]
+NoticeEmailSender = Annotated[
+    SessionContext,
+    Depends(require_capability("communications:write")),
 ]
 
 
@@ -208,6 +222,61 @@ def download_current_company_notice_file(
         path=storage_path,
         media_type=content_type or "application/octet-stream",
         filename=filename,
+    )
+
+
+@router.get(
+    "/{notice_id}/email-recipients",
+    response_model=NoticeEmailRecipientsResponse,
+    summary="List suggested client recipients and default email content for a notice",
+)
+def get_current_company_notice_email_recipients(
+    notice_id: str,
+    context: NoticeEmailSender,
+    session: DbSession,
+) -> NoticeEmailRecipientsResponse:
+    return list_notice_email_recipients(
+        session,
+        context=context,
+        notice_id=notice_id,
+    )
+
+
+@router.post(
+    "/{notice_id}/preview-email",
+    response_model=NoticeEmailPreviewResponse,
+    summary="Preview and sign an outbound notice email before delivery",
+)
+def post_current_company_notice_email_preview(
+    notice_id: str,
+    payload: NoticeEmailPreviewRequest,
+    context: NoticeEmailSender,
+    session: DbSession,
+) -> NoticeEmailPreviewResponse:
+    return preview_notice_email(
+        session,
+        context=context,
+        notice_id=notice_id,
+        payload=payload,
+    )
+
+
+@router.post(
+    "/{notice_id}/send-email",
+    response_model=NoticeEmailSendResponse,
+    summary="Send a reviewed notice email to a client and record delivery history",
+)
+def post_current_company_notice_email_send(
+    notice_id: str,
+    payload: NoticeEmailSendRequest,
+    context: NoticeEmailSender,
+    session: DbSession,
+) -> NoticeEmailSendResponse:
+    return send_notice_email(
+        session,
+        context=context,
+        notice_id=notice_id,
+        payload=payload,
     )
 
 

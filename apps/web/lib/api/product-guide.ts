@@ -39,3 +39,39 @@ export function searchProductGuide(
     timeoutMs: 15_000,
   });
 }
+
+export type ProductGuideAskSource = {
+  id: string;
+  title: string;
+  summary: string;
+  href: string;
+};
+
+export type ProductGuideAskResponse = {
+  status: "answered" | "out_of_scope_legal" | "permission_required" | "no_match";
+  version_status: "current" | "stale";
+  content_version: string;
+  catalog_fingerprint: string;
+  question: string;
+  answer: string;
+  steps: string[];
+  sources: ProductGuideAskSource[];
+  quick_actions: ProductGuideSearchResult[];
+  suggested_questions: string[];
+  permission: ProductGuidePermission | null;
+};
+
+export function askProductGuide(
+  question: string,
+  options?: { clientVersion?: string; signal?: AbortSignal },
+): Promise<ProductGuideAskResponse> {
+  return apiRequest<ProductGuideAskResponse>("/api/product-guide/ask", {
+    method: "POST",
+    body: {
+      question: question.trim(),
+      client_version: options?.clientVersion ?? null,
+    },
+    signal: options?.signal,
+    timeoutMs: 15_000,
+  });
+}

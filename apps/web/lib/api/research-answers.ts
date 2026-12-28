@@ -79,3 +79,31 @@ export async function saveResearchAnswerToMatter(
     body: { matter_id: matterId },
   });
 }
+
+export type ResearchPolishResponse = {
+  original_text: string;
+  polished_text: string;
+  changes_summary: string[];
+  preserved_citations: string[];
+  citations_preserved: boolean;
+  provider: string;
+  model: string;
+};
+
+export async function polishResearchText(
+  input: {
+    text: string;
+    contextLabel?: string | null;
+  },
+  options: { signal?: AbortSignal } = {},
+): Promise<ResearchPolishResponse> {
+  return apiRequest<ResearchPolishResponse>("/api/research/polish", {
+    method: "POST",
+    body: {
+      text: input.text,
+      context_label: input.contextLabel ?? null,
+    },
+    signal: options.signal,
+    timeoutMs: 30_000,
+  });
+}

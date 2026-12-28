@@ -194,7 +194,11 @@ export default function CaseTrackingPage() {
   });
 
   const configured = Boolean(status.data?.enabled && status.data.configured);
-  const hasSearchInput = Boolean(query.trim() || cnr.trim() || caseNumber.trim());
+  const trimmedCnr = cnr.trim();
+  const cnrFormatValid = /^[A-Za-z0-9]{16}$/.test(trimmedCnr.replace(/[\s-]/g, ""));
+  const hasNonCnrCriterion = Boolean(query.trim() || caseNumber.trim() || courtCode.trim());
+  const hasSearchInput = Boolean(trimmedCnr || hasNonCnrCriterion);
+  const showNonStandardCnrHint = Boolean(trimmedCnr && !cnrFormatValid && hasNonCnrCriterion);
   const canSearch = configured && hasSearchInput;
 
   if (status.isPending || bookmarks.isPending) {
@@ -317,7 +321,7 @@ export default function CaseTrackingPage() {
             Search case
           </CardTitle>
           <CardDescription>
-            eCourtsIndia is used only through a configured provider adapter.
+            Enter any one of case name/party, CNR number, case number, or court code. eCourtsIndia is used only through a configured provider adapter.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -373,6 +377,11 @@ export default function CaseTrackingPage() {
               Search
             </Button>
           </form>
+          {showNonStandardCnrHint ? (
+            <p className="text-xs text-[var(--color-mute)]" data-testid="case-tracking-cnr-hint">
+              This CNR is not a standard 16-character eCourts CNR; CaseOps will still run your search using the other criteria you entered.
+            </p>
+          ) : null}
 
           {searchMutation.isError ? (
             <p

@@ -132,8 +132,90 @@ class NoticeRecord(BaseModel):
     has_file: bool
     content_type: str | None = None
     size_bytes: int | None = None
+    last_emailed_at: datetime | None = None
+    last_emailed_to: str | None = None
+    last_email_status: str | None = None
+    last_email_error: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class NoticeEmailRecipientOption(BaseModel):
+    email: str
+    name: str | None = None
+    source: str
+    matter_id: str | None = None
+    matter_title: str | None = None
+    client_id: str | None = None
+
+
+class NoticeEmailRecipientsResponse(BaseModel):
+    notice_id: str
+    default_subject: str
+    default_body: str
+    has_file: bool
+    filename: str | None = None
+    recipients: list[NoticeEmailRecipientOption] = Field(default_factory=list)
+
+
+class NoticeEmailPreviewRequest(BaseModel):
+    recipient_email: str = Field(min_length=5, max_length=320)
+    recipient_name: str | None = Field(default=None, max_length=160)
+    subject: str | None = Field(default=None, max_length=400)
+    body: str | None = Field(default=None, max_length=20_000)
+    include_attachment: bool = True
+    matter_id: str | None = Field(default=None, max_length=36)
+    client_id: str | None = Field(default=None, max_length=36)
+
+    @field_validator("recipient_email")
+    @classmethod
+    def _validate_recipient_email(cls, value: str) -> str:
+        cleaned = value.strip()
+        if "@" not in cleaned or "." not in cleaned.split("@", 1)[-1] or " " in cleaned:
+            raise ValueError("Enter a valid recipient email address.")
+        return cleaned
+
+    @field_validator("recipient_name", "subject", "body", mode="before")
+    @classmethod
+    def _clean_optional(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
+class NoticeEmailPreviewResponse(BaseModel):
+    notice_id: str
+    source_kind: NoticeSourceKind
+    recipient_email: str
+    recipient_name: str | None = None
+    subject: str
+    body: str
+    include_attachment: bool
+    attachment_filename: str | None = None
+    attachment_size_bytes: int | None = None
+    matter_id: str | None = None
+    preview_token: str
+    expires_at: datetime
+
+
+class NoticeEmailSendRequest(NoticeEmailPreviewRequest):
+    preview_token: str = Field(min_length=16, max_length=512)
+
+
+class NoticeEmailSendResponse(BaseModel):
+    notice_id: str
+    source_kind: NoticeSourceKind
+    recipient_email: str
+    recipient_name: str | None = None
+    subject: str
+    status: Literal["sent", "failed"]
+    communication_id: str | None = None
+    matter_id: str | None = None
+    attachment_filename: str | None = None
+    provider_message_id: str | None = None
+    sent_at: datetime
+    detail: str
 
 
 class NoticeListResponse(BaseModel):

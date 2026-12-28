@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArrowRight,
+  BookOpen,
   Bot,
   Check,
   ChevronRight,
@@ -13,6 +14,7 @@ import {
   FileCheck2,
   FileSearch,
   FileText,
+  HelpCircle,
   LoaderCircle,
   LockKeyhole,
   MessageSquareText,
@@ -49,6 +51,10 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { apiBlobDataRequest } from "@/lib/api/client";
+import {
+  askProductGuide,
+  type ProductGuideAskResponse,
+} from "@/lib/api/product-guide";
 import { formatLegalDate } from "@/lib/dates";
 import {
   archiveAssistantSession,
@@ -57,7 +63,7 @@ import {
   citationProvenanceBadge,
   createAssistantSession,
   deleteAssistantSession,
-  extractAssistantAttachment,
+  deleteAssistantSessionAttachment,
   getAssistantSession,
   listAssistantSessions,
   listAssistantTurns,
@@ -66,6 +72,7 @@ import {
   safeAssistantCitationHref,
   searchAssistantScopes,
   streamWorkspaceAssistant,
+  uploadAssistantSessionAttachment,
   type AssistantAskOptions,
   type AssistantAskResponse,
   type AssistantExtractedAttachment,
@@ -73,6 +80,7 @@ import {
   type AssistantScopeOption,
   type AssistantActionPreview,
   type AssistantProposedAction,
+  type AssistantSessionAttachmentRecord,
   type AssistantSessionRecord,
   type AssistantSessionSummary,
   type AssistantTranscriptFormat,
@@ -262,7 +270,17 @@ export function WorkspaceAssistant() {
   const [urlParams, setUrlParams] = useUrlQueryParams({
     session: "",
     q: "",
+    mode: "",
   });
+  const [assistantMode, setAssistantMode] = useState<"workspace" | "guide">(
+    () => (urlParams.mode === "guide" ? "guide" : "workspace"),
+  );
+  const [guideQuestion, setGuideQuestion] = useState("");
+  const [guideBusy, setGuideBusy] = useState(false);
+  const [guideError, setGuideError] = useState<string | null>(null);
+  const [guideHistory, setGuideHistory] = useState<
+    Array<{ id: string; question: string; response: ProductGuideAskResponse }>
+  >([]);
   const [active, setActive] = useState<AssistantSessionRecord | null>(null);
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
   const [selected, setSelected] = useState<AssistantScopeOption[]>([]);
@@ -270,8 +288,12 @@ export function WorkspaceAssistant() {
   const [scopeResults, setScopeResults] = useState<AssistantScopeOption[]>([]);
   const [question, setQuestion] = useState("");
   const [includePublicLaw, setIncludePublicLaw] = useState(false);
+  const [sessionAttachments, setSessionAttachments] = useState<
+    AssistantSessionAttachmentRecord[]
+  >([]);
   const [ephemeralFiles, setEphemeralFiles] = useState<AssistantExtractedAttachment[]>([]);
   const [extractingFile, setExtractingFile] = useState(false);
+  const [removingAttachmentId, setRemovingAttachmentId] = useState<string | null>(null);
   const [dragOverComposer, setDragOverComposer] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [streamPreview, setStreamPreview] = useState("");
@@ -625,8 +647,10 @@ export function WorkspaceAssistant() {
     setActionReview(null);
     setConfirmingDelete(false);
     setQuestion("");
+    setSessionAttachments([]);
     setEphemeralFiles([]);
     setExtractingFile(false);
+    setRemovingAttachmentId(null);
     setDragOverComposer(false);
     setStreamStatus(null);
     setStreamPreview("");
@@ -652,7 +676,10 @@ export function WorkspaceAssistant() {
     const epoch = resetConversationReads();
     setScopeResults([]);
     setSelected(freshSession ? freshSession.scopes.map(fallbackScopeOption) : []);
-    if (freshSession) setActive(freshSession);
+    if (freshSession) {
+      setActive(freshSession);
+      setSessionAttachments(freshSession.attachments ?? []);
+    }
     setTurns(mergeTurns([], freshTurns));
     setHasMoreHistory(hasMore);
     setError(SOURCE_ACCESS_CHANGED);
@@ -790,6 +817,7 @@ export function WorkspaceAssistant() {
       });
       if (readEpoch.current !== epoch) return;
       setActive(created);
+      setSessionAttachments(created.attachments ?? []);
       hydratedUrlSessionRef.current = created.id;
       setUrlParams({ session: created.id });
       if (pendingInitialPromptRef.current) {
@@ -830,6 +858,7 @@ export function WorkspaceAssistant() {
       const hasMore = validateHistory(history);
       if (readEpoch.current !== epoch) return;
       setActive(updated);
+      setSessionAttachments(updated.attachments ?? []);
       setTurns(mergeTurns([], history.items));
       setHasMoreHistory(hasMore);
       queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) =>
@@ -864,6 +893,7 @@ export function WorkspaceAssistant() {
       const hasMore = validateHistory(history);
       if (readEpoch.current !== epoch) return null;
       setActive(sessionRecord);
+      setSessionAttachments(sessionRecord.attachments ?? []);
       hydratedUrlSessionRef.current = sessionRecord.id;
       setUrlParams({ session: sessionRecord.id });
       if (pendingInitialPromptRef.current) {
@@ -979,39 +1009,38 @@ export function WorkspaceAssistant() {
   async function handleEphemeralFiles(files: FileList | File[]) {
     const incoming = Array.from(files);
     if (!active || incoming.length === 0 || extractingFile) return;
-    const remainingSlots = Math.max(0, 5 - ephemeralFiles.length);
+    const totalAttached = sessionAttachments.length + ephemeralFiles.length;
+    const remainingSlots = Math.max(0, 5 - totalAttached);
     if (remainingSlots === 0) {
-      setError("Up to five files can be attached to a single question.");
+      setError("Up to five files can be attached to this conversation.");
       return;
     }
     const epoch = readEpoch.current;
+    const targetSessionId = active.id;
     setExtractingFile(true);
     setError(null);
     try {
-      const extractedBatch: AssistantExtractedAttachment[] = [];
+      const persistedBatch: AssistantSessionAttachmentRecord[] = [];
       for (const file of incoming.slice(0, remainingSlots)) {
-        const extracted = await extractAssistantAttachment(file);
+        const persisted = await uploadAssistantSessionAttachment(targetSessionId, file);
         if (readEpoch.current !== epoch) return;
-        extractedBatch.push(extracted);
+        persistedBatch.push(persisted);
       }
       if (readEpoch.current !== epoch) return;
-      setEphemeralFiles((current) => {
-        const existingNames = new Set(current.map((item) => item.filename));
+      setSessionAttachments((current) => {
         const next = [...current];
-        for (const item of extractedBatch) {
-          if (existingNames.has(item.filename)) {
-            const idx = next.findIndex((entry) => entry.filename === item.filename);
-            if (idx >= 0) next[idx] = item;
-          } else if (next.length < 5) {
-            next.push(item);
-            existingNames.add(item.filename);
-          }
+        for (const item of persistedBatch) {
+          const idx = next.findIndex(
+            (entry) => entry.id === item.id || entry.filename === item.filename,
+          );
+          if (idx >= 0) next[idx] = item;
+          else if (next.length < 5) next.push(item);
         }
         return next;
       });
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
-      setError(apiErrorMessage(caught, "Could not extract text from the attached file."));
+      setError(apiErrorMessage(caught, "Could not attach and extract text from the file."));
     } finally {
       if (readEpoch.current === epoch) {
         setExtractingFile(false);
@@ -1020,8 +1049,53 @@ export function WorkspaceAssistant() {
     }
   }
 
+  async function removeSessionAttachment(attachmentId: string) {
+    if (!active || removingAttachmentId) return;
+    const epoch = readEpoch.current;
+    setRemovingAttachmentId(attachmentId);
+    setError(null);
+    try {
+      const updated = await deleteAssistantSessionAttachment(active.id, attachmentId);
+      if (readEpoch.current !== epoch) return;
+      setSessionAttachments(updated.items);
+    } catch (caught) {
+      if (readEpoch.current !== epoch) return;
+      setError(apiErrorMessage(caught, "Could not remove the attached file."));
+    } finally {
+      if (readEpoch.current === epoch) setRemovingAttachmentId(null);
+    }
+  }
+
   function removeEphemeralFile(filename: string) {
     setEphemeralFiles((current) => current.filter((item) => item.filename !== filename));
+  }
+
+  function switchAssistantMode(mode: "workspace" | "guide") {
+    setAssistantMode(mode);
+    setUrlParams({ mode: mode === "guide" ? "guide" : "" });
+  }
+
+  async function submitGuideQuestion(rawPrompt?: string) {
+    const text = (rawPrompt ?? guideQuestion).trim();
+    if (text.length < 2 || guideBusy) return;
+    setGuideBusy(true);
+    setGuideError(null);
+    try {
+      const response = await askProductGuide(text);
+      setGuideHistory((current) => [
+        ...current,
+        {
+          id: `${Date.now()}-${current.length}`,
+          question: text,
+          response,
+        },
+      ]);
+      setGuideQuestion("");
+    } catch (caught) {
+      setGuideError(apiErrorMessage(caught, "Could not search the CaseOps User Guide."));
+    } finally {
+      setGuideBusy(false);
+    }
   }
 
   async function submitQuestion() {
@@ -1106,8 +1180,13 @@ export function WorkspaceAssistant() {
         replaceCachedHistory(incoming, hasMoreHistory, response.session);
       } else {
         setActive(response.session);
+        if (response.session.attachments) {
+          setSessionAttachments(response.session.attachments);
+        }
         setTurns((current) => mergeTurns(current, incoming));
         setQuestion("");
+        // Pending one-off attachments are now persisted on the server session;
+        // keep sessionAttachments active across all subsequent turns until removed.
         setEphemeralFiles([]);
         setShowLatest((count) => count + 1);
       }
@@ -1353,13 +1432,50 @@ export function WorkspaceAssistant() {
             Answers only from records you can open
           </div>
           <h1 className={`mt-1 ${pageTitleClass}`}>Ask this Workspace</h1>
-          {active ? (
-            <p className="mt-1 truncate text-sm text-[var(--color-mute)]">
+          <div
+            className="mt-3 flex flex-wrap items-center gap-2"
+            role="tablist"
+            aria-label="Assistant mode"
+            data-testid="assistant-mode-switcher"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={assistantMode === "workspace"}
+              data-testid="assistant-mode-workspace"
+              onClick={() => switchAssistantMode("workspace")}
+              className={`inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors ${
+                assistantMode === "workspace"
+                  ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-white"
+                  : "border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+              }`}
+            >
+              <MessageSquareText className="h-4 w-4" aria-hidden />
+              <span>Ask workspace</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={assistantMode === "guide"}
+              data-testid="assistant-mode-guide"
+              onClick={() => switchAssistantMode("guide")}
+              className={`inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors ${
+                assistantMode === "guide"
+                  ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-white"
+                  : "border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+              }`}
+            >
+              <HelpCircle className="h-4 w-4" aria-hidden />
+              <span>User guide / Need help</span>
+            </button>
+          </div>
+          {assistantMode === "workspace" && active ? (
+            <p className="mt-2 truncate text-sm text-[var(--color-mute)]">
               {active.title} · retained until {formatDate(active.retention_expires_at)}
             </p>
           ) : null}
         </div>
-        {active ? (
+        {assistantMode === "workspace" && active ? (
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
             <Tooltip label="Download conversation as PDF">
               <button
@@ -1419,6 +1535,202 @@ export function WorkspaceAssistant() {
         </p>
       ) : null}
 
+      {assistantMode === "guide" ? (
+        <section
+          aria-label="CaseOps user guide help"
+          data-testid="assistant-guide-panel"
+          className="mx-auto flex max-w-4xl flex-col gap-5 py-6"
+        >
+          <div className="flex flex-col gap-2 border-b border-[var(--color-line)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-[var(--color-ink)]">
+                CaseOps User Guide &amp; Help
+              </h2>
+              <p className="mt-1 text-sm text-[var(--color-mute)]">
+                Ask how to use any CaseOps feature for simple, step-by-step instructions. No matter scope is required.
+              </p>
+            </div>
+            <Link
+              href="/app/guide"
+              data-testid="assistant-guide-open-full"
+              className="inline-flex min-h-10 shrink-0 items-center gap-2 self-start rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-3 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-bg-2)]"
+            >
+              <BookOpen className="h-4 w-4" aria-hidden />
+              <span>Open full user guide</span>
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap gap-2" data-testid="product-guide-quick-topics">
+            {[
+              "How do I create a matter?",
+              "How do I upload documents?",
+              "How do I create drafts?",
+              "How do I manage hearings?",
+              "How do I generate billing and receipts?",
+              "How do I track court cases?",
+            ].map((promptText) => (
+              <button
+                key={promptText}
+                type="button"
+                disabled={guideBusy}
+                onClick={() => void submitGuideQuestion(promptText)}
+                className="inline-flex min-h-10 items-center rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)] hover:text-[var(--color-ink)] disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-fg)]"
+              >
+                {promptText}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="flex min-h-64 flex-col gap-5 border-y border-[var(--color-line)] py-5"
+            data-testid="product-guide-ask-history"
+          >
+            {guideHistory.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
+                <HelpCircle className="h-7 w-7 text-[var(--color-brand-600)]" aria-hidden />
+                <p className="mt-2 text-sm font-semibold text-[var(--color-ink)]">
+                  Ask how to use CaseOps
+                </p>
+                <p className="mt-1 max-w-md text-sm text-[var(--color-mute)]">
+                  Pick a common question above or ask about creating matters, uploading files,
+                  drafting, hearings, contracts, notices, or billing.
+                </p>
+              </div>
+            ) : (
+              guideHistory.map((entry) => (
+                <article
+                  key={entry.id}
+                  data-testid="product-guide-answer-card"
+                  className="space-y-3 border-b border-[var(--color-line-2)] pb-5 last:border-0 last:pb-0"
+                >
+                  <p className="text-sm font-semibold text-[var(--color-ink)]">
+                    {entry.question}
+                  </p>
+                  <div className="space-y-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                        {entry.response.sources[0]?.title ?? "CaseOps User Guide"}
+                      </h3>
+                      <span className="text-xs text-[var(--color-mute)]">
+                        User guide v{entry.response.content_version}
+                      </span>
+                    </div>
+                    <p className="text-sm leading-6 text-[var(--color-ink-2)]">
+                      {entry.response.answer}
+                    </p>
+                    {entry.response.steps.length > 0 ? (
+                      <ol
+                        className="list-decimal space-y-1.5 pl-5 text-sm leading-6 text-[var(--color-ink)]"
+                        data-testid="product-guide-answer-steps"
+                      >
+                        {entry.response.steps.map((stepText, idx) => (
+                          <li key={idx}>{stepText}</li>
+                        ))}
+                      </ol>
+                    ) : null}
+                    {entry.response.status === "out_of_scope_legal" ? (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => switchAssistantMode("workspace")}
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-bg-2)]"
+                        >
+                          <MessageSquareText className="h-3.5 w-3.5" aria-hidden />
+                          <span>Switch to Ask workspace</span>
+                        </button>
+                        <Link
+                          href="/app/research"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-bg-2)]"
+                        >
+                          <Scale className="h-3.5 w-3.5" aria-hidden />
+                          <span>Open Research</span>
+                        </Link>
+                      </div>
+                    ) : null}
+                    {entry.response.quick_actions.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="text-xs font-medium text-[var(--color-mute)]">
+                          Open in CaseOps:
+                        </span>
+                        {entry.response.quick_actions.map((link) => {
+                          const safeHref = internalAppHref(link.href);
+                          if (!safeHref) return null;
+                          return (
+                            <Link
+                              key={link.id}
+                              href={safeHref}
+                              className="inline-flex min-h-9 items-center gap-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-2.5 text-xs font-medium text-[var(--color-brand-700)] hover:border-[var(--color-brand-500)]"
+                            >
+                              <span>{link.title}</span>
+                              <ArrowRight className="h-3 w-3" aria-hidden />
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                    {entry.response.sources.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-line-2)] pt-2">
+                        <span className="text-xs text-[var(--color-mute)]">Guide sections:</span>
+                        {entry.response.sources.map((src) => {
+                          const safeHref = internalAppHref(src.href);
+                          if (!safeHref) return null;
+                          return (
+                            <Link
+                              key={src.id}
+                              href={safeHref}
+                              className="text-xs font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+                            >
+                              {src.title}
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+                </article>
+              ))
+            )}
+          </div>
+
+          {guideError ? (
+            <p role="alert" className="text-sm text-[var(--color-danger-700)]">
+              {guideError}
+            </p>
+          ) : null}
+
+          <form
+            className="flex flex-col gap-2 sm:flex-row"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitGuideQuestion();
+            }}
+          >
+            <label className="min-w-0 flex-1">
+              <span className="sr-only">Ask how to use CaseOps</span>
+              <Input
+                value={guideQuestion}
+                onChange={(event) => setGuideQuestion(event.target.value.slice(0, 300))}
+                placeholder="Ask how to use CaseOps (e.g. How do I create a matter or generate billing?)"
+                data-testid="product-guide-ask-input"
+                disabled={guideBusy}
+              />
+            </label>
+            <Button
+              type="submit"
+              disabled={guideBusy || guideQuestion.trim().length < 2}
+              data-testid="product-guide-ask-submit"
+              className="min-h-11 shrink-0"
+            >
+              {guideBusy ? (
+                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <Send className="h-4 w-4" aria-hidden />
+              )}
+              <span>Ask user guide</span>
+            </Button>
+          </form>
+        </section>
+      ) : (
       <div className="grid min-w-0 gap-8 py-6 xl:grid-cols-[minmax(240px,320px)_minmax(0,1fr)] xl:items-start">
         <aside className="min-w-0 xl:border-r xl:border-[var(--color-line)] xl:pr-6">
           <h2 className="text-sm font-semibold text-[var(--color-ink)]">Active scope</h2>
@@ -1697,20 +2009,31 @@ export function WorkspaceAssistant() {
               {/* Offered only until something has been picked by hand, so it
                   never replaces a choice the person has already made. */}
               {selected.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => void startWholeWorkspace()}
-                  disabled={busy !== null || policyDisabled}
-                  data-testid="assistant-use-whole-workspace"
-                  className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-white px-4 text-sm font-semibold text-[var(--color-ink)] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
-                >
-                  {startingWhole ? (
-                    <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
-                  ) : (
-                    <MessageSquareText className="h-4 w-4" aria-hidden />
-                  )}
-                  Use the whole workspace
-                </button>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void startWholeWorkspace()}
+                    disabled={busy !== null || policyDisabled}
+                    data-testid="assistant-use-whole-workspace"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-4 text-sm font-semibold text-[var(--color-ink)] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
+                  >
+                    {startingWhole ? (
+                      <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
+                    ) : (
+                      <MessageSquareText className="h-4 w-4" aria-hidden />
+                    )}
+                    Use the whole workspace
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchAssistantMode("guide")}
+                    data-testid="assistant-open-guide-help"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-4 text-sm font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+                  >
+                    <HelpCircle className="h-4 w-4" aria-hidden />
+                    User guide / Need help
+                  </button>
+                </div>
               ) : null}
               {policyDisabled ? (
                 <p className="mt-3 max-w-md text-sm text-[var(--color-ink-2)]" role="status">
@@ -1894,28 +2217,64 @@ export function WorkspaceAssistant() {
                     />
                     <button
                       type="button"
-                      disabled={busy !== null || extractingFile || ephemeralFiles.length >= 5}
+                      disabled={
+                        busy !== null ||
+                        extractingFile ||
+                        sessionAttachments.length + ephemeralFiles.length >= 5
+                      }
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-2.5 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                     >
                       {extractingFile ? (
                         <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />
                       ) : (
                         <Paperclip className="h-3.5 w-3.5" aria-hidden />
                       )}
-                      <span>{extractingFile ? "Extracting…" : "Attach file"}</span>
+                      <span>{extractingFile ? "Attaching…" : "Attach file"}</span>
                     </button>
                   </div>
                 </div>
-                {ephemeralFiles.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5" data-testid="assistant-ephemeral-chips">
+                {sessionAttachments.length > 0 || ephemeralFiles.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5" data-testid="assistant-ephemeral-chips">
+                    {sessionAttachments.map((item) => (
+                      <span
+                        key={item.id}
+                        data-testid={`assistant-session-attachment-${item.id}`}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] py-1 pl-2.5 pr-1 text-xs text-[var(--color-ink-2)]"
+                      >
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--color-brand-600)]" aria-hidden />
+                        <span title={item.filename} className="max-w-48 truncate font-medium">
+                          {item.filename}
+                        </span>
+                        <span className="text-[var(--color-mute)]">
+                          · {item.page_count > 1 ? `${item.page_count} pages` : `${item.char_count.toLocaleString()} chars`} · Active in chat
+                        </span>
+                        <Tooltip label={`Remove ${item.filename}`}>
+                          <button
+                            type="button"
+                            disabled={busy !== null || removingAttachmentId === item.id}
+                            onClick={() => void removeSessionAttachment(item.id)}
+                            aria-label={`Remove ${item.filename}`}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] disabled:text-[var(--color-disabled-text)]"
+                          >
+                            {removingAttachmentId === item.id ? (
+                              <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden />
+                            ) : (
+                              <X className="h-3 w-3" aria-hidden />
+                            )}
+                          </button>
+                        </Tooltip>
+                      </span>
+                    ))}
                     {ephemeralFiles.map((item) => (
                       <span
                         key={item.filename}
-                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white py-1 pl-2.5 pr-1 text-xs text-[var(--color-ink-2)]"
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] py-1 pl-2.5 pr-1 text-xs text-[var(--color-ink-2)]"
                       >
                         <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--color-brand-600)]" aria-hidden />
-                        <span className="max-w-48 truncate font-medium">{item.filename}</span>
+                        <span title={item.filename} className="max-w-48 truncate font-medium">
+                          {item.filename}
+                        </span>
                         <span className="text-[var(--color-mute)]">
                           · {item.page_count > 1 ? `${item.page_count} pages` : `${item.char_count.toLocaleString()} chars`}
                         </span>
@@ -2009,6 +2368,7 @@ export function WorkspaceAssistant() {
           <div ref={conversationEndRef} aria-hidden="true" data-testid="assistant-conversation-end" />
         </section>
       </div>
+      )}
       <Dialog open={confirmingDelete && active !== null} onOpenChange={(open) => (busy === "delete" ? undefined : setConfirmingDelete(open))}>
         <DialogContent data-testid="assistant-delete-dialog">
           <DialogHeader>

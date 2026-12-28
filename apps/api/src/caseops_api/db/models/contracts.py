@@ -51,6 +51,11 @@ class Contract(Base):
             "'expired', 'terminated')",
             name="ck_contracts_status",
         ),
+        CheckConstraint(
+            "previous_status IS NULL OR previous_status IN "
+            "('draft', 'under_review', 'negotiation', 'executed', 'expired', 'terminated')",
+            name="ck_contracts_previous_status",
+        ),
         ForeignKeyConstraint(
             ["linked_matter_id", "company_id"],
             ["matters.id", "matters.company_id"],
@@ -77,6 +82,12 @@ class Contract(Base):
             "owner_membership_id",
             "company_id",
         ),
+        Index(
+            "ix_contracts_company_archived_updated",
+            "company_id",
+            "archived_at",
+            "updated_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -99,6 +110,8 @@ class Contract(Base):
     contract_type_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     contract_type_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default=ContractStatus.DRAFT)
+    previous_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     jurisdiction: Mapped[str | None] = mapped_column(String(255), nullable=True)
     effective_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)

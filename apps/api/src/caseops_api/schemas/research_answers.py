@@ -178,3 +178,18 @@ class ResearchAnswerSummary(BaseModel):
 
 class ResearchAnswerListResponse(BaseModel):
     items: list[ResearchAnswerSummary]
+
+
+class ResearchPolishRequest(BaseModel):
+    text: str = Field(min_length=5, max_length=12_000)
+    context_label: str | None = Field(default=None, max_length=120)
+
+
+class ResearchPolishResponse(BaseModel):
+    original_text: str
+    polished_text: str
+    changes_summary: list[str] = Field(default_factory=list)
+    preserved_citations: list[str] = Field(default_factory=list)
+    citations_preserved: bool = True
+    provider: str
+    model: str

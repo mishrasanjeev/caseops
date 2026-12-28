@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 929, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 912, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 936, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 919, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -580,6 +580,17 @@ ASYNC_AI_JOBS_DEC26_DESKTOP_CASES = (
     (ASYNC_AI_JOBS_DEC26_FILE,
      "Draft generation and Opposing Brief Analysis async endpoints enqueue immediately and track durable job status"),
 )
+# Dec 28 Bugs & Enhancements (Aishwarya, Ram, Uday — 28 Dec 2026).
+DEC28_FILE = "dec28-2026-bugs-and-enhancements.spec.ts"
+DEC28_DESKTOP_CASES = (
+    (DEC28_FILE, "Matter overview hover tooltips, clickable open tasks, and tasks assignee filter"),
+    (DEC28_FILE, "Ask Workspace User Guide help mode and persistent session attachments across turns and reload"),
+    (DEC28_FILE, "Research Auto Polish reviews before applying and preserves citations"),
+    (DEC28_FILE, "Contracts terminated auto-archive, Archived tab, History tab, and Restore"),
+    (DEC28_FILE, "Draft inline title editing and Finalize court-rules confirmation dialog"),
+    (DEC28_FILE, "Case Tracking independent search criteria and non-blocking CNR hint"),
+    (DEC28_FILE, "Notices delivery mode guidance and audited Send via email preview workflow"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -995,6 +1006,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC24_DESKTOP_CASES),
     # Async AI Jobs & Timeout Resilience Dec26.
     *(("app-chromium", file, (file, title)) for file, title in ASYNC_AI_JOBS_DEC26_DESKTOP_CASES),
+    # Dec 28 Bugs & Enhancements (Aishwarya, Ram, Uday — 28 Dec 2026).
+    *(("app-chromium", file, (file, title)) for file, title in DEC28_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

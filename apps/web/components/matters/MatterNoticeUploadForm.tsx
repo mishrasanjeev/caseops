@@ -528,20 +528,27 @@ export function MatterNoticeUploadForm({
         {field(
           "notice-mode",
           "Delivery mode",
-          <select
-            id="notice-mode"
-            className={selectClass}
-            value={draft.mode}
-            onChange={(event) => update("mode", event.target.value)}
-            data-testid="matter-notice-mode"
-          >
-            <option value="">Select delivery mode</option>
-            {NOTICE_MODE_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>,
+          <>
+            <select
+              id="notice-mode"
+              className={selectClass}
+              value={draft.mode}
+              onChange={(event) => update("mode", event.target.value)}
+              data-testid="matter-notice-mode"
+            >
+              <option value="">Select delivery mode</option>
+              {NOTICE_MODE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+            {draft.mode === "Email" ? (
+              <p className="mt-1 text-xs text-[var(--color-mute)]" data-testid="matter-notice-email-mode-hint">
+                Saving logs the notice. Use &ldquo;Send via email&rdquo; on the saved notice to preview and email it to a client with confirmation.
+              </p>
+            ) : null}
+          </>,
         )}
         {field(
           "notice-subject",

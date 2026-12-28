@@ -31,6 +31,9 @@ export const contract = z.object({
   currency: z.string(),
   total_value_minor: z.number().int().nullable(),
   summary: z.string().nullable(),
+  previous_status: contractStatus.nullable().optional(),
+  archived_at: z.string().nullable().optional(),
+  is_archived: z.boolean().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -41,6 +44,7 @@ export const contractsList = z.object({
   contracts: z.array(contract),
   next_cursor: z.string().nullable().optional(),
   total_count: z.number().int().nonnegative().nullable().optional(),
+  archived_count: z.number().int().nonnegative().nullable().optional(),
 });
 
 
