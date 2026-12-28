@@ -41,7 +41,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { apiErrorMessage } from "@/lib/api/config";
+import { ApiError, apiErrorMessage } from "@/lib/api/config";
 import {
   createCaseTrackingBookmark,
   fetchCaseTrackingStatus,
@@ -134,8 +134,27 @@ export default function CaseTrackingPage() {
   });
 
   const searchMutation = useMutation({
-    mutationFn: (input: CaseTrackingSearchInput): Promise<MatterAwareSearchResponse> =>
-      matterId ? searchMatterCases({ matterId, input }) : searchTrackedCases(input),
+    mutationFn: async (input: CaseTrackingSearchInput): Promise<MatterAwareSearchResponse> => {
+      if (!matterId) {
+        return searchTrackedCases(input);
+      }
+      try {
+        return await searchMatterCases({ matterId, input });
+      } catch (err) {
+        const problemCode =
+          err instanceof ApiError && err.data && typeof err.data === "object"
+            ? (err.data as { code?: unknown }).code
+            : null;
+        if (
+          err instanceof ApiError &&
+          err.status === 409 &&
+          problemCode !== "paid_provider_blocked_for_test"
+        ) {
+          return searchTrackedCases(input);
+        }
+        throw err;
+      }
+    },
   });
   const matterResolution = useMutation({
     mutationFn: resolveMatterCase,

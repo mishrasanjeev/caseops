@@ -393,20 +393,16 @@ def test_abug005_session_attachments_persist_across_turns_hybrid_on_off_and_dele
     other_boot = _bootstrap_other(client)
     other_headers = auth_headers(str(other_boot["access_token"]))
     _enable_assistant(client, str(other_boot["access_token"]))
-    assert (
-        client.get(
-            f"/api/workspace-assistant/sessions/{session_id}/attachments",
-            headers=other_headers,
-        ).status_code
-        == 404
+    cross_get = client.get(
+        f"/api/workspace-assistant/sessions/{session_id}/attachments",
+        headers=other_headers,
     )
-    assert (
-        client.delete(
-            f"/api/workspace-assistant/sessions/{session_id}/attachments/{attachment_id}",
-            headers=other_headers,
-        ).status_code
-        == 404
+    assert cross_get.status_code == 404
+    cross_del = client.delete(
+        f"/api/workspace-assistant/sessions/{session_id}/attachments/{attachment_id}",
+        headers=other_headers,
     )
+    assert cross_del.status_code == 404
 
     # Explicit removal removes the attachment from active list
     del_resp = client.delete(
@@ -862,8 +858,22 @@ def test_u6_case_tracking_manual_search_allows_independent_criteria_and_non_16_c
             assert r.status_code == 200, (payload, r.text)
             assert len(r.json()["results"]) == 1
 
-        # Matter with malformed 16-char CNR ("JAGU0OA004352018") + case_number searches cleanly
+        # Standalone search with malformed 16-char CNR ("JAGU0OA004352018") + case_number
+        # succeeds cleanly without blocking on the non-eCourts CNR
         r_with_bad_cnr = client.post(
+            "/api/case-tracking/search",
+            headers=headers,
+            json={
+                "cnr_number": "JAGU0OA004352018",
+                "case_number": "CC_JAGRITI/2018",
+            },
+        )
+        assert r_with_bad_cnr.status_code == 200, r_with_bad_cnr.text
+        assert len(r_with_bad_cnr.json()["results"]) == 1
+
+        # Matter-scoped search still enforces identity-gap guard (409) when the Matter
+        # itself lacks readable identifiers, preventing accidental linking / paid credits
+        r_matter_gap = client.post(
             "/api/case-tracking/search",
             headers=headers,
             json={
@@ -872,8 +882,7 @@ def test_u6_case_tracking_manual_search_allows_independent_criteria_and_non_16_c
                 "case_number": "CC_JAGRITI/2018",
             },
         )
-        assert r_with_bad_cnr.status_code == 200, r_with_bad_cnr.text
-        assert len(r_with_bad_cnr.json()["results"]) == 1
+        assert r_matter_gap.status_code == 409, r_matter_gap.text
 
         # Sole malformed CNR with no other search field still returns 422
         r_sole_bad_cnr = client.post(

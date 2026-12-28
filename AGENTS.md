@@ -5280,4 +5280,15 @@ requirements when using the fallback.
   hub lists, pickers, report cells) so long client/court/matter names remain
   readable without widening columns, and ensure overview task lists link
   directly to their focused target on `/app/matters/[id]/tasks?task=<id>`.
+- New communication or notice email services touching `Client` rows must apply
+  `visible_clients_filter` on recipient reads, resolve any caller-supplied
+  `client_id` through `get_client_model` (binding it into signed preview
+  snapshots), and declare an explicit `require_role(...)` dependency on every
+  authenticated route rather than raw `CurrentContext`.
+- Any schema change adding ORM tables or columns must also update all schema
+  table/column/fingerprint pins (`test_wave3a`/`3c`/`3d`/`4d`), exact DTO
+  source-read tests, and pre-migration test fixtures (insert via explicit
+  column-scoped tables instead of live ORM models against downgraded schemas),
+  keep regex sanitization linear-time, and split new Playwright specs into
+  run-only `.body.cjs` modules with shared design tokens and `<ConfirmDialog>`.
 

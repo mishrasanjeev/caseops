@@ -78,28 +78,37 @@ def test_value_widening_keeps_rows_admits_large_and_old_writes_and_refuses_downg
         config = migration_config(engine, monkeypatch)
         command.upgrade(config, PREVIOUS)
         assert _value_type(engine) == "INTEGER"
+        contracts_old = Table("contracts", MetaData(), autoload_with=engine)
         with CaseOpsSession(bind=engine) as session:
             if not postgres:
                 session.serialize_sqlite_writer()
             company_id = _seed_company(session)
-            retained = [
-                Contract(
-                    id=str(uuid4()), company_id=company_id, title=f"Retained {code}",
-                    contract_code=code, contract_type="services", total_value_minor=value,
-                    created_at=STAMP, updated_at=STAMP,
+            retained_ids: list[str] = []
+            for code, value in (("RET-MAX", INT32_MAX), ("RET-NULL", None), ("RET-ONE", 1)):
+                contract_id = str(uuid4())
+                retained_ids.append(contract_id)
+                session.execute(
+                    contracts_old.insert().values(
+                        id=contract_id,
+                        company_id=company_id,
+                        title=f"Retained {code}",
+                        contract_code=code,
+                        contract_type="services",
+                        status="draft",
+                        auto_renewal=False,
+                        currency="INR",
+                        total_value_minor=value,
+                        created_at=STAMP,
+                        updated_at=STAMP,
+                    )
                 )
-                for code, value in (("RET-MAX", INT32_MAX), ("RET-NULL", None), ("RET-ONE", 1))
-            ]
-            session.add_all(retained)
             session.flush()
             session.add(ContractClause(
-                contract_id=retained[0].id, title="Retained payment clause",
+                contract_id=retained_ids[0], title="Retained payment clause",
                 clause_type="payment", clause_text="Pay the agreed sum.", risk_level="medium",
                 created_at=STAMP,
             ))
             session.commit()
-
-        contracts_old = Table("contracts", MetaData(), autoload_with=engine)
 
         def insert(code: str, value: int | None, table: Table = contracts_old) -> None:
             with engine.begin() as connection:

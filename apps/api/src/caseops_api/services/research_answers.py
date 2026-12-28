@@ -2603,8 +2603,8 @@ def _deterministic_research_polish(text: str) -> tuple[str, list[str]]:
     punctuation_fixed = False
 
     for para in paragraphs:
-        cleaned = re.sub(r"[ \t]+", " ", para)
-        cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+        cleaned = " ".join(para.split())
+        cleaned = re.sub(r" ([,.;:!?])", r"\1", cleaned)
         cleaned = re.sub(r"([,;:])([^\s\d\]\)\"'’”])", r"\1 \2", cleaned)
         if cleaned != para:
             spacing_fixed = True
@@ -2632,7 +2632,7 @@ def _deterministic_research_polish(text: str) -> tuple[str, list[str]]:
             cleaned = cleaned[0].upper() + cleaned[1:]
             casing_fixed = True
         updated = re.sub(
-            r"([.!?]\s+)([a-z])",
+            r"([.!?] )([a-z])",
             lambda m: m.group(1) + m.group(2).upper(),
             cleaned,
         )
@@ -2772,7 +2772,8 @@ def polish_research_text(
                 "model": completion.model,
             }
     except Exception:
-        pass
+        # Provider timeout/error safely falls back to deterministic citation-preserving polish.
+        logger.warning("research_auto_polish_llm_fallback", exc_info=True)
 
     return {
         "original_text": cleaned_original,

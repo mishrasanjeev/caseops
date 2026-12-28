@@ -46,6 +46,7 @@ from caseops_api.schemas.notices import (
     NoticeEmailSendResponse,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.client_access import get_client_model
 from caseops_api.services.document_storage import resolve_storage_path
 from caseops_api.services.email_suppression import is_suppressed
 from caseops_api.services.matter_access import visible_matters_filter
@@ -54,6 +55,7 @@ from caseops_api.services.notices import (
     _visible_legacy_notice,
     _visible_standalone_notice,
 )
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.sendgrid_transport import (
     _send_via_sendgrid,
     _send_via_sendgrid_with_attachments,
@@ -183,12 +185,27 @@ def _default_subject_and_body(
     return default_subject, "\n".join(lines)
 
 
+def _named_notice_client_id(
+    session: Session,
+    *,
+    context: SessionContext,
+    client_id: str | None,
+) -> str | None:
+    if client_id is None:
+        return None
+    cleaned = client_id.strip()
+    if not cleaned:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found.")
+    return get_client_model(session, context=context, client_id=cleaned).id
+
+
 def _notice_snapshot(
     *,
     context: SessionContext,
     standalone: CompanyNotice | None,
     legacy: MatterAttachment | None,
     matter: Matter | None,
+    client_id: str | None,
     recipient_email: str,
     recipient_name: str | None,
     subject: str,
@@ -229,6 +246,7 @@ def _notice_snapshot(
             if matter is not None
             else None
         ),
+        "client_id": client_id,
         "recipient_email": recipient_email.lower(),
         "recipient_name": recipient_name or "",
         "subject": subject,
@@ -331,6 +349,7 @@ def list_notice_email_recipients(
                 .where(
                     Client.company_id == context.company.id,
                     Client.is_active.is_(True),
+                    visible_clients_filter(session, context=context),
                     MatterClientAssignment.matter_id.in_(list(matter_by_id.keys())),
                 )
             ).all()
@@ -417,6 +436,9 @@ def preview_notice_email(
             operation="send a notice email",
             lock_for_write=False,
         )
+    resolved_client_id = _named_notice_client_id(
+        session, context=context, client_id=payload.client_id
+    )
     default_subject, default_body = _default_subject_and_body(
         company_name=context.company.name,
         standalone=standalone,
@@ -448,6 +470,7 @@ def preview_notice_email(
         standalone=standalone,
         legacy=legacy,
         matter=matter,
+        client_id=resolved_client_id,
         recipient_email=payload.recipient_email,
         recipient_name=payload.recipient_name,
         subject=subject,
@@ -496,6 +519,9 @@ def send_notice_email(
             operation="send a notice email",
             lock_for_write=False,
         )
+    resolved_client_id = _named_notice_client_id(
+        session, context=context, client_id=payload.client_id
+    )
     default_subject, default_body = _default_subject_and_body(
         company_name=context.company.name,
         standalone=standalone,
@@ -524,6 +550,7 @@ def send_notice_email(
         standalone=standalone,
         legacy=legacy,
         matter=matter,
+        client_id=resolved_client_id,
         recipient_email=payload.recipient_email,
         recipient_name=payload.recipient_name,
         subject=subject,
@@ -566,7 +593,6 @@ def send_notice_email(
     company_id = context.company.id
     actor_membership_id = context.membership.id
     resolved_matter_id = matter.id if matter is not None else None
-    resolved_client_id = payload.client_id
     standalone_id = standalone.id if standalone is not None else None
     legacy_id = legacy.id if legacy is not None else None
     today = company_today(context.company)

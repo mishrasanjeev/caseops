@@ -2833,23 +2833,23 @@ def _proposal_id(
 
 _PROPOSAL_LEAD_RE = re.compile(
     r"^(?:"
-    r"(?:please\s+|kindly\s+)?"
-    r"(?:can\s+you\s+|could\s+you\s+|would\s+you\s+|help\s+me\s+|i\s+need\s+(?:you\s+)?to\s+|"
-    r"let\s+me\s+know\s+|tell\s+me\s+|show\s+me\s+|list\s+|give\s+me\s+|find\s+)?"
-    r"(?:prepare\s+(?:a\s+|an\s+)?(?:task|draft|field[\s-]+change)\s+proposal\s+(?:for|about|on|to)\s+|"
-    r"(?:create|prepare|make|generate|draft|write|add|set\s+up|open)\s+(?:a\s+|an\s+)?"
-    r"(?:new\s+)?(?:draft\s+)?"
-    r"(?:task|draft|memo|memorandum|reply|notice|proposal|reminder|brief|letter|pleading|application)\s+"
-    r"(?:for|about|on|to|regarding)\s+|"
-    r"(?:which|what)\s+)"
-    r")+",
+    r"(?:please |kindly )?"
+    r"(?:can you |could you |would you |help me |i need (?:you )?to |"
+    r"let me know |tell me |show me |list |give me |find )?"
+    r"(?:prepare (?:a |an )?(?:task|draft|field[ -]change) proposal (?:for|about|on|to) |"
+    r"(?:create|prepare|make|generate|draft|write|add|set up|open) (?:a |an )?"
+    r"(?:new )?(?:draft )?"
+    r"(?:task|draft|memo|memorandum|reply|notice|proposal|reminder|"
+    r"brief|letter|pleading|application) "
+    r"(?:for|about|on|to|regarding) |"
+    r"(?:which|what) )"
+    r")",
     re.IGNORECASE,
 )
-_PROPOSAL_TAIL_RE = re.compile(
-    r"(?:,\s*and\s+(?:provide|include|give|show|list|share|tell|mention)\b.*|"
-    r"\s+and\s+(?:provide|include|give|show|list|share|tell|mention)\s+their\b.*|"
-    r"\s+without\s+assigning\b.*|"
-    r"\s+please\s*$)",
+_PROPOSAL_TAIL_MARKERS_RE = re.compile(
+    r"(?:, ?and (?:provide|include|give|show|list|share|tell|mention)\b|"
+    r" and (?:provide|include|give|show|list|share|tell|mention) their\b|"
+    r" without assigning\b)",
     re.IGNORECASE,
 )
 _PROPOSAL_MATTER_CODE_RE = re.compile(r"\b([A-Z]{2,8}-[A-Z0-9-]{2,20})\b")
@@ -2863,9 +2863,18 @@ def _synthesize_proposal_title(
 ) -> str:
     clean_q = " ".join(question.split()).strip().rstrip("?.!;:,")
     # Remove trailing clauses like "and provide their matter codes..." or "without assigning..."
-    core = _PROPOSAL_TAIL_RE.sub("", clean_q).strip().rstrip("?.!;:,")
-    # Strip conversational / imperative lead-in phrases
-    stripped = _PROPOSAL_LEAD_RE.sub("", core).strip().strip(" \"'“”‘’:-–—")
+    tail_match = _PROPOSAL_TAIL_MARKERS_RE.search(clean_q)
+    core = clean_q[: tail_match.start()] if tail_match else clean_q
+    if core.casefold().endswith(" please"):
+        core = core[:-7]
+    core = core.strip().rstrip("?.!;:,")
+    # Strip conversational / imperative lead-in phrases with a bounded linear loop
+    stripped = core
+    for _ in range(3):
+        updated = _PROPOSAL_LEAD_RE.sub("", stripped, count=1).strip().strip(" \"'“”‘’:-–—")
+        if updated == stripped:
+            break
+        stripped = updated
     # Handle "deadlines are overdue across all matters" -> "overdue deadlines"
     lower_stripped = stripped.casefold()
     if lower_stripped.startswith("deadlines are overdue"):

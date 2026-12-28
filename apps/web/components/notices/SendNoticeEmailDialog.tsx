@@ -197,7 +197,7 @@ export function SendNoticeEmailDialog({
           <div className="space-y-4 py-2" data-testid="notice-email-sent-confirmation">
             <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 text-sm text-[var(--color-ink)]">
               <div className="flex items-center gap-2 font-semibold text-[var(--color-ink)]">
-                <CheckCircle2 className="h-4 w-4 text-[var(--color-success)]" aria-hidden />
+                <CheckCircle2 className="h-4 w-4 text-[var(--color-success-600)]" aria-hidden />
                 Email sent to {sentResult.recipient_email}
               </div>
               <p className="mt-1.5 text-sm text-[var(--color-ink-2)]">{sentResult.detail}</p>

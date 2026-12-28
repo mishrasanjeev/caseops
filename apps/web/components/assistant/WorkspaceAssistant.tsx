@@ -39,6 +39,7 @@ import {
   type SourceVerificationTarget,
 } from "@/components/research/SourceVerificationDrawer";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { pageTitleClass } from "@/components/ui/PageHeader";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { Input } from "@/components/ui/Input";
@@ -294,6 +295,8 @@ export function WorkspaceAssistant() {
   const [ephemeralFiles, setEphemeralFiles] = useState<AssistantExtractedAttachment[]>([]);
   const [extractingFile, setExtractingFile] = useState(false);
   const [removingAttachmentId, setRemovingAttachmentId] = useState<string | null>(null);
+  const [pendingRemoveAttachment, setPendingRemoveAttachment] =
+    useState<AssistantSessionAttachmentRecord | null>(null);
   const [dragOverComposer, setDragOverComposer] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [streamPreview, setStreamPreview] = useState("");
@@ -1058,9 +1061,12 @@ export function WorkspaceAssistant() {
       const updated = await deleteAssistantSessionAttachment(active.id, attachmentId);
       if (readEpoch.current !== epoch) return;
       setSessionAttachments(updated.items);
+      setPendingRemoveAttachment(null);
     } catch (caught) {
-      if (readEpoch.current !== epoch) return;
-      setError(apiErrorMessage(caught, "Could not remove the attached file."));
+      if (readEpoch.current === epoch) {
+        setError(apiErrorMessage(caught, "Could not remove the attached file."));
+      }
+      throw caught;
     } finally {
       if (readEpoch.current === epoch) setRemovingAttachmentId(null);
     }
@@ -1574,7 +1580,7 @@ export function WorkspaceAssistant() {
                 type="button"
                 disabled={guideBusy}
                 onClick={() => void submitGuideQuestion(promptText)}
-                className="inline-flex min-h-10 items-center rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)] hover:text-[var(--color-ink)] disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-fg)]"
+                className="inline-flex min-h-10 items-center rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)] hover:text-[var(--color-ink)] disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
               >
                 {promptText}
               </button>
@@ -2253,7 +2259,7 @@ export function WorkspaceAssistant() {
                           <button
                             type="button"
                             disabled={busy !== null || removingAttachmentId === item.id}
-                            onClick={() => void removeSessionAttachment(item.id)}
+                            onClick={() => setPendingRemoveAttachment(item)}
                             aria-label={`Remove ${item.filename}`}
                             className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] disabled:text-[var(--color-disabled-text)]"
                           >
@@ -2391,6 +2397,26 @@ export function WorkspaceAssistant() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={pendingRemoveAttachment !== null && active !== null}
+        onOpenChange={(open) => {
+          if (!open && !removingAttachmentId) setPendingRemoveAttachment(null);
+        }}
+        title={
+          pendingRemoveAttachment
+            ? `Remove "${pendingRemoveAttachment.filename}" from this conversation?`
+            : "Remove attachment?"
+        }
+        description="This file will no longer be included in future answers in this conversation. You can upload it again at any time."
+        confirmLabel="Remove attachment"
+        pendingLabel="Removing…"
+        errorFallback="Could not remove the attached file."
+        testId="assistant-remove-attachment-dialog"
+        onConfirm={async () => {
+          if (!pendingRemoveAttachment) return;
+          await removeSessionAttachment(pendingRemoveAttachment.id);
+        }}
+      />
       {active && actionReview ? (
         <AssistantActionDialog
           key={`${actionReview.turnId}:${actionReview.action.proposal_id}`}

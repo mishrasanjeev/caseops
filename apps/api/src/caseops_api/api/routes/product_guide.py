@@ -5,7 +5,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
-from caseops_api.api.dependencies import DbSession, get_current_context
+from caseops_api.api.dependencies import DbSession, get_current_context, require_role
+from caseops_api.db.models import MembershipRole
 from caseops_api.services.capabilities import resolve_membership_capabilities
 from caseops_api.services.product_guide import (
     MAX_ASK_CHARS,
@@ -19,6 +20,7 @@ from caseops_api.services.session_context import SessionContext
 
 router = APIRouter()
 CurrentContext = Annotated[SessionContext, Depends(get_current_context)]
+AnyRoleContext = Annotated[SessionContext, Depends(require_role(*MembershipRole))]
 
 
 class ProductGuideSectionResponse(BaseModel):
@@ -149,7 +151,7 @@ def search_product_guide_catalog(
 )
 def ask_product_guide_help(
     payload: ProductGuideAskRequest,
-    context: CurrentContext,
+    context: AnyRoleContext,
     session: DbSession,
 ) -> ProductGuideAskResponse:
     capabilities = resolve_membership_capabilities(session, context.membership)
