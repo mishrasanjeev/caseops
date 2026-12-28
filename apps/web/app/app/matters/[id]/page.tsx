@@ -51,7 +51,6 @@ import {
   listCompanyUsers,
   updateMatter,
 } from "@/lib/api/endpoints";
-import { CLIENT_KYC_LINK_REQUIRED_MESSAGE } from "@/lib/api/matters-ext";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
@@ -152,7 +151,6 @@ type MatterEditDraft = {
   clientName: string;
   /** An existing client to link as primary on save; replaces clientName. */
   linkClientId: string;
-  linkClientKycStatus: string | null;
   opposingParty: string;
   caseNumber: string;
   temporaryECaseNumber: string;
@@ -208,7 +206,6 @@ function draftFromMatter(matter: Matter): MatterEditDraft {
     matterCode: matter.matter_code ?? "",
     clientName: matter.client_name ?? "",
     linkClientId: "",
-    linkClientKycStatus: null,
     opposingParty: matter.opposing_party ?? "",
     caseNumber: matter.case_number ?? "",
     temporaryECaseNumber: matter.temporary_e_case_number ?? "",
@@ -373,10 +370,6 @@ function validateMatterEditDraft(
     maxLength: 120,
   });
   if (practiceErr) errors.practiceArea = practiceErr;
-
-  if (draft.linkClientId && draft.linkClientKycStatus && draft.linkClientKycStatus !== "verified") {
-    errors.linkClientId = CLIENT_KYC_LINK_REQUIRED_MESSAGE;
-  }
 
   if (!draft.linkClientId && draft.clientName.trim() !== (base.client_name ?? "").trim()) {
     const err = personOrOrgNameError(draft.clientName, "Client name", {
@@ -1449,11 +1442,9 @@ export default function MatterOverviewPage() {
                       label="Or link an existing client"
                       emptyOptionLabel="Keep the typed client name"
                       value={matterDraft.linkClientId}
-                      requireVerifiedKyc
                       onChange={(clientId, client) =>
                         updateMatterDraft({
                           linkClientId: clientId,
-                          linkClientKycStatus: client ? client.kyc_status : null,
                           clientName: client
                             ? client.name
                             : (matterEditBase.client_name ?? ""),
@@ -1461,11 +1452,7 @@ export default function MatterOverviewPage() {
                       }
                     />
                   ) : null}
-                  {matterEditErrors.linkClientId ? (
-                    <p role="alert" className="text-xs text-[var(--color-danger-500)]">
-                      {matterEditErrors.linkClientId}
-                    </p>
-                  ) : matterDraft.linkClientId ? (
+                  {matterDraft.linkClientId ? (
                     <p
                       className="break-words text-xs text-[var(--color-mute)]"
                       data-testid="matter-edit-client-link-caption"

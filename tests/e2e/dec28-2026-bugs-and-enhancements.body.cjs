@@ -227,6 +227,23 @@ async function matterOverviewTooltipsClickableTasksAndAssigneeFilter({ page }) {
     "Create unassigned task",
   );
 
+  const pendingKycClientName = `Pending KYC Client ${runId().slice(0, 6)} Pvt Ltd`;
+  const pendingKycClient = /** @type {{ id: string; kyc_status: string }} */ (
+    await readJson(
+      await page.request.post(`${apiBaseUrl}/api/clients/`, {
+        headers: tenant.headers,
+        data: {
+          name: pendingKycClientName,
+          client_type: "corporate",
+          city: "Mumbai",
+          country: "India",
+        },
+      }),
+      "Create pending-KYC client for U-5",
+    )
+  );
+  expect(pendingKycClient.kyc_status).toBe("required");
+
   await signIn(page, tenant);
   await page.goto(`/app/matters/${matter.id}`);
 
@@ -234,6 +251,21 @@ async function matterOverviewTooltipsClickableTasksAndAssigneeFilter({ page }) {
   const clientFact = page.getByTestId("matter-header-client");
   await expect(clientFact).toBeVisible();
   await expect(clientFact).toHaveAttribute("title", longClient);
+
+  // U-5 (admin override): Pending-KYC client can be linked directly from Matter Overview
+  await page.getByTestId("matter-clients-link-open").click();
+  await page.getByLabel("Search clients").fill(pendingKycClientName);
+  const linkClientSelect = page.getByLabel("Client to link");
+  await expect(linkClientSelect).toBeEnabled();
+  await linkClientSelect.selectOption(pendingKycClient.id);
+  await expect(page.getByTestId("matter-clients-kyc-notice")).toContainText(
+    /Verification required/i,
+  );
+  await page.getByTestId("matter-clients-primary").uncheck();
+  await page.getByTestId("matter-clients-link-submit").click();
+  await expect(page.getByTestId("matter-clients-list")).toContainText(
+    pendingKycClientName,
+  );
 
   // U-3: Clicking an Open task on Matter Overview opens Tasks focused on that task
   const taskLink = page.getByTestId(`matter-overview-task-link-${assignedTask.id}`);

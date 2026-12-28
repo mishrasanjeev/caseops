@@ -21,7 +21,7 @@ import {
   type ClientKycStatus,
   type MatterClientVerificationRecord,
 } from "@/lib/api/endpoints";
-import { CLIENT_KYC_LINK_REQUIRED_MESSAGE } from "@/lib/api/matters-ext";
+import { kycStatusLabel } from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
 import { enumLabel } from "@/lib/display-labels";
 import { meaningfulTextError } from "@/lib/field-validation";
@@ -180,7 +180,7 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (clientId && !selectedClientUnverified && !roleErr) linkMutation.mutate();
+              if (clientId && !roleErr) linkMutation.mutate();
             }}
             data-testid="matter-clients-link-form"
           >
@@ -189,7 +189,6 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
               id="matter-clients-picker"
               label="Client to link"
               value={clientId}
-              requireVerifiedKyc
               onChange={(next, picked) => {
                 setClientId(next);
                 setSelectedClientKyc(picked ? picked.kyc_status : null);
@@ -200,11 +199,10 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
             />
             {selectedClientUnverified ? (
               <p
-                role="alert"
-                className="text-xs text-[var(--color-danger-500)] md:col-span-2"
-                data-testid="matter-clients-kyc-error"
+                className="text-xs text-[var(--color-mute)] md:col-span-2"
+                data-testid="matter-clients-kyc-notice"
               >
-                {CLIENT_KYC_LINK_REQUIRED_MESSAGE}
+                KYC status: {kycStatusLabel(selectedClientKyc)}. You can still link this client now and complete KYC later on the client profile.
               </p>
             ) : null}
             <div className="flex min-w-0 flex-col gap-1.5">
@@ -258,7 +256,6 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
                 disabled={
                   !clientId ||
                   !linksKnown ||
-                  selectedClientUnverified ||
                   Boolean(roleErr) ||
                   linkMutation.isPending
                 }

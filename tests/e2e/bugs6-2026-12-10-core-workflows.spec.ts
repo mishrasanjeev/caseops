@@ -44,7 +44,7 @@ test(
 );
 
 test(
-  "Clients KYC Verification required default, unverified link block, and Add/Edit Client validation",
+  "Clients KYC Verification required default, unverified client linking, and Add/Edit Client validation",
   async ({ page, request }) => body().clientsKycAndValidation({ page, request }),
 );
 

@@ -61,10 +61,7 @@ import {
   lookupMatterDetailsFromEcourts,
   type ClientRecord,
 } from "@/lib/api/endpoints";
-import {
-  CLIENT_KYC_LINK_REQUIRED_MESSAGE,
-  fetchMatterTagsSafe,
-} from "@/lib/api/matters-ext";
+import { fetchMatterTagsSafe, kycStatusLabel } from "@/lib/api/matters-ext";
 import type { ForumCatalogEntry } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
@@ -443,12 +440,10 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     (forumCatalogUnavailable && !legacyFallbackSelected) ||
     legacyFallbackIncomplete ||
     catalogEntryMissing ||
-    forumFallbackInvalid ||
-    unverifiedLinkedClient;
+    forumFallbackInvalid;
 
   const createDisabledReason = useMemo(() => {
     if (forumCatalogQuery.isPending) return "Loading courts…";
-    if (unverifiedLinkedClient) return CLIENT_KYC_LINK_REQUIRED_MESSAGE;
     if (forumCatalogFailed && !legacyFallbackSelected) {
       return "Court list could not be loaded. Choose Other / uncatalogued court and type a court name.";
     }
@@ -473,7 +468,6 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     forumFallbackInvalid,
     legacyFallbackIncomplete,
     legacyFallbackSelected,
-    unverifiedLinkedClient,
   ]);
 
   const shouldApplyDefaultForumSelection =
@@ -924,17 +918,17 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                         {matchingClients.map((client) => {
                           const needsKyc = client.kyc_status !== "verified";
                           const isSelected = linkClientId === client.id;
+                          const kycHint = needsKyc
+                            ? `KYC: ${kycStatusLabel(client.kyc_status)}`
+                            : null;
                           return (
                             <button
                               key={client.id}
                               type="button"
                               role="option"
                               aria-selected={isSelected}
-                              aria-disabled={needsKyc || undefined}
-                              disabled={needsKyc}
                               onMouseDown={(event) => event.preventDefault()}
                               onClick={() => {
-                                if (needsKyc) return;
                                 setLinkClientId(client.id);
                                 setLinkClientName(client.name);
                                 setLinkClientKycStatus(client.kyc_status);
@@ -943,12 +937,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                                 });
                                 setClientListOpen(false);
                               }}
-                              className={cn(
-                                "flex w-full items-start justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-sm",
-                                needsKyc
-                                  ? "cursor-not-allowed text-[var(--color-mute)] opacity-70"
-                                  : "text-[var(--color-ink)] hover:bg-[var(--color-bg-2)]",
-                              )}
+                              className="flex w-full items-start justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-[var(--color-ink)] hover:bg-[var(--color-bg-2)]"
                             >
                               <span className="min-w-0 flex-1">
                                 <span
@@ -961,7 +950,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                                   title={[
                                     client.client_type,
                                     client.city,
-                                    needsKyc ? "KYC verification required" : null,
+                                    kycHint,
                                   ]
                                     .filter(Boolean)
                                     .join(" · ")}
@@ -970,7 +959,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                                   {[
                                     client.client_type,
                                     client.city,
-                                    needsKyc ? "KYC verification required" : null,
+                                    kycHint,
                                   ]
                                     .filter(Boolean)
                                     .join(" · ")}
@@ -1011,21 +1000,23 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                     )}
                   </div>
                 ) : null}
-                {unverifiedLinkedClient ? (
-                  <p
-                    role="alert"
-                    className="text-xs text-[var(--color-danger-500)]"
-                    data-testid="new-matter-client-kyc-error"
-                  >
-                    {CLIENT_KYC_LINK_REQUIRED_MESSAGE}
-                  </p>
-                ) : linkClientId ? (
-                  <p
-                    className="break-words text-xs text-[var(--color-mute)]"
-                    data-testid="new-matter-client-link-caption"
-                  >
-                    Linked to {linkClientName} as primary client.
-                  </p>
+                {linkClientId ? (
+                  <div className="flex flex-col gap-0.5">
+                    <p
+                      className="break-words text-xs text-[var(--color-mute)]"
+                      data-testid="new-matter-client-link-caption"
+                    >
+                      Linked to {linkClientName} as primary client.
+                    </p>
+                    {unverifiedLinkedClient ? (
+                      <p
+                        className="break-words text-xs text-[var(--color-mute)]"
+                        data-testid="new-matter-client-kyc-notice"
+                      >
+                        KYC status: {kycStatusLabel(linkClientKycStatus)}. You can complete KYC anytime on the client profile.
+                      </p>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             )}

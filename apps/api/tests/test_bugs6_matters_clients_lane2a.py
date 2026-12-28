@@ -31,7 +31,6 @@ from caseops_api.db.models import (
     MatterConflictCheck,
 )
 from caseops_api.db.session import get_session_factory
-from caseops_api.services.clients import CLIENT_KYC_REQUIRED_FOR_LINK_MESSAGE
 from caseops_api.services.matter_bulk_updates import HEADERS as BULK_UPDATE_HEADERS
 from caseops_api.services.matter_imports import MATTER_IMPORT_TEMPLATE_HEADERS
 from caseops_api.services.matter_tags import DEFAULT_MATTER_TAGS
@@ -361,18 +360,18 @@ def test_bug011_bulk_upload_and_bulk_update_templates_and_tags_parsing(
 
 
 # ---------------------------------------------------------------------------
-# BUG-013 (Policy A3) & BUG-047: Client KYC Default/Gate & Full Validation
+# BUG-013 & U-5 (Admin Override) & BUG-047: Client KYC Default, Linking & Validation
 # ---------------------------------------------------------------------------
 
 
-def test_bug013_client_kyc_default_required_and_blocks_unverified_linking_with_grandfathering(
+def test_bug013_client_kyc_default_required_and_allows_unverified_linking_preserving_archive_guard(
     client: TestClient,
 ) -> None:
     boot = bootstrap_company(client)
     token = str(boot["access_token"])
     company_id = str(boot["company"]["id"])
 
-    # 1. New client defaults to kyc_status == "required".
+    # 1. New client still defaults to kyc_status == "required".
     created_client = client.post(
         "/api/clients/",
         headers=auth_headers(token),
@@ -391,7 +390,7 @@ def test_bug013_client_kyc_default_required_and_blocks_unverified_linking_with_g
     cid = created_client.json()["id"]
     assert created_client.json()["kyc_status"] == "required"
 
-    # 2. Creating a matter linked to an unverified client returns HTTP 422.
+    # 2. U-5 admin override: creating a matter linked to an unverified client succeeds (200).
     create_with_unverified = client.post(
         "/api/matters/",
         headers=auth_headers(token),
@@ -403,10 +402,10 @@ def test_bug013_client_kyc_default_required_and_blocks_unverified_linking_with_g
             "client_id": cid,
         },
     )
-    assert create_with_unverified.status_code == 422
-    assert create_with_unverified.json()["detail"] == CLIENT_KYC_REQUIRED_FOR_LINK_MESSAGE
+    assert create_with_unverified.status_code == 200, create_with_unverified.text
+    assert create_with_unverified.json()["client_name"] == "Meridian Infrastructure Ltd"
 
-    # 3. Linking an unverified client to an existing matter returns HTTP 422.
+    # 3. U-5 admin override: linking an unverified client to an existing matter succeeds (200).
     matter = client.post(
         "/api/matters/",
         headers=auth_headers(token),
@@ -425,10 +424,10 @@ def test_bug013_client_kyc_default_required_and_blocks_unverified_linking_with_g
         headers=auth_headers(token),
         json={"client_id": cid, "is_primary": True},
     )
-    assert link_unverified.status_code == 422
-    assert link_unverified.json()["detail"] == CLIENT_KYC_REQUIRED_FOR_LINK_MESSAGE
+    assert link_unverified.status_code == 200, link_unverified.text
+    assert link_unverified.json()["client_id"] == cid
 
-    # 4. Grandfathering: pre-existing link in DB for unverified client can still update role.
+    # 4. Updating an existing link (role / primary flag) for an unverified client succeeds.
     with get_session_factory()() as session:
         legacy_client = Client(
             company_id=company_id,
@@ -457,7 +456,7 @@ def test_bug013_client_kyc_default_required_and_blocks_unverified_linking_with_g
     )
     assert update_existing.status_code == 200, update_existing.text
 
-    # 5. Once KYC is verified, linking succeeds cleanly.
+    # 5. KYC submission & verification workflow still transitions cleanly to verified.
     upload_complete_kyc_pack(client, token, cid)
     sub = client.post(
         f"/api/clients/{cid}/kyc/submit",

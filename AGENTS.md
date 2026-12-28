@@ -5291,4 +5291,11 @@ requirements when using the fallback.
   column-scoped tables instead of live ORM models against downgraded schemas),
   keep regex sanitization linear-time, and split new Playwright specs into
   run-only `.body.cjs` modules with shared design tokens and `<ConfirmDialog>`.
+- Per admin override (U-5, 2026-12-28), active permitted clients may be mapped
+  to matters regardless of KYC status across `resolve_linkable_client`,
+  `MatterClientsCard`, Matter Edit, `NewMatterDialog`, and `ClientMattersCard`.
+  Keep new clients defaulting to `kyc_status="required"`, display non-blocking
+  KYC status notices when linking unverified clients, and preserve tenant,
+  `visible_clients_filter`, operational-matter, and archived-client (`409`)
+  fences intact.
 
