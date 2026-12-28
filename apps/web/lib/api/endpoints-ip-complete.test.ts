@@ -113,6 +113,8 @@ describe("endpoints-ip-prosecution.ts complete coverage", () => {
     apiRequestMock.mockResolvedValueOnce(zodSample(schemasDrafting.draft));
     await ipProsecution.saveIpPleadingDraft({ docketId: "d-1", proceedingId: "p-1", draftId: "dr-1", body: "Body" });
     apiRequestMock.mockResolvedValueOnce(zodSample(schemasDrafting.draft));
+    await ipProsecution.updateIpPleadingDraftTitle({ docketId: "d-1", proceedingId: "p-1", draftId: "dr-1", title: "Amended Counter" });
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemasDrafting.draft));
     await ipProsecution.transitionIpPleadingDraft({ docketId: "d-1", proceedingId: "p-1", draftId: "dr-1", action: "submit" });
     await ipProsecution.downloadIpPleadingDraft({ docketId: "d-1", proceedingId: "p-1", draftId: "dr-1" });
     apiRequestMock.mockResolvedValueOnce(zodSample(schemasIp.ipDraftValidationReport));

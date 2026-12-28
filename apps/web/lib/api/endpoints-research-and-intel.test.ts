@@ -79,10 +79,12 @@ import {
   updateLegalUpdate,
   updateLegalUpdateWatchlist,
 } from "./endpoints-research";
+import { askProductGuide, searchProductGuide } from "./product-guide";
 import {
   createResearchAnswer,
   fetchResearchAnswer,
   listResearchAnswers,
+  polishResearchText,
   researchAnswerPending,
   saveResearchAnswerToMatter,
 } from "./research-answers";
@@ -293,6 +295,9 @@ describe("research-intel, research-answers, citation-treatments, and brief-and-c
     await listResearchAnswers();
     await listResearchAnswers({ matterId: "m/1" });
     await saveResearchAnswerToMatter("ans/1", "m-1");
+    await polishResearchText({ text: "pls chek sec 138", contextLabel: "Research question" });
+    await askProductGuide("How do I create a matter?", { clientVersion: "2026-12-28" });
+    await searchProductGuide("create matter", { clientVersion: "2026-12-28" });
 
     await fetchAuthorityTreatmentSummary("auth/1");
     expect(corpusLanguageLabel("hin")).toBe("Hindi");
@@ -307,6 +312,6 @@ describe("research-intel, research-answers, citation-treatments, and brief-and-c
     const briefFile = new File(["brief"], "brief.pdf", { type: "application/pdf" });
     await extractOpposingBriefFile(briefFile);
 
-    expect(apiRequestMock).toHaveBeenCalledTimes(12);
+    expect(apiRequestMock).toHaveBeenCalledTimes(15);
   });
 });

@@ -144,5 +144,108 @@ describe("SendNoticeEmailDialog (U-8/U-9)", () => {
       "href",
       "/app/matters/matter-1/communications",
     );
+    await user.click(screen.getByTestId("notice-email-done"));
+  });
+
+  it("handles recipient chip switching, field edits, attachment toggle, and preview/send errors", async () => {
+    getNoticeEmailRecipientsMock.mockResolvedValue({
+      notice_id: "notice-2",
+      default_subject: "Notice Subject",
+      default_body: "Notice Body",
+      has_file: true,
+      filename: "Notice.pdf",
+      recipients: [
+        {
+          email: "first@client.example",
+          name: "First Client",
+          source: "matter_client",
+          matter_id: "m-1",
+          matter_title: "Matter One",
+          client_id: "c-1",
+        },
+        {
+          email: "second@client.example",
+          name: null,
+          source: "matter_client",
+          matter_id: null,
+          matter_title: null,
+          client_id: "c-2",
+        },
+      ],
+    });
+    previewNoticeEmailMock
+      .mockRejectedValueOnce(new Error("Invalid recipient domain"))
+      .mockResolvedValueOnce({
+        notice_id: "notice-2",
+        source_kind: "standalone",
+        recipient_email: "custom@example.com",
+        recipient_name: "Custom Counsel",
+        subject: "Notice Subject",
+        body: "Updated body",
+        include_attachment: false,
+        attachment_filename: null,
+        attachment_size_bytes: 512,
+        matter_id: null,
+        preview_token: "tok-err-1",
+        expires_at: "2026-12-28T16:00:00Z",
+      });
+    sendNoticeEmailMock.mockRejectedValueOnce(new Error("SendGrid unavailable"));
+
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      withClient(
+        <SendNoticeEmailDialog
+          target={{ id: "notice-2", subject: "Notice Subject", hasFile: true, filename: "Notice.pdf" }}
+          onOpenChange={onOpenChange}
+        />,
+      ),
+    );
+
+    const secondChip = await screen.findByTestId("notice-email-recipient-chip-second@client.example");
+    await user.click(secondChip);
+    expect(screen.getByTestId("notice-email-recipient-input")).toHaveValue("second@client.example");
+
+    await user.clear(screen.getByTestId("notice-email-recipient-input"));
+    await user.type(screen.getByTestId("notice-email-recipient-input"), "custom@example.com");
+    await user.type(screen.getByTestId("notice-email-recipient-name-input"), "Custom Counsel");
+    await user.clear(screen.getByTestId("notice-email-body-input"));
+    await user.type(screen.getByTestId("notice-email-body-input"), "Updated body");
+    await user.click(screen.getByTestId("notice-email-include-attachment"));
+
+    await user.click(screen.getByTestId("notice-email-preview-submit"));
+    expect(await screen.findByTestId("notice-email-error")).toHaveTextContent(
+      /Invalid recipient domain|Could not prepare/i,
+    );
+
+    await user.click(screen.getByTestId("notice-email-preview-submit"));
+    await screen.findByTestId("notice-email-confirm-send");
+    await user.click(screen.getByTestId("notice-email-confirm-send"));
+    expect(await screen.findByTestId("notice-email-error")).toHaveTextContent(
+      /SendGrid unavailable|Could not send/i,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("renders error banner when recipient lookup fails and supports notices without attachments", async () => {
+    getNoticeEmailRecipientsMock.mockRejectedValue(new Error("Lookup failed"));
+    const user = userEvent.setup();
+    render(
+      withClient(
+        <SendNoticeEmailDialog
+          target={{ id: "notice-3", subject: "Text-only notice", hasFile: false }}
+          onOpenChange={vi.fn()}
+        />,
+      ),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Lookup failed|Could not load/i);
+    expect(screen.getByText(/No document is attached to this notice/i)).toBeInTheDocument();
+    expect(screen.getByText(/No linked client email was found/i)).toBeInTheDocument();
+
+    await user.type(screen.getByTestId("notice-email-recipient-input"), "manual@example.com");
+    expect(screen.getByTestId("notice-email-preview-submit")).toBeEnabled();
   });
 });
