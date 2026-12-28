@@ -56,6 +56,19 @@ class IpSharedTaskCreateRequest(BaseModel):
     status: Literal["todo", "in_progress", "completed", "cancelled"] = "todo"
     priority: Literal["low", "medium", "high", "urgent"] = "medium"
 
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        from caseops_api.services.field_validation import validate_meaningful_text
+
+        return validate_meaningful_text(
+            value,
+            field_label="Task title",
+            required=True,
+            min_length=2,
+            max_length=255,
+        ) or ""
+
 
 class IpSharedTaskUpdateRequest(BaseModel):
     docket_id: str
@@ -65,6 +78,21 @@ class IpSharedTaskUpdateRequest(BaseModel):
     due_on: date | None = None
     status: Literal["todo", "in_progress", "completed", "cancelled"] | None = None
     priority: Literal["low", "medium", "high", "urgent"] | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from caseops_api.services.field_validation import validate_meaningful_text
+
+        return validate_meaningful_text(
+            value,
+            field_label="Task title",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
 
     @model_validator(mode="after")
     def reject_null_required_fields(self) -> IpSharedTaskUpdateRequest:

@@ -19,6 +19,8 @@ from caseops_api.schemas.workspace_assistant import (
     AssistantScopeReplaceRequest,
     AssistantScopeSearchResponse,
     AssistantSessionArchiveRequest,
+    AssistantSessionAttachmentListResponse,
+    AssistantSessionAttachmentRecord,
     AssistantSessionCreateRequest,
     AssistantSessionExportResponse,
     AssistantSessionListResponse,
@@ -34,10 +36,13 @@ from caseops_api.services.workspace_assistant import (
     MAX_EPHEMERAL_UPLOAD_BYTES,
     archive_assistant_session,
     ask_workspace_assistant,
+    attach_file_to_assistant_session,
     create_assistant_session,
+    delete_assistant_session_attachment,
     export_assistant_session,
     extract_assistant_ephemeral_attachment,
     get_assistant_session,
+    list_assistant_session_attachments,
     list_assistant_sessions,
     list_assistant_turns,
     record_assistant_citation_open,
@@ -199,6 +204,64 @@ async def post_extract_assistant_attachment(
         context=context,
         filename=file.filename,
         payload_bytes=payload_bytes,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/attachments",
+    response_model=AssistantSessionAttachmentListResponse,
+    summary="List active chat-uploaded attachments persisted on an assistant session.",
+)
+def get_assistant_session_attachments(
+    session_id: str,
+    context: AssistantUser,
+    session: DbSession,
+) -> AssistantSessionAttachmentListResponse:
+    return list_assistant_session_attachments(
+        session,
+        context=context,
+        session_id=session_id,
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/attachments",
+    response_model=AssistantSessionAttachmentRecord,
+    summary="Scan, extract, and persist a chat-uploaded file for subsequent turns in this session.",
+)
+async def post_assistant_session_attachment(
+    session_id: str,
+    context: AssistantUser,
+    session: DbSession,
+    file: Annotated[UploadFile, File(...)],
+) -> AssistantSessionAttachmentRecord:
+    payload_bytes = await file.read(MAX_EPHEMERAL_UPLOAD_BYTES + 1)
+    return await run_in_threadpool(
+        attach_file_to_assistant_session,
+        session,
+        context=context,
+        session_id=session_id,
+        filename=file.filename,
+        payload_bytes=payload_bytes,
+    )
+
+
+@router.delete(
+    "/sessions/{session_id}/attachments/{attachment_id}",
+    response_model=AssistantSessionAttachmentListResponse,
+    summary="Remove a persisted chat-uploaded attachment from an assistant session.",
+)
+def remove_assistant_session_attachment(
+    session_id: str,
+    attachment_id: str,
+    context: AssistantUser,
+    session: DbSession,
+) -> AssistantSessionAttachmentListResponse:
+    return delete_assistant_session_attachment(
+        session,
+        context=context,
+        session_id=session_id,
+        attachment_id=attachment_id,
     )
 
 

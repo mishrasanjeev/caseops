@@ -3,13 +3,16 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from caseops_api.api.dependencies import DbSession, get_current_context
+from caseops_api.api.dependencies import DbSession, get_current_context, require_role
+from caseops_api.db.models import MembershipRole
 from caseops_api.services.capabilities import resolve_membership_capabilities
 from caseops_api.services.product_guide import (
+    MAX_ASK_CHARS,
     MAX_QUERY_CHARS,
     MAX_RESULTS,
+    ask_product_guide,
     load_product_guide_catalog,
     search_product_guide,
 )
@@ -17,6 +20,7 @@ from caseops_api.services.session_context import SessionContext
 
 router = APIRouter()
 CurrentContext = Annotated[SessionContext, Depends(get_current_context)]
+AnyRoleContext = Annotated[SessionContext, Depends(require_role(*MembershipRole))]
 
 
 class ProductGuideSectionResponse(BaseModel):
@@ -65,6 +69,32 @@ class ProductGuideSearchResponse(BaseModel):
     suggested_queries: list[str]
 
 
+class ProductGuideAskRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=MAX_ASK_CHARS)
+    client_version: str | None = Field(default=None, max_length=64)
+
+
+class ProductGuideAnswerSourceResponse(BaseModel):
+    id: str
+    title: str
+    summary: str
+    href: str
+
+
+class ProductGuideAskResponse(BaseModel):
+    status: Literal["answered", "permission_required", "no_match", "out_of_scope_legal"]
+    version_status: Literal["current", "stale"]
+    content_version: str
+    catalog_fingerprint: str
+    question: str
+    answer: str
+    steps: list[str]
+    sources: list[ProductGuideAnswerSourceResponse]
+    quick_actions: list[ProductGuideSearchResultResponse]
+    permission: ProductGuidePermissionResponse | None
+    suggested_questions: list[str]
+
+
 @router.get(
     "/catalog",
     response_model=ProductGuideCatalogResponse,
@@ -110,5 +140,25 @@ def search_product_guide_catalog(
             capabilities=capabilities,
             limit=limit,
             client_version=client_version,
+        )
+    )
+
+
+@router.post(
+    "/ask",
+    response_model=ProductGuideAskResponse,
+    summary="Answer how-to questions strictly from the approved CaseOps User Guide.",
+)
+def ask_product_guide_help(
+    payload: ProductGuideAskRequest,
+    context: AnyRoleContext,
+    session: DbSession,
+) -> ProductGuideAskResponse:
+    capabilities = resolve_membership_capabilities(session, context.membership)
+    return ProductGuideAskResponse.model_validate(
+        ask_product_guide(
+            payload.question,
+            capabilities=capabilities,
+            client_version=payload.client_version,
         )
     )

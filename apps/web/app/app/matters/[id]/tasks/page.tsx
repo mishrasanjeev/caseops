@@ -57,6 +57,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { meaningfulTextError } from "@/lib/field-validation";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
+import { useSession } from "@/lib/use-session";
 import { enumLabel } from "@/lib/display-labels";
 
 type TaskForm = {
@@ -148,6 +149,9 @@ export default function MatterTasksPage() {
   });
   const [editError, setEditError] = useState<string | null>(null);
   const [deletingTask, setDeletingTask] = useState<MatterTaskRecord | null>(null);
+  const [taskAssigneeFilter, setTaskAssigneeFilter] = useState<string>("all");
+  const { context: sessionContext } = useSession();
+  const currentMembershipId = sessionContext?.membership.id ?? null;
 
   const assignees = workspace?.available_assignees ?? [];
   const isDisposed = workspace?.matter.status === "disposed";
@@ -508,38 +512,141 @@ export default function MatterTasksPage() {
               title="No tasks"
               description="Add the first matter task above."
             />
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {tasks.map((task) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  todayIso={todayIso}
-                  isDisposed={isDisposed}
-                  assigneeOptions={assigneeOptions}
-                  focused={focusKind === "task" && task.id === focusItemId}
-                  onToggle={() =>
-                    updateTaskMutation.mutate({
-                      id: task.id,
-                      status: task.status === "completed" ? "todo" : "completed",
-                    })
-                  }
-                  onEdit={() => openEditDialog(task)}
-                  onDelete={() => setDeletingTask(task)}
-                  onReassign={(ownerMembershipId) =>
-                    reassignTaskMutation.mutate({
-                      taskId: task.id,
-                      ownerMembershipId,
-                    })
-                  }
-                  busy={
-                    updateTaskMutation.isPending ||
-                    reassignTaskMutation.isPending
-                  }
-                />
-              ))}
-            </ul>
-          )}
+          ) : (() => {
+            const myCount = currentMembershipId
+              ? tasks.filter((t) => t.owner_membership_id === currentMembershipId).length
+              : 0;
+            const unassignedCount = tasks.filter((t) => !t.owner_membership_id).length;
+            const visibleTasks = tasks.filter((task) => {
+              if (taskAssigneeFilter === "all") return true;
+              if (taskAssigneeFilter === "mine") {
+                return Boolean(
+                  currentMembershipId && task.owner_membership_id === currentMembershipId,
+                );
+              }
+              if (taskAssigneeFilter === "unassigned") {
+                return !task.owner_membership_id;
+              }
+              return task.owner_membership_id === taskAssigneeFilter;
+            });
+            return (
+              <div className="flex flex-col gap-3">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-line-2)] pb-3"
+                  data-testid="matter-tasks-assignee-filter"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter tasks by assignee">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={taskAssigneeFilter === "all" ? "primary" : "outline"}
+                      aria-pressed={taskAssigneeFilter === "all"}
+                      data-testid="matter-tasks-filter-all"
+                      onClick={() => setTaskAssigneeFilter("all")}
+                    >
+                      All tasks ({tasks.length})
+                    </Button>
+                    {currentMembershipId ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={taskAssigneeFilter === "mine" ? "primary" : "outline"}
+                        aria-pressed={taskAssigneeFilter === "mine"}
+                        data-testid="matter-tasks-filter-mine"
+                        onClick={() => setTaskAssigneeFilter("mine")}
+                      >
+                        Assigned to me ({myCount})
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={taskAssigneeFilter === "unassigned" ? "primary" : "outline"}
+                      aria-pressed={taskAssigneeFilter === "unassigned"}
+                      data-testid="matter-tasks-filter-unassigned"
+                      onClick={() => setTaskAssigneeFilter("unassigned")}
+                    >
+                      Unassigned ({unassignedCount})
+                    </Button>
+                  </div>
+                  {assigneeOptions.length > 0 ? (
+                    <label className="flex items-center gap-1.5 text-xs text-[var(--color-mute)]">
+                      <span>Member</span>
+                      <select
+                        aria-label="Filter tasks by member"
+                        data-testid="matter-tasks-filter-member"
+                        className="h-9 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-2 text-xs text-[var(--color-ink)]"
+                        value={
+                          taskAssigneeFilter === "all" ||
+                          taskAssigneeFilter === "mine" ||
+                          taskAssigneeFilter === "unassigned"
+                            ? ""
+                            : taskAssigneeFilter
+                        }
+                        onChange={(event) =>
+                          setTaskAssigneeFilter(event.target.value || "all")
+                        }
+                      >
+                        <option value="">Any assignee</option>
+                        {assigneeOptions.map((member) => (
+                          <option key={member.membership_id} value={member.membership_id}>
+                            {member.full_name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                </div>
+                {visibleTasks.length === 0 ? (
+                  <div
+                    className="flex flex-col items-start gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 text-sm text-[var(--color-mute)]"
+                    data-testid="matter-tasks-filter-empty"
+                  >
+                    <p>No tasks match the selected assignee filter.</p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setTaskAssigneeFilter("all")}
+                    >
+                      Show all tasks
+                    </Button>
+                  </div>
+                ) : (
+                  <ul className="flex flex-col gap-3">
+                    {visibleTasks.map((task) => (
+                      <TaskRow
+                        key={task.id}
+                        task={task}
+                        todayIso={todayIso}
+                        isDisposed={isDisposed}
+                        assigneeOptions={assigneeOptions}
+                        focused={focusKind === "task" && task.id === focusItemId}
+                        onToggle={() =>
+                          updateTaskMutation.mutate({
+                            id: task.id,
+                            status: task.status === "completed" ? "todo" : "completed",
+                          })
+                        }
+                        onEdit={() => openEditDialog(task)}
+                        onDelete={() => setDeletingTask(task)}
+                        onReassign={(ownerMembershipId) =>
+                          reassignTaskMutation.mutate({
+                            taskId: task.id,
+                            ownerMembershipId,
+                          })
+                        }
+                        busy={
+                          updateTaskMutation.isPending ||
+                          reassignTaskMutation.isPending
+                        }
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })()}
         </CardContent>
       </Card>
 

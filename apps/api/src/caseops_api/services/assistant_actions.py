@@ -291,15 +291,37 @@ def _resolve_target(
     )
 
 
-def _title(value: str | None, *, fallback: str | None) -> str:
-    clean = " ".join((value or fallback or "").split()).strip()
+def _title(
+    value: str | None,
+    *,
+    fallback: str | None,
+    field_label: str = "Title",
+) -> str:
+    from caseops_api.services.field_validation import validate_meaningful_text
+
+    raw = value if value is not None else (fallback or "")
+    clean = " ".join(raw.split()).strip()
     if len(clean) < 3:
         raise _problem(
             code="assistant_action_input_required",
-            detail="Enter a title of at least three characters before previewing.",
+            detail=f"{field_label} must contain at least three characters before previewing.",
             status_code=422,
         )
-    return clean[:255]
+    try:
+        validated = validate_meaningful_text(
+            clean,
+            field_label=field_label,
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+    except ValueError as exc:
+        raise _problem(
+            code="assistant_action_input_required",
+            detail=str(exc),
+            status_code=422,
+        ) from None
+    return (validated or clean)[:255]
 
 
 def _str_value(value: object) -> str | None:
@@ -326,7 +348,11 @@ def _preview_material(
     ]
     canonical: dict[str, object]
     if proposal.action_type == "task":
-        title = _title(action_input.title, fallback=proposal.instruction)
+        title = _title(
+            action_input.title,
+            fallback=proposal.suggested_title or proposal.instruction,
+            field_label="Task title",
+        )
         canonical = {
             "title": title,
             "description": action_input.description,
@@ -343,7 +369,11 @@ def _preview_material(
         ]
         summary = f"Create one task on {target.target_label}."
     elif proposal.action_type == "draft":
-        title = _title(action_input.title, fallback=proposal.instruction)
+        title = _title(
+            action_input.title,
+            fallback=proposal.suggested_title or proposal.instruction,
+            field_label="Draft title",
+        )
         canonical = {"title": title, "draft_type": action_input.draft_type}
         changes = [
             {"field": "Title", "before": None, "after": title},

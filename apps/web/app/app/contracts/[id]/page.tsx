@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Archive,
   CheckCircle2,
   Clock,
   FileText,
@@ -10,6 +11,7 @@ import {
   Loader2,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Scale,
   Sparkles,
   Upload,
@@ -62,6 +64,7 @@ import {
 } from "@/lib/api/ai-jobs";
 import { apiErrorMessage } from "@/lib/api/config";
 import { replaceContractAttachment } from "@/lib/api/contracts";
+import { restoreContract } from "@/lib/api/endpoints-contracts";
 import {
   CONTRACT_ATTACHMENT_ROLE_OPTIONS,
   acceptContractTermSuggestion,
@@ -151,6 +154,9 @@ type Workspace = {
     total_value_minor: number | null;
     owner_membership_id: string | null;
     linked_matter_id: string | null;
+    previous_status?: string | null;
+    archived_at?: string | null;
+    is_archived?: boolean;
     updated_at: string;
   };
   owner?: ContractOwnerOption | null;
@@ -187,6 +193,16 @@ type Workspace = {
   }>;
   legal_references: ContractLegalReferenceRecord[];
   term_suggestions: ContractTermSuggestionRecord[];
+  activity?: Array<{
+    id: string;
+    contract_id: string;
+    actor_membership_id: string | null;
+    actor_name: string | null;
+    event_type: string;
+    title: string;
+    detail: string | null;
+    created_at: string;
+  }>;
 };
 
 type WorkspaceAttachment = Workspace["attachments"][number];
@@ -561,6 +577,18 @@ export default function ContractDetailPage() {
     enabled: Boolean(redlineAttachmentId),
   });
 
+  const restoreMutation = useMutation({
+    mutationFn: () => restoreContract(contractId),
+    onSuccess: async (restored) => {
+      toast.success(`Restored contract to ${enumLabel(restored.status)}.`);
+      await invalidateWorkspace();
+      await queryClient.invalidateQueries({ queryKey: ["contracts"] });
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not restore contract."));
+    },
+  });
+
   if (workspaceQuery.isPending) {
     return (
       <div className="flex flex-col gap-3">
@@ -623,6 +651,8 @@ export default function ContractDetailPage() {
       : `${pb.name} · ${typeLabel} (${rulesPart})`;
   };
   const canEditDetails = canEdit;
+  const activity = workspace.activity ?? [];
+  const isArchived = Boolean(contract.is_archived || contract.status === "terminated");
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const selected = event.target.files?.[0];
@@ -675,7 +705,10 @@ export default function ContractDetailPage() {
                 {contract.expires_on ? ` · expires ${formatLegalDate(contract.expires_on)}` : ""}
               </CardDescription>
             </div>
-            <StatusBadge status={contract.status} />
+            <div className="flex flex-wrap items-center gap-2">
+              {isArchived ? <Badge>Archived</Badge> : null}
+              <StatusBadge status={contract.status} />
+            </div>
           </div>
         </CardHeader>
         {contract.summary ? (
@@ -686,6 +719,44 @@ export default function ContractDetailPage() {
           </CardContent>
         ) : null}
       </Card>
+
+      {isArchived ? (
+        <div
+          role="status"
+          data-testid="contract-archived-banner"
+          className="flex flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <Archive className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+            <div className="text-sm text-[var(--color-ink-2)]">
+              <p className="font-semibold text-[var(--color-ink)]">
+                This terminated contract is archived.
+              </p>
+              <p className="mt-0.5 text-xs text-[var(--color-mute)]">
+                All documents, clauses, obligations, redlines, and history remain preserved. Nothing has been permanently deleted.
+              </p>
+            </div>
+          </div>
+          {canEdit ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0 self-start sm:self-center"
+              data-testid="contract-restore-button"
+              disabled={restoreMutation.isPending}
+              onClick={() => restoreMutation.mutate()}
+            >
+              {restoreMutation.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <RotateCcw className="h-4 w-4" aria-hidden />
+              )}
+              <span>{restoreMutation.isPending ? "Restoring…" : "Restore contract"}</span>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="flex h-auto w-full min-w-0 flex-wrap justify-start gap-1">
@@ -707,6 +778,9 @@ export default function ContractDetailPage() {
             Playbook ({playbook_rules.length})
           </TabsTrigger>
           <TabsTrigger value="redline">Redline</TabsTrigger>
+          <TabsTrigger value="history" data-testid="contract-tab-history">
+            History ({activity.length})
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview">
@@ -2006,6 +2080,47 @@ export default function ContractDetailPage() {
                   )}
                 </div>
               ) : null}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="history">
+          <Card data-testid="contract-activity-history">
+            <CardHeader>
+              <CardTitle>Contract history</CardTitle>
+              <CardDescription>
+                Chronological activity across this contract, including status changes, archiving, and restoration.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {activity.length === 0 ? (
+                <EmptyState
+                  icon={Clock}
+                  title="No activity recorded yet"
+                  description="Updates to this contract will appear here chronologically."
+                />
+              ) : (
+                <ol className="flex flex-col divide-y divide-[var(--color-line-2)]">
+                  {activity.map((event) => (
+                    <li key={event.id} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="text-sm font-semibold text-[var(--color-ink)]">
+                          {event.title}
+                        </span>
+                        <span className="tabular-nums text-xs text-[var(--color-mute)]">
+                          {formatLegalDate(event.created_at)}
+                        </span>
+                      </div>
+                      {event.detail ? (
+                        <p className="text-sm text-[var(--color-ink-2)]">{event.detail}</p>
+                      ) : null}
+                      <span className="text-xs text-[var(--color-mute)]">
+                        {event.actor_name ?? "CaseOps"}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

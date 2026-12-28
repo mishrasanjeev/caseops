@@ -18,6 +18,7 @@ import {
   Inbox,
   Link2,
   Loader2,
+  Mail,
   Paperclip,
   Pencil,
   Search,
@@ -28,6 +29,10 @@ import { useParams } from "next/navigation";
 import { type FormEvent, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  SendNoticeEmailDialog,
+  type SendNoticeEmailTarget,
+} from "@/components/notices/SendNoticeEmailDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -355,10 +360,12 @@ export default function MatterNoticesPage() {
   const [replySentDates, setReplySentDates] = useState<Record<string, string>>({});
   const [downloadingGlobalId, setDownloadingGlobalId] = useState<string | null>(null);
   const [managedNotice, setManagedNotice] = useState<ManagedNoticeTarget | null>(null);
+  const [emailTarget, setEmailTarget] = useState<SendNoticeEmailTarget | null>(null);
   const [editDraft, setEditDraft] = useState<NoticeEditDraft | null>(null);
   const [editFormError, setEditFormError] = useState<string | null>(null);
   const canUpload = useCapability("documents:upload");
   const canManageDocuments = useCapability("documents:manage");
+  const canSendEmail = useCapability("communications:write");
   const { data } = useMatterWorkspace(matterId);
   const linkedNoticeParams = useMemo(
     () => ({
@@ -1120,6 +1127,12 @@ export default function MatterNoticesPage() {
                             <span>Reply due: {formatDate(notice.reply_due_on)}</span>
                           ) : null}
                           {notice.filename ? <span>File: {notice.filename}</span> : null}
+                          {notice.last_emailed_to ? (
+                            <span>
+                              Last emailed: {notice.last_emailed_to}
+                              {notice.last_emailed_at ? ` (${formatDate(notice.last_emailed_at)})` : ""}
+                            </span>
+                          ) : null}
                         </div>
                         {notice.summary ? (
                           <p className="mt-2 text-xs leading-5 text-[var(--color-ink-2)]">
@@ -1128,6 +1141,26 @@ export default function MatterNoticesPage() {
                         ) : null}
                       </div>
                       <div className="flex shrink-0 flex-wrap gap-2">
+                        {canSendEmail ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setEmailTarget({
+                                id: notice.id,
+                                subject: notice.subject,
+                                matterId,
+                                hasFile: notice.has_file,
+                                filename: notice.filename,
+                              })
+                            }
+                            data-testid="notice-send-email-trigger"
+                          >
+                            <Mail className="h-3.5 w-3.5" aria-hidden />
+                            Send via email
+                          </Button>
+                        ) : null}
                         {notice.has_file ? (
                           <Button
                             type="button"
@@ -1298,6 +1331,26 @@ export default function MatterNoticesPage() {
                             <Eye className="h-4 w-4" aria-hidden />
                             View
                           </Button>
+                          {canSendEmail ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setEmailTarget({
+                                  id: notice.id,
+                                  subject: notice.notice_subject ?? displayName(notice),
+                                  matterId,
+                                  hasFile: true,
+                                  filename: displayName(notice),
+                                })
+                              }
+                              data-testid="notice-send-email-trigger"
+                            >
+                              <Mail className="h-4 w-4" aria-hidden />
+                              Send via email
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             variant="outline"
@@ -1797,6 +1850,19 @@ export default function MatterNoticesPage() {
           </DialogContent>
         </Dialog>
       ) : null}
+
+      <SendNoticeEmailDialog
+        target={emailTarget}
+        onOpenChange={(open) => {
+          if (!open) setEmailTarget(null);
+        }}
+        onSent={async () => {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["notices"] }),
+            queryClient.invalidateQueries({ queryKey: ["matters", matterId] }),
+          ]);
+        }}
+      />
     </div>
   );
 }

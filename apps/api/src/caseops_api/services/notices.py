@@ -336,6 +336,10 @@ def _standalone_record(
         has_file=bool(notice.storage_key),
         content_type=notice.content_type,
         size_bytes=notice.size_bytes,
+        last_emailed_at=notice.last_emailed_at,
+        last_emailed_to=notice.last_emailed_to,
+        last_email_status=notice.last_email_status,
+        last_email_error=notice.last_email_error,
         created_at=notice.created_at,
         updated_at=notice.updated_at,
     )

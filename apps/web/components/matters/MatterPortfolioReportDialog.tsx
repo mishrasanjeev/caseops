@@ -246,7 +246,7 @@ export function MatterPortfolioReportDialog({
                       : "border-[var(--color-line)] bg-[var(--color-bg-2)] text-[var(--color-mute)]"
                   } ${isLastEnabled ? "cursor-not-allowed opacity-70" : "hover:border-[var(--color-brand-400)]"}`}
                 >
-                  <span className="truncate">{col.label}</span>
+                  <span title={col.label} className="truncate">{col.label}</span>
                   <span
                     className={`shrink-0 rounded-full px-1.5 py-0.5 text-xs font-semibold ${
                       isOn
@@ -378,7 +378,11 @@ export function MatterPortfolioReportDialog({
                   previewRows.map((row, idx) => (
                     <tr key={idx}>
                       {previewColumns.map((col) => (
-                        <td key={col.key} className="max-w-[220px] truncate px-3 py-2 text-[var(--color-ink)]">
+                        <td
+                          key={col.key}
+                          title={row[col.key] || undefined}
+                          className="max-w-[220px] truncate px-3 py-2 text-[var(--color-ink)]"
+                        >
                           {row[col.key] || "—"}
                         </td>
                       ))}

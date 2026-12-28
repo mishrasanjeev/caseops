@@ -277,12 +277,15 @@ describe("assistant history and citation contracts", () => {
       confirmAssistantAction,
       createAssistantSession,
       deleteAssistantSession,
+      deleteAssistantSessionAttachment,
       exportAssistantSession,
       getAssistantSession,
+      listAssistantSessionAttachments,
       listAssistantSessions,
       previewAssistantAction,
       replaceAssistantScopes,
       searchAssistantScopes,
+      uploadAssistantSessionAttachment,
     } = await import("@/lib/api/workspace-assistant");
 
     request.mockResolvedValue({ ok: true });
@@ -304,8 +307,12 @@ describe("assistant history and citation contracts", () => {
     await confirmAssistantAction("s-1", "prev-1", 3, "tok-1");
     await exportAssistantSession("s-1");
     await deleteAssistantSession("s-1");
+    await listAssistantSessionAttachments("s/1");
+    const attachmentFile = new File(["pdf bytes"], "agreement.pdf", { type: "application/pdf" });
+    await uploadAssistantSessionAttachment("s/1", attachmentFile);
+    await deleteAssistantSessionAttachment("s/1", "att/1");
     expect(assistantTranscriptPath("s/1", "pdf")).toBe("/api/workspace-assistant/sessions/s%2F1/export?format=pdf");
-    expect(request).toHaveBeenCalledTimes(11);
+    expect(request).toHaveBeenCalledTimes(14);
   });
 
   it("covers streamWorkspaceAssistant HTTP errors, SSE error frames, turn-only reconstruction, null/empty fallback, AbortError, and NetworkError", async () => {

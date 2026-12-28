@@ -47,6 +47,7 @@ export function CourtName({
   if (!href) {
     return (
       <span
+        title={label || undefined}
         className={cn(
           variant === "badge" ? cn(badge, "text-[var(--color-mute)]") : "",
           className,

@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import MetaData, Table, inspect, select, text
 
 from alembic import command
-from caseops_api.db.models import CompanyMembership, Contract, User
+from caseops_api.db.models import CompanyMembership, User
 from caseops_api.db.session import CaseOpsSession
 from tests.test_platform_console_migration import KINDS, fresh_engine, migration_config
 from tests.test_postgres_validation import _seed_company
@@ -47,18 +47,26 @@ def test_extraction_provenance_preserves_ambiguous_rows_and_accepts_old_writes(
         config = migration_config(engine, monkeypatch)
         command.upgrade(config, PREVIOUS)
         phone = Table("notification_phone_contacts", MetaData(), autoload_with=engine)
+        contracts_old = Table("contracts", MetaData(), autoload_with=engine)
         with CaseOpsSession(bind=engine) as session:
             if engine.dialect.name == "sqlite":
                 session.serialize_sqlite_writer()
             company_id = _seed_company(session)
-            contract = Contract(
-                id=str(uuid4()),
-                company_id=company_id,
-                title="Retained contract",
-                contract_code="RET-631",
-                contract_type="services",
+            contract_id = str(uuid4())
+            session.execute(
+                contracts_old.insert().values(
+                    id=contract_id,
+                    company_id=company_id,
+                    title="Retained contract",
+                    contract_code="RET-631",
+                    contract_type="services",
+                    status="draft",
+                    auto_renewal=False,
+                    currency="INR",
+                    created_at=STAMP,
+                    updated_at=STAMP,
+                )
             )
-            contract_id = contract.id
             membership = CompanyMembership(
                 id=str(uuid4()),
                 company_id=company_id,
@@ -69,7 +77,7 @@ def test_extraction_provenance_preserves_ambiguous_rows_and_accepts_old_writes(
                     password_hash="disabled-test-credential",
                 ),
             )
-            session.add_all([contract, membership])
+            session.add(membership)
             session.flush()
             session.execute(
                 phone.insert().values(

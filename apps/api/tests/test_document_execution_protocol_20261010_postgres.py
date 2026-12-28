@@ -27,6 +27,7 @@ from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     Company,
     CompanyMembership,
+    Contract,
     ContractActivity,
     DocumentProcessingJob,
     IpDocument,
@@ -133,6 +134,15 @@ def _historical_identity_columns(engine):
         if prop.columns[0].name not in hearing_columns
     )
     assert "court_number" in hearing_absent
+    contract_columns = frozenset(
+        column["name"] for column in inspect(engine).get_columns("contracts")
+    )
+    contract_absent = tuple(
+        prop.key
+        for prop in inspect(Contract).column_attrs
+        if prop.columns[0].name not in contract_columns
+    )
+    assert "previous_status" in contract_absent
 
     def historical_reads(state):
         if not state.is_select or state.session.get_bind() is not engine:
@@ -161,6 +171,12 @@ def _historical_identity_columns(engine):
                     loader = loader.defer(getattr(MatterHearing, key), raiseload=True)
                 options.append(loader)
                 continue
+            if mapper.class_ is Contract:
+                loader = Load(entity)
+                for key in contract_absent:
+                    loader = loader.defer(getattr(Contract, key), raiseload=True)
+                options.append(loader)
+                continue
             if (
                 "matter" in mapper.relationships
                 and mapper.relationships["matter"].mapper.class_ is Matter
@@ -170,6 +186,17 @@ def _historical_identity_columns(engine):
                 for key in matter_absent:
                     matter_loader = matter_loader.defer(getattr(Matter, key), raiseload=True)
                 options.append(matter_loader)
+            if (
+                "contract" in mapper.relationships
+                and mapper.relationships["contract"].mapper.class_ is Contract
+                and contract_absent
+            ):
+                contract_loader = Load(entity).defaultload(entity.contract)
+                for key in contract_absent:
+                    contract_loader = contract_loader.defer(
+                        getattr(Contract, key), raiseload=True
+                    )
+                options.append(contract_loader)
             if mapper.class_ is User:
                 loader, target = Load(entity), entity
             elif mapper.class_ is CompanyMembership:

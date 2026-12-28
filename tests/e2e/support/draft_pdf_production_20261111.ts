@@ -112,6 +112,7 @@ export async function productionDraftPdfJourney(browser: Browser, baseURL: strin
       return profile;
     };
     const source = { title: before.title, body: version.body, citations: version.citations, reviewRequired: before.review_required,
+      isFinalized: ["finalized", "filed", "served"].includes(before.status),
       presentationFamily: presentationFamilyFromManifest(version.template_manifest) };
     const unchanged = async () => {
       const after = await readDraft();

@@ -294,7 +294,7 @@ describe("ContractDetailPage", () => {
     expect(screen.getByRole("tab", { name: /Terms/i })).toBeInTheDocument();
   });
 
-  it("reserves automatic height for all eight contract tabs", async () => {
+  it("reserves automatic height for all nine contract tabs", async () => {
     render(withClient(<ContractDetailPage />));
     expect(await screen.findByText("Vendor MSA")).toBeInTheDocument();
     const tablist = screen.getByRole("tablist");
@@ -304,7 +304,7 @@ describe("ContractDetailPage", () => {
     expect(tablist).not.toHaveClass("h-10");
     expect(within(tablist).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Overview", "Attachments (0)", "Clauses (0)", "Obligations (0)",
-      "Terms", "Legal refs (0)", "Playbook (0)", "Redline",
+      "Terms", "Legal refs (0)", "Playbook (0)", "Redline", "History (0)",
     ]);
     expect(fetchWorkspaceMock).toHaveBeenCalledWith("c1");
   });

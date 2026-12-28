@@ -109,6 +109,21 @@ export async function saveDraftEdits(input: {
   return draft.parse(data);
 }
 
+export async function updateDraftTitle(input: {
+  matterId: string;
+  draftId: string;
+  title: string;
+}): Promise<Draft> {
+  const data = await apiRequest<unknown>(
+    `/api/matters/${input.matterId}/drafts/${input.draftId}/title`,
+    {
+      method: "PATCH",
+      body: { title: input.title },
+    },
+  );
+  return draft.parse(data);
+}
+
 export 
 type Transition = "submit" | "request-changes" | "approve" | "finalize";
 
@@ -117,12 +132,13 @@ async function transitionDraft(
   draftId: string,
   action: Transition,
   notes?: string,
+  extraBody?: Record<string, unknown>,
 ): Promise<Draft> {
   const data = await apiRequest<unknown>(
     `/api/matters/${matterId}/drafts/${draftId}/${action}`,
     {
       method: "POST",
-      body: { notes: notes ?? null },
+      body: { notes: notes ?? null, ...(extraBody ?? {}) },
     },
   );
   return draft.parse(data);
@@ -140,8 +156,21 @@ export const requestDraftChanges = (
 export const approveDraft = (matterId: string, draftId: string, notes?: string) =>
   transitionDraft(matterId, draftId, "approve", notes);
 
-export const finalizeDraft = (matterId: string, draftId: string, notes?: string) =>
-  transitionDraft(matterId, draftId, "finalize", notes);
+export const finalizeDraft = (
+  matterId: string,
+  draftId: string,
+  notes?: string,
+  options?: { courtRulesReviewed?: boolean },
+) =>
+  transitionDraft(
+    matterId,
+    draftId,
+    "finalize",
+    notes,
+    options?.courtRulesReviewed !== undefined
+      ? { court_rules_reviewed: options.courtRulesReviewed }
+      : undefined,
+  );
 
 export function draftDocxUrl(matterId: string, draftId: string): string {
   return `${API_BASE_URL}/api/matters/${matterId}/drafts/${draftId}/export.docx`;

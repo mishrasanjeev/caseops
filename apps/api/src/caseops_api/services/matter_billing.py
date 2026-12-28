@@ -1148,12 +1148,15 @@ def render_invoice_pdf_bytes(
     *,
     company: Company,
     invoice: MatterInvoice,
+    generated_by_membership_id: str | None = None,
 ) -> tuple[bytes, str, str]:
     """Render an invoice or paid receipt PDF in memory without committing.
 
     Used by automated client billing email notifications (BUG-002) from both
     authenticated routes and unauthenticated Pine Labs payment webhooks so no
-    nested commit or extra download audit row is produced.
+    nested commit or extra download audit row is produced, while still issuing
+    a persisted Document Verification QR code (scanner) and SHA-256 fingerprint
+    matching the owner preview/download PDF.
     """
     matter = invoice.matter or session.get(Matter, invoice.matter_id)
     title, banner_fill, explanation, marking = _invoice_document_kind(invoice)
@@ -1180,6 +1183,21 @@ def render_invoice_pdf_bytes(
     watermark = effective_watermark(
         status_word=status_word, branding=branding, issuer_name=issuer_name
     )
+    verification = issue_verification(
+        session,
+        company_id=invoice.company_id,
+        document_kind=_invoice_verification_kind(invoice, outside_counsel=False),
+        source_type=SOURCE_MATTER_INVOICE,
+        source_id=invoice.id,
+        matter_id=invoice.matter_id,
+        document_number=invoice.invoice_number,
+        issued_on=invoice.issued_on,
+        issuer_name=issuer.name,
+        amount_minor=invoice.total_amount_minor,
+        currency=invoice.currency,
+        document_status=str(invoice.status),
+        generated_by_membership_id=generated_by_membership_id,
+    )
     document = BillingDocument(
         title=title,
         document_number=invoice.invoice_number,
@@ -1190,12 +1208,13 @@ def render_invoice_pdf_bytes(
         footer_marking=marking,
         watermark_text=watermark,
         signatory=signatory,
-        verification_url=None,
+        verification_url=verification.url,
     )
     rendered = render_billing_document(
         document,
         lambda pdf: _draw_invoice_body(pdf, invoice=invoice, matter=matter, recipient=recipient),
     )
+    record_pdf_fingerprint(verification, rendered.sha256)
     filename = _safe_invoice_filename(invoice.invoice_number)
     if str(invoice.status).lower() == "paid":
         filename = filename.replace(".pdf", "-receipt.pdf")

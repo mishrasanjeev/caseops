@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle2, Copy, Download, FileText, Loader2, Save, Square } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Copy, Download, FileText, Loader2, Pencil, Save, Sparkles, Square } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -9,6 +9,14 @@ import type { FormEvent } from "react";
 import { MatterName, MatterPicker, OPERATIONAL_MATTER_STATUSES } from "@/components/app/MatterPicker";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/Dialog";
 import { Label } from "@/components/ui/Label";
 import { ReadingColumn } from "@/components/ui/ReadingColumn";
 import { Textarea } from "@/components/ui/Textarea";
@@ -17,9 +25,11 @@ import {
   createResearchAnswer,
   fetchResearchAnswer,
   listResearchAnswers,
+  polishResearchText,
   researchAnswerPending,
   saveResearchAnswerToMatter,
   type ResearchAnswerRecord,
+  type ResearchPolishResponse,
 } from "@/lib/api/research-answers";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
@@ -40,7 +50,13 @@ export function useResearchAnswer(answerId: string | null) {
   });
 }
 
-export function ResearchAnswerActions({ record }: { record: ResearchAnswerRecord }) {
+export function ResearchAnswerActions({
+  record,
+  onOpenInEditor,
+}: {
+  record: ResearchAnswerRecord;
+  onOpenInEditor?: (text: string) => void;
+}) {
   const canSave = useCapability("matters:edit");
   const queryClient = useQueryClient();
   const [matterId, setMatterId] = useState(record.saved_matter?.id ?? record.context_matter?.id ?? "");
@@ -77,6 +93,17 @@ export function ResearchAnswerActions({ record }: { record: ResearchAnswerRecord
         <Button type="button" variant="outline" size="sm" onClick={download}>
           <Download className="mr-1 h-3.5 w-3.5" aria-hidden /> Download
         </Button>
+        {onOpenInEditor ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="research-open-in-editor"
+            onClick={() => onOpenInEditor(researchAnswerToText(record))}
+          >
+            <Pencil className="mr-1 h-3.5 w-3.5" aria-hidden /> Edit &amp; Auto Polish
+          </Button>
+        ) : null}
         <Link href={`/app/research/answers/${encodeURIComponent(record.id)}`} className="inline-flex items-center gap-1 text-sm underline">
           <FileText className="h-3.5 w-3.5" aria-hidden /> Permanent link
         </Link>
@@ -299,7 +326,36 @@ export function ResearchAnswerPanel({
   const [answerId, setAnswerId] = useState<string | null>(initialAnswerId);
   const [inFlightStartedAt, setInFlightStartedAt] = useState<string | null>(null);
   const [stoppedNotice, setStoppedNotice] = useState<boolean>(false);
+  const [editorOpen, setEditorOpen] = useState<boolean>(false);
+  const [noteDraft, setNoteDraft] = useState<string>("");
+  const [noteNotice, setNoteNotice] = useState<string | null>(null);
+  const [polishReview, setPolishReview] = useState<{
+    target: "question" | "note";
+    result: ResearchPolishResponse;
+  } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const polishMutation = useMutation({
+    mutationFn: (input: { target: "question" | "note"; text: string; contextLabel: string }) =>
+      polishResearchText({ text: input.text, contextLabel: input.contextLabel }).then((result) => ({
+        target: input.target,
+        result,
+      })),
+    onSuccess: (payload) => {
+      setPolishReview(payload);
+    },
+  });
+
+  function applyPolishReview() {
+    if (!polishReview) return;
+    if (polishReview.target === "question") {
+      setQuestion(polishReview.result.polished_text);
+    } else {
+      setNoteDraft(polishReview.result.polished_text);
+      setNoteNotice("Polished text applied to your research note.");
+    }
+    setPolishReview(null);
+  }
 
   useEffect(() => {
     setAnswerId(initialAnswerId);
@@ -442,9 +498,38 @@ export function ResearchAnswerPanel({
                 placeholder="For example: What are the notice period and procedure for a complaint under Section 138 of the Negotiable Instruments Act, 1881?"
                 disabled={pending}
               />
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="submit" disabled={pending || question.trim().length < 10}>
                   {pending ? "Researching..." : "Get research answer"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending || polishMutation.isPending || question.trim().length < 5}
+                  data-testid="research-question-auto-polish"
+                  onClick={() =>
+                    polishMutation.mutate({
+                      target: "question",
+                      text: question,
+                      contextLabel: "Research legal question",
+                    })
+                  }
+                >
+                  {polishMutation.isPending && polishMutation.variables?.target === "question" ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  )}
+                  Auto Polish
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="research-toggle-note-editor"
+                  onClick={() => setEditorOpen((open) => !open)}
+                >
+                  <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {editorOpen ? "Hide research note editor" : "Research note editor"}
                 </Button>
                 {create.isPending ? (
                   <Button
@@ -459,12 +544,89 @@ export function ResearchAnswerPanel({
                 ) : null}
                 <span className="text-xs text-[var(--color-mute-2)]">At least 10 characters. Uses AI credits.</span>
               </div>
+              {polishMutation.isError ? (
+                <p role="alert" className="text-sm text-[var(--color-danger-500)]">
+                  {apiErrorMessage(polishMutation.error, "Could not polish the text. Please try again.")}
+                </p>
+              ) : null}
             </form>
           ) : (
             <p className="text-sm text-[var(--color-mute-2)]">
               Your role can search authorities but cannot generate AI research answers.
             </p>
           )}
+          {editorOpen ? (
+            <div
+              className="flex flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-4"
+              data-testid="research-note-editor-card"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Label htmlFor="research-note-editor">Research note editor</Label>
+                  <p className="text-xs text-[var(--color-mute)]">
+                    Draft or refine your research memo. Auto Polish improves grammar, spelling, and clarity while keeping facts and citations intact for review before applying.
+                  </p>
+                </div>
+              </div>
+              <Textarea
+                id="research-note-editor"
+                data-testid="research-note-editor-input"
+                rows={7}
+                maxLength={12000}
+                value={noteDraft}
+                onChange={(event) => {
+                  setNoteDraft(event.target.value);
+                  setNoteNotice(null);
+                }}
+                placeholder="Write or paste your research note here (including citations such as Section 11(6) of the Arbitration and Conciliation Act, 1996 or (2021) 2 SCC 1)..."
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={polishMutation.isPending || noteDraft.trim().length < 5}
+                  data-testid="research-editor-auto-polish"
+                  onClick={() =>
+                    polishMutation.mutate({
+                      target: "note",
+                      text: noteDraft,
+                      contextLabel: "Research note editor",
+                    })
+                  }
+                >
+                  {polishMutation.isPending && polishMutation.variables?.target === "note" ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  )}
+                  Auto Polish
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!noteDraft.trim()}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(noteDraft);
+                      setNoteNotice("Research note copied.");
+                    } catch {
+                      setNoteNotice("Copy was blocked by the browser.");
+                    }
+                  }}
+                >
+                  <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  Copy note
+                </Button>
+                {noteNotice ? (
+                  <span role="status" className="text-xs text-[var(--color-mute)]">
+                    {noteNotice}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           {stoppedNotice ? (
             <p role="status" data-testid="research-answer-stopped" className="text-sm text-[var(--color-mute)]">
               Research generation stopped. You can refine your question and submit again.
@@ -511,9 +673,104 @@ export function ResearchAnswerPanel({
       {!create.isPending && record?.status === "answered" ? (
         <ReadingColumn className="flex flex-col gap-8" data-testid="research-answer-column">
           <ResearchAnswerView record={record} />
-          <ResearchAnswerActions record={record} />
+          <ResearchAnswerActions
+            record={record}
+            onOpenInEditor={(text) => {
+              setNoteDraft(text);
+              setEditorOpen(true);
+              setNoteNotice("Loaded answer into the research note editor.");
+            }}
+          />
         </ReadingColumn>
       ) : null}
+
+      <Dialog
+        open={polishReview !== null}
+        onOpenChange={(open) => {
+          if (!open) setPolishReview(null);
+        }}
+      >
+        <DialogContent
+          className="max-w-2xl"
+          data-testid="research-polish-review-dialog"
+        >
+          <DialogHeader>
+            <DialogTitle>Review polished text before applying</DialogTitle>
+            <DialogDescription>
+              Check the suggested grammar, spelling, and clarity edits below. Your original text is not changed until you click Apply polished text.
+            </DialogDescription>
+          </DialogHeader>
+          {polishReview ? (
+            <div className="flex flex-col gap-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
+                  <span className="text-xs font-semibold text-[var(--color-mute)]">
+                    Original
+                  </span>
+                  <p
+                    className="whitespace-pre-wrap text-sm leading-6 text-[var(--color-ink-2)]"
+                    data-testid="research-polish-original"
+                  >
+                    {polishReview.result.original_text}
+                  </p>
+                </div>
+                <div className="flex flex-col gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] p-3">
+                  <span className="text-xs font-semibold text-[var(--color-brand-700)]">
+                    Polished suggestion
+                  </span>
+                  <p
+                    className="whitespace-pre-wrap text-sm leading-6 text-[var(--color-ink)]"
+                    data-testid="research-polish-suggested"
+                  >
+                    {polishReview.result.polished_text}
+                  </p>
+                </div>
+              </div>
+              {polishReview.result.changes_summary.length > 0 ? (
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-[var(--color-ink)]">
+                    Summary of edits
+                  </p>
+                  <ul className="list-disc space-y-1 pl-5 text-xs text-[var(--color-ink-2)]">
+                    {polishReview.result.changes_summary.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-line-2)] pt-3 text-xs text-[var(--color-mute)]">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[var(--color-success-600)]" aria-hidden />
+                <span>Original meaning, facts, and citations preserved.</span>
+                {polishReview.result.preserved_citations.map((citation) => (
+                  <span
+                    key={citation}
+                    className="rounded border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5 text-xs text-[var(--color-ink-2)]"
+                  >
+                    {citation}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="research-polish-discard"
+              onClick={() => setPolishReview(null)}
+            >
+              Discard
+            </Button>
+            <Button
+              type="button"
+              data-testid="research-polish-apply"
+              onClick={applyPolishReview}
+            >
+              Apply polished text
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

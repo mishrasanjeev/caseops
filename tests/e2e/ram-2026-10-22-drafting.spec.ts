@@ -182,6 +182,9 @@ async function journey(page: Page, baseURL: string | undefined, info: TestInfo, 
     await page.getByTestId("draft-approve").click();
     await visibleControl(page, "draft-finalize");
     await page.getByTestId("draft-finalize").click();
+    await expect(page.getByTestId("draft-finalize-dialog")).toBeVisible();
+    await page.getByTestId("draft-finalize-court-rules-checkbox").check();
+    await page.getByTestId("draft-finalize-confirm").click();
     await expect.poll(async () => (await read()).status).toBe("finalized");
     await expect(page.getByTestId("draft-generate")).toBeDisabled();
     const finalized = await read();

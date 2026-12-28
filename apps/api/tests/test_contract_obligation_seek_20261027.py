@@ -15,7 +15,6 @@ from sqlalchemy import MetaData, Table, inspect, text
 from sqlalchemy.orm import Session
 
 from alembic import command
-from caseops_api.db.models import Contract
 from tests.migration_index_catalog import (
     require_index_additions,
     require_revision,
@@ -54,21 +53,30 @@ def populate(engine):
     with Session(engine) as session:
         company = _seed_company(session)
         member = _seed_membership(session, company)
-        contract = Contract(
-            company_id=company,
-            contract_code="RETAINED-INDEX-01",
-            title="Retained contract",
-            contract_type="NDA",
-            owner_membership_id=member,
-        )
-        session.add(contract)
-        session.flush()
         # This fixture also runs at the named historical boundary, where the
         # current ORM defaults may refer to columns that do not exist yet.
-        obligations = Table("contract_obligations", MetaData(), autoload_with=session.connection())
+        contracts = Table("contracts", MetaData(), autoload_with=session.connection())
         stamp = datetime(2026, 10, 27, tzinfo=UTC)
+        contract_id = str(uuid4())
+        session.execute(
+            contracts.insert().values(
+                id=contract_id,
+                company_id=company,
+                contract_code="RETAINED-INDEX-01",
+                title="Retained contract",
+                contract_type="NDA",
+                status="draft",
+                auto_renewal=False,
+                currency="INR",
+                owner_membership_id=member,
+                created_at=stamp,
+                updated_at=stamp,
+            )
+        )
+        session.flush()
+        obligations = Table("contract_obligations", MetaData(), autoload_with=session.connection())
         common = {
-            "contract_id": contract.id, "description": None,
+            "contract_id": contract_id, "description": None,
             "priority": "medium", "created_at": stamp,
         }
         session.execute(obligations.insert(), [

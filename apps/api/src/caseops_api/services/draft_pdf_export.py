@@ -254,8 +254,14 @@ def render_pdf_bytes(
         pdf.set_creation_date(
             created_at.replace(tzinfo=UTC) if created_at.tzinfo is None else created_at
         )
+    is_finalized = status_label.strip().lower() in {"finalized", "filed", "served"}
+    rules_meta = (
+        "lawyer-reviewed-unverified-preset"
+        if is_finalized and not review_required
+        else "unverified"
+    )
     pdf.set_subject(
-        f"court-profile={profile.key}; layout-sha256={profile.layout_digest}; rules=unverified"
+        f"court-profile={profile.key}; layout-sha256={profile.layout_digest}; rules={rules_meta}"
     )
     pdf.set_margins(
         profile.margin_left_mm,
@@ -293,20 +299,28 @@ def render_pdf_bytes(
             f"profile={presentation['profile']}; revision={revision}; status={status_label}"
         )
 
-    pdf.set_font(profile.body_font, size=profile.body_font_size_pt - 2, style="I")
-    pdf.multi_cell(
-        0,
-        5,
-        _ascii_safe(
+    # Internal system verification warnings appear on working/unfinalized drafts,
+    # never as the opening line of a lawyer-approved finalized legal document.
+    if not is_finalized or review_required:
+        pdf.set_font(profile.body_font, size=profile.body_font_size_pt - 2, style="I")
+        is_non_court_family = bool(
+            presentation
+            and presentation["family"] in {"notice", "correspondence_reply", "deed"}
+        )
+        warning_line = (
             "Lawyer review required before signing, registration or service."
-            if presentation and presentation["family"] in {"notice", "correspondence_reply", "deed"}
+            if is_non_court_family
             else f"Layout preset: {profile.key}. Court rules unverified; lawyer review required."
-        ),
-        new_x="LMARGIN",
-        new_y="NEXT",
-        align="C",
-    )
-    pdf.ln(2)
+        )
+        pdf.multi_cell(
+            0,
+            5,
+            _ascii_safe(warning_line),
+            new_x="LMARGIN",
+            new_y="NEXT",
+            align="C",
+        )
+        pdf.ln(2)
 
     if review_required:
         pdf.set_font(profile.body_font, size=profile.body_font_size_pt - 1, style="I")

@@ -2526,6 +2526,63 @@ class AssistantSessionScope(Base):
     )
 
 
+class AssistantSessionAttachment(Base):
+    """Persistent chat-uploaded extracted document text scoped to one assistant session."""
+
+    __tablename__ = "assistant_session_attachments"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "company_id"],
+            ["assistant_sessions.id", "assistant_sessions.company_id"],
+            name="fk_assistant_attachment_session_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_assistant_attachment_actor_company",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "session_id",
+            "content_sha256",
+            name="uq_assistant_attachment_session_sha256",
+        ),
+        CheckConstraint("char_count >= 0", name="ck_assistant_attachment_char_count"),
+        CheckConstraint("page_count >= 0", name="ck_assistant_attachment_page_count"),
+        CheckConstraint(
+            "length(trim(filename)) > 0",
+            name="ck_assistant_attachment_filename_nonempty",
+        ),
+        Index("ix_assistant_attachments_company_session", "company_id", "session_id"),
+        Index("ix_assistant_attachments_session_created", "session_id", "created_at"),
+        Index(
+            "ix_assistant_attachments_actor_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    session_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    char_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    page_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    content_text: Mapped[str] = mapped_column(Text, nullable=False)
+    retention_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
 class AssistantTurn(Base):
     __tablename__ = "assistant_turns"
     __table_args__ = (

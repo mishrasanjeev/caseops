@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ResearchAnswerRecord } from "@/lib/api/research-answers";
 
-const { createMock, fetchMock, listMock, saveMock, capabilityMock } = vi.hoisted(() => ({
+const { createMock, fetchMock, listMock, polishMock, saveMock, capabilityMock } = vi.hoisted(() => ({
   createMock: vi.fn(),
   fetchMock: vi.fn(),
   listMock: vi.fn(),
+  polishMock: vi.fn(),
   saveMock: vi.fn(),
   capabilityMock: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock("@/lib/api/research-answers", async (load) => ({
   createResearchAnswer: createMock,
   fetchResearchAnswer: fetchMock,
   listResearchAnswers: listMock,
+  polishResearchText: polishMock,
   saveResearchAnswerToMatter: saveMock,
 }));
 vi.mock("@/lib/capabilities", () => ({ useCapability: (name: string) => capabilityMock(name) }));
@@ -566,5 +568,80 @@ describe("Wave 3 reading typography, inline verification, URL hydration and canc
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it("opens Auto Polish review dialog for question and research note, preserves citations, and applies or discards edits", async () => {
+    polishMock
+      .mockResolvedValueOnce({
+        original_text: "pls chek sec 138 of NI Act 1881",
+        polished_text: "Please check Section 138 of the Negotiable Instruments Act, 1881.",
+        changes_summary: ["Improved grammar and capitalization"],
+        preserved_citations: ["Section 138", "Negotiable Instruments Act, 1881"],
+        citations_preserved: true,
+        provider: "deterministic",
+        model: "caseops-polish-v1",
+      })
+      .mockResolvedValueOnce({
+        original_text: "draft note under sec 11(6) Arbitration Act 1996",
+        polished_text: "Draft note under Section 11(6) of the Arbitration Act, 1996.",
+        changes_summary: ["Clarified phrasing"],
+        preserved_citations: ["Section 11(6)"],
+        citations_preserved: true,
+        provider: "deterministic",
+        model: "caseops-polish-v1",
+      })
+      .mockRejectedValueOnce(new Error("Polish service temporarily busy"));
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(
+      withClient(
+        <ResearchAnswerPanel
+          initialQuestion="pls chek sec 138 of NI Act 1881"
+          contextMatterId={null}
+        />,
+      ),
+    );
+
+    // 1. Question Auto Polish -> Discard first, then Apply
+    fireEvent.click(screen.getByTestId("research-question-auto-polish"));
+    expect(await screen.findByTestId("research-polish-review-dialog")).toBeVisible();
+    expect(screen.getByTestId("research-polish-original")).toHaveTextContent("pls chek sec 138");
+    expect(screen.getByTestId("research-polish-suggested")).toHaveTextContent(
+      "Please check Section 138 of the Negotiable Instruments Act, 1881.",
+    );
+    expect(screen.getByText("Improved grammar and capitalization")).toBeVisible();
+    fireEvent.click(screen.getByTestId("research-polish-apply"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("research-polish-review-dialog")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText("Legal question")).toHaveValue(
+      "Please check Section 138 of the Negotiable Instruments Act, 1881.",
+    );
+
+    // 2. Research note editor -> Auto Polish -> Apply + Copy note
+    fireEvent.click(screen.getByTestId("research-toggle-note-editor"));
+    const noteBox = screen.getByTestId("research-note-editor-input");
+    fireEvent.change(noteBox, {
+      target: { value: "draft note under sec 11(6) Arbitration Act 1996" },
+    });
+    fireEvent.click(screen.getByTestId("research-editor-auto-polish"));
+    expect(await screen.findByTestId("research-polish-review-dialog")).toBeVisible();
+    fireEvent.click(screen.getByTestId("research-polish-apply"));
+    await waitFor(() =>
+      expect(noteBox).toHaveValue("Draft note under Section 11(6) of the Arbitration Act, 1996."),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Copy note/i }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+
+    // 3. Polish error displays alert message
+    fireEvent.click(screen.getByTestId("research-question-auto-polish"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Polish service temporarily busy|Could not polish/i,
+    );
   });
 });

@@ -14,8 +14,11 @@ import {
   createNotice,
   downloadNoticeFile,
   getNotice,
+  getNoticeEmailRecipients,
   listNotices,
   listNoticeOwners,
+  previewNoticeEmail,
+  sendNoticeEmail,
   updateNotice,
   uploadNoticeFile,
 } from "@/lib/api/notices";
@@ -187,5 +190,43 @@ describe("notices API client", () => {
     ]);
     click.mockRestore();
     vi.restoreAllMocks();
+  });
+
+  it("calls audited notice email recipient, preview, and send endpoints", async () => {
+    await getNoticeEmailRecipients("notice/1");
+    await previewNoticeEmail("notice/1", {
+      recipient_email: "client@example.com",
+      recipient_name: "Client",
+      subject: "Demand Notice",
+      body: "Body",
+      include_attachment: true,
+      matter_id: "m-1",
+      client_id: "c-1",
+    });
+    await sendNoticeEmail("notice/1", {
+      recipient_email: "client@example.com",
+      recipient_name: "Client",
+      subject: "Demand Notice",
+      body: "Body",
+      include_attachment: true,
+      matter_id: "m-1",
+      client_id: "c-1",
+      preview_token: "signed-tok",
+    });
+
+    expect(apiRequestMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/notices/notice%2F1/email-recipients",
+    );
+    expect(apiRequestMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/notices/notice%2F1/preview-email",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(apiRequestMock).toHaveBeenNthCalledWith(
+      3,
+      "/api/notices/notice%2F1/send-email",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });

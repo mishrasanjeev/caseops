@@ -40,6 +40,10 @@ IP_PLEADING_ROUTE_CONTRACTS = {
     ("get", "/api/ip/dockets/{docket_id}/proceedings/{proceeding_id}/drafts/{draft_id}"),
     ("patch", "/api/ip/dockets/{docket_id}/proceedings/{proceeding_id}/drafts/{draft_id}"),
     (
+        "patch",
+        "/api/ip/dockets/{docket_id}/proceedings/{proceeding_id}/drafts/{draft_id}/title",
+    ),
+    (
         "post",
         "/api/ip/dockets/{docket_id}/proceedings/{proceeding_id}/drafts/{draft_id}/generate",
     ),

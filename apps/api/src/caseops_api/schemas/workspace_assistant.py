@@ -94,6 +94,19 @@ class AssistantScopeRecord(BaseModel):
     ordinal: int
 
 
+class AssistantSessionAttachmentRecord(BaseModel):
+    id: str
+    filename: str
+    char_count: int = Field(ge=0)
+    page_count: int = Field(ge=0)
+    content_sha256: str
+    created_at: datetime
+
+
+class AssistantSessionAttachmentListResponse(BaseModel):
+    items: list[AssistantSessionAttachmentRecord]
+
+
 class AssistantSessionRecord(BaseModel):
     id: str
     title: str
@@ -102,6 +115,7 @@ class AssistantSessionRecord(BaseModel):
     policy_version: int
     scope_state: Literal["current", "permission_changed"]
     scopes: list[AssistantScopeRecord]
+    attachments: list[AssistantSessionAttachmentRecord] = Field(default_factory=list)
     retention_expires_at: datetime
     archived_at: datetime | None
     created_at: datetime
@@ -234,6 +248,7 @@ class AssistantProposedAction(BaseModel):
     target_version: str | None = None
     target_label: str | None = None
     instruction: str | None = None
+    suggested_title: str | None = None
     requires_confirmation: bool
     execution_available: bool = False
     unavailable_reason: str | None = None

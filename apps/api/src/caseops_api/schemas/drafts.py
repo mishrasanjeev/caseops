@@ -121,6 +121,7 @@ class DraftCourtProfileStateResponse(BaseModel):
 
 class DraftReviewRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=4000)
+    court_rules_reviewed: bool | None = None
 
 
 class IpDraftLifecycleRequest(BaseModel):
@@ -148,6 +149,24 @@ class DraftEditRequest(BaseModel):
             allow_multiline=True,
         )
         return value
+
+
+class DraftTitleUpdateRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=255)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        return (
+            validate_meaningful_text(
+                value,
+                field_label="Draft title",
+                required=True,
+                min_length=3,
+                max_length=255,
+            )
+            or ""
+        )
 
 
 class _PersistedDraftRecord(BaseModel):

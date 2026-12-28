@@ -1898,9 +1898,18 @@ def search_cases(
             matter.access_policy_version,
             _hash_value(asdict(identity)),
         )
+
+    raw_cnr = normalize_cnr(payload.cnr_number)
+    has_other_criteria = bool(payload.query or payload.case_number or payload.court_code)
+    # When searching independently with other criteria (party/keyword, case number, or
+    # court code), a non-16-char or non-eCourts CNR must not short-circuit or block search.
+    effective_cnr = raw_cnr
+    if raw_cnr and has_other_criteria and not re.fullmatch(r"[A-Z]{4}[0-9]{12}", raw_cnr):
+        effective_cnr = None
+
     query = CaseSearchQuery(
         query=payload.query,
-        cnr_number=normalize_cnr(payload.cnr_number),
+        cnr_number=effective_cnr,
         case_number=payload.case_number,
         court_code=payload.court_code,
         state=payload.state,
@@ -2091,12 +2100,13 @@ def _search_response_records(
     records = [_search_record(snapshot) for snapshot in snapshots]
     if matter is not None:
         identity = matter_identity(matter)
-        for result, snapshot in zip(records, snapshots, strict=True):
-            candidate = _snapshot_matching_identity(snapshot)
-            if _matter_case_candidate_matches(identity, candidate):
-                result.link_token = _matter_selection_token(
-                    context=context, matter=matter, result=result, candidate=candidate
-                )
+        if identity_gap(identity) is None:
+            for result, snapshot in zip(records, snapshots, strict=True):
+                candidate = _snapshot_matching_identity(snapshot)
+                if _matter_case_candidate_matches(identity, candidate):
+                    result.link_token = _matter_selection_token(
+                        context=context, matter=matter, result=result, candidate=candidate
+                    )
     _annotate_existing_matters(session, context=context, records=records, scope_matter=matter)
     return records
 

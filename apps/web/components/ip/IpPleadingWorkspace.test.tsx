@@ -17,6 +17,7 @@ const {
   lifecycleMock,
   saveMock,
   transitionMock,
+  updateTitleMock,
   validationMock,
 } = vi.hoisted(() => ({
   bundleMock: vi.fn(),
@@ -30,6 +31,7 @@ const {
   lifecycleMock: vi.fn(),
   saveMock: vi.fn(),
   transitionMock: vi.fn(),
+  updateTitleMock: vi.fn(),
   validationMock: vi.fn(),
 }));
 
@@ -46,6 +48,10 @@ vi.mock("@/lib/api/endpoints", () => ({
   transitionIpPleadingLifecycle: lifecycleMock,
   transitionIpPleadingDraft: transitionMock,
   validateIpPleadingDraft: validationMock,
+}));
+
+vi.mock("@/lib/api/endpoints-ip-prosecution", () => ({
+  updateIpPleadingDraftTitle: updateTitleMock,
 }));
 
 vi.mock("sonner", () => ({
@@ -482,5 +488,51 @@ describe("IpPleadingWorkspace", () => {
       }),
       expect.any(Object),
     ));
+  });
+
+  it("validates meaningful text and renames an editable IP pleading draft title inline (U-1/A-BUG-003)", async () => {
+    listDraftsMock.mockResolvedValue({ drafts: [draft], next_cursor: null });
+    getDraftMock.mockResolvedValue(draft);
+    updateTitleMock.mockResolvedValue({ ...draft, title: "Amended Notice of Opposition" });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <IpPleadingWorkspace
+          docketId="docket-1"
+          proceedingId="proceeding-1"
+          canCreate
+          canEdit
+          canGenerate
+          canReview
+          canFinalize
+        />
+      </QueryClientProvider>,
+    );
+
+    const editBtn = await screen.findByTestId("ip-draft-edit-title-trigger");
+    fireEvent.click(editBtn);
+
+    const titleInput = screen.getByTestId("ip-draft-title-input");
+    fireEvent.change(titleInput, { target: { value: "123456" } });
+    fireEvent.click(screen.getByTestId("ip-draft-title-save"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Draft title/i);
+    expect(updateTitleMock).not.toHaveBeenCalled();
+
+    fireEvent.change(titleInput, { target: { value: "Amended Notice of Opposition" } });
+    fireEvent.click(screen.getByTestId("ip-draft-title-save"));
+    await waitFor(() =>
+      expect(updateTitleMock).toHaveBeenCalledWith(
+        {
+          docketId: "docket-1",
+          proceedingId: "proceeding-1",
+          draftId: "draft-1",
+          title: "Amended Notice of Opposition",
+        },
+        expect.anything(),
+      ),
+    );
   });
 });

@@ -5246,3 +5246,49 @@ requirements when using the fallback.
   preserving `/app` stays compatible with existing landing-pathname contracts
   while eliminating duplicate pages and letting counts-strip tiles jump with
   keyboard focus transfer to in-page `#today-*` sections.
+- Clearing uploaded workspace-assistant files in client state after Turn 1
+  silently breaks multi-turn document Q&A, Hybrid mode toggles, and reloads.
+  Persist chat attachments on the server session (`AssistantSessionAttachment`),
+  rehydrate them on open/save/ask, include them in both Hybrid ON and OFF
+  retrieval, and remove them only on explicit user deletion.
+- Checking only `application/pdf` MIME headers on outbound billing emails misses
+  divergent PDF renderers that omit verification QR codes and fingerprints.
+  Route both download and email-attachment paths through the same verified PDF
+  builder and assert QR/fingerprint presence on decoded emailed PDF bytes.
+- Never leak internal draft-review or unverified-layout banners onto finalized
+  filing PDFs. Require explicit lawyer court-rules confirmation at finalization
+  (`court_rules_reviewed`), omit draft banners only when locked with
+  `review_required=False` while keeping preset `legal_rules_verified=False`
+  honest, and update every dated local/prod drafting E2E spec when adding the
+  confirmation step.
+- Enforce `validate_meaningful_text` / `meaningfulTextError` across Matter
+  drafts, IP pleading drafts, and assistant action dialogs (rejecting numeric-
+  and symbol-only titles), derive concise subject-based `suggested_title`
+  values instead of copying raw chat prompts, and expose dedicated title-edit
+  routes (`PATCH .../title`) before lock without creating new revisions.
+- Never imply outbound email delivery from a passive `Delivery mode: Email`
+  metadata field. Provide an explicit, audited `email-recipients` ->
+  HMAC-signed `preview-email` -> `send-email` workflow with attachment and
+  Communication logging across both global and Matter notice views, and
+  document the logging vs sending split inline in the form.
+- Keep strict 16-character CNR / composite identity fences on automated Matter
+  eCourts resolution and linking, while allowing manual Case Tracking search
+  with any single criterion (`query`, `cnr_number`, `case_number`, or
+  `court_code`) and tolerating a prefilled non-16-char CNR whenever another
+  search criterion is supplied.
+- Add hover `title` tooltips to every truncated read-only label/value (`MatterHeader`,
+  hub lists, pickers, report cells) so long client/court/matter names remain
+  readable without widening columns, and ensure overview task lists link
+  directly to their focused target on `/app/matters/[id]/tasks?task=<id>`.
+- New communication or notice email services touching `Client` rows must apply
+  `visible_clients_filter` on recipient reads, resolve any caller-supplied
+  `client_id` through `get_client_model` (binding it into signed preview
+  snapshots), and declare an explicit `require_role(...)` dependency on every
+  authenticated route rather than raw `CurrentContext`.
+- Any schema change adding ORM tables or columns must also update all schema
+  table/column/fingerprint pins (`test_wave3a`/`3c`/`3d`/`4d`), exact DTO
+  source-read tests, and pre-migration test fixtures (insert via explicit
+  column-scoped tables instead of live ORM models against downgraded schemas),
+  keep regex sanitization linear-time, and split new Playwright specs into
+  run-only `.body.cjs` modules with shared design tokens and `<ConfirmDialog>`.
+

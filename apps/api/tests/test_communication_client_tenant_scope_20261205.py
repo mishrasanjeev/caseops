@@ -392,6 +392,7 @@ def test_only_a_resolved_client_id_reaches_a_communication_row() -> None:
         "services/communications.py": ["client_id", "client_id"],
         "services/invoice_notifications.py": ["client_id"],
         "services/next_hearing.py": ["client.id"],
+        "services/notice_email.py": ["resolved_client_id"],
     }
     next_hearing_source = (SOURCE / "services" / "next_hearing.py").read_text(encoding="utf-8")
     assert "Client.company_id == matter.company_id" in next_hearing_source
@@ -399,6 +400,9 @@ def test_only_a_resolved_client_id_reaches_a_communication_row() -> None:
         encoding="utf-8"
     )
     assert "Client.company_id == matter.company_id" in invoice_notify_source
+    notice_email_source = (SOURCE / "services" / "notice_email.py").read_text(encoding="utf-8")
+    assert "get_client_model(" in notice_email_source
+    assert "resolved_client_id = _named_notice_client_id(" in notice_email_source
 
     writers = ast.parse((SOURCE / "services" / "communications.py").read_text(encoding="utf-8"))
     assigned = []
