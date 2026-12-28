@@ -331,7 +331,9 @@ export type BillingCheckoutType =
   | "upgrade"
   | "topup"
   | "addon"
-  | "manual_invoice";
+  | "manual_invoice"
+  | "wallet_topup"
+  | "subscription_mandate";
 
 export async function fetchBillingPlans(options?: EndpointRequestOptions): Promise<BillingPlansResponse> {
   const data = await apiGetRequest<unknown>("/api/billing/plans", options);
@@ -341,6 +343,26 @@ export async function fetchBillingPlans(options?: EndpointRequestOptions): Promi
 export async function fetchCurrentBilling(options?: EndpointRequestOptions): Promise<BillingCurrentResponse> {
   const data = await apiGetRequest<unknown>("/api/billing/current", options);
   return billingCurrentResponse.parse(data);
+}
+
+export async function updateBillingAccount(input: {
+  billing_name?: string | null;
+  billing_email?: string | null;
+  billing_phone?: string | null;
+  gstin?: string | null;
+  pan?: string | null;
+  billing_state?: string | null;
+  billing_state_code?: string | null;
+  billing_address?: Record<string, unknown> | null;
+  billing_mode?: "subscription" | "prepaid_wallet" | "hybrid";
+  low_balance_alert_minor?: number;
+}) {
+  const { billingAccountRecord } = await import("./schemas-billing");
+  const data = await apiRequest<unknown>("/api/billing/account", {
+    method: "PATCH",
+    body: input,
+  });
+  return billingAccountRecord.parse(data);
 }
 
 export async function createBillingCheckout(input: {
@@ -365,6 +387,121 @@ export async function createBillingCheckout(input: {
     },
   });
   return billingCheckoutResponse.parse(data);
+}
+
+export async function createWalletTopupCheckout(input: {
+  amountMinor: number;
+  successUrl?: string | null;
+  cancelUrl?: string | null;
+}): Promise<BillingCheckoutResponse> {
+  const data = await apiRequest<unknown>("/api/billing/wallet/topup", {
+    method: "POST",
+    body: {
+      amount_minor: input.amountMinor,
+      success_url: input.successUrl ?? null,
+      cancel_url: input.cancelUrl ?? null,
+    },
+  });
+  return billingCheckoutResponse.parse(data);
+}
+
+export async function fetchBillingWalletLedger(
+  input?: {
+    direction?: "credit" | "debit";
+    category?: string;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  },
+  options?: EndpointRequestOptions,
+) {
+  const { billingWalletLedgerResponse } = await import("./schemas-billing");
+  const params = new URLSearchParams();
+  if (input?.direction) params.set("direction", input.direction);
+  if (input?.category) params.set("category", input.category);
+  if (input?.q?.trim()) params.set("q", input.q.trim());
+  if (input?.limit) params.set("limit", String(input.limit));
+  if (input?.offset) params.set("offset", String(input.offset));
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const data = await apiGetRequest<unknown>(`/api/billing/wallet/ledger${suffix}`, options);
+  return billingWalletLedgerResponse.parse(data);
+}
+
+export async function createBillingUpiMandate(input: {
+  planCode: string;
+  interval?: "month" | "year";
+  successUrl?: string | null;
+  cancelUrl?: string | null;
+}): Promise<BillingCheckoutResponse> {
+  const data = await apiRequest<unknown>("/api/billing/subscriptions/mandate", {
+    method: "POST",
+    body: {
+      plan_code: input.planCode,
+      interval: input.interval ?? "month",
+      success_url: input.successUrl ?? null,
+      cancel_url: input.cancelUrl ?? null,
+    },
+  });
+  return billingCheckoutResponse.parse(data);
+}
+
+export async function manageBillingUpiMandate(
+  action: "pause" | "resume" | "cancel" | "sync",
+): Promise<BillingCurrentResponse> {
+  await apiRequest<unknown>(`/api/billing/subscriptions/mandate/${encodeURIComponent(action)}`, {
+    method: "POST",
+    body: {},
+  });
+  return fetchCurrentBilling();
+}
+
+export async function createSaasInvoicePaymentLink(
+  invoiceId: string,
+  input?: { sendEmail?: boolean; forceNew?: boolean },
+) {
+  const { invoicePaymentLinkResponse } = await import("./schemas-billing");
+  const data = await apiRequest<unknown>(
+    `/api/billing/invoices/${encodeURIComponent(invoiceId)}/pay-link`,
+    {
+      method: "POST",
+      body: {
+        send_email: input?.sendEmail ?? true,
+        force_new: input?.forceNew ?? false,
+      },
+    },
+  );
+  return invoicePaymentLinkResponse.parse(data);
+}
+
+export async function resendSaasInvoiceEmail(invoiceId: string) {
+  const { invoiceResendResponse } = await import("./schemas-billing");
+  const data = await apiRequest<unknown>(
+    `/api/billing/invoices/${encodeURIComponent(invoiceId)}/resend`,
+    { method: "POST", body: {} },
+  );
+  return invoiceResendResponse.parse(data);
+}
+
+export async function fetchBillingPayments(
+  limit = 100,
+  options?: EndpointRequestOptions,
+) {
+  const { billingPaymentListResponse } = await import("./schemas-billing");
+  const data = await apiGetRequest<unknown>(
+    `/api/billing/payments?limit=${encodeURIComponent(String(limit))}`,
+    options,
+  );
+  return billingPaymentListResponse.parse(data);
+}
+
+export async function fetchBillingTaxSummary(
+  financialYear?: string,
+  options?: EndpointRequestOptions,
+) {
+  const { billingTaxSummaryResponse } = await import("./schemas-billing");
+  const suffix = financialYear ? `?financial_year=${encodeURIComponent(financialYear)}` : "";
+  const data = await apiGetRequest<unknown>(`/api/billing/tax-summary${suffix}`, options);
+  return billingTaxSummaryResponse.parse(data);
 }
 
 export async function fetchBillingCheckout(

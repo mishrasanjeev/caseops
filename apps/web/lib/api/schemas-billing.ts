@@ -42,8 +42,14 @@ export const billingAccountRecord = z.object({
   billing_name: z.string().nullable(),
   billing_phone: z.string().nullable(),
   gstin: z.string().nullable(),
+  pan: z.string().nullable().optional().default(null),
+  billing_state: z.string().nullable().optional().default(null),
+  billing_state_code: z.string().nullable().optional().default(null),
   billing_address: z.record(z.string(), z.unknown()).nullable(),
   tax_treatment: z.string().nullable(),
+  wallet_balance_minor: z.number().int().optional().default(0),
+  billing_mode: z.string().optional().default("subscription"),
+  low_balance_alert_minor: z.number().int().optional().default(25000),
 });
 
 
@@ -60,6 +66,12 @@ export const billingSubscriptionRecord = z.object({
   cancel_at_period_end: z.boolean(),
   externally_billable: z.boolean(),
   source: z.string(),
+  provider_subscription_id: z.string().nullable().optional().default(null),
+  mandate_status: z.string().nullable().optional().default("none"),
+  mandate_payment_mode: z.string().nullable().optional().default(null),
+  mandate_max_amount_minor: z.number().int().nullable().optional().default(null),
+  mandate_next_debit_at: z.string().nullable().optional().default(null),
+  mandate_last_debited_at: z.string().nullable().optional().default(null),
 });
 
 
@@ -129,6 +141,41 @@ export const billingCreditLedgerResponse = z.object({
 });
 
 
+export const walletLedgerEntryRecord = z.object({
+  id: z.string(),
+  entry_type: z.string(),
+  direction: z.string(),
+  amount_minor: z.number().int(),
+  balance_after_minor: z.number().int(),
+  currency: z.string(),
+  narration: z.string(),
+  category: z.string(),
+  feature_key: z.string().nullable().optional().default(null),
+  provider_key: z.string().nullable().optional().default(null),
+  quantity: z.number().int().optional().default(1),
+  unit: z.string().optional().default("unit"),
+  actor_name: z.string().nullable().optional().default(null),
+  matter_reference: z.string().nullable().optional().default(null),
+  payment_order_id: z.string().nullable().optional().default(null),
+  invoice_id: z.string().nullable().optional().default(null),
+  reference_code: z.string().nullable().optional().default(null),
+  created_at: z.string(),
+  timestamp_ist: z.string(),
+});
+
+
+export const billingWalletLedgerResponse = z.object({
+  wallet_balance_minor: z.number().int(),
+  billing_mode: z.string(),
+  low_balance_alert_minor: z.number().int(),
+  currency: z.string().default("INR"),
+  credit_rate_minor: z.number().int().optional().default(100),
+  total_credited_minor: z.number().int().optional().default(0),
+  total_debited_minor: z.number().int().optional().default(0),
+  entries: z.array(walletLedgerEntryRecord),
+});
+
+
 export const billingUsageBreakdownRow = z.object({
   key: z.string(),
   label: z.string(),
@@ -170,20 +217,169 @@ export const billingInvoiceRecord = z.object({
   id: z.string(),
   invoice_number: z.string(),
   invoice_type: z.string(),
+  financial_year: z.string().nullable().optional().default(null),
+  receipt_number: z.string().nullable().optional().default(null),
+  sac_code: z.string().optional().default("998314"),
+  place_of_supply: z.string().nullable().optional().default(null),
+  place_of_supply_code: z.string().nullable().optional().default(null),
   amount_minor: z.number().int(),
   tax_amount_minor: z.number().int(),
+  cgst_amount_minor: z.number().int().optional().default(0),
+  sgst_amount_minor: z.number().int().optional().default(0),
+  igst_amount_minor: z.number().int().optional().default(0),
   total_amount_minor: z.number().int(),
   amount_received_minor: z.number().int(),
+  tds_deducted_minor: z.number().int().optional().default(0),
   currency: z.string(),
   status: z.string(),
   issued_on: z.string().nullable(),
   due_on: z.string().nullable(),
   paid_on: z.string().nullable(),
+  payment_mode: z.string().nullable().optional().default(null),
+  payment_reference: z.string().nullable().optional().default(null),
+  payment_utr: z.string().nullable().optional().default(null),
+  payment_link_url: z.string().nullable().optional().default(null),
+  payment_link_expires_at: z.string().nullable().optional().default(null),
+  invoice_emailed_at: z.string().nullable().optional().default(null),
+  receipt_emailed_at: z.string().nullable().optional().default(null),
 });
 
 
 export const billingInvoiceListResponse = z.object({
   invoices: z.array(billingInvoiceRecord),
+});
+
+
+export const invoicePaymentLinkResponse = z.object({
+  invoice_id: z.string(),
+  invoice_number: z.string(),
+  checkout_session_id: z.string().nullable().optional().default(null),
+  payment_link_id: z.string().nullable().optional().default(null),
+  payment_link_url: z.string().nullable().optional().default(null),
+  expires_at: z.string().nullable().optional().default(null),
+  amount_due_minor: z.number().int(),
+  provider_disabled: z.boolean().optional().default(false),
+  emailed: z.boolean().optional().default(false),
+  email_error: z.string().nullable().optional().default(null),
+});
+
+
+export const invoiceResendResponse = z.object({
+  invoice_id: z.string(),
+  invoice_number: z.string(),
+  emailed: z.boolean(),
+  email_error: z.string().nullable().optional().default(null),
+  kind: z.string(),
+});
+
+
+export const billingPaymentOrderRecord = z.object({
+  id: z.string(),
+  checkout_session_id: z.string().nullable().optional().default(null),
+  checkout_type: z.string(),
+  merchant_reference: z.string(),
+  provider_order_id: z.string().nullable().optional().default(null),
+  provider_payment_id: z.string().nullable().optional().default(null),
+  status: z.string(),
+  amount_minor: z.number().int(),
+  tax_amount_minor: z.number().int(),
+  total_amount_minor: z.number().int(),
+  amount_paid_minor: z.number().int(),
+  currency: z.string(),
+  payment_mode: z.string().nullable().optional().default(null),
+  payment_method_summary: z.string().nullable().optional().default(null),
+  acquirer_rrn: z.string().nullable().optional().default(null),
+  client_platform: z.string().optional().default("web"),
+  invoice_id: z.string().nullable().optional().default(null),
+  invoice_number: z.string().nullable().optional().default(null),
+  receipt_number: z.string().nullable().optional().default(null),
+  paid_at: z.string().nullable().optional().default(null),
+  paid_at_ist: z.string().nullable().optional().default(null),
+  created_at: z.string(),
+  created_at_ist: z.string(),
+});
+
+
+export const billingPaymentListResponse = z.object({
+  payments: z.array(billingPaymentOrderRecord),
+});
+
+
+export const taxFilingTotalsRecord = z.object({
+  invoice_count: z.number().int(),
+  paid_count: z.number().int(),
+  pending_count: z.number().int(),
+  taxable_total_minor: z.number().int(),
+  cgst_total_minor: z.number().int(),
+  sgst_total_minor: z.number().int(),
+  igst_total_minor: z.number().int(),
+  tax_total_minor: z.number().int(),
+  grand_total_minor: z.number().int(),
+  amount_paid_minor: z.number().int(),
+  tds_total_minor: z.number().int(),
+  outstanding_minor: z.number().int(),
+});
+
+
+export const taxFilingInvoiceRow = z.object({
+  id: z.string(),
+  invoice_number: z.string(),
+  receipt_number: z.string().nullable().optional().default(null),
+  financial_year: z.string(),
+  invoice_type: z.string(),
+  issued_on: z.string(),
+  paid_on: z.string().nullable().optional().default(null),
+  status: z.string(),
+  sac_code: z.string(),
+  seller_legal_name: z.string(),
+  seller_gstin: z.string(),
+  buyer_legal_name: z.string(),
+  buyer_gstin: z.string().nullable().optional().default(null),
+  place_of_supply: z.string().nullable().optional().default(null),
+  place_of_supply_code: z.string().nullable().optional().default(null),
+  taxable_amount_minor: z.number().int(),
+  cgst_amount_minor: z.number().int(),
+  sgst_amount_minor: z.number().int(),
+  igst_amount_minor: z.number().int(),
+  tax_amount_minor: z.number().int(),
+  total_amount_minor: z.number().int(),
+  amount_received_minor: z.number().int(),
+  tds_deducted_minor: z.number().int(),
+  payment_mode: z.string().nullable().optional().default(null),
+  payment_reference: z.string().nullable().optional().default(null),
+  currency: z.string().optional().default("INR"),
+});
+
+
+export const billingTaxSummaryResponse = z.object({
+  financial_year: z.string(),
+  available_financial_years: z.array(z.string()),
+  seller: z.record(z.string(), z.unknown()),
+  buyer: z.record(z.string(), z.unknown()),
+  totals: taxFilingTotalsRecord,
+  invoices: z.array(taxFilingInvoiceRow),
+});
+
+
+export const platformSellerProfileRecord = z.object({
+  id: z.string(),
+  legal_name: z.string(),
+  trade_name: z.string(),
+  gstin: z.string(),
+  pan: z.string().nullable().optional().default(null),
+  state_name: z.string(),
+  state_code: z.string(),
+  sac_code: z.string(),
+  registered_address: z.string(),
+  billing_email: z.string(),
+});
+
+
+export const platformReconcilePineLabsResponse = z.object({
+  ran_at: z.string(),
+  pending_orders: z.record(z.string(), z.number().int()),
+  settlements: z.record(z.string(), z.number().int()),
+  mandates_and_invoices: z.record(z.string(), z.number().int()),
 });
 
 
@@ -373,4 +569,27 @@ export type PlatformMarginAlertsResponse = z.infer<typeof platformMarginAlertsRe
 export type PlatformTrialRecord = z.infer<typeof platformTrialRecord>;
 
 export type PlatformTrialsResponse = z.infer<typeof platformTrialsResponse>;
+
+export type WalletLedgerEntryRecord = z.infer<typeof walletLedgerEntryRecord>;
+
+export type BillingWalletLedgerResponse = z.infer<typeof billingWalletLedgerResponse>;
+
+export type InvoicePaymentLinkResponse = z.infer<typeof invoicePaymentLinkResponse>;
+
+export type InvoiceResendResponse = z.infer<typeof invoiceResendResponse>;
+
+export type BillingPaymentOrderRecord = z.infer<typeof billingPaymentOrderRecord>;
+
+export type BillingPaymentListResponse = z.infer<typeof billingPaymentListResponse>;
+
+export type TaxFilingTotalsRecord = z.infer<typeof taxFilingTotalsRecord>;
+
+export type TaxFilingInvoiceRow = z.infer<typeof taxFilingInvoiceRow>;
+
+export type BillingTaxSummaryResponse = z.infer<typeof billingTaxSummaryResponse>;
+
+export type PlatformSellerProfileRecord = z.infer<typeof platformSellerProfileRecord>;
+
+export type PlatformReconcilePineLabsResponse = z.infer<typeof platformReconcilePineLabsResponse>;
+
 

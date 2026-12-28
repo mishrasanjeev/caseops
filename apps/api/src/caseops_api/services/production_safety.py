@@ -1316,7 +1316,12 @@ def import_settlement_rows(
                     "actual_fee_minor": item.provider_fee_minor,
                 },
             )
-        if item.tax_minor and order.tax_amount_minor and item.tax_minor != order.tax_amount_minor:
+        expected_tax = (
+            round(item.provider_fee_minor * 18 / 100)
+            if item.provider_fee_minor > 0
+            else order.tax_amount_minor
+        )
+        if item.tax_minor and expected_tax and abs(item.tax_minor - expected_tax) > 1:
             exceptions += 1
             _record_exception(
                 session,
@@ -1324,9 +1329,9 @@ def import_settlement_rows(
                 settlement_row_id=row.id,
                 payment_order_id=order.id,
                 exception_type="tax_mismatch",
-                amount_delta_minor=item.tax_minor - order.tax_amount_minor,
+                amount_delta_minor=item.tax_minor - expected_tax,
                 details={
-                    "expected_tax_minor": order.tax_amount_minor,
+                    "expected_tax_minor": expected_tax,
                     "actual_tax_minor": item.tax_minor,
                 },
             )

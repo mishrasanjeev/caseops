@@ -368,3 +368,80 @@ export async function fetchPlatformSupportMatrix(options?: EndpointRequestOption
   const data = await apiGetRequest<unknown>("/api/platform-admin/case-tracking/support-matrix", options);
   return caseTrackingSupportMatrixAdminResponse.parse(data);
 }
+
+export async function fetchPlatformSellerProfile(options?: EndpointRequestOptions) {
+  const { platformSellerProfileRecord } = await import("./schemas-billing");
+  const data = await apiGetRequest<unknown>("/api/platform-admin/seller-profile", options);
+  return platformSellerProfileRecord.parse(data);
+}
+
+export async function updatePlatformSellerProfile(input: {
+  legal_name: string;
+  trade_name: string;
+  gstin: string;
+  pan?: string | null;
+  state_name: string;
+  state_code?: string | null;
+  sac_code: string;
+  registered_address: string;
+  billing_email: string;
+  reason: string;
+}) {
+  const { platformSellerProfileRecord } = await import("./schemas-billing");
+  const data = await apiRequest<unknown>("/api/platform-admin/seller-profile", {
+    method: "PUT",
+    body: input,
+  });
+  return platformSellerProfileRecord.parse(data);
+}
+
+export async function triggerPlatformPineLabsReconciliation(input?: {
+  sync_pending_orders?: boolean;
+  include_settlements?: boolean;
+  sync_mandates?: boolean;
+  send_pending_invoice_links?: boolean;
+  days_back?: number;
+  reason?: string;
+}) {
+  const { platformReconcilePineLabsResponse } = await import("./schemas-billing");
+  const data = await apiRequest<unknown>("/api/platform-admin/finance/reconcile-pine-labs", {
+    method: "POST",
+    body: {
+      sync_pending_orders: input?.sync_pending_orders ?? true,
+      include_settlements: input?.include_settlements ?? true,
+      sync_mandates: input?.sync_mandates ?? true,
+      send_pending_invoice_links: input?.send_pending_invoice_links ?? true,
+      days_back: input?.days_back ?? 7,
+      reason: input?.reason ?? "Manual Pine Labs reconciliation run from platform console",
+    },
+  });
+  return platformReconcilePineLabsResponse.parse(data);
+}
+
+export async function resolvePlatformReconciliationException(
+  exceptionId: string,
+  input: { resolution_status: "resolved" | "ignored"; resolution_notes: string },
+) {
+  return apiRequest<Record<string, unknown>>(
+    `/api/platform-admin/finance/reconciliation-exceptions/${encodeURIComponent(exceptionId)}/resolve`,
+    { method: "POST", body: input },
+  );
+}
+
+export async function sendPlatformManualInvoicePaymentLink(
+  invoiceId: string,
+  input?: { sendEmail?: boolean; forceNew?: boolean },
+) {
+  const { invoicePaymentLinkResponse } = await import("./schemas-billing");
+  const data = await apiRequest<unknown>(
+    `/api/platform-admin/manual-invoices/${encodeURIComponent(invoiceId)}/send-payment-link`,
+    {
+      method: "POST",
+      body: {
+        send_email: input?.sendEmail ?? true,
+        force_new: input?.forceNew ?? false,
+      },
+    },
+  );
+  return invoicePaymentLinkResponse.parse(data);
+}

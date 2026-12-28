@@ -512,6 +512,11 @@ function readerHarness(loadReader: () => unknown) {
         return { createDec22ParityRepository: () => ({}) };
       case "../domain/source-records":
         return { createSourceRecordsRepository: () => ({}) };
+      case "../domain/billing":
+        return {
+          createMobileBillingRepository: () => ({ checkoutAllowed: false }),
+          isInAppCheckoutAllowedForPlatform: () => false,
+        };
       case "../storage/courtroom-cache":
         return { createCourtroomResourceCache: () => ({}) };
       case "../domain/record-links":

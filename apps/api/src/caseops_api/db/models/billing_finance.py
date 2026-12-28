@@ -32,8 +32,11 @@ from caseops_api.db.models._common import (
 from caseops_api.db.models._enums import (
     ApiIdempotencyState,
     BillingCheckoutStatus,
+    BillingMandateStatus,
+    BillingMode,
     BillingPaymentOrderStatus,
     BillingSubscriptionStatus,
+    BillingWalletEntryType,
 )
 
 
@@ -254,7 +257,17 @@ class BillingPlanEntitlement(Base):
 
 class BillingAccount(Base):
     __tablename__ = "billing_accounts"
-    __table_args__ = (UniqueConstraint("company_id", name="uq_billing_accounts_company"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", name="uq_billing_accounts_company"),
+        CheckConstraint(
+            "wallet_balance_minor >= 0",
+            name="ck_billing_accounts_wallet_balance_nonneg",
+        ),
+        CheckConstraint(
+            "billing_mode IN ('subscription', 'prepaid_wallet', 'hybrid')",
+            name="ck_billing_accounts_billing_mode",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -265,8 +278,26 @@ class BillingAccount(Base):
     billing_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     billing_phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
     gstin: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    pan: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    billing_state: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    billing_state_code: Mapped[str | None] = mapped_column(String(4), nullable=True)
     billing_address_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     tax_treatment: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    provider_customer_id: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, index=True
+    )
+    wallet_balance_minor: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    billing_mode: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=BillingMode.SUBSCRIPTION,
+        server_default=text("'subscription'"),
+    )
+    low_balance_alert_minor: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=25000, server_default=text("25000")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -291,6 +322,11 @@ class BillingSubscription(Base):
             "status IN ('trialing', 'checkout_started', 'payment_pending', 'active', "
             "'past_due', 'grace', 'suspended', 'cancelled', 'expired', 'manual_active')",
             name="ck_billing_subscriptions_status",
+        ),
+        CheckConstraint(
+            "mandate_status IS NULL OR mandate_status IN "
+            "('none', 'pending', 'active', 'paused', 'halted', 'cancelled', 'expired')",
+            name="ck_billing_subscriptions_mandate_status",
         ),
     )
 
@@ -338,6 +374,19 @@ class BillingSubscription(Base):
         String(255), nullable=True, index=True
     )
     provider_mandate_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    mandate_status: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+        default=BillingMandateStatus.NONE,
+    )
+    mandate_payment_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    mandate_max_amount_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mandate_next_debit_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    mandate_last_debited_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     source: Mapped[str] = mapped_column(String(40), nullable=False, default="migration", index=True)
     externally_billable: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True,
@@ -514,6 +563,23 @@ class BillingPaymentOrder(Base):
     tax_amount_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
     payment_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    payment_mode: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    payment_method_summary: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    acquirer_rrn: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    provider_subscription_id: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, index=True
+    )
+    client_platform: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    invoice_id: Mapped[str | None] = mapped_column(
+        ForeignKey(
+            "billing_manual_invoices.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_billing_payment_orders_invoice",
+        ),
+        nullable=True,
+        index=True,
+    )
     return_signature_verified: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False,
         server_default=false(),
@@ -994,7 +1060,10 @@ class BillingAdminNote(Base):
 
 class BillingManualInvoice(Base):
     __tablename__ = "billing_manual_invoices"
-    __table_args__ = (UniqueConstraint("invoice_number", name="uq_billing_manual_invoice_number"),)
+    __table_args__ = (
+        UniqueConstraint("invoice_number", name="uq_billing_manual_invoice_number"),
+        UniqueConstraint("receipt_number", name="uq_billing_manual_invoice_receipt_number"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -1007,10 +1076,49 @@ class BillingManualInvoice(Base):
         nullable=True,
         index=True,
     )
+    payment_order_id: Mapped[str | None] = mapped_column(
+        ForeignKey("billing_payment_orders.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    checkout_session_id: Mapped[str | None] = mapped_column(
+        ForeignKey("billing_checkout_sessions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    invoice_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="manual",
+        server_default=text("'manual'"),
+        index=True,
+    )
+    financial_year: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     invoice_number: Mapped[str] = mapped_column(String(80), nullable=False)
+    receipt_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
     po_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    sac_code: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="998314",
+        server_default=text("'998314'"),
+    )
+    place_of_supply: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    place_of_supply_code: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    tax_rate_bps: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1800, server_default=text("1800")
+    )
     amount_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     tax_amount_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cgst_amount_minor: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    sgst_amount_minor: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    igst_amount_minor: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
     tds_deducted_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     amount_received_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
@@ -1019,12 +1127,28 @@ class BillingManualInvoice(Base):
     due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     payment_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    payment_mode: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    payment_utr: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    payment_link_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    payment_link_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    payment_link_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    seller_snapshot_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
+    buyer_snapshot_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
+    line_items_json: Mapped[list | None] = mapped_column(jsonb_type(), nullable=True)
+    invoice_emailed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    receipt_emailed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     attachment_storage_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_by_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
-)
+        index=True,
+    )
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -1943,6 +2067,185 @@ class ApiIdempotencyRecord(Base):
     )
 
 
+class BillingSellerProfile(Base):
+    """Persisted CaseOps seller legal & GST entity for SaaS tax invoices."""
+
+    __tablename__ = "billing_seller_profiles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    legal_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    trade_name: Mapped[str] = mapped_column(String(160), nullable=False, default="CaseOps")
+    gstin: Mapped[str] = mapped_column(String(20), nullable=False)
+    pan: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    state_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    state_code: Mapped[str] = mapped_column(String(4), nullable=False)
+    sac_code: Mapped[str] = mapped_column(String(16), nullable=False, default="998314")
+    registered_address: Mapped[str] = mapped_column(Text, nullable=False)
+    billing_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class BillingInvoiceSequence(Base):
+    """Gapless financial-year sequence for SaaS tax invoices and payment receipts."""
+
+    __tablename__ = "billing_invoice_sequences"
+    __table_args__ = (
+        UniqueConstraint("doc_kind", "financial_year", name="uq_billing_invoice_seq_kind_fy"),
+        CheckConstraint(
+            "doc_kind IN ('invoice', 'receipt')",
+            name="ck_billing_invoice_sequences_doc_kind",
+        ),
+        CheckConstraint(
+            "last_number >= 0",
+            name="ck_billing_invoice_sequences_last_number_nonneg",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    doc_kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    financial_year: Mapped[str] = mapped_column(String(16), nullable=False)
+    last_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class BillingWalletLedger(Base):
+    """Atomic double-entry INR prepaid wallet ledger with timestamped usage narration."""
+
+    __tablename__ = "billing_wallet_ledger"
+    __table_args__ = (
+        CheckConstraint(
+            "entry_type IN ('wallet_topup', 'usage_debit', 'invoice_settlement', "
+            "'manual_credit', 'refund_credit', 'adjustment')",
+            name="ck_billing_wallet_ledger_entry_type",
+        ),
+        CheckConstraint(
+            "direction IN ('credit', 'debit')",
+            name="ck_billing_wallet_ledger_direction",
+        ),
+        CheckConstraint(
+            "balance_after_minor >= 0",
+            name="ck_billing_wallet_ledger_balance_nonneg",
+        ),
+        Index(
+            "ix_billing_wallet_ledger_company_created_id",
+            "company_id",
+            "created_at",
+            "id",
+        ),
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_wallet_ledger_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_billing_wallet_ledger_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_billing_wallet_ledger_tracked_case_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_wallet_ledger_actor_membership_company",
+            "actor_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_billing_wallet_ledger_matter_company",
+            "matter_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_billing_wallet_ledger_tracked_case_company",
+            "tracked_case_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    billing_account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("billing_accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    subscription_id: Mapped[str | None] = mapped_column(
+        ForeignKey("billing_subscriptions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    entry_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=BillingWalletEntryType.USAGE_DEBIT,
+        index=True,
+    )
+    direction: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    balance_after_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
+    narration: Mapped[str] = mapped_column(String(500), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    feature_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    provider_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    unit: Mapped[str] = mapped_column(String(40), nullable=False, default="unit")
+    actor_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    tracked_case_id: Mapped[str | None] = mapped_column(
+        ForeignKey("tracked_cases.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    payment_order_id: Mapped[str | None] = mapped_column(
+        ForeignKey("billing_payment_orders.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    invoice_id: Mapped[str | None] = mapped_column(
+        ForeignKey("billing_manual_invoices.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    reference_code: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    metadata_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 __all__ = [
     "ApiIdempotencyRecord",
     "BillingAccount",
@@ -1955,6 +2258,7 @@ __all__ = [
     "BillingCreditNote",
     "BillingDocumentVerification",
     "BillingEnrollment",
+    "BillingInvoiceSequence",
     "BillingManualInvoice",
     "BillingMarginSimulation",
     "BillingOveragePolicy",
@@ -1967,6 +2271,7 @@ __all__ = [
     "BillingProviderFeeReconciliation",
     "BillingReconciliationException",
     "BillingRefundRecord",
+    "BillingSellerProfile",
     "BillingSettlementImport",
     "BillingSettlementRow",
     "BillingSubscription",
@@ -1975,6 +2280,7 @@ __all__ = [
     "BillingUsageAttribution",
     "BillingUsageEvent",
     "BillingUsageRollup",
+    "BillingWalletLedger",
     "CompanyDocumentBranding",
     "CompanyProviderSpendPolicy",
     "PaymentWebhookEvent",

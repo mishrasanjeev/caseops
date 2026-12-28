@@ -13,20 +13,34 @@ from caseops_api.core.settings import get_settings
 from caseops_api.schemas.companies import BootstrapCompanyRequest
 from caseops_api.schemas.saas_billing import (
     AddOnCheckoutRequest,
+    BillingAccountRecord,
+    BillingAccountUpdateRequest,
     BillingCheckoutRequest,
     BillingCheckoutResponse,
     BillingCreditLedgerResponse,
     BillingCurrentResponse,
     BillingInvoiceListResponse,
+    BillingPaymentListResponse,
     BillingPlansResponse,
+    BillingTaxSummaryResponse,
     BillingUsageReportResponse,
+    BillingWalletLedgerResponse,
     DemoRequest,
     DemoRequestResponse,
+    InvoicePaymentLinkRequest,
+    InvoicePaymentLinkResponse,
+    InvoiceResendResponse,
+    MandateActionLiteral,
     SubscriptionActionResponse,
     TrialStartRequest,
+    UpiMandateCheckoutRequest,
+    WalletTopupRequest,
 )
+from caseops_api.services.audit import record_from_context
 from caseops_api.services.identity import register_company_owner
 from caseops_api.services.saas_billing import (
+    _account_record,
+    _invoice_for_tenant,
     assert_trial_start_allowed,
     cancel_subscription,
     complete_trial_signup,
@@ -35,7 +49,9 @@ from caseops_api.services.saas_billing import (
     credit_ledger,
     current_billing_state,
     download_invoice_audited,
+    download_receipt_audited,
     download_statement_audited,
+    ensure_billing_account,
     export_credit_ledger_audited,
     export_payments_audited,
     export_spend_report_audited,
@@ -45,6 +61,19 @@ from caseops_api.services.saas_billing import (
     reactivate_subscription,
     sync_checkout,
     usage_report,
+)
+from caseops_api.services.saas_wallet_and_invoicing import (
+    build_tax_filing_summary,
+    create_upi_mandate_subscription_checkout,
+    create_wallet_topup_checkout,
+    dispatch_billing_email_best_effort,
+    ensure_invoice_payment_link,
+    list_tenant_payments,
+    list_wallet_ledger,
+    manage_upi_mandate,
+    tax_filing_summary_csv,
+    update_billing_account,
+    wallet_ledger_csv,
 )
 from caseops_api.services.security import require_recent_step_up
 from caseops_api.services.session_context import SessionContext
@@ -76,6 +105,10 @@ def _download_response(content: bytes, *, filename: str, media_type: str) -> Str
     )
 
 
+def _client_platform(request: Request) -> str | None:
+    return request.headers.get("X-CaseOps-Client-Platform")
+
+
 @router.get("/plans", response_model=BillingPlansResponse)
 def get_billing_plans(session: DbSession) -> BillingPlansResponse:
     return list_plan_catalog(session, public_only=True)
@@ -86,13 +119,53 @@ def get_current_billing(context: CurrentContext, session: DbSession) -> BillingC
     return BillingCurrentResponse(**current_billing_state(session, context, commit_writes=True))
 
 
+@router.get("/account", response_model=BillingAccountRecord)
+def get_billing_account(context: CurrentContext, session: DbSession) -> BillingAccountRecord:
+    account = ensure_billing_account(session, context.company)
+    session.commit()
+    record = _account_record(account)
+    assert record is not None
+    return record
+
+
+@router.patch("/account", response_model=BillingAccountRecord)
+def patch_billing_account(
+    payload: BillingAccountUpdateRequest,
+    context: BillingAdmin,
+    session: DbSession,
+) -> BillingAccountRecord:
+    account = update_billing_account(
+        session,
+        context=context,
+        billing_name=payload.billing_name,
+        billing_email=str(payload.billing_email) if payload.billing_email is not None else None,
+        billing_phone=payload.billing_phone,
+        gstin=payload.gstin,
+        pan=payload.pan,
+        billing_state=payload.billing_state,
+        billing_state_code=payload.billing_state_code,
+        billing_address=payload.billing_address,
+        billing_mode=payload.billing_mode,
+        low_balance_alert_minor=payload.low_balance_alert_minor,
+    )
+    record = _account_record(account)
+    assert record is not None
+    return record
+
+
 @router.post("/checkout", response_model=BillingCheckoutResponse)
 def create_billing_checkout(
+    request: Request,
     payload: BillingCheckoutRequest,
     context: BillingAdmin,
     session: DbSession,
 ) -> BillingCheckoutResponse:
-    return create_checkout(session, context=context, payload=payload)
+    return create_checkout(
+        session,
+        context=context,
+        payload=payload,
+        client_platform=_client_platform(request),
+    )
 
 
 @router.get("/checkout/{session_id}", response_model=BillingCheckoutResponse)
@@ -111,6 +184,97 @@ def sync_billing_checkout(
     session: DbSession,
 ) -> BillingCheckoutResponse:
     return sync_checkout(session, context=context, session_id=session_id)
+
+
+@router.post("/wallet/topup", response_model=BillingCheckoutResponse)
+def create_billing_wallet_topup(
+    request: Request,
+    payload: WalletTopupRequest,
+    context: BillingAdmin,
+    session: DbSession,
+) -> BillingCheckoutResponse:
+    return create_wallet_topup_checkout(
+        session,
+        context=context,
+        amount_minor=payload.amount_minor,
+        client_platform=_client_platform(request),
+        success_url=payload.success_url,
+        cancel_url=payload.cancel_url,
+    )
+
+
+@router.get("/wallet/ledger", response_model=BillingWalletLedgerResponse)
+def get_billing_wallet_ledger(
+    context: CurrentContext,
+    session: DbSession,
+    direction: Literal["credit", "debit"] | None = Query(default=None),
+    category: str | None = Query(default=None, max_length=64),
+    q: str | None = Query(default=None, max_length=120),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> BillingWalletLedgerResponse:
+    data = list_wallet_ledger(
+        session,
+        company=context.company,
+        direction=direction,
+        category=category,
+        search=q,
+        limit=limit,
+        offset=offset,
+    )
+    return BillingWalletLedgerResponse(**data)
+
+
+@router.get("/wallet/ledger/export")
+def export_billing_wallet_ledger(context: BillingAdmin, session: DbSession) -> StreamingResponse:
+    require_recent_step_up(session, context=context, purpose="billing_export")
+    content = wallet_ledger_csv(session, company=context.company)
+    record_from_context(
+        session,
+        context,
+        action="billing.wallet_ledger.exported",
+        target_type="billing_wallet_ledger",
+    )
+    session.commit()
+    return _download_response(
+        content,
+        filename="caseops-wallet-passbook.csv",
+        media_type="text/csv; charset=utf-8",
+    )
+
+
+@router.post("/subscriptions/mandate", response_model=BillingCheckoutResponse)
+def create_billing_upi_mandate(
+    request: Request,
+    payload: UpiMandateCheckoutRequest,
+    context: BillingAdmin,
+    session: DbSession,
+) -> BillingCheckoutResponse:
+    return create_upi_mandate_subscription_checkout(
+        session,
+        context=context,
+        plan_code=payload.plan_code,
+        interval=payload.interval,
+        client_platform=_client_platform(request),
+        success_url=payload.success_url,
+        cancel_url=payload.cancel_url,
+    )
+
+
+@router.post("/subscriptions/mandate/{action}", response_model=SubscriptionActionResponse)
+def mutate_billing_upi_mandate(
+    action: MandateActionLiteral,
+    request: Request,
+    context: BillingAdmin,
+    session: DbSession,
+) -> SubscriptionActionResponse:
+    subscription = manage_upi_mandate(
+        session,
+        context=context,
+        action=action,
+        client_platform=_client_platform(request),
+    )
+    return SubscriptionActionResponse(subscription=subscription)
 
 
 @router.post("/subscription/cancel", response_model=SubscriptionActionResponse)
@@ -166,6 +330,62 @@ def get_billing_invoices(
     return list_invoices(session, context=context)
 
 
+@router.post("/invoices/{invoice_id}/pay-link", response_model=InvoicePaymentLinkResponse)
+def create_billing_invoice_payment_link(
+    invoice_id: str,
+    request: Request,
+    context: BillingAdmin,
+    session: DbSession,
+    payload: InvoicePaymentLinkRequest | None = None,
+) -> InvoicePaymentLinkResponse:
+    invoice = _invoice_for_tenant(session, context=context, invoice_id=invoice_id)
+    req = payload or InvoicePaymentLinkRequest()
+    result = ensure_invoice_payment_link(
+        session,
+        invoice=invoice,
+        company=context.company,
+        context=context,
+        client_platform=_client_platform(request),
+        send_email=req.send_email,
+        force_new=req.force_new,
+    )
+    return InvoicePaymentLinkResponse(**result)
+
+
+@router.post("/invoices/{invoice_id}/resend", response_model=InvoiceResendResponse)
+def resend_billing_invoice_email(
+    invoice_id: str,
+    context: BillingAdmin,
+    session: DbSession,
+) -> InvoiceResendResponse:
+    invoice = _invoice_for_tenant(session, context=context, invoice_id=invoice_id)
+    kind: Literal["invoice_pending", "payment_receipt"] = (
+        "payment_receipt" if invoice.status == "paid" else "invoice_pending"
+    )
+    emailed, email_error = dispatch_billing_email_best_effort(
+        session,
+        invoice=invoice,
+        company=context.company,
+        kind=kind,
+    )
+    record_from_context(
+        session,
+        context,
+        action="billing.invoice.email_resent",
+        target_type="billing_manual_invoice",
+        target_id=invoice.id,
+        metadata={"kind": kind, "emailed": emailed},
+    )
+    session.commit()
+    return InvoiceResendResponse(
+        invoice_id=invoice.id,
+        invoice_number=invoice.invoice_number,
+        emailed=emailed,
+        email_error=email_error,
+        kind=kind,
+    )
+
+
 @router.get("/invoices/{invoice_id}/download", response_model=None)
 def download_billing_invoice(
     invoice_id: str,
@@ -187,6 +407,36 @@ def download_billing_invoice(
     )
 
 
+@router.get("/invoices/{invoice_id}/receipt", response_model=None)
+def download_billing_receipt(
+    invoice_id: str,
+    context: BillingAdmin,
+    session: DbSession,
+) -> Response:
+    require_recent_step_up(session, context=context, purpose="billing_export")
+    content, media_type, filename = download_receipt_audited(
+        session,
+        context=context,
+        invoice_id=invoice_id,
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/payments", response_model=BillingPaymentListResponse)
+def get_billing_payments(
+    context: CurrentContext,
+    session: DbSession,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> BillingPaymentListResponse:
+    return BillingPaymentListResponse(
+        payments=list_tenant_payments(session, company_id=context.company.id, limit=limit)
+    )
+
+
 @router.get("/payments/export")
 def export_payments(context: BillingAdmin, session: DbSession) -> StreamingResponse:
     require_recent_step_up(session, context=context, purpose="billing_export")
@@ -194,6 +444,48 @@ def export_payments(context: BillingAdmin, session: DbSession) -> StreamingRespo
     return _download_response(
         content,
         filename="caseops-payments.csv",
+        media_type="text/csv; charset=utf-8",
+    )
+
+
+@router.get("/tax-summary", response_model=BillingTaxSummaryResponse)
+def get_billing_tax_summary(
+    context: CurrentContext,
+    session: DbSession,
+    financial_year: str | None = Query(default=None, max_length=16),
+) -> BillingTaxSummaryResponse:
+    summary = build_tax_filing_summary(
+        session,
+        company=context.company,
+        financial_year=financial_year,
+    )
+    return BillingTaxSummaryResponse(**summary)
+
+
+@router.get("/tax-summary/export")
+def export_billing_tax_summary(
+    context: BillingAdmin,
+    session: DbSession,
+    financial_year: str | None = Query(default=None, max_length=16),
+) -> StreamingResponse:
+    require_recent_step_up(session, context=context, purpose="billing_export")
+    content = tax_filing_summary_csv(
+        session,
+        company=context.company,
+        financial_year=financial_year,
+    )
+    record_from_context(
+        session,
+        context,
+        action="billing.tax_summary.exported",
+        target_type="billing_tax_summary",
+        metadata={"financial_year": financial_year or "ALL"},
+    )
+    session.commit()
+    fy_suffix = (financial_year or "all").lower()
+    return _download_response(
+        content,
+        filename=f"caseops-gstr2b-tax-summary-{fy_suffix}.csv",
         media_type="text/csv; charset=utf-8",
     )
 
@@ -247,11 +539,17 @@ def get_billing_add_ons(session: DbSession) -> BillingPlansResponse:
 
 @router.post("/add-ons/checkout", response_model=BillingCheckoutResponse)
 def create_add_on_checkout(
+    request: Request,
     payload: AddOnCheckoutRequest,
     context: BillingAdmin,
     session: DbSession,
 ) -> BillingCheckoutResponse:
-    return create_checkout(session, context=context, payload=payload)
+    return create_checkout(
+        session,
+        context=context,
+        payload=payload,
+        client_platform=_client_platform(request),
+    )
 
 
 @router.post(

@@ -1029,6 +1029,64 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
     const url = String(input);
     if (url.includes("/api/billing/plans")) return jsonResponse(planCatalog);
     if (url.includes("/api/billing/current")) return jsonResponse(currentBilling);
+    if (url.includes("/api/billing/account")) {
+      return jsonResponse({
+        ...currentBilling.billing_account,
+        pan: "AANCM5923C",
+        billing_state: "Uttar Pradesh",
+        billing_state_code: "09",
+        wallet_balance_minor: 100000,
+        billing_mode: "hybrid",
+        low_balance_alert_minor: 25000,
+      });
+    }
+    if (url.includes("/api/billing/wallet/topup") && init?.method === "POST") {
+      return jsonResponse({ ...checkoutResponse, checkout_type: "wallet_topup" });
+    }
+    if (url.includes("/api/billing/wallet/ledger/export")) {
+      return downloadResponse("caseops-wallet-passbook.csv");
+    }
+    if (url.includes("/api/billing/wallet/ledger")) {
+      return jsonResponse({
+        wallet_balance_minor: 100000,
+        billing_mode: "hybrid",
+        low_balance_alert_minor: 25000,
+        currency: "INR",
+        credit_rate_minor: 100,
+        total_credited_minor: 100000,
+        total_debited_minor: 0,
+        entries: [],
+      });
+    }
+    if (url.includes("/api/billing/subscriptions/mandate/") && init?.method === "POST") {
+      return jsonResponse({ subscription: currentBilling.subscription });
+    }
+    if (url.includes("/api/billing/subscriptions/mandate") && init?.method === "POST") {
+      return jsonResponse({ ...checkoutResponse, checkout_type: "subscription_mandate" });
+    }
+    if (url.includes("/api/billing/invoices") && url.includes("/receipt")) {
+      return downloadResponse("caseops-receipt-inv-1.pdf", "%PDF-1.4");
+    }
+    if (url.includes("/api/billing/invoices") && url.includes("/pay-link")) {
+      return jsonResponse({
+        invoice_id: "inv-1",
+        invoice_number: "SAAS-001",
+        payment_link_id: "pl-1",
+        payment_link_url: null,
+        amount_due_minor: 118000,
+        provider_disabled: true,
+        emailed: false,
+      });
+    }
+    if (url.includes("/api/billing/invoices") && url.includes("/resend")) {
+      return jsonResponse({
+        invoice_id: "inv-1",
+        invoice_number: "SAAS-001",
+        emailed: true,
+        email_error: null,
+        kind: "invoice_pending",
+      });
+    }
     if (url.includes("/api/billing/invoices") && url.includes("/download")) {
       return downloadResponse(
         url.includes("format=json") ? "caseops-invoice-inv-1.json" : "caseops-invoice-inv-1.pdf",
@@ -1036,6 +1094,32 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
       );
     }
     if (url.includes("/api/billing/invoices")) return jsonResponse(invoices);
+    if (url.includes("/api/billing/tax-summary/export")) {
+      return downloadResponse("caseops-gstr2b-tax-summary-all.csv");
+    }
+    if (url.includes("/api/billing/tax-summary")) {
+      return jsonResponse({
+        financial_year: "ALL",
+        available_financial_years: ["FY2627"],
+        seller: { legal_name: "Orchestrum Technologies LLP", gstin: "09AANCM5923C1ZD" },
+        buyer: { legal_name: "Owner One", gstin: null },
+        totals: {
+          invoice_count: 1,
+          paid_count: 0,
+          pending_count: 1,
+          taxable_total_minor: 100000,
+          cgst_total_minor: 9000,
+          sgst_total_minor: 9000,
+          igst_total_minor: 0,
+          tax_total_minor: 18000,
+          grand_total_minor: 118000,
+          amount_paid_minor: 0,
+          tds_total_minor: 0,
+          outstanding_minor: 118000,
+        },
+        invoices: [],
+      });
+    }
     if (url.includes("/api/billing/credit-ledger/export")) {
       return downloadResponse("caseops-credit-ledger.csv");
     }
@@ -1053,6 +1137,9 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
     if (url.includes("/api/billing/payments/export")) {
       return downloadResponse("caseops-payments.csv");
     }
+    if (url.includes("/api/billing/payments")) {
+      return jsonResponse({ payments: [] });
+    }
     if (url.includes("/api/billing/add-ons/checkout")) return jsonResponse(checkoutResponse);
     if (url.includes("/api/billing/add-ons")) {
       return jsonResponse({ version: planCatalog.version, plans: [], add_ons: planCatalog.add_ons });
@@ -1062,6 +1149,20 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
     }
     if (url.includes("/api/billing/enrollments/demo-request")) {
       return jsonResponse({ id: "demo-1", status: "new" });
+    }
+    if (url.includes("/api/platform-admin/seller-profile")) {
+      return jsonResponse({
+        id: "seller-1",
+        legal_name: "Orchestrum Technologies LLP",
+        trade_name: "CaseOps",
+        gstin: "09AANCM5923C1ZD",
+        pan: "AANCM5923C",
+        state_name: "Uttar Pradesh",
+        state_code: "09",
+        sac_code: "998314",
+        registered_address: "Noida, Uttar Pradesh, India",
+        billing_email: "billing@caseops.ai",
+      });
     }
     if (url.includes("/api/platform-admin/overview")) return jsonResponse(platformOverview);
     if (url.includes("/api/platform-admin/enrollments")) return jsonResponse(enrollments);

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import {
   ChamberIcon,
   RegisterHeader,
@@ -10,6 +10,7 @@ import {
 } from "../../components/BoundRegister";
 import { Empty } from "../../components/Content";
 import { cardShadow, colors, fonts, radii, styles, target } from "../../components/theme";
+import { isInAppCheckoutAllowedForPlatform } from "../../domain/billing";
 
 export type WorkspaceDestination =
   | "search"
@@ -39,6 +40,7 @@ export type WorkspaceDestination =
   | "notification-prefs"
   | "product-guide"
   | "admin-hub"
+  | "billing-checkout"
   // Retained in union for MobileApplication switch compatibility until route cleanup
   | "source-records"
   | "account";
@@ -51,6 +53,8 @@ type HubTile = {
   accent: string;
   /** Any of these capabilities grants visibility when capabilities are provided. */
   anyCapability?: string[];
+  /** Strictly Android-only tile (omitted completely on iOS for App Store 3.1.1 compliance). */
+  androidOnly?: boolean;
 };
 
 const PINNED_QUICK_ITEMS: {
@@ -312,6 +316,15 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         ],
       },
       {
+        key: "billing-checkout",
+        title: "Billing & Wallet",
+        subtitle: "Load wallet, UPI AutoPay, and GST invoices",
+        icon: "card-outline",
+        accent: colors.success,
+        anyCapability: ["workspace:admin"],
+        androidOnly: true,
+      },
+      {
         key: "notification-prefs",
         title: "Notifications",
         subtitle: "How and when we contact you",
@@ -336,6 +349,7 @@ export function WorkspaceHubScreen({
   onNavigate: (destination: WorkspaceDestination) => void;
 }) {
   const [moduleFilter, setModuleFilter] = useState("");
+  const allowAndroidCheckout = isInAppCheckoutAllowedForPlatform(Platform.OS);
 
   const hasCapability = (anyCapability?: string[]) => {
     if (!capabilities || !anyCapability || anyCapability.length === 0) {
@@ -354,6 +368,7 @@ export function WorkspaceHubScreen({
   const filteredGroups = useMemo(() => {
     return GROUPS.map((group) => {
       const visibleItems = group.items.filter((tile) => {
+        if (tile.androidOnly && !allowAndroidCheckout) return false;
         if (!hasCapability(tile.anyCapability)) return false;
         if (!filterNeedle) return true;
         return (
@@ -365,7 +380,7 @@ export function WorkspaceHubScreen({
       });
       return { ...group, visibleItems };
     }).filter((group) => group.visibleItems.length > 0);
-  }, [capabilities, filterNeedle]);
+  }, [allowAndroidCheckout, capabilities, filterNeedle]);
 
   return (
     <ScrollView

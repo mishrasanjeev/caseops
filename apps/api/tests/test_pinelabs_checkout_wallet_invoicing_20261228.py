@@ -1,0 +1,576 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import time
+from datetime import date, timedelta
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from caseops_api.core.settings import get_settings
+from caseops_api.db.models import (
+    BillingAccount,
+    BillingCoupon,
+    BillingManualInvoice,
+    BillingProviderEvent,
+    BillingReconciliationException,
+    BillingSellerProfile,
+    BillingSettlementRow,
+    BillingSubscription,
+    BillingWalletLedger,
+)
+from caseops_api.db.session import get_session_factory
+from caseops_api.services.pine_labs import (
+    PineLabsPaymentStatusResult,
+    PineLabsSettlementBatch,
+)
+from caseops_api.services.saas_billing import debit_ai_credits
+from caseops_api.services.saas_reconciliation import (
+    reconcile_pending_payment_orders,
+    sync_pine_labs_settlements,
+)
+from caseops_api.services.saas_wallet_and_invoicing import debit_wallet_for_usage
+from tests.pdf_legibility import assert_legible
+from tests.test_auth_company import auth_headers, bootstrap_company
+
+
+def _plural_signature(body: bytes, webhook_id: str, timestamp: str) -> str:
+    signed = f"{webhook_id}.{timestamp}.".encode() + body
+    return base64.b64encode(
+        hmac.new(b"pine-webhook-secret", signed, hashlib.sha256).digest()
+    ).decode()
+
+
+def _send_webhook(client: TestClient, payload: dict[str, object], webhook_id: str):
+    body = json.dumps(payload, separators=(",", ":")).encode()
+    timestamp = str(int(time.time()))
+    return client.post(
+        "/api/payments/pine-labs/webhook",
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            "webhook-id": webhook_id,
+            "webhook-timestamp": timestamp,
+            "webhook-signature": _plural_signature(body, webhook_id, timestamp),
+        },
+    )
+
+
+def _enable_mock_pine_labs(monkeypatch) -> None:
+    monkeypatch.setenv("CASEOPS_PINE_LABS_ENV", "mock")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_WEBHOOK_SECRET", "pine-webhook-secret")
+    get_settings.cache_clear()
+
+
+def _setup_founder(client: TestClient, monkeypatch) -> tuple[str, str]:
+    monkeypatch.setenv("CASEOPS_PLATFORM_SUPER_ADMIN_EMAIL", "owner@asterlegal.in")
+    get_settings.cache_clear()
+    boot = bootstrap_company(client)
+    return str(boot["access_token"]), str(boot["company"]["id"])
+
+
+def test_ios_checkout_fence_blocks_all_payment_mutations_while_web_and_android_succeed(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    _enable_mock_pine_labs(monkeypatch)
+    token, company_id = _setup_founder(client, monkeypatch)
+
+    # Create a pending manual invoice for testing the invoice pay-link fence too.
+    inv_resp = client.post(
+        "/api/platform-admin/manual-invoices",
+        headers=auth_headers(token),
+        json={
+            "company_id": company_id,
+            "invoice_number": "MAN-IOS-001",
+            "amount_minor": 100_000,
+            "tax_amount_minor": 18_000,
+            "due_on": (date.today() + timedelta(days=7)).isoformat(),
+            "reason": "Pending annual retainer",
+        },
+    )
+    assert inv_resp.status_code == 200, inv_resp.text
+    invoice_id = inv_resp.json()["id"]
+
+    ios_headers = {**auth_headers(token), "X-CaseOps-Client-Platform": "ios"}
+    blocked_calls = [
+        ("POST", "/api/billing/checkout", {"plan_code": "solo_pro", "interval": "month"}),
+        ("POST", "/api/billing/add-ons/checkout", {"add_on_code": "addon_ai_credits_250"}),
+        ("POST", "/api/billing/wallet/topup", {"amount_minor": 100_000}),
+        ("POST", "/api/billing/subscriptions/mandate", {"plan_code": "solo_pro"}),
+        ("POST", "/api/billing/subscriptions/mandate/pause", None),
+        ("POST", f"/api/billing/invoices/{invoice_id}/pay-link", {"send_email": False}),
+    ]
+    for method, path, body in blocked_calls:
+        resp = client.request(method, path, headers=ios_headers, json=body)
+        assert resp.status_code == 403, f"{path} returned {resp.status_code}: {resp.text}"
+        assert "ios_checkout_disabled" in resp.text
+
+    # Web and Android platforms must both succeed cleanly.
+    for platform in ("web", "android"):
+        headers = {**auth_headers(token), "X-CaseOps-Client-Platform": platform}
+        topup = client.post(
+            "/api/billing/wallet/topup",
+            headers=headers,
+            json={"amount_minor": 100_000},
+        )
+        assert topup.status_code == 200, f"{platform}: {topup.text}"
+        assert topup.json()["amount_minor"] == 100_000
+        assert topup.json()["tax_amount_minor"] == 18_000
+        assert topup.json()["total_amount_minor"] == 118_000
+
+        mandate = client.post(
+            "/api/billing/subscriptions/mandate",
+            headers=headers,
+            json={"plan_code": "solo_pro", "interval": "month"},
+        )
+        assert mandate.status_code == 200, f"{platform}: {mandate.text}"
+
+        pay_link = client.post(
+            f"/api/billing/invoices/{invoice_id}/pay-link",
+            headers=headers,
+            json={"send_email": False},
+        )
+        assert pay_link.status_code == 200, f"{platform}: {pay_link.text}"
+        assert pay_link.json()["payment_link_url"]
+
+
+def test_wallet_topup_gst_split_auto_invoice_receipt_and_timestamped_passbook(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    _enable_mock_pine_labs(monkeypatch)
+    token, company_id = _setup_founder(client, monkeypatch)
+    headers = auth_headers(token)
+
+    # Verify default DB-persisted Seller Profile is Orchestrum Technologies LLP (09AANCM5923C1ZD).
+    seller_resp = client.get("/api/platform-admin/seller-profile", headers=headers)
+    assert seller_resp.status_code == 200, seller_resp.text
+    seller = seller_resp.json()
+    assert seller["legal_name"] == "Orchestrum Technologies LLP"
+    assert seller["gstin"] == "09AANCM5923C1ZD"
+    assert seller["state_code"] == "09"
+
+    # Configure buyer in Uttar Pradesh (09) -> intrastate CGST 9% + SGST 9%.
+    acct_resp = client.patch(
+        "/api/billing/account",
+        headers=headers,
+        json={
+            "billing_name": "Noida Chambers LLP",
+            "billing_email": "accounts@noidachambers.in",
+            "gstin": "09ABCDE1234F1Z5",
+            "billing_state": "Uttar Pradesh",
+            "billing_state_code": "09",
+            "billing_mode": "hybrid",
+            "low_balance_alert_minor": 20_000,
+        },
+    )
+    assert acct_resp.status_code == 200, acct_resp.text
+    assert acct_resp.json()["gstin"] == "09ABCDE1234F1Z5"
+
+    # Load INR 1,000 wallet credit -> +18% GST = INR 1,180 total payable.
+    topup = client.post(
+        "/api/billing/wallet/topup",
+        headers={**headers, "X-CaseOps-Client-Platform": "web"},
+        json={"amount_minor": 100_000},
+    )
+    assert topup.status_code == 200, topup.text
+    topup_body = topup.json()
+    assert topup_body["amount_minor"] == 100_000
+    assert topup_body["tax_amount_minor"] == 18_000
+    assert topup_body["total_amount_minor"] == 118_000
+    provider_order_id = topup_body["provider_order_id"]
+
+    # Settle via Pine Labs webhook twice to prove strict idempotency.
+    wh_payload = {
+        "order_id": provider_order_id,
+        "payment_id": "pl-pay-wallet-1",
+        "status": "paid",
+        "amount_received_minor": 118_000,
+        "payment_mode": "UPI",
+        "payment_method_summary": "UPI (firm@okicici)",
+        "acquirer_rrn": "UTR436289100001",
+    }
+    w1 = _send_webhook(client, wh_payload, "wh-wallet-1")
+    w2 = _send_webhook(client, wh_payload, "wh-wallet-1")
+    assert w1.status_code == 200, w1.text
+    assert w2.status_code == 200, w2.text
+    assert w2.json()["already_processed"] is True
+
+    # Wallet credited 100% of 100_000 minor (INR 1,000.00) with zero double credit.
+    ledger_resp = client.get("/api/billing/wallet/ledger", headers=headers)
+    assert ledger_resp.status_code == 200, ledger_resp.text
+    ledger_data = ledger_resp.json()
+    assert ledger_data["wallet_balance_minor"] == 100_000
+    assert ledger_data["total_credited_minor"] == 100_000
+    assert len(ledger_data["entries"]) == 1
+    assert ledger_data["entries"][0]["direction"] == "credit"
+    assert ledger_data["entries"][0]["timestamp_ist"]
+    assert "Wallet load" in ledger_data["entries"][0]["narration"]
+
+    # Auto-issued GST Tax Invoice has exact intrastate CGST 9% + SGST 9% & official receipt number.
+    invs_resp = client.get("/api/billing/invoices", headers=headers)
+    assert invs_resp.status_code == 200, invs_resp.text
+    invoices = invs_resp.json()["invoices"]
+    assert len(invoices) == 1
+    inv = invoices[0]
+    assert inv["invoice_number"].startswith("CO-INV-FY")
+    assert inv["receipt_number"] and inv["receipt_number"].startswith("CO-RCP-FY")
+    assert inv["amount_minor"] == 100_000
+    assert inv["tax_amount_minor"] == 18_000
+    assert inv["cgst_amount_minor"] == 9_000
+    assert inv["sgst_amount_minor"] == 9_000
+    assert inv["igst_amount_minor"] == 0
+    assert inv["status"] == "paid"
+
+    # Both GST Tax Invoice PDF and Official Payment Receipt PDF render legibly.
+    inv_pdf = client.get(f"/api/billing/invoices/{inv['id']}/download?format=pdf", headers=headers)
+    assert inv_pdf.status_code == 200, inv_pdf.text
+    inv_rendered = assert_legible(inv_pdf.content)
+    assert "Orchestrum Technologies LLP" in inv_rendered.text
+    assert "09AANCM5923C1ZD" in inv_rendered.text
+    assert inv["invoice_number"] in inv_rendered.text
+
+    rcp_pdf = client.get(f"/api/billing/invoices/{inv['id']}/receipt", headers=headers)
+    assert rcp_pdf.status_code == 200, rcp_pdf.text
+    rcp_rendered = assert_legible(rcp_pdf.content)
+    assert "Payment Receipt" in rcp_rendered.text
+    assert inv["receipt_number"] in rcp_rendered.text
+    assert "UTR436289100001" in rcp_rendered.text
+
+    # Mutating Seller Profile later does NOT alter historical invoice snapshot.
+    upd_seller = client.put(
+        "/api/platform-admin/seller-profile",
+        headers=headers,
+        json={
+            "legal_name": "Orchestrum Technologies LLP",
+            "trade_name": "CaseOps India",
+            "gstin": "09AANCM5923C1ZD",
+            "pan": "AANCM5923C",
+            "state_name": "Uttar Pradesh",
+            "state_code": "09",
+            "sac_code": "998314",
+            "registered_address": "Sector 62, Noida, UP",
+            "billing_email": "billing@caseops.ai",
+            "reason": "Updated registered office street",
+        },
+    )
+    assert upd_seller.status_code == 200, upd_seller.text
+    assert upd_seller.json()["registered_address"] == "Sector 62, Noida, UP"
+    with get_session_factory()() as session:
+        stored_inv = session.get(BillingManualInvoice, inv["id"])
+        assert stored_inv is not None
+        assert stored_inv.seller_snapshot_json is not None
+        assert stored_inv.seller_snapshot_json["registered_address"] != "Sector 62, Noida, UP"
+
+    # Switch buyer to Maharashtra (27) -> interstate IGST 18% (CGST 0, SGST 0).
+    mh_resp = client.patch(
+        "/api/billing/account",
+        headers=headers,
+        json={
+            "gstin": "27ABCDE1234F1Z5",
+            "billing_state": "Maharashtra",
+            "billing_state_code": "27",
+        },
+    )
+    assert mh_resp.status_code == 200, mh_resp.text
+    topup2 = client.post(
+        "/api/billing/wallet/topup",
+        headers=headers,
+        json={"amount_minor": 50_000},
+    )
+    assert topup2.status_code == 200, topup2.text
+    _send_webhook(
+        client,
+        {
+            "order_id": topup2.json()["provider_order_id"],
+            "status": "paid",
+            "amount_received_minor": 59_000,
+            "payment_mode": "CARD",
+        },
+        "wh-wallet-2",
+    )
+    invs2 = client.get("/api/billing/invoices", headers=headers).json()["invoices"]
+    interstate_inv = next(i for i in invs2 if i["id"] != inv["id"])
+    assert interstate_inv["igst_amount_minor"] == 9_000
+    assert interstate_inv["cgst_amount_minor"] == 0
+    assert interstate_inv["sgst_amount_minor"] == 0
+
+    # Ongoing usage deductions log exact narration & IST timestamp and refuse negative overdraw.
+    with get_session_factory()() as session:
+        acct = session.scalar(select(BillingAccount).where(BillingAccount.company_id == company_id))
+        assert acct is not None
+        acct.billing_mode = "prepaid_wallet"
+        session.add(acct)
+        session.commit()
+
+        debit_ai_credits(
+            session,
+            company_id=company_id,
+            actor_membership_id=None,
+            matter_id=None,
+            purpose="draft_generation",
+            credits=15,
+            source_object_type="draft",
+            source_object_id="draft-001",
+        )
+        session.commit()
+
+        with pytest.raises(HTTPException) as exc_info:
+            debit_wallet_for_usage(
+                session,
+                company_id=company_id,
+                amount_minor=999_999_999,
+                narration="Should not overdraw",
+                category="ai_generation",
+            )
+        assert exc_info.value.status_code == 402
+        session.rollback()
+
+    after_ledger = client.get("/api/billing/wallet/ledger?direction=debit", headers=headers).json()
+    assert after_ledger["wallet_balance_minor"] == 150_000 - 1_500
+    assert len(after_ledger["entries"]) == 1
+    assert "draft" in after_ledger["entries"][0]["narration"].lower()
+    assert after_ledger["entries"][0]["timestamp_ist"]
+
+    # Wallet passbook CSV export + Payments list + GSTR-2B Tax Filing Summary JSON & CSV.
+    csv_resp = client.get("/api/billing/wallet/ledger/export", headers=headers)
+    assert csv_resp.status_code == 200
+    assert "timestamp_ist" in csv_resp.text and "narration" in csv_resp.text
+
+    payments = client.get("/api/billing/payments", headers=headers).json()["payments"]
+    assert len(payments) == 2
+    assert all(p["invoice_number"] and p["receipt_number"] for p in payments)
+
+    tax_json = client.get("/api/billing/tax-summary", headers=headers).json()
+    assert tax_json["seller"]["gstin"] == "09AANCM5923C1ZD"
+    assert tax_json["totals"]["invoice_count"] == 2
+    assert tax_json["totals"]["taxable_total_minor"] == 150_000
+    assert tax_json["totals"]["cgst_total_minor"] == 9_000
+    assert tax_json["totals"]["sgst_total_minor"] == 9_000
+    assert tax_json["totals"]["igst_total_minor"] == 9_000
+    assert tax_json["totals"]["tax_total_minor"] == 27_000
+
+    tax_csv = client.get("/api/billing/tax-summary/export", headers=headers)
+    assert tax_csv.status_code == 200
+    assert "09AANCM5923C1ZD" in tax_csv.text
+    assert inv["invoice_number"] in tax_csv.text
+
+
+def test_upi_autopay_mandate_lifecycle_and_recurring_charge_webhook(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    _enable_mock_pine_labs(monkeypatch)
+    token, company_id = _setup_founder(client, monkeypatch)
+    headers = auth_headers(token)
+
+    mandate_resp = client.post(
+        "/api/billing/subscriptions/mandate",
+        headers={**headers, "X-CaseOps-Client-Platform": "android"},
+        json={"plan_code": "solo_pro", "interval": "month"},
+    )
+    assert mandate_resp.status_code == 200, mandate_resp.text
+    sub_id_provider = None
+    with get_session_factory()() as session:
+        sub = session.scalar(
+            select(BillingSubscription).where(BillingSubscription.company_id == company_id)
+        )
+        assert sub is not None
+        assert sub.mandate_status == "pending"
+        assert sub.provider_subscription_id
+        sub_id_provider = sub.provider_subscription_id
+
+    # Pause -> Resume -> Sync mandate actions.
+    for action, expected in (("pause", "paused"), ("resume", "active"), ("sync", "active")):
+        r = client.post(f"/api/billing/subscriptions/mandate/{action}", headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["subscription"]["mandate_status"] == expected
+
+    # Unsolicited recurring monthly UPI AutoPay debit webhook (replayed twice for idempotency).
+    charge_payload = {
+        "event_type": "subscription.charged",
+        "subscription_id": sub_id_provider,
+        "order_id": "pl-autopay-cycle-1",
+        "payment_id": "pl-pay-cycle-1",
+        "status": "paid",
+        "amount_received_minor": mandate_resp.json()["total_amount_minor"],
+        "payment_mode": "UPI",
+        "acquirer_rrn": "UTR-AUTOPAY-001",
+    }
+    r1 = _send_webhook(client, charge_payload, "wh-mandate-charge-1")
+    r2 = _send_webhook(client, charge_payload, "wh-mandate-charge-1")
+    assert r1.status_code == 200, r1.text
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["already_processed"] is True
+
+    invoices = client.get("/api/billing/invoices", headers=headers).json()["invoices"]
+    assert len(invoices) == 1
+    assert invoices[0]["status"] == "paid"
+    assert invoices[0]["receipt_number"]
+
+    cancel_resp = client.post("/api/billing/subscriptions/mandate/cancel", headers=headers)
+    assert cancel_resp.status_code == 200, cancel_resp.text
+    assert cancel_resp.json()["subscription"]["mandate_status"] == "cancelled"
+
+
+def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isolation(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    _enable_mock_pine_labs(monkeypatch)
+    token, company_id = _setup_founder(client, monkeypatch)
+    headers = auth_headers(token)
+
+    # 1. Create active 10% coupon and verify checkout applies discount cleanly.
+    with get_session_factory()() as session:
+        session.add(
+            BillingCoupon(
+                code="SAVE10",
+                discount_type="percent",
+                discount_value=10,
+                status="active",
+                max_redemptions=5,
+            )
+        )
+        session.commit()
+
+    co_resp = client.post(
+        "/api/billing/checkout",
+        headers=headers,
+        json={"plan_code": "solo_core", "interval": "month", "coupon_code": "SAVE10"},
+    )
+    assert co_resp.status_code == 200, co_resp.text
+    co_data = co_resp.json()
+    assert co_data["total_amount_minor"] == 89_910  # 10% off 99,900 GST-inclusive
+    assert co_data["amount_minor"] == 76_195
+    order_provider_id = co_data["provider_order_id"]
+
+    # 2. Automated pending-order reconciliation polls Pine Labs and settles the order.
+    class _FakeGateway:
+        def fetch_payment_status(self, *, provider_order_id: str):
+            assert provider_order_id == order_provider_id
+            return PineLabsPaymentStatusResult(
+                provider_order_id=provider_order_id,
+                provider_reference=None,
+                status="paid",
+                amount_received_minor=co_data["total_amount_minor"],
+                payment_mode="UPI",
+                payment_method_summary="UPI (reconciled)",
+                acquirer_rrn="UTR-RECON-777",
+                raw_payload={"status": "PROCESSED"},
+            )
+
+        def list_settlements(self, *, start_date: date, end_date: date):
+            _ = (start_date, end_date)
+            # Intentional MDR GST discrepancy (500 minor vs expected 18% of 1000 = 180)
+            # to verify exception detection & founder resolution.
+            return [
+                PineLabsSettlementBatch(
+                    utr_number="UTR-SETTLE-999",
+                    settled_date="2026-12-28",
+                    bank_name="HDFC Bank",
+                    total_amount_minor=co_data["total_amount_minor"] - 1_500,
+                    actual_transaction_amount_minor=co_data["total_amount_minor"],
+                    total_deduction_amount_minor=1_500,
+                    total_transactions_count=1,
+                    transactions=[
+                        {
+                            "order_id": order_provider_id,
+                            "payment_id": "pl-pay-recon-1",
+                            "transaction_amount": co_data["total_amount_minor"],
+                            "platform_fee": 1_000,
+                            "gst_on_fee": 500,
+                            "settled_amount": co_data["total_amount_minor"] - 1_500,
+                        }
+                    ],
+                    raw_payload={"utr": "UTR-SETTLE-999"},
+                )
+            ]
+
+    monkeypatch.setattr(
+        "caseops_api.services.saas_reconciliation.PineLabsGatewayClient",
+        lambda: _FakeGateway(),
+    )
+    monkeypatch.setattr(
+        "caseops_api.services.saas_billing.provider_readiness",
+        lambda: {"provider_disabled": False, "mock": False, "mode": "pinelabs_live"},
+    )
+    with get_session_factory()() as session:
+        order_summary = reconcile_pending_payment_orders(session, max_orders=20)
+        assert order_summary["settled"] == 1
+        settle_summary = sync_pine_labs_settlements(
+            session,
+            start_date=date.today() - timedelta(days=7),
+            end_date=date.today(),
+        )
+        assert settle_summary["rows_imported"] == 1
+        assert settle_summary["matched"] == 1
+        assert settle_summary["exceptions"] >= 1
+        exc = session.scalar(select(BillingReconciliationException))
+        assert exc is not None
+        exc_id = exc.id
+        coupon = session.scalar(select(BillingCoupon).where(BillingCoupon.code == "SAVE10"))
+        assert coupon is not None and coupon.redeemed_count == 1
+        assert session.scalar(select(func.count(BillingSettlementRow.id))) == 1
+
+    # Founder resolves the reconciliation exception via API.
+    res_exc = client.post(
+        f"/api/platform-admin/finance/reconciliation-exceptions/{exc_id}/resolve",
+        headers=headers,
+        json={
+            "resolution_notes": "Verified MDR fee adjustment with Pine Labs batch UTR-SETTLE-999"
+        },
+    )
+    assert res_exc.status_code == 200, res_exc.text
+    assert res_exc.json()["status"] == "resolved"
+
+    # 3. Manual invoice marked paid accounts for amount + tax + TDS and assigns receipt number.
+    manual_resp = client.post(
+        "/api/platform-admin/manual-invoices",
+        headers=headers,
+        json={
+            "company_id": company_id,
+            "invoice_number": "MAN-NEFT-001",
+            "amount_minor": 200_000,
+            "tax_amount_minor": 36_000,
+            "reason": "Enterprise manual invoice",
+        },
+    )
+    assert manual_resp.status_code == 200, manual_resp.text
+    manual = manual_resp.json()
+    paid_manual = client.post(
+        f"/api/platform-admin/manual-invoices/{manual['id']}/mark-paid",
+        headers=headers,
+        json={
+            "amount_received_minor": 216_000,
+            "tds_deducted_minor": 20_000,
+            "payment_reference": "NEFT-HDFC-20261228",
+            "reason": "NEFT received net of 10% TDS",
+        },
+    )
+    assert paid_manual.status_code == 200, paid_manual.text
+    assert paid_manual.json()["status"] == "paid"
+    with get_session_factory()() as session:
+        mi = session.get(BillingManualInvoice, manual["id"])
+        assert mi is not None and mi.receipt_number
+
+    # 4. Unrelated Matter AR webhook does not pollute SaaS billing_provider_events.
+    with get_session_factory()() as session:
+        events_before = int(session.scalar(select(func.count(BillingProviderEvent.id))) or 0)
+    ar_wh = _send_webhook(
+        client,
+        {"order_id": "matter-ar-non-saas-order", "status": "paid", "amount_received_minor": 50000},
+        "wh-matter-ar-1",
+    )
+    assert ar_wh.status_code == 200, ar_wh.text
+    with get_session_factory()() as session:
+        events_after = int(session.scalar(select(func.count(BillingProviderEvent.id))) or 0)
+        assert events_after == events_before
+        assert session.scalar(select(func.count(BillingSellerProfile.id))) >= 1
+        assert session.scalar(select(func.count(BillingWalletLedger.id))) >= 0

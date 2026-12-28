@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `a5ca9da0ec26e922a4daf512439277698aa7a0395da4eeae242891ab250f7248`
-- SQL tables: `418`
-- SQL columns: `6762`
-- ORM indexes: `1725`
-- Alembic/raw index declarations: `2009`
+- Canonical map SHA-256: `e65cfc2ec829ef7af609c48f2f12ea97ca54139c431faa09a9b65e5dfae42e3a`
+- SQL tables: `421`
+- SQL columns: `6843`
+- ORM indexes: `1747`
+- Alembic/raw index declarations: `2031`
 - Non-SQL data classes: `20`
 
 ## Boundary
@@ -62,7 +62,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `authority_statute_references` | `public_or_licensed_legal_reference` | 7 | `registry_fail_closed` |
 | `bench_aliases` | `platform_operational_reference` | 10 | `registry_fail_closed` |
 | `benches` | `platform_operational_reference` | 10 | `registry_fail_closed` |
-| `billing_accounts` | `billing_provider_evidence` | 10 | `registry_fail_closed` |
+| `billing_accounts` | `billing_provider_evidence` | 17 | `registry_fail_closed` |
 | `billing_admin_notes` | `billing_provider_evidence` | 8 | `registry_fail_closed` |
 | `billing_chargeback_disputes` | `billing_provider_evidence` | 17 | `registry_fail_closed` |
 | `billing_checkout_sessions` | `billing_provider_evidence` | 23 | `registry_fail_closed` |
@@ -72,10 +72,11 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `billing_credit_notes` | `billing_provider_evidence` | 18 | `registry_fail_closed` |
 | `billing_document_verifications` | `billing_provider_evidence` | 18 | `registry_fail_closed` |
 | `billing_enrollments` | `billing_provider_evidence` | 20 | `registry_fail_closed` |
-| `billing_manual_invoices` | `billing_provider_evidence` | 20 | `registry_fail_closed` |
+| `billing_invoice_sequences` | `billing_provider_evidence` | 5 | `registry_fail_closed` |
+| `billing_manual_invoices` | `billing_provider_evidence` | 42 | `registry_fail_closed` |
 | `billing_margin_simulations` | `billing_provider_evidence` | 16 | `registry_fail_closed` |
 | `billing_overage_policies` | `billing_provider_evidence` | 12 | `registry_fail_closed` |
-| `billing_payment_orders` | `billing_provider_evidence` | 21 | `registry_fail_closed` |
+| `billing_payment_orders` | `billing_provider_evidence` | 27 | `registry_fail_closed` |
 | `billing_plan_entitlements` | `billing_provider_evidence` | 5 | `registry_fail_closed` |
 | `billing_plan_prices` | `billing_provider_evidence` | 11 | `registry_fail_closed` |
 | `billing_plan_versions` | `billing_provider_evidence` | 12 | `registry_fail_closed` |
@@ -84,14 +85,16 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `billing_provider_fee_reconciliations` | `billing_provider_evidence` | 12 | `registry_fail_closed` |
 | `billing_reconciliation_exceptions` | `billing_provider_evidence` | 12 | `registry_fail_closed` |
 | `billing_refund_records` | `billing_provider_evidence` | 19 | `registry_fail_closed` |
+| `billing_seller_profiles` | `billing_provider_evidence` | 13 | `registry_fail_closed` |
 | `billing_settlement_imports` | `billing_provider_evidence` | 14 | `registry_fail_closed` |
 | `billing_settlement_rows` | `billing_provider_evidence` | 17 | `registry_fail_closed` |
 | `billing_subscription_items` | `billing_provider_evidence` | 13 | `registry_fail_closed` |
-| `billing_subscriptions` | `billing_provider_evidence` | 24 | `registry_fail_closed` |
+| `billing_subscriptions` | `billing_provider_evidence` | 29 | `registry_fail_closed` |
 | `billing_tds_reconciliation_rows` | `billing_provider_evidence` | 19 | `registry_fail_closed` |
 | `billing_usage_attribution` | `billing_provider_evidence` | 16 | `registry_fail_closed` |
 | `billing_usage_events` | `billing_provider_evidence` | 13 | `registry_fail_closed` |
 | `billing_usage_rollups` | `billing_provider_evidence` | 11 | `registry_fail_closed` |
+| `billing_wallet_ledger` | `billing_provider_evidence` | 23 | `registry_fail_closed` |
 | `bulk_import_jobs` | `tenant_operational_record` | 20 | `registry_fail_closed` |
 | `calendar_event_candidates` | `tenant_operational_record` | 25 | `registry_fail_closed` |
 | `calendar_event_syncs` | `tenant_operational_record` | 26 | `registry_fail_closed` |

@@ -4410,6 +4410,11 @@
           "sql_type": "VARCHAR(320)",
           "nullable": true
         },
+        "billing_mode": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(32)",
+          "nullable": false
+        },
         "billing_name": {
           "category_id": "personal_or_contact_data",
           "sql_type": "VARCHAR(255)",
@@ -4418,6 +4423,16 @@
         "billing_phone": {
           "category_id": "personal_or_contact_data",
           "sql_type": "VARCHAR(40)",
+          "nullable": true
+        },
+        "billing_state": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "billing_state_code": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(4)",
           "nullable": true
         },
         "company_id": {
@@ -4440,6 +4455,21 @@
           "sql_type": "VARCHAR(36)",
           "nullable": false
         },
+        "low_balance_alert_minor": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "pan": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(20)",
+          "nullable": true
+        },
+        "provider_customer_id": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
         "tax_treatment": {
           "category_id": "financial_or_payment_data",
           "sql_type": "VARCHAR(40)",
@@ -4448,6 +4478,11 @@
         "updated_at": {
           "category_id": "temporal_or_version_metadata",
           "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "wallet_balance_minor": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
           "nullable": false
         }
       }
@@ -5259,6 +5294,40 @@
       }
     },
     {
+      "id": "billing_invoice_sequences",
+      "table_name": "billing_invoice_sequences",
+      "purpose": "Repository SQL persistence class `billing_invoice_sequences`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "billing_provider_evidence",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "doc_kind": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(24)",
+          "nullable": false
+        },
+        "financial_year": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(16)",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "last_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        }
+      }
+    },
+    {
       "id": "billing_manual_invoices",
       "table_name": "billing_manual_invoices",
       "purpose": "Repository SQL persistence class `billing_manual_invoices`; its exact column inventory is intentionally versioned below.",
@@ -5278,6 +5347,21 @@
         "attachment_storage_key": {
           "category_id": "domain_attribute",
           "sql_type": "VARCHAR(500)",
+          "nullable": true
+        },
+        "buyer_snapshot_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "cgst_amount_minor": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "checkout_session_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
           "nullable": true
         },
         "company_id": {
@@ -5305,20 +5389,45 @@
           "sql_type": "DATE",
           "nullable": true
         },
+        "financial_year": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(16)",
+          "nullable": true
+        },
         "id": {
           "category_id": "tenant_or_access_identifier",
           "sql_type": "VARCHAR(36)",
           "nullable": false
+        },
+        "igst_amount_minor": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "invoice_emailed_at": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "DATETIME",
+          "nullable": true
         },
         "invoice_number": {
           "category_id": "domain_attribute",
           "sql_type": "VARCHAR(80)",
           "nullable": false
         },
+        "invoice_type": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(32)",
+          "nullable": false
+        },
         "issued_on": {
           "category_id": "temporal_or_version_metadata",
           "sql_type": "DATE",
           "nullable": false
+        },
+        "line_items_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
         },
         "metadata_json": {
           "category_id": "domain_attribute",
@@ -5330,15 +5439,80 @@
           "sql_type": "DATE",
           "nullable": true
         },
+        "payment_link_expires_at": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "payment_link_id": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "payment_link_url": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(1000)",
+          "nullable": true
+        },
+        "payment_mode": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(40)",
+          "nullable": true
+        },
+        "payment_order_id": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
         "payment_reference": {
           "category_id": "financial_or_payment_data",
           "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "payment_utr": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "place_of_supply": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "place_of_supply_code": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(4)",
           "nullable": true
         },
         "po_number": {
           "category_id": "domain_attribute",
           "sql_type": "VARCHAR(120)",
           "nullable": true
+        },
+        "receipt_emailed_at": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "receipt_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "sac_code": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(16)",
+          "nullable": false
+        },
+        "seller_snapshot_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "sgst_amount_minor": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "INTEGER",
+          "nullable": false
         },
         "status": {
           "category_id": "configuration_or_state_metadata",
@@ -5351,6 +5525,11 @@
           "nullable": true
         },
         "tax_amount_minor": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "tax_rate_bps": {
           "category_id": "financial_or_payment_data",
           "sql_type": "INTEGER",
           "nullable": false
@@ -5532,6 +5711,11 @@
       "policy_profile_id": "billing_provider_evidence",
       "disposition_handler_id": "registry_fail_closed",
       "columns": {
+        "acquirer_rrn": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
         "amount_minor": {
           "category_id": "financial_or_payment_data",
           "sql_type": "INTEGER",
@@ -5545,6 +5729,11 @@
         "checkout_session_id": {
           "category_id": "tenant_or_access_identifier",
           "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "client_platform": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(24)",
           "nullable": true
         },
         "company_id": {
@@ -5572,6 +5761,11 @@
           "sql_type": "VARCHAR(36)",
           "nullable": false
         },
+        "invoice_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
         "merchant_reference": {
           "category_id": "domain_attribute",
           "sql_type": "VARCHAR(160)",
@@ -5580,6 +5774,16 @@
         "paid_at": {
           "category_id": "temporal_or_version_metadata",
           "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "payment_method_summary": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(160)",
+          "nullable": true
+        },
+        "payment_mode": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(40)",
           "nullable": true
         },
         "payment_url": {
@@ -5609,6 +5813,11 @@
         },
         "provider_payment_id": {
           "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "provider_subscription_id": {
+          "category_id": "external_or_provider_identifier",
           "sql_type": "VARCHAR(255)",
           "nullable": true
         },
@@ -6267,6 +6476,80 @@
       }
     },
     {
+      "id": "billing_seller_profiles",
+      "table_name": "billing_seller_profiles",
+      "purpose": "Repository SQL persistence class `billing_seller_profiles`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "billing_provider_evidence",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "billing_email": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(320)",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "gstin": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(20)",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "is_active": {
+          "category_id": "domain_attribute",
+          "sql_type": "BOOLEAN",
+          "nullable": false
+        },
+        "legal_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "pan": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(20)",
+          "nullable": true
+        },
+        "registered_address": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "TEXT",
+          "nullable": false
+        },
+        "sac_code": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(16)",
+          "nullable": false
+        },
+        "state_code": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(4)",
+          "nullable": false
+        },
+        "state_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(80)",
+          "nullable": false
+        },
+        "trade_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(160)",
+          "nullable": false
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        }
+      }
+    },
+    {
       "id": "billing_settlement_imports",
       "table_name": "billing_settlement_imports",
       "purpose": "Repository SQL persistence class `billing_settlement_imports`; its exact column inventory is intentionally versioned below.",
@@ -6579,6 +6862,31 @@
           "category_id": "tenant_or_access_identifier",
           "sql_type": "VARCHAR(36)",
           "nullable": false
+        },
+        "mandate_last_debited_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "mandate_max_amount_minor": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "INTEGER",
+          "nullable": true
+        },
+        "mandate_next_debit_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "mandate_payment_mode": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(32)",
+          "nullable": true
+        },
+        "mandate_status": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "VARCHAR(32)",
+          "nullable": true
         },
         "metadata_json": {
           "category_id": "domain_attribute",
@@ -6968,6 +7276,130 @@
         },
         "usage_type": {
           "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        }
+      }
+    },
+    {
+      "id": "billing_wallet_ledger",
+      "table_name": "billing_wallet_ledger",
+      "purpose": "Repository SQL persistence class `billing_wallet_ledger`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "billing_provider_evidence",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "actor_membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "amount_minor": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "balance_after_minor": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "billing_account_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "category": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "currency": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(8)",
+          "nullable": false
+        },
+        "direction": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(16)",
+          "nullable": false
+        },
+        "entry_type": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(32)",
+          "nullable": false
+        },
+        "feature_key": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "invoice_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "matter_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "metadata_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "narration": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(500)",
+          "nullable": false
+        },
+        "payment_order_id": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "provider_key": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "quantity": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "reference_code": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "subscription_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "tracked_case_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "unit": {
+          "category_id": "domain_attribute",
           "sql_type": "VARCHAR(40)",
           "nullable": false
         }
@@ -38697,12 +39129,12 @@
       }
     }
   ],
-  "schema_fingerprint": "8cd0e7e8e9ee266db2c7b0495945060c45434885702fdee7b4123191f04d326d",
+  "schema_fingerprint": "ea37404acd888bfdcb50b1ab38c2af5d54dee83705223dddd033f55e53b8e524",
   "index_inventory": {
-    "orm_index_count": 1725,
-    "orm_index_fingerprint": "56286b09529bfb851564cd88f1b378f241633042c083fbcc7dcf2535f164ab23",
-    "migration_index_count": 2009,
-    "migration_index_fingerprint": "f0a70deac63d4d517ed2f45a55fcbb6871267741aaba8e32b153d1ab1568af16",
+    "orm_index_count": 1747,
+    "orm_index_fingerprint": "d158ebd32970c7078ac9d4def0805e59b107ca49bbf755383bef57fef7a1b414",
+    "migration_index_count": 2031,
+    "migration_index_fingerprint": "33dc7ccf8c1eb45dc75ae3c296a62ef0db988b7ab76b37aea1ef06a40549c456",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

@@ -220,4 +220,63 @@ describe("TenantBillingPage", () => {
     expect(screen.queryByRole("link", { name: /Public pricing/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Public pricing/i)).not.toBeInTheDocument();
   });
+
+  it("supports Pine Labs prepaid wallet + 18% GST top-up, UPI AutoPay mandate, GSTR-2B export, and GST profile save", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<TenantBillingPage />);
+
+    const breakdown = await screen.findByTestId("wallet-gst-breakdown");
+    expect(breakdown).toHaveTextContent("₹1,000");
+    expect(breakdown).toHaveTextContent("₹180");
+    expect(breakdown).toHaveTextContent("₹1,180");
+
+    await user.click(screen.getByTestId("wallet-preset-2500"));
+    expect(screen.getByTestId("wallet-gst-breakdown")).toHaveTextContent("₹2,950");
+
+    await user.click(screen.getByTestId("wallet-load-submit"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/wallet/topup") &&
+            init?.method === "POST" &&
+            String(init?.body ?? "").includes("250000"),
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(screen.getByTestId("subscribe-upi-mandate-button"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/subscriptions/mandate") &&
+            init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+
+    const taxCard = screen.getByTestId("tax-filing-summary-card");
+    expect(taxCard).toHaveTextContent("Orchestrum Technologies LLP");
+    expect(taxCard).toHaveTextContent("09AANCM5923C1ZD");
+
+    await user.click(screen.getByTestId("tax-summary-export-csv"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/api/billing/tax-summary/export"),
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(screen.getByTestId("save-billing-profile-button"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/account") && init?.method === "PATCH",
+        ),
+      ).toBe(true),
+    );
+  });
 });

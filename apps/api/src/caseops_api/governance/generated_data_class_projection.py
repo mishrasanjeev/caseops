@@ -24,16 +24,16 @@ from caseops_api.governance.types import ReviewedDataClass
 PROJECTION_SCHEMA_VERSION = 1
 
 # Fingerprints of the exact artifacts this projection was rendered from.
-MAP_DOCUMENT_FINGERPRINT = "a5ca9da0ec26e922a4daf512439277698aa7a0395da4eeae242891ab250f7248"
-MAP_SCHEMA_FINGERPRINT = "8cd0e7e8e9ee266db2c7b0495945060c45434885702fdee7b4123191f04d326d"
+MAP_DOCUMENT_FINGERPRINT = "e65cfc2ec829ef7af609c48f2f12ea97ca54139c431faa09a9b65e5dfae42e3a"
+MAP_SCHEMA_FINGERPRINT = "ea37404acd888bfdcb50b1ab38c2af5d54dee83705223dddd033f55e53b8e524"
 REGISTRY_028A_FINGERPRINT = "dd3c30cf69a9b498cea3820acb485a0368a72bf6d9348c2f0d430b5efa99802d"
 REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646ef907f40e1ad96"
 # The ORM schema at render time. Compared against the live models at runtime, so
 # an image whose models moved after this file was rendered reports stale rather
 # than answering from a projection that no longer describes it.
-ORM_SCHEMA_FINGERPRINT = "a552cde7a8935fc2a5052236a5e10c348aed7a9f22da2d6298c9726876387dc1"
+ORM_SCHEMA_FINGERPRINT = "d7a2e1cfd79b978623ba100dfbfa8e17ab20285d8279d04eb2562b1fdca1a152"
 
-PROJECTION_ID = "aa9ba541fd3f0ef867458bd2209beafef4864ffaa84935fa3c3cbac5d2ee4ae4"
+PROJECTION_ID = "657be383e5f7ba58fedb4db50129c8bff31dc65244ca26f81294f8bec4be7bdc"
 
 # Every SQL table the repository-wide map inventories. Membership here is what
 # separates "inventoried but never reviewed" from "no such data class", which
@@ -91,6 +91,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "billing_credit_notes",
         "billing_document_verifications",
         "billing_enrollments",
+        "billing_invoice_sequences",
         "billing_manual_invoices",
         "billing_margin_simulations",
         "billing_overage_policies",
@@ -103,6 +104,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "billing_provider_fee_reconciliations",
         "billing_reconciliation_exceptions",
         "billing_refund_records",
+        "billing_seller_profiles",
         "billing_settlement_imports",
         "billing_settlement_rows",
         "billing_subscription_items",
@@ -111,6 +113,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "billing_usage_attribution",
         "billing_usage_events",
         "billing_usage_rollups",
+        "billing_wallet_ledger",
         "bulk_import_jobs",
         "calendar_event_candidates",
         "calendar_event_syncs",

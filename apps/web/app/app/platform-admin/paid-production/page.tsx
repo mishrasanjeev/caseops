@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { PineLabsReconciliationPanel } from "@/components/platform/PineLabsReconciliationPanel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CappedList } from "@/components/ui/CappedList";
@@ -774,6 +775,8 @@ export default function PaidProductionReadinessPage() {
         <FinanceExceptions rows={exceptionsQuery.data?.rows ?? []} />
         <SupportMatrix matrix={supportQuery.data} />
       </div>
+
+      <PineLabsReconciliationPanel exceptions={exceptionsQuery.data?.rows ?? []} />
     </div>
   );
 }

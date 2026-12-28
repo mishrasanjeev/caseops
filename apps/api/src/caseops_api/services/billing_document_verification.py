@@ -61,6 +61,7 @@ DOCUMENT_TYPE_LABELS = {
     "matter_invoice_receipt": "Invoice and payment receipt",
     "outside_counsel_invoice": "Outside counsel invoice",
     "saas_invoice": "CaseOps subscription invoice",
+    "saas_receipt": "CaseOps payment receipt",
 }
 STATUS_LABELS = {
     "draft": "Draft (not issued)",
