@@ -26,6 +26,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.pine_labs import (
+    PineLabsCreatePaymentLinkResult,
     PineLabsPaymentStatusResult,
     PineLabsSettlementBatch,
 )
@@ -466,7 +467,43 @@ def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isola
                 raw_payload={"status": "PROCESSED"},
             )
 
-        def list_settlements(self, *, start_date: date, end_date: date):
+        def create_payment_link(
+            self,
+            *,
+            merchant_order_id: str,
+            amount_minor: int,
+            currency: str,
+            customer_name: str | None,
+            customer_email: str | None,
+            customer_phone: str | None,
+            description: str | None,
+            return_url: str,
+            webhook_url: str,
+            expire_days: int = 30,
+            gstin: str | None = None,
+        ):
+            _ = (
+                amount_minor,
+                currency,
+                customer_name,
+                customer_email,
+                customer_phone,
+                description,
+                return_url,
+                webhook_url,
+                expire_days,
+                gstin,
+            )
+            return PineLabsCreatePaymentLinkResult(
+                provider_order_id=f"pl-link-{merchant_order_id[:10]}",
+                payment_url=f"https://plural.example.test/pay/{merchant_order_id}",
+                provider_reference=merchant_order_id,
+                status="pending",
+                raw_payload={"status": "CREATED"},
+                provider_link_id=f"pl-link-{merchant_order_id[:10]}",
+            )
+
+        def list_settlements(self, *, start_date: str, end_date: str):
             _ = (start_date, end_date)
             # Intentional MDR GST discrepancy (500 minor vs expected 18% of 1000 = 180)
             # to verify exception detection & founder resolution.
@@ -495,6 +532,10 @@ def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isola
 
     monkeypatch.setattr(
         "caseops_api.services.saas_reconciliation.PineLabsGatewayClient",
+        lambda: _FakeGateway(),
+    )
+    monkeypatch.setattr(
+        "caseops_api.services.saas_wallet_and_invoicing.PineLabsGatewayClient",
         lambda: _FakeGateway(),
     )
     monkeypatch.setattr(
@@ -544,6 +585,23 @@ def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isola
     )
     assert manual_resp.status_code == 200, manual_resp.text
     manual = manual_resp.json()
+
+    # Platform admin sends pending manual invoice payment link & tenant can resend invoice email.
+    send_link_resp = client.post(
+        f"/api/platform-admin/manual-invoices/{manual['id']}/send-payment-link",
+        headers=headers,
+        json={"send_email": False},
+    )
+    assert send_link_resp.status_code == 200, send_link_resp.text
+    assert send_link_resp.json()["payment_link_url"]
+
+    resend_resp = client.post(
+        f"/api/billing/invoices/{manual['id']}/resend",
+        headers=headers,
+    )
+    assert resend_resp.status_code == 200, resend_resp.text
+    assert resend_resp.json()["invoice_id"] == manual["id"]
+
     paid_manual = client.post(
         f"/api/platform-admin/manual-invoices/{manual['id']}/mark-paid",
         headers=headers,
@@ -559,6 +617,21 @@ def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isola
     with get_session_factory()() as session:
         mi = session.get(BillingManualInvoice, manual["id"])
         assert mi is not None and mi.receipt_number
+
+    # Platform admin can also trigger full Pine Labs reconciliation on demand via API.
+    reconcile_api = client.post(
+        "/api/platform-admin/finance/reconcile-pine-labs",
+        headers=headers,
+        json={
+            "sync_pending_orders": True,
+            "include_settlements": True,
+            "sync_mandates": True,
+            "send_pending_invoice_links": False,
+            "days_back": 7,
+        },
+    )
+    assert reconcile_api.status_code == 200, reconcile_api.text
+    assert "pending_orders" in reconcile_api.json()
 
     # 4. Unrelated Matter AR webhook does not pollute SaaS billing_provider_events.
     with get_session_factory()() as session:

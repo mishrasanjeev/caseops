@@ -2189,7 +2189,6 @@ class BillingWalletLedger(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     billing_account_id: Mapped[str | None] = mapped_column(
         ForeignKey("billing_accounts.id", ondelete="SET NULL"),

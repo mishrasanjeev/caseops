@@ -208,7 +208,7 @@ export function BillingPaymentsAndTaxPanel({
                   <th className="py-2 pr-4">Type</th>
                   <th className="py-2 pr-4">Mode / UTR</th>
                   <th className="py-2 pr-4">Status</th>
-                  <th className="py-2 pr-4">Amount (incl. GST)</th>
+                  <th className="py-2 pr-4">Amount (Incl. GST)</th>
                   <th className="py-2 pr-4">Documents</th>
                 </tr>
               </thead>
@@ -236,7 +236,7 @@ export function BillingPaymentsAndTaxPanel({
                       </Badge>
                     </td>
                     <td
-                      data-label="Amount (incl. GST)"
+                      data-label="Amount (Incl. GST)"
                       className="py-3 pr-4 whitespace-nowrap font-medium"
                     >
                       {formatMoneyMinor(

@@ -854,7 +854,12 @@ def test_every_finance_row_stores_only_resolved_ids() -> None:
         "BillingTDSReconciliationRow": {
             "company_id", "subscription_id", "invoice_id", "credit_note_id",
         },
-        "BillingManualInvoice": {"company_id", "subscription_id"},
+        "BillingManualInvoice": {
+            "company_id",
+            "subscription_id",
+            "payment_order_id",
+            "checkout_session_id",
+        },
     }
     every_column = set().union(*columns.values())
 
@@ -934,4 +939,7 @@ def test_every_finance_row_stores_only_resolved_ids() -> None:
             "create_tds_row:BillingTDSReconciliationRow",
         ],
         "services/saas_billing.py": ["platform_create_manual_invoice:BillingManualInvoice"],
+        "services/saas_wallet_and_invoicing.py": [
+            "issue_saas_invoice_for_payment:BillingManualInvoice",
+        ],
     }

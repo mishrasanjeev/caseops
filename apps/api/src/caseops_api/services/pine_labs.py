@@ -566,7 +566,7 @@ class PineLabsGatewayClient:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=(
-                    "Online payments aren't available — the Pine Labs payment gateway "
+                    "Online payments aren't available — Pine Labs Pay Link "
                     "isn't configured on this environment. Please contact support."
                 ),
             )
@@ -1255,8 +1255,8 @@ class PineLabsGatewayClient:
     def list_settlements(
         self,
         *,
-        start_date: str,
-        end_date: str,
+        start_date: str | datetime,
+        end_date: str | datetime,
         page: int = 1,
         per_page: int = 10,
     ) -> list[PineLabsSettlementBatch]:
@@ -1264,12 +1264,14 @@ class PineLabsGatewayClient:
 
         path = self.settings.pine_labs_settlement_path or self._DEFAULT_SETTLEMENT_LIST_PATH
         url = self._build_url(path)
+        start_str = start_date if isinstance(start_date, str) else start_date.isoformat()
+        end_str = end_date if isinstance(end_date, str) else end_date.isoformat()
         data = self._request_json(
             "GET",
             url,
             params={
-                "start_date": start_date,
-                "end_date": end_date,
+                "start_date": start_str,
+                "end_date": end_str,
                 "page": page,
                 "per_page": max(1, min(per_page, 50)),
             },

@@ -3867,6 +3867,8 @@ def platform_create_manual_invoice(
     row = BillingManualInvoice(
         company_id=references.company_id,
         subscription_id=references.subscription_id,
+        payment_order_id=references.payment_order_id,
+        checkout_session_id=references.checkout_session_id,
         invoice_type="manual",
         financial_year=financial_year_for_date(issued_on),
         invoice_number=payload.invoice_number,

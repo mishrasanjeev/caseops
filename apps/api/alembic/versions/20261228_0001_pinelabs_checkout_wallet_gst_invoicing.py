@@ -583,9 +583,6 @@ def upgrade() -> None:
             ),
         )
         op.create_index(
-            "ix_billing_wallet_ledger_company_id", "billing_wallet_ledger", ["company_id"]
-        )
-        op.create_index(
             "ix_billing_wallet_ledger_billing_account_id",
             "billing_wallet_ledger",
             ["billing_account_id"],

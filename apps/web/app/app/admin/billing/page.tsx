@@ -863,7 +863,7 @@ export default function TenantBillingPage() {
                 <tr>
                   <th className="py-2 pr-4">Invoice / Receipt</th>
                   <th className="py-2 pr-4">Status</th>
-                  <th className="py-2 pr-4">Total (incl. GST)</th>
+                  <th className="py-2 pr-4">Total (Incl. GST)</th>
                   <th className="py-2 pr-4">Issued</th>
                   <th className="py-2 pr-4">Actions</th>
                 </tr>

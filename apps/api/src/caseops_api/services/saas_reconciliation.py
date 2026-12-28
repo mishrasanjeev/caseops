@@ -31,6 +31,7 @@ from caseops_api.services.pine_labs import PineLabsGatewayClient
 from caseops_api.services.platform_audit import record_platform_audit
 from caseops_api.services.provider_costs import estimate_payment_gateway_cost_minor
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import DEFAULT_TENANT_TIMEZONE, tenant_today
 
 logger = logging.getLogger(__name__)
 
@@ -158,17 +159,20 @@ def sync_pine_labs_settlements(
     if readiness["provider_disabled"] or readiness["mock"]:
         return counts
 
-    today = _now().date()
+    today = tenant_today(DEFAULT_TENANT_TIMEZONE)
     resolved_end = end_date or today
     resolved_start = start_date or (resolved_end - timedelta(days=7))
     gateway = PineLabsGatewayClient()
-    batches = gateway.list_settlements(start_date=resolved_start, end_date=resolved_end)
+    batches = gateway.list_settlements(
+        start_date=resolved_start.isoformat(),
+        end_date=resolved_end.isoformat(),
+    )
 
     for batch in batches:
         counts["batches_fetched"] += 1
         if not batch.transactions and batch.utr_number:
             try:
-                batch = gateway.get_settlement_by_utr(utr_number=batch.utr_number)
+                batch = gateway.get_settlement_by_utr(utr=batch.utr_number)
             except Exception as exc:  # pragma: no cover - defensive
                 logger.warning(
                     "Settlement UTR detail failed for %s: %s", batch.utr_number, type(exc).__name__
@@ -606,7 +610,7 @@ def run_full_reconciliation(
     if sync_pending_orders:
         summary["pending_orders"] = reconcile_pending_payment_orders(session)
     if include_settlements:
-        today = _now().date()
+        today = tenant_today(DEFAULT_TENANT_TIMEZONE)
         summary["settlements"] = sync_pine_labs_settlements(
             session,
             start_date=today - timedelta(days=max(1, min(days_back, 90))),

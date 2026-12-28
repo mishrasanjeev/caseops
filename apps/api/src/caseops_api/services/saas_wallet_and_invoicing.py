@@ -652,6 +652,10 @@ def _default_line_items_for_order(
     ]
 
 
+def _link_order_to_invoice(order: BillingPaymentOrder, invoice_id: str) -> None:
+    order.invoice_id = invoice_id
+
+
 def issue_saas_invoice_for_payment(
     session: Session,
     *,
@@ -663,6 +667,7 @@ def issue_saas_invoice_for_payment(
 ) -> BillingManualInvoice:
     """Idempotently issue or settle a GST Tax Invoice + Payment Receipt for a paid order."""
 
+    from caseops_api.services.production_safety import resolve_finance_references
     from caseops_api.services.saas_billing import ensure_billing_account
 
     company = session.get(Company, order.company_id)
@@ -706,15 +711,11 @@ def issue_saas_invoice_for_payment(
     )
 
     if target_invoice is not None:
-        # Settle / enrich existing invoice idempotently.
+        # Settle / enrich existing invoice idempotently without mutating firm-owned FKs.
         total_due = target_invoice.amount_minor + target_invoice.tax_amount_minor
         received = max(
             int(target_invoice.amount_received_minor or 0),
             int(order.amount_paid_minor or (order.amount_minor + order.tax_amount_minor)),
-        )
-        target_invoice.payment_order_id = target_invoice.payment_order_id or order.id
-        target_invoice.checkout_session_id = target_invoice.checkout_session_id or (
-            checkout.id if checkout else None
         )
         target_invoice.amount_received_minor = received
         target_invoice.paid_on = target_invoice.paid_on or today
@@ -766,7 +767,7 @@ def issue_saas_invoice_for_payment(
             target_invoice.cgst_amount_minor = e_cgst
             target_invoice.sgst_amount_minor = e_sgst
             target_invoice.igst_amount_minor = e_igst
-        order.invoice_id = target_invoice.id
+        _link_order_to_invoice(order, target_invoice.id)
         session.add_all([target_invoice, order])
         session.flush()
         return target_invoice
@@ -783,11 +784,18 @@ def issue_saas_invoice_for_payment(
     resolved_type = invoice_type or _invoice_type_for_checkout(
         checkout.checkout_type if checkout else None
     )
-    invoice = BillingManualInvoice(
+    references = resolve_finance_references(
+        session,
         company_id=order.company_id,
         subscription_id=order.subscription_id,
         payment_order_id=order.id,
         checkout_session_id=checkout.id if checkout else None,
+    )
+    invoice = BillingManualInvoice(
+        company_id=references.company_id,
+        subscription_id=references.subscription_id,
+        payment_order_id=references.payment_order_id,
+        checkout_session_id=references.checkout_session_id,
         invoice_type=resolved_type,
         financial_year=fy,
         invoice_number=invoice_number,
@@ -826,7 +834,7 @@ def issue_saas_invoice_for_payment(
     )
     session.add(invoice)
     session.flush()
-    order.invoice_id = invoice.id
+    _link_order_to_invoice(order, invoice.id)
     session.add(order)
     session.flush()
     return invoice
@@ -887,7 +895,7 @@ def render_saas_tax_invoice_pdf(
         matter_id=None,
         document_number=invoice.invoice_number,
         issued_on=invoice.issued_on,
-        issuer_name=str(seller.get("legal_name") or "CaseOps"),
+        issuer_name=str(seller.get("trade_name") or "CaseOps"),
         amount_minor=total,
         currency=invoice.currency,
         document_status=invoice.status,
@@ -1018,7 +1026,7 @@ def render_saas_tax_invoice_pdf(
         f"{seller_addr} | {seller_email}",
     ]
     document = BillingDocument(
-        title="Tax Invoice",
+        title="CaseOps Billing Invoice — GST Tax Invoice",
         document_number=invoice.invoice_number,
         issuer=DocumentIssuer(
             name=str(seller.get("legal_name") or "Orchestrum Technologies LLP"),
@@ -1423,8 +1431,6 @@ def ensure_invoice_payment_link(
         invoice.payment_link_id = link_id
         invoice.payment_link_url = link_url
         invoice.payment_link_expires_at = checkout.expires_at
-        invoice.payment_order_id = order.id
-        invoice.checkout_session_id = checkout.id
         session.add_all([checkout, order, invoice])
         emailed, email_error = (
             dispatch_billing_email_best_effort(
@@ -1466,7 +1472,11 @@ def ensure_invoice_payment_link(
         checkout.success_url or f"{str(settings.public_app_url).rstrip('/')}/app/admin/billing"
     )
     webhook_url = f"{str(settings.public_app_url).rstrip('/')}/api/payments/pine-labs/webhook"
-    expire_by = checkout.expires_at
+    expire_days = (
+        max(1, min((checkout.expires_at - _now()).days or 1, 180))
+        if checkout.expires_at
+        else 30
+    )
     session.commit()
 
     result = PineLabsGatewayClient().create_payment_link(
@@ -1479,7 +1489,7 @@ def ensure_invoice_payment_link(
         description=f"CaseOps GST Invoice {invoice.invoice_number}",
         return_url=return_url,
         webhook_url=webhook_url,
-        expire_by=expire_by,
+        expire_days=expire_days,
         gstin=customer_gstin,
     )
 
@@ -1513,8 +1523,6 @@ def ensure_invoice_payment_link(
     invoice.payment_link_id = order.provider_link_id
     invoice.payment_link_url = order.payment_url
     invoice.payment_link_expires_at = checkout.expires_at
-    invoice.payment_order_id = order.id
-    invoice.checkout_session_id = checkout.id
     session.add_all([checkout, order, invoice])
     _audit_invoice_link(
         session,
@@ -2498,25 +2506,21 @@ def create_upi_mandate_subscription_checkout(
 
     plan_desc = f"Recurring {interval}ly subscription for CaseOps {plan_display} (incl. 18% GST)"
     plan_res = gateway.create_subscription_plan(
+        merchant_plan_reference=f"co-plan-{plan_code_val}-{interval}-{total}"[:50],
         plan_name=f"CaseOps {plan_display} ({interval})",
         plan_description=plan_desc,
-        amount_minor=total,
-        currency=price.currency,
         frequency="Month" if interval == "month" else "Year",
-        interval_count=1,
-        auto_debit_opt=True,
-        max_limit_minor=max(total, total * 2),
+        amount_minor=total,
+        max_limit_amount_minor=max(total, total * 2),
+        currency=price.currency,
     )
     sub_res = gateway.create_subscription(
+        merchant_subscription_reference=merchant_ref,
         plan_id=plan_res.plan_id,
         customer_id=customer_id,
-        merchant_subscription_reference=merchant_ref,
-        amount_minor=total,
-        currency=price.currency,
         callback_url=return_url,
-        failure_url=failure_url,
+        failure_callback_url=failure_url,
         allowed_payment_methods=["UPI"],
-        enable_notification=True,
     )
 
     # Phase 2 reload & persist under row locks.
@@ -2921,3 +2925,119 @@ def list_tenant_payments(
             }
         )
     return items
+
+
+def get_or_create_billing_account(session: Session, company: Company) -> BillingAccount:
+    """Ensure the tenant BillingAccount exists and commit idempotently inside the service layer."""
+
+    from caseops_api.services.saas_billing import ensure_billing_account
+
+    account = ensure_billing_account(session, company)
+    session.commit()
+    return account
+
+
+def export_wallet_ledger_csv_audited(session: Session, *, context: SessionContext) -> bytes:
+    """Generate prepaid wallet passbook CSV and record the export audit inside the service layer."""
+
+    content = wallet_ledger_csv(session, company=context.company)
+    record_from_context(
+        session,
+        context,
+        action="billing.wallet_ledger.exported",
+        target_type="billing_wallet_ledger",
+    )
+    session.commit()
+    return content
+
+
+def resend_billing_invoice_audited(
+    session: Session,
+    *,
+    context: SessionContext,
+    invoice_id: str,
+) -> dict[str, Any]:
+    """Resend a tenant's GST Tax Invoice (with Pay Link) or Payment Receipt email."""
+
+    from caseops_api.services.saas_billing import _invoice_for_tenant
+
+    invoice = _invoice_for_tenant(session, context=context, invoice_id=invoice_id)
+    kind: Literal["invoice_pending", "payment_receipt"] = (
+        "payment_receipt" if invoice.status == "paid" else "invoice_pending"
+    )
+    emailed, email_error = dispatch_billing_email_best_effort(
+        session,
+        invoice=invoice,
+        company=context.company,
+        kind=kind,
+    )
+    record_from_context(
+        session,
+        context,
+        action="billing.invoice.email_resent",
+        target_type="billing_manual_invoice",
+        target_id=invoice.id,
+        metadata={"kind": kind, "emailed": emailed},
+    )
+    session.commit()
+    return {
+        "invoice_id": invoice.id,
+        "invoice_number": invoice.invoice_number,
+        "emailed": emailed,
+        "email_error": email_error,
+        "kind": kind,
+    }
+
+
+def export_tax_summary_csv_audited(
+    session: Session,
+    *,
+    context: SessionContext,
+    financial_year: str | None = None,
+) -> bytes:
+    """Generate GSTR-2B tax filing summary CSV and record the export audit."""
+
+    content = tax_filing_summary_csv(
+        session,
+        company=context.company,
+        financial_year=financial_year,
+    )
+    record_from_context(
+        session,
+        context,
+        action="billing.tax_summary.exported",
+        target_type="billing_tax_summary",
+        metadata={"financial_year": financial_year or "ALL"},
+    )
+    session.commit()
+    return content
+
+
+def send_platform_manual_invoice_payment_link(
+    session: Session,
+    *,
+    invoice_id: str,
+    send_email: bool,
+    force_new: bool,
+    context: SessionContext,
+    platform_admin: PlatformAdminMembership,
+) -> dict[str, Any]:
+    """Load manual invoice + tenant company in the service layer and issue/email its Pay Link."""
+
+    invoice = session.get(BillingManualInvoice, invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    company = session.get(Company, invoice.company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found.")
+    return ensure_invoice_payment_link(
+        session,
+        invoice=invoice,
+        company=company,
+        context=context,
+        platform_admin=platform_admin,
+        client_platform="web",
+        send_email=send_email,
+        force_new=force_new,
+    )
+

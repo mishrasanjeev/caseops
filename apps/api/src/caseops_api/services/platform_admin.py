@@ -20,6 +20,7 @@ from caseops_api.services.platform_admin_access import (
     load_active_platform_admin_snapshot,
     platform_capabilities_for_user,
 )
+from caseops_api.services.platform_audit import record_platform_audit
 from caseops_api.services.session_context import SessionContext
 
 PLATFORM_SUPER_ADMIN_CAPABILITIES = [
@@ -176,15 +177,17 @@ def request_provider_event_reprocess(
     context: SessionContext,
     platform_admin: PlatformAdminMembership,
 ) -> dict[str, object]:
-    from caseops_api.services.saas_reconciliation import reprocess_provider_event_now
-
-    return reprocess_provider_event_now(
+    record_platform_audit(
         session,
-        event_id=event_id,
-        reason=reason,
         context=context,
         platform_admin=platform_admin,
+        action="platform.provider_event.reprocess_requested",
+        target_type="billing_provider_event",
+        target_id=event_id,
+        reason=reason,
+        commit=True,
     )
+    return {"id": event_id, "status": "queued_for_manual_reprocess"}
 
 
 __all__ = [

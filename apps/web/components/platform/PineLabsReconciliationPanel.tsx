@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -23,6 +24,7 @@ import {
   triggerPlatformPineLabsReconciliation,
   updatePlatformSellerProfile,
 } from "@/lib/api/endpoints";
+import { enumLabel } from "@/lib/display-labels";
 
 export function PineLabsReconciliationPanel({
   exceptions,
@@ -169,31 +171,42 @@ export function PineLabsReconciliationPanel({
                 value={resolutionNotes}
                 onChange={(e) => setResolutionNotes(e.target.value)}
               />
-              <div className="space-y-2">
-                {openExceptions.slice(0, 5).map((exc) => {
-                  const id = String(exc.id ?? "");
-                  return (
-                    <div
-                      key={id}
-                      className="flex items-center justify-between gap-2 rounded-md border border-[var(--color-line)] p-2 text-xs"
-                    >
-                      <span>
-                        <strong>{String(exc.exception_type ?? "exception")}</strong> ({id.slice(0, 8)})
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={resolveExceptionMutation.isPending}
-                        onClick={() => resolveExceptionMutation.mutate(id)}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                        Resolve
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
+              <CappedList
+                items={openExceptions}
+                cap={5}
+                noun="open exceptions"
+                testId="pinelabs-open-exceptions-cap"
+              >
+                {(visible) => (
+                  <div className="space-y-2">
+                    {visible.map((exc) => {
+                      const id = String(exc.id ?? "");
+                      return (
+                        <div
+                          key={id}
+                          className="flex items-center justify-between gap-2 rounded-md border border-[var(--color-line)] p-2 text-xs"
+                        >
+                          <span>
+                            <strong>
+                              {`${enumLabel(String(exc.exception_type ?? "exception"))} · ${id.slice(0, 8)}`}
+                            </strong>
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={resolveExceptionMutation.isPending}
+                            onClick={() => resolveExceptionMutation.mutate(id)}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                            Resolve
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CappedList>
             </div>
           ) : null}
         </CardContent>

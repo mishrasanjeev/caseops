@@ -36,7 +36,6 @@ from caseops_api.schemas.saas_billing import (
     UpiMandateCheckoutRequest,
     WalletTopupRequest,
 )
-from caseops_api.services.audit import record_from_context
 from caseops_api.services.identity import register_company_owner
 from caseops_api.services.saas_billing import (
     _account_record,
@@ -51,7 +50,6 @@ from caseops_api.services.saas_billing import (
     download_invoice_audited,
     download_receipt_audited,
     download_statement_audited,
-    ensure_billing_account,
     export_credit_ledger_audited,
     export_payments_audited,
     export_spend_report_audited,
@@ -66,14 +64,15 @@ from caseops_api.services.saas_wallet_and_invoicing import (
     build_tax_filing_summary,
     create_upi_mandate_subscription_checkout,
     create_wallet_topup_checkout,
-    dispatch_billing_email_best_effort,
     ensure_invoice_payment_link,
+    export_tax_summary_csv_audited,
+    export_wallet_ledger_csv_audited,
+    get_or_create_billing_account,
     list_tenant_payments,
     list_wallet_ledger,
     manage_upi_mandate,
-    tax_filing_summary_csv,
+    resend_billing_invoice_audited,
     update_billing_account,
-    wallet_ledger_csv,
 )
 from caseops_api.services.security import require_recent_step_up
 from caseops_api.services.session_context import SessionContext
@@ -121,8 +120,7 @@ def get_current_billing(context: CurrentContext, session: DbSession) -> BillingC
 
 @router.get("/account", response_model=BillingAccountRecord)
 def get_billing_account(context: CurrentContext, session: DbSession) -> BillingAccountRecord:
-    account = ensure_billing_account(session, context.company)
-    session.commit()
+    account = get_or_create_billing_account(session, context.company)
     record = _account_record(account)
     assert record is not None
     return record
@@ -228,14 +226,7 @@ def get_billing_wallet_ledger(
 @router.get("/wallet/ledger/export")
 def export_billing_wallet_ledger(context: BillingAdmin, session: DbSession) -> StreamingResponse:
     require_recent_step_up(session, context=context, purpose="billing_export")
-    content = wallet_ledger_csv(session, company=context.company)
-    record_from_context(
-        session,
-        context,
-        action="billing.wallet_ledger.exported",
-        target_type="billing_wallet_ledger",
-    )
-    session.commit()
+    content = export_wallet_ledger_csv_audited(session, context=context)
     return _download_response(
         content,
         filename="caseops-wallet-passbook.csv",
@@ -358,32 +349,8 @@ def resend_billing_invoice_email(
     context: BillingAdmin,
     session: DbSession,
 ) -> InvoiceResendResponse:
-    invoice = _invoice_for_tenant(session, context=context, invoice_id=invoice_id)
-    kind: Literal["invoice_pending", "payment_receipt"] = (
-        "payment_receipt" if invoice.status == "paid" else "invoice_pending"
-    )
-    emailed, email_error = dispatch_billing_email_best_effort(
-        session,
-        invoice=invoice,
-        company=context.company,
-        kind=kind,
-    )
-    record_from_context(
-        session,
-        context,
-        action="billing.invoice.email_resent",
-        target_type="billing_manual_invoice",
-        target_id=invoice.id,
-        metadata={"kind": kind, "emailed": emailed},
-    )
-    session.commit()
-    return InvoiceResendResponse(
-        invoice_id=invoice.id,
-        invoice_number=invoice.invoice_number,
-        emailed=emailed,
-        email_error=email_error,
-        kind=kind,
-    )
+    result = resend_billing_invoice_audited(session, context=context, invoice_id=invoice_id)
+    return InvoiceResendResponse(**result)
 
 
 @router.get("/invoices/{invoice_id}/download", response_model=None)
@@ -469,19 +436,11 @@ def export_billing_tax_summary(
     financial_year: str | None = Query(default=None, max_length=16),
 ) -> StreamingResponse:
     require_recent_step_up(session, context=context, purpose="billing_export")
-    content = tax_filing_summary_csv(
+    content = export_tax_summary_csv_audited(
         session,
-        company=context.company,
+        context=context,
         financial_year=financial_year,
     )
-    record_from_context(
-        session,
-        context,
-        action="billing.tax_summary.exported",
-        target_type="billing_tax_summary",
-        metadata={"financial_year": financial_year or "ALL"},
-    )
-    session.commit()
     fy_suffix = (financial_year or "all").lower()
     return _download_response(
         content,

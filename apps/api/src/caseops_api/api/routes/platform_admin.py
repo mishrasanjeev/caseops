@@ -91,7 +91,6 @@ from caseops_api.services.forum_catalog import (
 )
 from caseops_api.services.integrations import connector_registry
 from caseops_api.services.platform_admin import (
-    request_provider_event_reprocess,
     require_platform_admin,
 )
 from caseops_api.services.platform_audit import record_platform_audit
@@ -826,27 +825,18 @@ def send_manual_invoice_payment_link(
     session: DbSession,
     payload: InvoicePaymentLinkRequest | None = None,
 ) -> InvoicePaymentLinkResponse:
-    from fastapi import HTTPException, status
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        send_platform_manual_invoice_payment_link,
+    )
 
-    from caseops_api.db.models import BillingManualInvoice, Company
-    from caseops_api.services.saas_wallet_and_invoicing import ensure_invoice_payment_link
-
-    invoice = session.get(BillingManualInvoice, invoice_id)
-    if invoice is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
-    company = session.get(Company, invoice.company_id)
-    if company is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found.")
     req = payload or InvoicePaymentLinkRequest()
-    result = ensure_invoice_payment_link(
+    result = send_platform_manual_invoice_payment_link(
         session,
-        invoice=invoice,
-        company=company,
-        context=route_context.context,
-        platform_admin=route_context.platform_admin,
-        client_platform="web",
+        invoice_id=invoice_id,
         send_email=req.send_email,
         force_new=req.force_new,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
     )
     return InvoicePaymentLinkResponse(**result)
 
@@ -882,7 +872,9 @@ def reprocess_provider_event(
     route_context: PlatformPaymentReconciler,
     session: DbSession,
 ) -> dict[str, object]:
-    return request_provider_event_reprocess(
+    from caseops_api.services.saas_reconciliation import reprocess_provider_event_now
+
+    return reprocess_provider_event_now(
         session,
         event_id=event_id,
         reason=payload.reason,
