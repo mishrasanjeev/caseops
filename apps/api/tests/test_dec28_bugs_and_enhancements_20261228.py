@@ -1258,3 +1258,84 @@ def test_u8_u9_notice_email_recipients_preview_token_and_send_for_standalone_and
         ).status_code
         == 404
     )
+
+
+def test_u5_relaxed_kyc_allows_unverified_client_link_preserving_fences(
+    client: TestClient,
+) -> None:
+    """U-5 (2026-12-28 admin override): unverified-KYC clients can be mapped to matters."""
+    boot = bootstrap_company(client)
+    token = str(boot["access_token"])
+    headers = auth_headers(token)
+
+    # New client defaults to kyc_status == "required".
+    created_client = client.post(
+        "/api/clients/",
+        headers=headers,
+        json={
+            "name": "Pending KYC Client U5 Pvt Ltd",
+            "client_type": "corporate",
+            "primary_contact_name": "Kiran Rao",
+            "primary_contact_email": "kiran@pending-u5.example",
+            "city": "Pune",
+            "country": "India",
+        },
+    )
+    assert created_client.status_code == 200, created_client.text
+    cid = created_client.json()["id"]
+    assert created_client.json()["kyc_status"] == "required"
+
+    # 1. Creating a matter directly linked to a pending-KYC client succeeds.
+    created_matter = client.post(
+        "/api/matters/",
+        headers=headers,
+        json={
+            "title": "Direct Link Pending KYC Matter",
+            "matter_code": "MAT-U5-CREATE",
+            "practice_area": "Commercial",
+            "forum_level": "high_court",
+            "client_id": cid,
+        },
+    )
+    assert created_matter.status_code == 200, created_matter.text
+    assert created_matter.json()["client_name"] == "Pending KYC Client U5 Pvt Ltd"
+
+    # 2. Linking a pending-KYC client to an existing matter succeeds.
+    matter2 = _matter(client, token, "MAT-U5-LINK")
+    link_resp = client.post(
+        f"/api/matters/{matter2['id']}/clients",
+        headers=headers,
+        json={"client_id": cid, "role": "petitioner", "is_primary": True},
+    )
+    assert link_resp.status_code == 200, link_resp.text
+    assert link_resp.json()["client_id"] == cid
+
+    # 3. Archived clients are still blocked with HTTP 409 matter_client_inactive.
+    archived_client = client.post(
+        "/api/clients/",
+        headers=headers,
+        json={"name": "Archived Client U5 LLP", "client_type": "corporate", "country": "India"},
+    )
+    assert archived_client.status_code == 200, archived_client.text
+    archived_cid = archived_client.json()["id"]
+    arch = client.delete(f"/api/clients/{archived_cid}", headers=headers)
+    assert arch.status_code == 200, arch.text
+
+    link_archived = client.post(
+        f"/api/matters/{matter2['id']}/clients",
+        headers=headers,
+        json={"client_id": archived_cid, "is_primary": False},
+    )
+    assert link_archived.status_code == 409, link_archived.text
+
+    # 4. Cross-tenant client linking still returns HTTP 404.
+    other = _bootstrap_other(client)
+    other_headers = auth_headers(str(other["access_token"]))
+    other_matter = _matter(client, str(other["access_token"]), "MAT-U5-OTHER")
+    cross_tenant = client.post(
+        f"/api/matters/{other_matter['id']}/clients",
+        headers=other_headers,
+        json={"client_id": cid, "is_primary": True},
+    )
+    assert cross_tenant.status_code == 404, cross_tenant.text
+

@@ -172,7 +172,7 @@ describe("NewMatterDialog single Client combobox (R6)", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Matter created"));
   });
 
-  it("disables unverified-KYC clients in the combobox", async () => {
+  it("allows linking an unverified-KYC client in the combobox with a non-blocking KYC notice", async () => {
     useCapabilityMock.mockImplementation((capability: string) => capability === "clients:edit");
     const user = userEvent.setup();
     const dialog = await openFilledDialog(user);
@@ -185,8 +185,19 @@ describe("NewMatterDialog single Client combobox (R6)", () => {
     const option = await within(listbox).findByRole("option", {
       name: /^Unverified Client/,
     });
-    expect(option).toBeDisabled();
-    expect(option).toHaveTextContent(/KYC verification required/);
+    expect(option).toBeEnabled();
+    expect(option).toHaveTextContent(/KYC: Submitted/);
+    await user.click(option);
+
+    expect(dialog.getByTestId("new-matter-client-link-caption")).toHaveTextContent(
+      "Linked to Unverified Client as primary client.",
+    );
+    expect(dialog.getByTestId("new-matter-client-kyc-notice")).toHaveTextContent(
+      /KYC status: Submitted/,
+    );
+    await user.click(dialog.getByRole("button", { name: /Create matter/i }));
+    await waitFor(() => expect(createMatterMock).toHaveBeenCalledTimes(1));
+    expect(createMatterMock.mock.calls[0][0].client_id).toBe("client-901");
   });
 
   it("keeps the typed client name when no existing client is linked", async () => {

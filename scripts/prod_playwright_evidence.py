@@ -418,7 +418,7 @@ BUGS6_DEC10_DESKTOP_CASES = (
     (BUGS6_DEC10_CORE_FILE,
      "Bulk upload and bulk update templates include Tags column and auto-conflict hold workflow"),
     (BUGS6_DEC10_CORE_FILE,
-     "Clients KYC Verification required default, unverified link block, and Add/Edit Client validation"),
+     "Clients KYC Verification required default, unverified client linking, and Add/Edit Client validation"),
     (BUGS6_DEC10_CORE_FILE,
      "Portfolio independent 5-row hidden scrollbars and clickable summary cards with idle over 30d filter"),
     (BUGS6_DEC10_CORE_FILE,

@@ -36,10 +36,7 @@ import {
   unassignClientFromMatter,
   type ClientMatterLink,
 } from "@/lib/api/endpoints";
-import {
-  CLIENT_KYC_LINK_REQUIRED_MESSAGE,
-  kycStatusLabel,
-} from "@/lib/api/matters-ext";
+import { kycStatusLabel } from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
 import { enumLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 import { meaningfulTextError } from "@/lib/field-validation";
@@ -344,9 +341,7 @@ function ClientMattersCard({
     ? "Your role can view these matters but cannot link or unlink them."
     : !clientIsActive
       ? "This client is archived. Restore it to link it to matters."
-      : clientKycStatus !== "verified"
-        ? CLIENT_KYC_LINK_REQUIRED_MESSAGE
-        : null;
+      : null;
 
   const refresh = async () => {
     await Promise.all([
@@ -424,6 +419,14 @@ function ClientMattersCard({
             }}
             data-testid="client-link-matter-form"
           >
+            {clientKycStatus !== "verified" ? (
+              <p
+                className="text-xs text-[var(--color-mute)] md:col-span-2"
+                data-testid="client-link-matter-kyc-notice"
+              >
+                KYC status: {kycStatusLabel(clientKycStatus)}. You can still link matters now and complete KYC anytime below.
+              </p>
+            ) : null}
             <MatterPicker
               className="md:col-span-2"
               id="client-link-matter-picker"

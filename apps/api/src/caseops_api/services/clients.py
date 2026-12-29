@@ -752,23 +752,18 @@ def _load_visible_matter(
     return matter
 
 
-CLIENT_KYC_REQUIRED_FOR_LINK_MESSAGE = (
-    "Client KYC verification is required before linking this client to a matter."
-)
-
-
 def resolve_linkable_client(
     session: Session,
     *,
     context: SessionContext,
     client_id: str,
-    require_verified_kyc: bool = True,
 ) -> Client:
-    """The client a Matter link may name: in the caller's tenant, active, and KYC verified.
+    """The client a Matter link may name: in the caller's tenant and active.
 
     Shared by the link route and Matter create so both accept and refuse
-    the same clients (404 outside the tenant, 409 when archived, 422 when
-    KYC verification has not been completed per BUG-013 / Policy A3).
+    the same clients (404 outside the tenant or wall, 409 when archived).
+    Per admin directive (U-5, 2026-12-28), clients may be mapped to matters
+    even while KYC verification is pending or incomplete.
     """
     client = session.scalar(
         select(Client).where(
@@ -789,14 +784,6 @@ def resolve_linkable_client(
                     "linking it to a matter."
                 ),
             },
-        )
-    if (
-        require_verified_kyc
-        and _normalize_kyc_status(client.kyc_status) != ClientKycStatus.VERIFIED.value
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=CLIENT_KYC_REQUIRED_FOR_LINK_MESSAGE,
         )
     return client
 
@@ -1014,19 +1001,10 @@ def assign_client_to_matter(
         matter=matter,
         operation="assign a client to a matter",
     )
-    # BUG-013 grandfathering: updating an already-existing link (role / primary
-    # flag) remains allowed; every NEW client-matter link requires verified KYC.
-    existing_link = session.scalar(
-        select(MatterClientAssignment.id).where(
-            MatterClientAssignment.matter_id == matter.id,
-            MatterClientAssignment.client_id == payload.client_id,
-        )
-    )
     client = resolve_linkable_client(
         session,
         context=context,
         client_id=payload.client_id,
-        require_verified_kyc=existing_link is None,
     )
     assignment = link_client_to_matter(
         session,

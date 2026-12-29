@@ -4498,7 +4498,7 @@ APP_REQUIRED_NATIVE_CASES = (
     )),
     ("app-chromium", BUGS6_DEC10_CORE_FILE, (
         BUGS6_DEC10_CORE_FILE,
-        "Clients KYC Verification required default, unverified link block, and Add/Edit "
+        "Clients KYC Verification required default, unverified client linking, and Add/Edit "
         "Client validation",
     )),
     ("app-chromium", BUGS6_DEC10_CORE_FILE, (

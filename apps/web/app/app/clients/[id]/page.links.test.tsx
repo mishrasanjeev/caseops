@@ -250,6 +250,41 @@ describe("ClientProfilePage matter links", () => {
     expect(archived.getByText(/This client is archived. Restore it to link it to matters./)).toBeInTheDocument();
   });
 
+  it("allows linking matters when client KYC is still pending, with a non-blocking KYC notice", async () => {
+    const user = userEvent.setup();
+    fetchClientMock.mockResolvedValue(clientRecord({ kyc_status: "required" }));
+    listMattersMock.mockResolvedValue({ matters: [matterRow(8)], next_cursor: null });
+    assignClientToMatterMock.mockResolvedValue({
+      id: "a-8",
+      matter_id: "m-8",
+      client_id: "client-1",
+      role: null,
+      is_primary: false,
+      created_at: "2026-12-28T00:00:00Z",
+    });
+    const page = renderPage();
+
+    const openBtn = await page.findByTestId("client-link-matter-open");
+    expect(openBtn).toBeEnabled();
+    await user.click(openBtn);
+    expect(page.getByTestId("client-link-matter-kyc-notice")).toHaveTextContent(
+      /KYC status: Verification required/i,
+    );
+    const select = await page.findByLabelText("Matter to link");
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.selectOptions(select, "m-8");
+    await user.click(page.getByTestId("client-link-matter-submit"));
+
+    await waitFor(() =>
+      expect(assignClientToMatterMock).toHaveBeenCalledWith({
+        matterId: "m-8",
+        clientId: "client-1",
+        role: null,
+        isPrimary: false,
+      }),
+    );
+  });
+
   it("disables link and unlink, with the reason, without clients:edit", async () => {
     useCapabilityMock.mockReturnValue(false);
     fetchClientMock.mockResolvedValue(clientRecord());

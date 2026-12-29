@@ -11,9 +11,6 @@ export type MatterTagItem = {
   created_at?: string;
 };
 
-export const CLIENT_KYC_LINK_REQUIRED_MESSAGE =
-  "Client KYC verification is required before linking this client to a matter.";
-
 export const KYC_STATUS_LABELS: Record<string, string> = {
   not_required: "Not required",
   required: "Verification required",

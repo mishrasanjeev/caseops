@@ -97,7 +97,7 @@ describe("BUG-013 & BUG-047 Client KYC and validation UI", () => {
     fetchMatterClientVerificationMock.mockResolvedValue({ matter_id: "m-1", clients: [] });
   });
 
-  it("BUG-013: ClientsPage displays Verification required and MatterClientsCard gates unverified clients", async () => {
+  it("BUG-013 / U-5: ClientsPage displays Verification required and MatterClientsCard allows linking unverified clients with KYC notice", async () => {
     const user = userEvent.setup();
     render(withClient(<ClientsPage />));
     expect(await screen.findByText("Verification required")).toBeInTheDocument();
@@ -113,10 +113,12 @@ describe("BUG-013 & BUG-047 Client KYC and validation UI", () => {
     const select = await screen.findByLabelText("Client to link");
     await waitFor(() => expect(select).toBeEnabled());
     const opt = screen.getByRole("option", { name: /Aster Holdings Pvt Ltd.*Verification required/i });
-    expect(opt).toBeDisabled();
-    expect(
-      screen.getByText(/Client KYC verification is required before linking this client to a matter/i),
-    ).toBeInTheDocument();
+    expect(opt).toBeEnabled();
+    await user.selectOptions(select, opt);
+    expect(screen.getByTestId("matter-clients-kyc-notice")).toHaveTextContent(
+      /KYC status: Verification required/i,
+    );
+    expect(screen.getByTestId("matter-clients-link-submit")).toBeEnabled();
   });
 
   it("BUG-047: Add Client dialog blocks invalid name, email, phone, and Indian postal code inline", async () => {

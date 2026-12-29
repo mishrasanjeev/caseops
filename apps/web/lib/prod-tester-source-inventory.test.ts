@@ -520,7 +520,7 @@ const bugs6Dec10Cases = [
   ["app-chromium", bugs6Dec10CoreFile, "Cause list court filters, merged court-item edit, employee dropdown, and DD-MM-YYYY preview"],
   ["app-chromium", bugs6Dec10CoreFile, "Matters portfolio 47 tags dropdown, removed bulk-tag bar, New matter validation, multi-select tags, and Edit-only tag management"],
   ["app-chromium", bugs6Dec10CoreFile, "Bulk upload and bulk update templates include Tags column and auto-conflict hold workflow"],
-  ["app-chromium", bugs6Dec10CoreFile, "Clients KYC Verification required default, unverified link block, and Add/Edit Client validation"],
+  ["app-chromium", bugs6Dec10CoreFile, "Clients KYC Verification required default, unverified client linking, and Add/Edit Client validation"],
   ["app-chromium", bugs6Dec10CoreFile, "Portfolio independent 5-row hidden scrollbars and clickable summary cards with idle over 30d filter"],
   ["app-chromium", bugs6Dec10CoreFile, "Matter overview Last Court Order source, centered Run check, Upcoming/Completed hearing split, Edit/Complete hearing, Provenance, Reminders, Court order validation, Proceeding Intelligence, Save Note toast, and Compliance Review sync"],
   ["app-chromium", bugs6Dec10CoreFile, "Tasks Edit/Delete/Reassign and Notices parity, 3-row hidden scroll, and Manage notice and links edit modal"],

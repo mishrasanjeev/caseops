@@ -45,7 +45,7 @@
     "typescript": "6.0.3"
   },
   "overrides": {
-    "node-forge": "1.4.4",
+    "node-forge": "1.5.0",
     "plist": "5.2.2",
     "terser": "5.51.4",
     "zod": "$zod",

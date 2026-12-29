@@ -566,17 +566,21 @@ async function clientsKycAndValidation({ page, request }) {
     await expect(page.getByRole("button", { name: /Save changes/i })).toBeDisabled();
     await page.getByRole("button", { name: /Cancel/i }).click();
 
-    // BUG-013: MatterClientsCard disables linking an unverified client with clear KYC guidance.
+    // BUG-013 / U-5 (admin override): MatterClientsCard allows linking an unverified client
+    // while keeping its KYC status clearly visible.
     await page.goto(`${cfg.webBase}/app/matters/${matter.id}`);
     await page.getByTestId("matter-clients-link-open").click();
+    await page.getByLabel("Search clients").fill(clientName);
     const clientSelect = page.getByLabel("Client to link");
     await expect(clientSelect).toBeEnabled();
     const unverifiedOpt = clientSelect.locator("option", { hasText: new RegExp(`${clientName}.*Verification required`, "i") });
     await expect(unverifiedOpt).toHaveCount(1);
-    expect(await unverifiedOpt.isDisabled()).toBe(true);
-    await expect(
-      page.getByText(/Client KYC verification is required before linking this client to a matter/i),
-    ).toBeVisible();
+    expect(await unverifiedOpt.isDisabled()).toBe(false);
+    await clientSelect.selectOption(createdClient.id);
+    await expect(page.getByTestId("matter-clients-kyc-notice")).toContainText(/Verification required/i);
+    await expect(page.getByTestId("matter-clients-link-submit")).toBeEnabled();
+    await page.getByTestId("matter-clients-link-submit").click();
+    await expect(page.getByTestId("matter-clients-list")).toContainText(clientName);
   } finally {
     await disposeMatterQuietly(request, cfg, headers, matter.id, "Cleanup Bugs (6) client KYC guard matter.");
   }
