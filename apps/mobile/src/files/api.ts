@@ -1,12 +1,25 @@
 import type { AuthorizedRequest } from "../domain/repository.ts";
 import { ContractError } from "../domain/contracts.ts";
+import type { RequestBytes } from "../viewer/contracts.ts";
 import {
+  decodeAttachmentRenditions,
+  decodeDeletionPreview,
+  decodeDeletionResult,
   decodeFilesWorkspace,
   decodeMatterFile,
+  decodeRenditionDetail,
+  decodeRenditionMutation,
+  decodeRenditionSummary,
   identity,
   MAX_NATIVE_UPLOAD_BYTES,
+  MAX_RENDITION_PDF_BYTES,
 } from "./contracts.ts";
-import type { FilesScope } from "./contracts.ts";
+import type {
+  FilesScope,
+  MatterDocumentType,
+  MatterLifecycleStage,
+  RenditionLanguage,
+} from "./contracts.ts";
 
 export type NativeFilePart = Readonly<{
   uri: string;
@@ -133,6 +146,197 @@ export function createMatterFilesApi(
           // Native fetch supplies the multipart boundary. No JSON or guessed fields.
         }),
         scope.matterId,
+      );
+    },
+    updateMetadata: async (
+      attachmentId: string,
+      payload: {
+        document_type?: MatterDocumentType | null;
+        lifecycle_stage?: MatterLifecycleStage | null;
+        document_date?: string | null;
+      },
+      signal?: AbortSignal,
+    ) =>
+      decodeMatterFile(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(identity(attachmentId, "attachment identity"))}/metadata`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            signal,
+          },
+        ),
+        scope.matterId,
+      ),
+    retryProcessing: async (attachmentId: string, signal?: AbortSignal) =>
+      decodeMatterFile(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(identity(attachmentId, "attachment identity"))}/retry`,
+          { method: "POST", signal },
+        ),
+        scope.matterId,
+      ),
+    reindex: async (attachmentId: string, signal?: AbortSignal) =>
+      decodeMatterFile(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(identity(attachmentId, "attachment identity"))}/reindex`,
+          { method: "POST", signal },
+        ),
+        scope.matterId,
+      ),
+    deletionPreview: async (attachmentId: string, signal?: AbortSignal) => {
+      const aid = identity(attachmentId, "attachment identity");
+      return decodeDeletionPreview(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(aid)}/deletion-preview`,
+          { signal },
+        ),
+        scope.matterId,
+        aid,
+      );
+    },
+    deleteAttachment: async (
+      attachmentId: string,
+      payload: { reason: string; expected_dependency_fingerprint: string },
+      signal?: AbortSignal,
+    ) => {
+      const aid = identity(attachmentId, "attachment identity");
+      return decodeDeletionResult(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(aid)}`,
+          {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            signal,
+          },
+        ),
+        scope.matterId,
+        aid,
+      );
+    },
+    listRenditions: async (attachmentId: string, signal?: AbortSignal) => {
+      const aid = identity(attachmentId, "attachment identity");
+      return decodeAttachmentRenditions(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(aid)}/renditions`,
+          { signal },
+        ),
+        aid,
+      );
+    },
+    startOcrRendition: async (
+      attachmentId: string,
+      payload: {
+        source_language: RenditionLanguage;
+        target_language?: RenditionLanguage | null;
+      },
+      signal?: AbortSignal,
+    ) => {
+      const aid = identity(attachmentId, "attachment identity");
+      return decodeRenditionMutation(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(aid)}/renditions`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              source_language: payload.source_language,
+              ...(payload.target_language
+                ? { target_language: payload.target_language }
+                : {}),
+            }),
+            signal,
+          },
+        ),
+      );
+    },
+    startTranslationRendition: async (
+      attachmentId: string,
+      renditionId: string,
+      targetLanguage: RenditionLanguage,
+      signal?: AbortSignal,
+    ) => {
+      const aid = identity(attachmentId, "attachment identity");
+      const rid = identity(renditionId, "rendition identity");
+      return decodeRenditionMutation(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(aid)}/renditions/${encodeURIComponent(rid)}/translations`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ target_language: targetLanguage }),
+            signal,
+          },
+        ),
+      );
+    },
+    getRenditionDetail: async (
+      attachmentId: string,
+      renditionId: string,
+      signal?: AbortSignal,
+    ) => {
+      const aid = identity(attachmentId, "attachment identity");
+      const rid = identity(renditionId, "rendition identity");
+      return decodeRenditionDetail(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(aid)}/renditions/${encodeURIComponent(rid)}`,
+          { signal },
+        ),
+      );
+    },
+    retryRendition: async (
+      attachmentId: string,
+      renditionId: string,
+      signal?: AbortSignal,
+    ) => {
+      const aid = identity(attachmentId, "attachment identity");
+      const rid = identity(renditionId, "rendition identity");
+      return decodeRenditionMutation(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(aid)}/renditions/${encodeURIComponent(rid)}/retry`,
+          { method: "POST", signal },
+        ),
+      );
+    },
+    reviewRendition: async (
+      attachmentId: string,
+      renditionId: string,
+      payload: {
+        review_status: "reviewed" | "needs_correction";
+        note?: string | null;
+      },
+      signal?: AbortSignal,
+    ) => {
+      const aid = identity(attachmentId, "attachment identity");
+      const rid = identity(renditionId, "rendition identity");
+      return decodeRenditionSummary(
+        await request<unknown>(
+          `${base}/attachments/${encodeURIComponent(aid)}/renditions/${encodeURIComponent(rid)}/review`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              review_status: payload.review_status,
+              note: payload.note?.trim() || null,
+            }),
+            signal,
+          },
+        ),
+      );
+    },
+    downloadRenditionPdf: async (
+      attachmentId: string,
+      renditionId: string,
+      requestBytes: RequestBytes,
+      signal?: AbortSignal,
+    ) => {
+      const aid = identity(attachmentId, "attachment identity");
+      const rid = identity(renditionId, "rendition identity");
+      return requestBytes(
+        `${base}/attachments/${encodeURIComponent(aid)}/renditions/${encodeURIComponent(rid)}/download`,
+        { maxBytes: MAX_RENDITION_PDF_BYTES, signal },
       );
     },
   };

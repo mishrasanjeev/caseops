@@ -828,6 +828,8 @@ export type CaseTrackingSearchInput = {
   query?: string | null;
   cnr_number?: string | null;
   case_number?: string | null;
+  filing_number?: string | null;
+  year?: number | null;
   court_code?: string | null;
   state?: string | null;
   court_name?: string | null;
@@ -903,6 +905,7 @@ export type TrackedCaseRecord = {
   provider_health: "healthy" | "degraded" | "unhealthy" | "disabled" | "quarantined";
   manual_refresh_allowed: boolean;
   manual_refresh_disabled_reason: string | null;
+  can_search_with_available_details?: boolean;
   refresh_cost_minor: number;
   refresh_currency: string;
   last_error: string | null;

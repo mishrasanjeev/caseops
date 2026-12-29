@@ -53,6 +53,10 @@ const supported: [string, RecordLinkRoute][] = [
     { type: "matter", matterId: matter, section: "Files" },
   ],
   [
+    `matters/${matter}/drafts`,
+    { type: "matter", matterId: matter, section: "Drafts" },
+  ],
+  [
     `matters/${matter}/activity`,
     { type: "matter", matterId: matter, section: "Activity" },
   ],
@@ -536,6 +540,13 @@ test("universal /app/* action links open exact native screens and reject unsafe 
     },
   );
   assert.deepEqual(
+    parseRecordLink(`https://native.example.test/app/matters/${matter}/drafts`, https),
+    {
+      companyId: null,
+      route: { type: "matter", matterId: matter, section: "Drafts" },
+    },
+  );
+  assert.deepEqual(
     parseRecordLink(`https://native.example.test/app/matters/${matter}/drafts/${record}`, https),
     {
       companyId: null,
@@ -594,5 +605,61 @@ test("universal /app/* action links open exact native screens and reject unsafe 
     parseRecordLink(`https://other.example.test/app/matters/${matter}/hearings`, https),
     null,
   );
+
+  // Full route coverage across all canonical /app/* action paths
+  assert.deepEqual(parseAppActionPath("/app"), { type: "today" });
+  assert.deepEqual(parseAppActionPath("/app/today"), { type: "today" });
+  assert.deepEqual(parseAppActionPath("/app/matters"), { type: "matters" });
+  assert.deepEqual(parseAppActionPath("/app/matters/not-a-uuid"), { type: "matters" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}`), { type: "matter", matterId: matter, section: "Summary" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/documents`), { type: "matter", matterId: matter, section: "Files" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/recommendations`), { type: "matter", matterId: matter, section: "Insights" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/strategy`), { type: "matter", matterId: matter, section: "Insights" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/timeline`), { type: "matter", matterId: matter, section: "Activity" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/notices`), { type: "matter", matterId: matter, section: "Activity" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/communications`), { type: "matter", matterId: matter, section: "Activity" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/unknown-tab`), { type: "matter", matterId: matter, section: "Summary" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/drafts/not-a-uuid`), { type: "matter", matterId: matter, section: "Summary" });
+  assert.deepEqual(parseAppActionPath("/app/cause-list"), { type: "cause-list" });
+  assert.deepEqual(parseAppActionPath("/app/calendar"), { type: "calendar" });
+  assert.deepEqual(parseAppActionPath("/app/hearings"), { type: "calendar" });
+  assert.deepEqual(parseAppActionPath("/app/clients"), { type: "clients" });
+  assert.deepEqual(parseAppActionPath(`/app/clients/${record}`), { type: "clients", clientId: record });
+  assert.deepEqual(parseAppActionPath("/app/contracts"), { type: "contracts-hub" });
+  assert.deepEqual(parseAppActionPath(`/app/contracts/${record}`), { type: "contracts-hub", contractId: record });
+  assert.deepEqual(parseAppActionPath("/app/ip"), { type: "ip-hub" });
+  assert.deepEqual(parseAppActionPath(`/app/ip/trademarks/${record}`), { type: "ip-hub", docketId: record });
+  assert.deepEqual(parseAppActionPath(`/app/ip?docket=${record}`), { type: "ip-hub", docketId: record });
+  assert.deepEqual(parseAppActionPath("/app/notices"), { type: "notices" });
+  assert.deepEqual(parseAppActionPath(`/app/notices/${record}`), { type: "notices", noticeId: record });
+  assert.deepEqual(parseAppActionPath(`/app/notices?find=${record}`), { type: "notices", noticeId: record });
+  assert.deepEqual(parseAppActionPath("/app/workflows"), { type: "workflows" });
+  assert.deepEqual(parseAppActionPath(`/app/workflows/${record}`), { type: "workflows", workflowId: record });
+  assert.deepEqual(parseAppActionPath("/app/vaults"), { type: "vaults" });
+  assert.deepEqual(parseAppActionPath(`/app/vaults/${record}`), { type: "vaults", vaultId: record });
+  assert.deepEqual(parseAppActionPath("/app/research"), { type: "research", tab: "search" });
+  assert.deepEqual(parseAppActionPath(`/app/research/${record}`), { type: "research", authorityId: record, tab: "search" });
+  assert.deepEqual(parseAppActionPath(`/app/research/authorities/${record}`), { type: "research", authorityId: record, tab: "search" });
+  assert.deepEqual(parseAppActionPath("/app/statutes"), { type: "research", tab: "statutes" });
+  assert.deepEqual(parseAppActionPath("/app/shared-spaces"), { type: "shared-spaces" });
+  assert.deepEqual(parseAppActionPath(`/app/shared-spaces/${record}`), { type: "shared-spaces", spaceId: record });
+  assert.deepEqual(parseAppActionPath("/app/assistant"), { type: "assistant" });
+  assert.deepEqual(parseAppActionPath(`/app/assistant/${record}`), { type: "assistant", sessionId: record });
+  assert.deepEqual(parseAppActionPath("/app/case-tracking"), { type: "case-tracking" });
+  assert.deepEqual(parseAppActionPath("/app/intake"), { type: "intake" });
+  assert.deepEqual(parseAppActionPath("/app/outside-counsel"), { type: "outside-counsel-hub" });
+  assert.deepEqual(parseAppActionPath("/app/notification-preferences"), { type: "notification-prefs" });
+  assert.deepEqual(parseAppActionPath("/app/alerts"), { type: "active-alerts" });
+  assert.deepEqual(parseAppActionPath("/app/active-alerts"), { type: "active-alerts" });
+  assert.deepEqual(parseAppActionPath("/app/inbox"), { type: "inbox" });
+  assert.deepEqual(parseAppActionPath("/app/notifications"), { type: "inbox" });
+  assert.deepEqual(parseAppActionPath("/app/admin"), { type: "admin-hub" });
+  assert.deepEqual(parseAppActionPath("/app/drafting"), { type: "matters" });
+  assert.deepEqual(parseAppActionPath("/app/documents"), { type: "matters" });
+  assert.equal(parseAppActionPath("/app/nonexistent-route"), null);
+  assert.equal(parseAppActionPath(""), null);
+  assert.equal(parseAppActionPath("/app/matters/../escape"), null);
+  assert.equal(parseAppActionPath("/app/matters#frag"), null);
+  assert.equal(parseAppActionPath(123), null);
 });
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { MutableRefObject } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { RefreshControl, ScrollView, Share, Switch, Text, View } from "react-native";
+import { Directory, File, Paths } from "expo-file-system";
 import {
   ActionChip,
   ConfirmSheet,
@@ -8,6 +9,8 @@ import {
   FilterChipRow,
   FocusedInput,
   InlineBanner,
+  RecordPickerField,
+  RecordPickerSheet,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -25,9 +28,13 @@ import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
 import { localDay } from "../../domain/contracts";
 import { mutationFailureMessage } from "../../domain/repository";
+import { pickBoundedDocumentBytes } from "../../files/native";
+import type { RequestBytes } from "../../viewer/contracts";
 import type {
   ClientRecord,
   IntakeRequest,
+  NoticeEmailPreview,
+  NoticeEmailRecipients,
   NoticeRecord,
   WorkspaceParityRepository,
 } from "../../domain/workspace-parity";
@@ -73,7 +80,8 @@ export function ClientsScreen({
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
-  const canCreateClient = hasAnyCap(capabilities, ["clients:create", "matters:write"]);
+  const canCreateClient = hasAnyCap(capabilities, ["clients:create", "clients:write", "matters:write"]);
+  const canEditClient = hasAnyCap(capabilities, ["clients:edit", "clients:write", "matters:write"]);
 
   const [searchText, setSearchText] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
@@ -93,8 +101,28 @@ export function ClientsScreen({
   const [city, setCity] = useState("");
   const [pan, setPan] = useState("");
   const [gstin, setGstin] = useState("");
+  const [createMatterId, setCreateMatterId] = useState<string | null>(null);
+  const [createMatterLabel, setCreateMatterLabel] = useState<string | null>(null);
+  const [createMatterRole, setCreateMatterRole] = useState("");
+  const [createMatterPrimary, setCreateMatterPrimary] = useState(true);
+  const [createMatterPickerOpen, setCreateMatterPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
+
+  // Client detail -> Link / Unlink matter state
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkMatterId, setLinkMatterId] = useState<string | null>(null);
+  const [linkMatterLabel, setLinkMatterLabel] = useState<string | null>(null);
+  const [linkMatterPickerOpen, setLinkMatterPickerOpen] = useState(false);
+  const [linkRole, setLinkRole] = useState("");
+  const [linkPrimary, setLinkPrimary] = useState(false);
+  const [linkSaving, setLinkSaving] = useState(false);
+  const [linkErr, setLinkErr] = useState<string | null>(null);
+  const [unlinkTarget, setUnlinkTarget] = useState<{
+    matter_id: string;
+    matter_code: string;
+    matter_title: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!backHandler) return;
@@ -146,6 +174,21 @@ export function ClientsScreen({
         pan: pan.trim().toUpperCase() || null,
         gstin: gstin.trim().toUpperCase() || null,
       });
+      let linkWarning: string | null = null;
+      if (createMatterId) {
+        try {
+          await parity.assignClientToMatter(createMatterId, {
+            client_id: created.id,
+            role: createMatterRole.trim() || null,
+            is_primary: createMatterPrimary,
+          });
+        } catch (linkError) {
+          linkWarning = mutationFailureMessage(
+            linkError,
+            "Client saved, but linking to the selected matter failed.",
+          );
+        }
+      }
       setCreateOpen(false);
       setName("");
       setContactName("");
@@ -154,7 +197,18 @@ export function ClientsScreen({
       setCity("");
       setPan("");
       setGstin("");
-      toast.show("Client saved.", "success");
+      setCreateMatterId(null);
+      setCreateMatterLabel(null);
+      setCreateMatterRole("");
+      setCreateMatterPrimary(true);
+      toast.show(
+        linkWarning
+          ? linkWarning
+          : createMatterId
+            ? "Client saved and linked to matter."
+            : "Client saved.",
+        linkWarning ? "info" : "success",
+      );
       list.reload();
       setSelectedClientId(created.id);
     } catch (err) {
@@ -189,6 +243,9 @@ export function ClientsScreen({
         ) : (
           (() => {
             const c = detail.resource.data;
+            const kycIncomplete =
+              c.kyc_status !== "verified" && c.kyc_status !== "not_required";
+            const linkedMatterIds = new Set(c.matters.map((m) => m.matter_id));
             return (
               <>
                 <RegisterHeader
@@ -203,6 +260,13 @@ export function ClientsScreen({
                     label={`KYC: ${formatEnumLabel(c.kyc_status)}`}
                   />
                 </View>
+                {kycIncomplete ? (
+                  <InlineBanner
+                    testID="client-kyc-warning-banner"
+                    tone="warning"
+                    message={`KYC is currently ${formatEnumLabel(c.kyc_status)}. You can still link this client to matters while verification completes.`}
+                  />
+                ) : null}
                 <CounterStrip
                   items={[
                     { key: "active", label: "Active matters", value: c.active_matters_count, tone: "info" },
@@ -220,17 +284,40 @@ export function ClientsScreen({
                     <Fact label="Internal notes" value={c.internal_notes} />
                   ) : null}
                 </SurfaceCard>
-                <SectionRule title="Linked matters" count={c.matters.length} icon="briefcase-outline" />
+                <SectionRule
+                  title="Linked matters"
+                  count={c.matters.length}
+                  icon="briefcase-outline"
+                  action={
+                    canEditClient ? (
+                      <ActionChip
+                        testID="client-link-matter-btn"
+                        label="Link to matter"
+                        icon="add-outline"
+                        variant="primary"
+                        onPress={() => {
+                          setLinkMatterId(null);
+                          setLinkMatterLabel(null);
+                          setLinkRole("");
+                          setLinkPrimary(c.matters.length === 0);
+                          setLinkErr(null);
+                          setLinkOpen(true);
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
                 {c.matters.length === 0 ? (
                   <Empty
                     icon="briefcase-outline"
                     title="No linked matters"
-                    message="Assign this client to a matter to see its portfolio here."
+                    message="Link this client to a matter to see its portfolio here."
                   />
                 ) : (
                   c.matters.map((m) => (
                     <SurfaceCard
                       key={m.matter_id}
+                      testID={`client-linked-matter-${m.matter_id}`}
                       accentColor={colors.brand}
                       onPress={() =>
                         onOpenMatter({
@@ -240,18 +327,210 @@ export function ClientsScreen({
                         })
                       }
                     >
-                      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                        <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: 8,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.mono,
+                            {
+                              color: colors.brand,
+                              fontFamily: fonts.sansBold,
+                              flex: 1,
+                              minWidth: 0,
+                            },
+                          ]}
+                        >
                           {m.matter_code}
                         </Text>
-                        <StatusMarker status={m.status} />
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            gap: 6,
+                            flexShrink: 0,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          {m.is_primary ? (
+                            <StatusMarker status="active" label="Primary" />
+                          ) : null}
+                          <StatusMarker status={m.status} />
+                        </View>
                       </View>
                       <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                         {m.matter_title}
                       </Text>
+                      {m.role ? (
+                        <Text style={styles.muted}>Role: {formatEnumLabel(m.role)}</Text>
+                      ) : null}
+                      {canEditClient ? (
+                        <View style={styles.row}>
+                          <ActionChip
+                            testID={`client-unlink-matter-${m.matter_id}`}
+                            label="Unlink"
+                            icon="close-outline"
+                            variant="danger"
+                            onPress={() =>
+                              setUnlinkTarget({
+                                matter_id: m.matter_id,
+                                matter_code: m.matter_code,
+                                matter_title: m.matter_title,
+                              })
+                            }
+                          />
+                        </View>
+                      ) : null}
                     </SurfaceCard>
                   ))
                 )}
+
+                <SheetModal
+                  testID="client-link-matter-sheet"
+                  visible={linkOpen}
+                  title="Link client to matter"
+                  subtitle={`Associate ${c.name} with an existing matter.`}
+                  onClose={() => {
+                    if (!linkSaving) setLinkOpen(false);
+                  }}
+                >
+                  {kycIncomplete ? (
+                    <InlineBanner
+                      tone="warning"
+                      message="KYC verification is pending. Linking is allowed now and does not bypass KYC tracking."
+                    />
+                  ) : null}
+                  <RecordPickerField
+                    testID="client-link-matter-picker-trigger"
+                    clearTestID="client-link-matter-picker-clear"
+                    label="Matter *"
+                    valueLabel={linkMatterLabel}
+                    placeholder="Select a matter to link..."
+                    onPress={() => setLinkMatterPickerOpen(true)}
+                    onClear={() => {
+                      setLinkMatterId(null);
+                      setLinkMatterLabel(null);
+                    }}
+                  />
+                  <FocusedInput
+                    testID="client-link-role-input"
+                    label="Client role on matter (optional)"
+                    value={linkRole}
+                    onChangeText={setLinkRole}
+                    placeholder="e.g., Petitioner / Claimant / Instructing Client"
+                  />
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 12,
+                      paddingVertical: 4,
+                    }}
+                  >
+                    <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+                      Set as primary client on matter
+                    </Text>
+                    <Switch
+                      testID="client-link-primary-switch"
+                      value={linkPrimary}
+                      onValueChange={setLinkPrimary}
+                      accessibilityLabel="Set as primary client on matter"
+                      accessibilityState={{ checked: linkPrimary }}
+                    />
+                  </View>
+                  {linkErr ? <InlineBanner tone="danger" message={linkErr} /> : null}
+                  <ActionChip
+                    testID="client-link-matter-submit"
+                    label={linkSaving ? "Linking..." : "Link to matter"}
+                    icon="checkmark-outline"
+                    variant="primary"
+                    fullWidth
+                    disabled={linkSaving || !linkMatterId}
+                    onPress={async () => {
+                      if (!linkMatterId) return;
+                      setLinkSaving(true);
+                      setLinkErr(null);
+                      try {
+                        await parity.assignClientToMatter(linkMatterId, {
+                          client_id: c.id,
+                          role: linkRole.trim() || null,
+                          is_primary: linkPrimary,
+                        });
+                        setLinkOpen(false);
+                        toast.show("Client linked to matter.", "success");
+                        detail.reload();
+                        list.reload();
+                      } catch (e) {
+                        setLinkErr(mutationFailureMessage(e));
+                      } finally {
+                        setLinkSaving(false);
+                      }
+                    }}
+                  />
+                  <RecordPickerSheet
+                    testID="client-link-matter-picker"
+                    visible={linkMatterPickerOpen}
+                    title="Select matter"
+                    subtitle="Search workspace matters by title or code."
+                    searchPlaceholder="Search matters..."
+                    selectedId={linkMatterId}
+                    selectedLabel={linkMatterLabel}
+                    loadPage={async (q, cursor, signal) => {
+                      const page = await parity.listMattersLite(q, cursor, signal);
+                      return {
+                        items: page.matters
+                          .filter((m) => !linkedMatterIds.has(m.id))
+                          .map((m) => ({
+                            id: m.id,
+                            title: `${m.matter_code} · ${m.title}`,
+                            subtitle: m.client_name || undefined,
+                            badgeStatus: m.status,
+                          })),
+                        nextCursor: page.next_cursor,
+                      };
+                    }}
+                    onSelect={(opt) => {
+                      setLinkMatterId(opt.id);
+                      setLinkMatterLabel(opt.title);
+                    }}
+                    onClose={() => setLinkMatterPickerOpen(false)}
+                  />
+                </SheetModal>
+
+                <ConfirmSheet
+                  testID="client-unlink-confirm"
+                  visible={Boolean(unlinkTarget)}
+                  title="Unlink client from matter?"
+                  message={`Remove ${c.name} from ${unlinkTarget?.matter_code || ""} ${unlinkTarget?.matter_title || ""}? Existing matter history is preserved.`}
+                  confirmLabel="Unlink"
+                  destructive
+                  busy={linkSaving}
+                  onCancel={() => setUnlinkTarget(null)}
+                  onConfirm={async () => {
+                    if (!unlinkTarget) return;
+                    setLinkSaving(true);
+                    try {
+                      await parity.unassignClientFromMatter(
+                        unlinkTarget.matter_id,
+                        c.id,
+                      );
+                      setUnlinkTarget(null);
+                      toast.show("Client unlinked from matter.", "success");
+                      detail.reload();
+                      list.reload();
+                    } catch (e) {
+                      toast.show(mutationFailureMessage(e), "danger");
+                    } finally {
+                      setLinkSaving(false);
+                    }
+                  }}
+                />
               </>
             );
           })()
@@ -347,11 +626,29 @@ export function ClientsScreen({
               accentColor={colors.info}
               onPress={() => setSelectedClientId(client.id)}
             >
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text
+                  style={{
+                    color: colors.ink,
+                    fontFamily: fonts.sansBold,
+                    fontSize: 15.5,
+                    flex: 1,
+                    minWidth: 0,
+                  }}
+                >
                   {client.name}
                 </Text>
-                <StatusMarker status={client.kyc_status} />
+                <View style={{ flexShrink: 0 }}>
+                  <StatusMarker status={client.kyc_status} />
+                </View>
               </View>
               <Text style={styles.muted}>
                 {[
@@ -474,14 +771,88 @@ export function ClientsScreen({
             />
           </View>
         </View>
+        <RecordPickerField
+          testID="create-client-matter-trigger"
+          clearTestID="create-client-matter-clear"
+          label="Link to matter (optional)"
+          valueLabel={createMatterLabel}
+          placeholder="Select an existing matter to associate immediately..."
+          onPress={() => setCreateMatterPickerOpen(true)}
+          onClear={() => {
+            setCreateMatterId(null);
+            setCreateMatterLabel(null);
+          }}
+        />
+        {createMatterId ? (
+          <View style={{ gap: 8 }}>
+            <FocusedInput
+              label="Client role on matter (optional)"
+              value={createMatterRole}
+              onChangeText={setCreateMatterRole}
+              placeholder="e.g., Petitioner / Claimant"
+            />
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                paddingVertical: 2,
+              }}
+            >
+              <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+                Set as primary client
+              </Text>
+              <Switch
+                testID="create-client-matter-primary"
+                value={createMatterPrimary}
+                onValueChange={setCreateMatterPrimary}
+                accessibilityLabel="Set as primary client"
+                accessibilityState={{ checked: createMatterPrimary }}
+              />
+            </View>
+          </View>
+        ) : null}
         {formErr ? <InlineBanner tone="danger" message={formErr} /> : null}
         <ActionChip
+          testID="create-client-submit"
           label={saving ? "Saving..." : "Save client"}
           icon="checkmark-outline"
           variant="primary"
           fullWidth
           disabled={saving}
           onPress={() => void handleCreate()}
+        />
+        <RecordPickerSheet
+          testID="create-client-matter-picker"
+          visible={createMatterPickerOpen}
+          title="Link to matter"
+          subtitle="Optionally associate this new client with an existing matter."
+          searchPlaceholder="Search matters by code or title..."
+          selectedId={createMatterId}
+          selectedLabel={createMatterLabel}
+          allowClear
+          loadPage={async (q, cursor, signal) => {
+            const page = await parity.listMattersLite(q, cursor, signal);
+            return {
+              items: page.matters.map((m) => ({
+                id: m.id,
+                title: `${m.matter_code} · ${m.title}`,
+                subtitle: m.client_name || undefined,
+                badgeStatus: m.status,
+              })),
+              nextCursor: page.next_cursor,
+            };
+          }}
+          onSelect={(opt) => {
+            setCreateMatterId(opt.id);
+            setCreateMatterLabel(opt.title);
+          }}
+          onClear={() => {
+            setCreateMatterId(null);
+            setCreateMatterLabel(null);
+          }}
+          onClose={() => setCreateMatterPickerOpen(false)}
         />
       </SheetModal>
     </ScrollView>
@@ -494,6 +865,7 @@ export function ClientsScreen({
 export function NoticesScreen({
   parity,
   capabilities,
+  requestBytes,
   initialNoticeId,
   matterId,
   embedded = false,
@@ -502,6 +874,7 @@ export function NoticesScreen({
 }: {
   parity: WorkspaceParityRepository;
   capabilities?: string[];
+  requestBytes?: RequestBytes;
   initialNoticeId?: string;
   matterId?: string;
   embedded?: boolean;
@@ -510,6 +883,8 @@ export function NoticesScreen({
 }) {
   const toast = useToast();
   const canManageNotices = hasAnyCap(capabilities, ["documents:manage", "matters:write"]);
+  const canUploadNoticeFile = hasAnyCap(capabilities, ["documents:upload", "matters:write"]);
+  const canSendNoticeEmail = hasAnyCap(capabilities, ["communications:write", "matters:write"]);
 
   const [filter, setFilter] = useState<"all" | "received" | "sent" | "reply_pending">("all");
   const [searchText, setSearchText] = useState("");
@@ -534,6 +909,25 @@ export function NoticesScreen({
   const [formErr, setFormErr] = useState<string | null>(null);
   const [updatingNotice, setUpdatingNotice] = useState(false);
   const [detailErr, setDetailErr] = useState<string | null>(null);
+
+  // MOB-006: Notice file upload/download & Send notice email state
+  const [fileBusy, setFileBusy] = useState(false);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [emailRecipientsData, setEmailRecipientsData] =
+    useState<NoticeEmailRecipients | null>(null);
+  const [emailRecipientsLoading, setEmailRecipientsLoading] = useState(false);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailToName, setEmailToName] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [emailIncludeFile, setEmailIncludeFile] = useState(true);
+  const [emailClientId, setEmailClientId] = useState<string | null>(null);
+  const [emailMatterId, setEmailMatterId] = useState<string | null>(null);
+  const [emailPreview, setEmailPreview] = useState<NoticeEmailPreview | null>(
+    null,
+  );
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailErr, setEmailErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (!backHandler || embedded) return;
@@ -718,7 +1112,445 @@ export function NoticesScreen({
                   <Fact label="Department" value={n.department} />
                   {n.summary ? <Fact label="Summary" value={n.summary} /> : null}
                   {n.response ? <Fact label="Response notes" value={n.response} /> : null}
+                  {n.last_emailed_to ? (
+                    <Fact
+                      label="Last emailed"
+                      value={[
+                        n.last_emailed_to,
+                        n.last_email_status
+                          ? formatEnumLabel(n.last_email_status)
+                          : null,
+                        n.last_emailed_at
+                          ? formatShortDate(n.last_emailed_at)
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    />
+                  ) : null}
                 </SurfaceCard>
+
+                <SurfaceCard testID="notice-supporting-doc-card">
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <Text style={[styles.sectionLabel, { flex: 1, minWidth: 0 }]}>
+                      Supporting document
+                    </Text>
+                    <View style={{ flexShrink: 0 }}>
+                      <StatusMarker
+                        status={n.has_file ? "active" : "draft"}
+                        label={n.has_file ? "Attached" : "No file"}
+                      />
+                    </View>
+                  </View>
+                  <Text style={styles.body}>
+                    {n.has_file
+                      ? n.filename || "Supporting notice document"
+                      : "No supporting document attached yet."}
+                  </Text>
+                  <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+                    {!n.read_only && canUploadNoticeFile ? (
+                      <ActionChip
+                        testID="notice-upload-file-btn"
+                        label={
+                          fileBusy
+                            ? "Uploading..."
+                            : n.has_file
+                              ? "Replace document"
+                              : "Upload document"
+                        }
+                        icon="cloud-upload-outline"
+                        variant="secondary"
+                        disabled={fileBusy}
+                        onPress={async () => {
+                          setFileBusy(true);
+                          setDetailErr(null);
+                          try {
+                            let maxBytes = 20 * 1024 * 1024;
+                            try {
+                              const policy =
+                                await parity.getNoticeUploadPolicy();
+                              if (policy.state === "hard_limit") {
+                                setDetailErr(
+                                  "Workspace storage limit reached. Free space before uploading.",
+                                );
+                                return;
+                              }
+                              maxBytes = Math.min(
+                                maxBytes,
+                                policy.max_upload_size_bytes,
+                              );
+                            } catch {
+                              // Fall back to bounded 20 MiB cap if policy endpoint unavailable
+                            }
+                            const picked = await pickBoundedDocumentBytes({
+                              maxBytes,
+                            });
+                            if (!picked) return;
+                            try {
+                              await parity.uploadNoticeFile(
+                                n.id,
+                                n.updated_at,
+                                picked,
+                              );
+                              toast.show(
+                                `Uploaded ${picked.name} to notice.`,
+                                "success",
+                              );
+                              detail.reload();
+                              list.reload();
+                            } finally {
+                              picked.bytes.fill(0);
+                            }
+                          } catch (err) {
+                            setDetailErr(mutationFailureMessage(err));
+                          } finally {
+                            setFileBusy(false);
+                          }
+                        }}
+                      />
+                    ) : null}
+                    {n.has_file ? (
+                      <ActionChip
+                        testID="notice-download-file-btn"
+                        label={fileBusy ? "Downloading..." : "Download document"}
+                        icon="cloud-download-outline"
+                        variant="outline"
+                        disabled={fileBusy}
+                        onPress={async () => {
+                          if (!requestBytes) {
+                            toast.show(
+                              "Document download requires an active binary session transport.",
+                              "info",
+                            );
+                            return;
+                          }
+                          setFileBusy(true);
+                          setDetailErr(null);
+                          try {
+                            const fetched = await parity.downloadNoticeFile(
+                              n.id,
+                              requestBytes,
+                            );
+                            try {
+                              if (!fetched.bytes.byteLength) {
+                                throw new Error("Downloaded file was empty.");
+                              }
+                              const safeName = (
+                                n.filename || `notice-${n.id}.pdf`
+                              ).replace(/[^a-zA-Z0-9._-]+/g, "_");
+                              const dir = new Directory(
+                                Paths.cache,
+                                "caseops-notice-files",
+                              );
+                              if (!dir.exists) dir.create();
+                              const targetFile = new File(dir, safeName);
+                              await targetFile.write(fetched.bytes);
+                              const shareUri =
+                                targetFile.contentUri || targetFile.uri;
+                              await Share.share({
+                                title: safeName,
+                                message: n.subject,
+                                url: shareUri,
+                              });
+                              toast.show(
+                                `Document ready (${safeName}).`,
+                                "success",
+                              );
+                            } finally {
+                              fetched.bytes.fill(0);
+                            }
+                          } catch (err) {
+                            setDetailErr(mutationFailureMessage(err));
+                          } finally {
+                            setFileBusy(false);
+                          }
+                        }}
+                      />
+                    ) : null}
+                    {canSendNoticeEmail ? (
+                      <ActionChip
+                        testID="notice-send-email-btn"
+                        label="Send notice email"
+                        icon="mail-outline"
+                        variant="primary"
+                        disabled={fileBusy}
+                        onPress={async () => {
+                          setEmailModalOpen(true);
+                          setEmailPreview(null);
+                          setEmailErr(null);
+                          setEmailRecipientsLoading(true);
+                          setEmailIncludeFile(n.has_file);
+                          try {
+                            const rec = await parity.getNoticeEmailRecipients(
+                              n.id,
+                            );
+                            setEmailRecipientsData(rec);
+                            setEmailSubject(rec.default_subject || n.subject);
+                            setEmailBody(rec.default_body || n.summary || "");
+                            setEmailIncludeFile(rec.has_file);
+                            const first = rec.recipients[0];
+                            if (first) {
+                              setEmailTo(first.email);
+                              setEmailToName(first.name ?? "");
+                              setEmailClientId(first.client_id);
+                              setEmailMatterId(first.matter_id);
+                            } else {
+                              setEmailTo("");
+                              setEmailToName("");
+                              setEmailClientId(null);
+                              setEmailMatterId(
+                                n.matter_links[0]?.matter_id ?? null,
+                              );
+                            }
+                          } catch (err) {
+                            setEmailErr(mutationFailureMessage(err));
+                          } finally {
+                            setEmailRecipientsLoading(false);
+                          }
+                        }}
+                      />
+                    ) : null}
+                  </View>
+                </SurfaceCard>
+
+                <SheetModal
+                  testID="notice-email-sheet"
+                  visible={emailModalOpen}
+                  title="Send notice email"
+                  subtitle={n.subject}
+                  onClose={() => {
+                    if (!emailBusy) setEmailModalOpen(false);
+                  }}
+                >
+                  {emailRecipientsLoading ? (
+                    <SkeletonRows count={2} />
+                  ) : !emailPreview ? (
+                    <View style={{ gap: 10 }}>
+                      {emailRecipientsData &&
+                      emailRecipientsData.recipients.length > 0 ? (
+                        <View style={{ gap: 6 }}>
+                          <Text style={styles.fieldLabel}>
+                            Suggested recipients
+                          </Text>
+                          <View
+                            style={[styles.row, { flexWrap: "wrap", gap: 6 }]}
+                          >
+                            {emailRecipientsData.recipients.map((rec, idx) => (
+                              <ActionChip
+                                key={`${rec.email}-${idx}`}
+                                testID={`notice-email-recipient-${idx}`}
+                                label={
+                                  rec.name
+                                    ? `${rec.name} (${rec.email})`
+                                    : rec.email
+                                }
+                                variant={
+                                  emailTo === rec.email ? "selected" : "outline"
+                                }
+                                onPress={() => {
+                                  setEmailTo(rec.email);
+                                  setEmailToName(rec.name ?? "");
+                                  setEmailClientId(rec.client_id);
+                                  setEmailMatterId(rec.matter_id);
+                                  setEmailPreview(null);
+                                }}
+                              />
+                            ))}
+                          </View>
+                        </View>
+                      ) : null}
+                      <FocusedInput
+                        testID="notice-email-to"
+                        label="Recipient email *"
+                        value={emailTo}
+                        onChangeText={(v) => {
+                          setEmailTo(v);
+                          setEmailPreview(null);
+                        }}
+                        placeholder="client@example.com"
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                      />
+                      <FocusedInput
+                        testID="notice-email-name"
+                        label="Recipient name (optional)"
+                        value={emailToName}
+                        onChangeText={setEmailToName}
+                        placeholder="Client or advocate name"
+                      />
+                      <FocusedInput
+                        testID="notice-email-subject"
+                        label="Subject *"
+                        value={emailSubject}
+                        onChangeText={(v) => {
+                          setEmailSubject(v);
+                          setEmailPreview(null);
+                        }}
+                        placeholder="Notice subject"
+                      />
+                      <FocusedInput
+                        testID="notice-email-body"
+                        label="Message *"
+                        value={emailBody}
+                        onChangeText={(v) => {
+                          setEmailBody(v);
+                          setEmailPreview(null);
+                        }}
+                        placeholder="Covering message for the notice..."
+                        multiline
+                        numberOfLines={4}
+                      />
+                      {n.has_file ? (
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 12,
+                            paddingVertical: 4,
+                          }}
+                        >
+                          <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+                            Include supporting document ({n.filename || "file"})
+                          </Text>
+                          <Switch
+                            testID="notice-email-include-file"
+                            value={emailIncludeFile}
+                            onValueChange={(v) => {
+                              setEmailIncludeFile(v);
+                              setEmailPreview(null);
+                            }}
+                            accessibilityLabel="Include supporting document attachment"
+                            accessibilityState={{ checked: emailIncludeFile }}
+                          />
+                        </View>
+                      ) : null}
+                      {emailErr ? (
+                        <InlineBanner tone="danger" message={emailErr} />
+                      ) : null}
+                      <ActionChip
+                        testID="notice-email-preview-btn"
+                        label={
+                          emailBusy ? "Preparing preview..." : "Preview email"
+                        }
+                        icon="eye-outline"
+                        variant="primary"
+                        fullWidth
+                        disabled={emailBusy}
+                        onPress={async () => {
+                          if (!emailTo.trim().includes("@")) {
+                            setEmailErr("Enter a valid recipient email address.");
+                            return;
+                          }
+                          setEmailBusy(true);
+                          setEmailErr(null);
+                          try {
+                            const prev = await parity.previewNoticeEmail(n.id, {
+                              recipient_email: emailTo.trim(),
+                              recipient_name: emailToName.trim() || null,
+                              subject: emailSubject.trim() || null,
+                              body: emailBody.trim() || null,
+                              include_attachment: n.has_file && emailIncludeFile,
+                              matter_id: emailMatterId,
+                              client_id: emailClientId,
+                            });
+                            setEmailPreview(prev);
+                          } catch (err) {
+                            setEmailErr(mutationFailureMessage(err));
+                          } finally {
+                            setEmailBusy(false);
+                          }
+                        }}
+                      />
+                    </View>
+                  ) : (
+                    <View testID="notice-email-preview-card" style={{ gap: 10 }}>
+                      <InlineBanner
+                        tone="info"
+                        message="Confirm the recipient, subject, body, and attachment before sending."
+                      />
+                      <SurfaceCard>
+                        <Fact
+                          label="To"
+                          value={
+                            emailPreview.recipient_name
+                              ? `${emailPreview.recipient_name} <${emailPreview.recipient_email}>`
+                              : emailPreview.recipient_email
+                          }
+                        />
+                        <Fact label="Subject" value={emailPreview.subject} />
+                        <Text selectable style={styles.body}>
+                          {emailPreview.body}
+                        </Text>
+                        {emailPreview.include_attachment &&
+                        emailPreview.attachment_filename ? (
+                          <Fact
+                            label="Attachment"
+                            value={emailPreview.attachment_filename}
+                          />
+                        ) : null}
+                      </SurfaceCard>
+                      {emailErr ? (
+                        <InlineBanner tone="danger" message={emailErr} />
+                      ) : null}
+                      <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+                        <ActionChip
+                          testID="notice-email-edit-btn"
+                          label="Edit"
+                          icon="arrow-back-outline"
+                          variant="outline"
+                          disabled={emailBusy}
+                          onPress={() => setEmailPreview(null)}
+                        />
+                        <ActionChip
+                          testID="notice-email-send-submit"
+                          label={emailBusy ? "Sending..." : "Confirm & send"}
+                          icon="send-outline"
+                          variant="primary"
+                          disabled={emailBusy}
+                          onPress={async () => {
+                            setEmailBusy(true);
+                            setEmailErr(null);
+                            try {
+                              const res = await parity.sendNoticeEmail(n.id, {
+                                recipient_email: emailPreview.recipient_email,
+                                recipient_name: emailPreview.recipient_name,
+                                subject: emailPreview.subject,
+                                body: emailPreview.body,
+                                include_attachment:
+                                  emailPreview.include_attachment,
+                                matter_id: emailPreview.matter_id,
+                                client_id: emailClientId,
+                                preview_token: emailPreview.preview_token,
+                              });
+                              setEmailModalOpen(false);
+                              setEmailPreview(null);
+                              toast.show(
+                                res.status === "sent"
+                                  ? `Notice email sent to ${res.recipient_email}.`
+                                  : res.detail,
+                                res.status === "sent" ? "success" : "danger",
+                              );
+                              detail.reload();
+                            } catch (err) {
+                              setEmailErr(mutationFailureMessage(err));
+                            } finally {
+                              setEmailBusy(false);
+                            }
+                          }}
+                        />
+                      </View>
+                    </View>
+                  )}
+                </SheetModal>
 
                 {n.matter_links.length > 0 ? (
                   <View style={{ gap: 8 }}>
@@ -892,11 +1724,26 @@ export function NoticesScreen({
               }
               onPress={() => setSelectedNoticeId(n.id)}
             >
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.sectionLabel, { color: colors.warning }]}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text
+                  style={[
+                    styles.sectionLabel,
+                    { color: colors.warning, flex: 1, minWidth: 0 },
+                  ]}
+                >
                   {[formatEnumLabel(n.direction), n.type].filter(Boolean).join(" · ")}
                 </Text>
-                <StatusMarker status={n.status} />
+                <View style={{ flexShrink: 0 }}>
+                  <StatusMarker status={n.status} />
+                </View>
               </View>
               <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                 {n.subject}
@@ -1461,7 +2308,15 @@ export function IntakeScreen({
                 setSelected(req);
               }}
             >
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
                 <StatusMarker status={req.status} />
                 <StatusMarker status={req.priority} />
               </View>

@@ -805,12 +805,20 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
       expectedVersion: number,
       question: string,
       signal?: AbortSignal,
+      options?: { includePublicLaw?: boolean },
     ): Promise<{ session: AssistantSessionSummary; user_turn: AssistantTurn; assistant_turn: AssistantTurn }> {
+      const body: Record<string, unknown> = {
+        expected_version: expectedVersion,
+        question,
+      };
+      if (options?.includePublicLaw !== undefined) {
+        body.include_public_law = Boolean(options.includePublicLaw);
+      }
       const raw = asObj(
         await request<unknown>(
           `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/ask`,
           {
-            ...jsonInit("POST", { expected_version: expectedVersion, question }),
+            ...jsonInit("POST", body),
             signal,
             timeoutMs: 90_000,
           },

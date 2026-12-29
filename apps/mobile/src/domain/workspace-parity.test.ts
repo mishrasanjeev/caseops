@@ -342,3 +342,645 @@ test("parity.listCourts requests /api/courts/ with optional forum_level and filt
   assert.equal(unfiltered.length, 2);
 });
 
+test("Dec 29 workspace-parity covers UDAY-8, MOB-001, MOB-003, MOB-004, MOB-005, and MOB-006 endpoints and decoders", async () => {
+  const calls: Array<{ path: string; method?: string; body?: unknown }> = [];
+  const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    const body =
+      typeof init?.body === "string"
+        ? JSON.parse(init.body)
+        : init?.body instanceof FormData
+          ? "FormData"
+          : undefined;
+    calls.push({ path, method: init?.method, body });
+
+    // MOB-003 billing & extended invoices
+    if (path === "/api/matters/m-1/workspace") {
+      return {
+        time_entries: [],
+        invoices: [
+          {
+            id: "inv-1",
+            invoice_number: "INV-2026-01",
+            status: "partially_paid",
+            currency: "INR",
+            total_amount_minor: 100000,
+            amount_received_minor: 40000,
+            issued_on: "2026-12-01",
+            due_on: "2026-12-31",
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/invoices-ext") {
+      return {
+        invoices: [
+          {
+            id: "inv-2",
+            invoice_number: "INV-2026-02",
+            status: "draft",
+            currency: "INR",
+            subtotal_amount_minor: 50000,
+            tax_amount_minor: 9000,
+            total_amount_minor: 59000,
+            amount_received_minor: 0,
+            balance_due_minor: 59000,
+            line_items: [
+              {
+                id: "li-1",
+                invoice_id: "inv-2",
+                description: "Drafting",
+                duration_minutes: 120,
+                unit_rate_amount_minor: 25000,
+                line_total_amount_minor: 50000,
+              },
+            ],
+            payments: [],
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/invoices" && init?.method === "POST") {
+      return {
+        id: "inv-3",
+        invoice_number: "INV-2026-03",
+        status: "draft",
+        currency: "INR",
+        total_amount_minor: 75000,
+        amount_received_minor: 0,
+      } as T;
+    }
+    if (path.endsWith("/issue")) {
+      return {
+        id: "inv-2",
+        invoice_number: "INV-2026-02",
+        status: "issued",
+        currency: "INR",
+        total_amount_minor: 59000,
+        amount_received_minor: 0,
+      } as T;
+    }
+    if (path.endsWith("/void") || path.endsWith("/void-oc")) {
+      return {
+        id: "inv-2",
+        invoice_number: "INV-2026-02",
+        status: "void",
+        currency: "INR",
+        total_amount_minor: 59000,
+        amount_received_minor: 0,
+      } as T;
+    }
+    if (path.endsWith("/payments") && init?.method === "POST") {
+      return {
+        id: "inv-2",
+        invoice_number: "INV-2026-02",
+        status: "partially_paid",
+        currency: "INR",
+        total_amount_minor: 59000,
+        amount_received_minor: 25000,
+        payments: [
+          {
+            id: "pay-1",
+            invoice_id: "inv-2",
+            matter_id: "m-1",
+            amount_minor: 25000,
+            currency: "INR",
+            paid_on: "2026-12-29",
+            payment_mode: "bank_transfer",
+            payment_reference: "UTR123",
+          },
+        ],
+      } as T;
+    }
+
+    // MOB-001 company users & manage task + listMattersLite
+    if (path === "/api/companies/current/users") {
+      return {
+        users: [
+          {
+            membership_id: "mem-1",
+            user_id: "u-1",
+            full_name: "Priya Sharma",
+            email: "priya@firm.in",
+            role: "partner",
+            membership_active: true,
+            user_active: true,
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/tasks/t-1" && init?.method === "PATCH") {
+      return { id: "t-1", owner_membership_id: "mem-1" } as T;
+    }
+    if (path.startsWith("/api/matters/?limit=")) {
+      return {
+        matters: [{ id: "m-1", matter_code: "MAT-01", title: "Sharma v. Acme", status: "active" }],
+      } as T;
+    }
+
+    // UDAY-8 client-matter link/unlink & is_primary
+    if (path === "/api/clients/c-1") {
+      return {
+        id: "c-1",
+        name: "Sharma Holdings",
+        client_type: "corporate",
+        kyc_status: "pending",
+        matters: [
+          {
+            matter_id: "m-1",
+            matter_code: "MAT-01",
+            matter_title: "Sharma v. Acme",
+            status: "active",
+            role: "petitioner",
+            is_primary: true,
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-2/clients" && init?.method === "POST") {
+      return { id: "link-1", matter_id: "m-2", client_id: "c-1", role: "petitioner", is_primary: true } as T;
+    }
+    if (path === "/api/matters/m-2/clients/c-1" && init?.method === "DELETE") return { ok: true } as T;
+
+    // MOB-004 matter communication emails
+    if (path === "/api/matters/m-1/client-verification") {
+      return {
+        clients: [
+          {
+            client_id: "c-1",
+            client_name: "Sharma Holdings",
+            client_type: "corporate",
+            primary_contact_email: "legal@sharma.in",
+            role: "petitioner",
+            is_primary: true,
+            status: "verified",
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/communications/email-templates") {
+      return {
+        templates: [
+          {
+            id: "tpl-1",
+            name: "Hearing update",
+            kind: "update",
+            subject_template: "Hearing update — {{matter_code}}",
+            body_template: "Dear client,",
+            is_active: true,
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/communications/email-attachments") {
+      return {
+        attachment_id: "ea-1",
+        filename: "order.pdf",
+        content_type: "application/pdf",
+        size_bytes: 2048,
+        sha256_hex: "a".repeat(64),
+      } as T;
+    }
+    if (path === "/api/matters/m-1/communications/preview-email") {
+      return {
+        subject: "Hearing update — MAT-01",
+        body: "Dear client, next date is 30 Dec.",
+        missing_variables: [],
+        invalid_placeholders: [],
+        preview_token: "ptok-1",
+        preview_expires_at: "2026-12-29T10:30:00Z",
+        attachments: [{ attachment_id: "ea-1", filename: "order.pdf", size_bytes: 2048, sha256_hex: "a".repeat(64) }],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/communications/send-email") {
+      return { id: "comm-1", sent_at: "2026-12-29T10:00:00Z", status: "sent" } as T;
+    }
+
+    // MOB-005 tracked case updates source_url
+    if (path === "/api/case-tracking/bookmarks/bm-1/updates") {
+      return {
+        updates: [
+          {
+            id: "upd-1",
+            update_type: "order",
+            title: "Interim Order",
+            order_date: "2026-12-20",
+            source_url: "https://delhihighcourt.nic.in/order-123.pdf",
+          },
+        ],
+      } as T;
+    }
+
+    // MOB-006 notices upload & email
+    if (path === "/api/notices/upload-policy") {
+      return {
+        company_id: "co-1",
+        max_upload_size_bytes: 20971520,
+        remaining_bytes: 100000000,
+        state: "ok",
+      } as T;
+    }
+    if (path === "/api/notices/n-1/file" && init?.method === "POST") {
+      return {
+        id: "n-1",
+        direction: "sent",
+        source_kind: "standalone",
+        read_only: false,
+        subject: "Section 138 Notice",
+        status: "Open",
+        reply_required: true,
+        reply_sent: false,
+        currency: "INR",
+        matter_links: [],
+        has_file: true,
+        filename: "notice-signed.pdf",
+        updated_at: "2026-12-29T10:00:00Z",
+      } as T;
+    }
+    if (path === "/api/notices/n-1/email-recipients") {
+      return {
+        notice_id: "n-1",
+        default_subject: "Legal Notice — Section 138",
+        default_body: "Please find attached the notice.",
+        has_file: true,
+        filename: "notice-signed.pdf",
+        recipients: [
+          { email: "counterparty@example.in", name: "Acme Legal", source: "notice_party" },
+        ],
+      } as T;
+    }
+    if (path === "/api/notices/n-1/preview-email") {
+      return {
+        notice_id: "n-1",
+        source_kind: "standalone",
+        recipient_email: "counterparty@example.in",
+        recipient_name: "Acme Legal",
+        subject: "Legal Notice — Section 138",
+        body: "Please find attached the legal notice.",
+        include_attachment: true,
+        attachment_filename: "notice-signed.pdf",
+        attachment_size_bytes: 1024,
+        preview_token: "ntok-1",
+        expires_at: "2026-12-29T10:30:00Z",
+      } as T;
+    }
+    if (path === "/api/notices/n-1/send-email") {
+      return {
+        notice_id: "n-1",
+        recipient_email: "counterparty@example.in",
+        recipient_name: "Acme Legal",
+        subject: "Legal Notice — Section 138",
+        status: "sent",
+        communication_id: "comm-n1",
+        attachment_filename: "notice-signed.pdf",
+        sent_at: "2026-12-29T10:05:00Z",
+        detail: "Notice email sent.",
+      } as T;
+    }
+
+    throw new Error(`Unexpected path ${path}`);
+  };
+
+  const bytePaths: string[] = [];
+  const requestBytes = async (path: string) => {
+    bytePaths.push(path);
+    return {
+      bytes: new Uint8Array([37, 80, 68, 70]),
+      contentType: "application/pdf",
+      status: 200,
+      contentRange: null,
+      cacheControl: null,
+    };
+  };
+
+  const parity = createWorkspaceParityRepository(request, ["clients:view", "matters:read", "matters:write"]);
+
+  // MOB-003: amount_received_minor bug fix + extended invoices + PDF
+  const billing = await parity.matterBilling("m-1");
+  assert.equal(billing.invoices[0].paid_amount_minor, 40000);
+  assert.equal(billing.invoices[0].amount_received_minor, 40000);
+  assert.equal(billing.invoices[0].balance_due_minor, 60000);
+  const extInv = await parity.listMatterInvoicesExtended("m-1");
+  assert.equal(extInv[0].line_items.length, 1);
+  assert.equal(extInv[0].balance_due_minor, 59000);
+  const newInv = await parity.createMatterInvoice("m-1", {
+    issued_on: "2026-12-29",
+    due_on: "2027-01-15",
+    client_name: "Sharma Holdings",
+    status: "draft",
+    manual_items: [{ description: "Retainer", amount_minor: 75000 }],
+  });
+  assert.equal(newInv.id, "inv-3");
+  assert.equal((await parity.issueMatterInvoice("m-1", "inv-2")).status, "issued");
+  assert.equal((await parity.voidMatterInvoice("m-1", "inv-2", { isDraft: true })).status, "void");
+  assert.equal((await parity.voidMatterInvoice("m-1", "inv-2", { isDraft: false, reason: "Credit note" })).status, "void");
+  const afterPay = await parity.recordMatterInvoicePayment("m-1", "inv-2", {
+    amount_minor: 25000,
+    payment_mode: "bank_transfer",
+    paid_on: "2026-12-29",
+    payment_reference: "UTR123",
+  });
+  assert.equal(afterPay.amount_received_minor, 25000);
+  const invPdf = await parity.downloadMatterInvoicePdf("m-1", "inv-2", requestBytes);
+  assert.equal(invPdf.bytes.byteLength, 4);
+
+  // MOB-001: company users + manageMatterTask + listMattersLite
+  const users = await parity.listCompanyUsers();
+  assert.equal(users[0].membership_id, "mem-1");
+  await parity.manageMatterTask("m-1", "t-1", { owner_membership_id: "mem-1", expected_updated_at: "2026-12-20T00:00:00Z" });
+  const mattersLite = await parity.listMattersLite("Sharma");
+  assert.equal(mattersLite.matters[0].matter_code, "MAT-01");
+
+  // UDAY-8: client detail is_primary + link/unlink
+  const client = await parity.getClient("c-1");
+  assert.equal(client.matters[0].is_primary, true);
+  await parity.assignClientToMatter("m-2", { client_id: "c-1", role: "petitioner", is_primary: true });
+  await parity.unassignClientFromMatter("m-2", "c-1");
+
+  // MOB-004: matter clients, templates, attachment, preview, send email
+  const mClients = await parity.listMatterClients("m-1");
+  assert.equal(mClients[0].primary_contact_email, "legal@sharma.in");
+  const templates = await parity.listMatterEmailTemplates("m-1");
+  assert.equal(templates[0].id, "tpl-1");
+  const att = await parity.uploadMatterEmailAttachment("m-1", {
+    name: "order.pdf",
+    mimeType: "application/pdf",
+    bytes: new Uint8Array([1, 2, 3]),
+  });
+  assert.equal(att.attachment_id, "ea-1");
+  const preview = await parity.previewMatterEmail("m-1", {
+    subject: "Hearing update",
+    body: "Next date is 30 Dec.",
+    recipient_email: "legal@sharma.in",
+    client_id: "c-1",
+    attachment_ids: ["ea-1"],
+  });
+  assert.equal(preview.preview_token, "ptok-1");
+  assert.equal(preview.attachments.length, 1);
+  const sent = await parity.sendMatterEmail("m-1", {
+    subject: "Hearing update",
+    body: "Next date is 30 Dec.",
+    recipient_email: "legal@sharma.in",
+    client_id: "c-1",
+    attachment_ids: ["ea-1"],
+    preview_token: "ptok-1",
+  });
+  assert.equal(sent.status, "sent");
+
+  // MOB-005: tracked case updates source_url + proxied download
+  const updates = await parity.listTrackedCaseUpdates("bm-1");
+  assert.equal(updates[0].source_url, "https://delhihighcourt.nic.in/order-123.pdf");
+  const srcBytes = await parity.downloadTrackedCaseOrderSource("bm-1", "upd-1", requestBytes);
+  assert.equal(srcBytes.bytes.byteLength, 4);
+
+  // MOB-006: notice upload policy, upload file, download file, email recipients/preview/send
+  const policy = await parity.getNoticeUploadPolicy();
+  assert.equal(policy.max_upload_size_bytes, 20971520);
+  const uploadedNotice = await parity.uploadNoticeFile("n-1", "2026-12-20T00:00:00Z", {
+    name: "notice-signed.pdf",
+    mimeType: "application/pdf",
+    bytes: new Uint8Array([7, 8, 9]),
+  });
+  assert.equal(uploadedNotice.has_file, true);
+  assert.equal(uploadedNotice.filename, "notice-signed.pdf");
+  await parity.downloadNoticeFile("n-1", requestBytes);
+  const recipients = await parity.getNoticeEmailRecipients("n-1");
+  assert.equal(recipients.recipients[0].email, "counterparty@example.in");
+  const nPreview = await parity.previewNoticeEmail("n-1", {
+    recipient_email: "counterparty@example.in",
+    subject: "Legal Notice",
+    body: "Attached.",
+    include_attachment: true,
+  });
+  assert.equal(nPreview.preview_token, "ntok-1");
+  const nSent = await parity.sendNoticeEmail("n-1", {
+    recipient_email: "counterparty@example.in",
+    subject: "Legal Notice",
+    body: "Attached.",
+    include_attachment: true,
+    preview_token: "ntok-1",
+  });
+  assert.equal(nSent.status, "sent");
+
+  assert.deepEqual(bytePaths, [
+    "/api/matters/m-1/invoices/inv-2/download",
+    "/api/case-tracking/bookmarks/bm-1/updates/upd-1/source",
+    "/api/notices/n-1/download",
+  ]);
+  assert.ok(calls.some((c) => c.path === "/api/matters/m-1/invoices/inv-2/void" && c.method === "POST"));
+  assert.ok(calls.some((c) => c.path === "/api/matters/m-1/invoices/inv-2/void-oc" && c.method === "POST"));
+});
+
+test("Dec 29 workspace-parity handles sparse, fallback, and edge payloads across all new decoders", async () => {
+  const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    if (path === "/api/matters/m-sparse/workspace") {
+      return {
+        time_entries: [{ id: "te-1" }],
+        invoices: [{ id: "inv-s1", subtotal_amount_minor: 5000, paid_amount_minor: 1000 }],
+      } as T;
+    }
+    if (path === "/api/matters/m-sparse/invoices-ext") {
+      return {
+        invoices: [
+          {
+            id: "inv-s2",
+            line_items: [{ id: "li-s1" }],
+            payments: [{ id: "p-s1" }],
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-sparse/invoices" && init?.method === "POST") {
+      return { id: "inv-s3" } as T;
+    }
+    if (path.endsWith("/void") || path.endsWith("/void-oc") || path.endsWith("/payments")) {
+      return { id: "inv-s2" } as T;
+    }
+    if (path === "/api/companies/current/users") {
+      return { users: [{ membership_id: "m-u1", email: "only@email.in" }, { membership_id: "m-u2" }] } as T;
+    }
+    if (path.startsWith("/api/matters/?limit=")) {
+      return { matters: [{ id: "m-1" }], next_cursor: "next-c" } as T;
+    }
+    if (path === "/api/matters/m-1/client-verification") {
+      return { clients: [{ client_id: "c-sparse" }] } as T;
+    }
+    if (path === "/api/matters/m-1/communications/email-templates") {
+      return { templates: [{ id: "t-sparse" }] } as T;
+    }
+    if (path === "/api/matters/m-1/communications/email-attachments") {
+      return { attachment_id: "ea-sparse" } as T;
+    }
+    if (path === "/api/matters/m-1/communications/preview-email") {
+      return { missing_variables: ["date"], invalid_placeholders: ["bad"], attachments: [{}] } as T;
+    }
+    if (path === "/api/matters/m-1/communications/send-email") {
+      return { ok: true } as T;
+    }
+    if (path === "/api/case-tracking/bookmarks/bm-s/updates") {
+      return {
+        updates: [
+          {
+            id: "u-obj-ai",
+            ai_summary: { summary: "Adjourned", key_points: ["Next hearing Jan 10", ""] },
+          },
+          {
+            id: "u-obj-empty",
+            ai_summary: {},
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/clients" && init?.method === "POST") {
+      return {} as T;
+    }
+    if (path === "/api/notices/upload-policy") {
+      return { state: "unknown_state" } as T;
+    }
+    if (path === "/api/notices/n-s/file") {
+      return { id: "n-s", direction: "received", subject: "Notice" } as T;
+    }
+    if (path === "/api/notices/n-s/email-recipients") {
+      return { recipients: [{ email: "a@b.in" }] } as T;
+    }
+    if (path === "/api/notices/n-s/preview-email") {
+      return { preview_token: "tok-s" } as T;
+    }
+    if (path === "/api/notices/n-s/send-email") {
+      return { status: "failed" } as T;
+    }
+    throw new Error(`Unexpected sparse path ${path}`);
+  };
+
+  const parity = createWorkspaceParityRepository(request, []);
+  const b = await parity.matterBilling("m-sparse");
+  assert.equal(b.invoices[0].balance_due_minor, 4000);
+  const ext = await parity.listMatterInvoicesExtended("m-sparse");
+  assert.equal(ext[0].currency, "INR");
+  assert.equal(ext[0].line_items[0].description, "Line item");
+  assert.equal(ext[0].payments[0].payment_mode, "Bank transfer");
+  await parity.createMatterInvoice("m-sparse", { issued_on: "2026-12-29" });
+  await parity.voidMatterInvoice("m-sparse", "inv-s2");
+  await parity.recordMatterInvoicePayment("m-sparse", "inv-s2", {
+    amount_minor: 100,
+    paid_on: "2026-12-29",
+    payment_mode: "cash",
+  });
+  const users = await parity.listCompanyUsers();
+  assert.equal(users[0].full_name, "only@email.in");
+  assert.equal(users[1].full_name, "Member");
+  const ml = await parity.listMattersLite(undefined, "cur-1");
+  assert.equal(ml.matters[0].title, "Untitled matter");
+  assert.equal(ml.next_cursor, "next-c");
+
+  const mc = await parity.listMatterClients("m-1");
+  assert.equal(mc[0].client_name, "Client");
+  const mt = await parity.listMatterEmailTemplates("m-1");
+  assert.equal(mt[0].name, "Template");
+  const ea = await parity.uploadMatterEmailAttachment("m-1", {
+    name: "doc.bin",
+    mimeType: "",
+    bytes: new Uint8Array([1]),
+  });
+  assert.equal(ea.filename, "doc.bin");
+  const mp = await parity.previewMatterEmail("m-1", { recipient_email: "x@y.in" });
+  assert.equal(mp.missing_variables[0], "date");
+  assert.equal(mp.attachments[0].filename, "attachment");
+  await parity.sendMatterEmail("m-1", { recipient_email: "x@y.in", preview_token: "tok" });
+
+  const ups = await parity.listTrackedCaseUpdates("bm-s");
+  assert.match(ups[0].ai_summary ?? "", /Adjourned.*Next hearing Jan 10/);
+  assert.equal(ups[1].ai_summary, null);
+  await parity.downloadTrackedCaseOrderSource(
+    "bm-s",
+    "u-obj-ai",
+    async () => ({
+      bytes: new Uint8Array([1]),
+      contentType: "application/pdf",
+      status: 200,
+      contentRange: null,
+      cacheControl: null,
+    }),
+    true,
+  );
+
+  const link = await parity.assignClientToMatter("m-1", { client_id: "c-1" });
+  assert.equal(link.matter_id, "m-1");
+  assert.equal(link.is_primary, false);
+
+  const pol = await parity.getNoticeUploadPolicy();
+  assert.equal(pol.state, "ok");
+  await parity.uploadNoticeFile("n-s", "2026-12-20T00:00:00Z", {
+    name: "f.bin",
+    mimeType: "",
+    bytes: new Uint8Array([1]),
+  });
+  const nr = await parity.getNoticeEmailRecipients("n-s");
+  assert.equal(nr.notice_id, "n-s");
+  const np = await parity.previewNoticeEmail("n-s", { recipient_email: "a@b.in" });
+  assert.equal(np.recipient_email, "a@b.in");
+  const ns = await parity.sendNoticeEmail("n-s", { recipient_email: "a@b.in", preview_token: "tok-s" });
+  assert.equal(ns.status, "failed");
+});
+
+test("workspace-parity sparse/fallback decoder branches across search, timeline, comms, statutes, strategy, recs, calendar, cause-list, tracking, clients, notices, and intake", async () => {
+  const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    if (path.startsWith("/api/matters/?q=")) return { matters: [{ id: "m-1" }] } as T;
+    if (path.startsWith("/api/clients/?q=")) return { clients: [{ id: "c-1" }] } as T;
+    if (path.startsWith("/api/contracts/?q=")) return { contracts: [{ id: "ct-1" }] } as T;
+    if (path.startsWith("/api/notices/?query=")) return { notices: [{ id: "n-1" }] } as T;
+    if (path === "/api/authorities/search") return { results: [{ id: "a-1" }] } as T;
+    if (path.startsWith("/api/matters/m-1/timeline")) return { items: [{ id: "ev-1" }] } as T;
+    if (path === "/api/matters/m-1/communications") return { communications: [{ id: "cm-1" }] } as T;
+    if (path === "/api/matters/m-1/statute-references") return { references: [{ id: "sr-1", section_id: "sec-1", statute_id: "st-1" }] } as T;
+    if (path === "/api/statutes/") return { statutes: [{ id: "st-1" }] } as T;
+    if (path === "/api/statutes/st-1/sections") return { sections: [{ id: "sec-1", title: "Sec Title" }] } as T;
+    if (path === "/api/matters/m-1/strategy-entries") return { entries: [{ id: "se-1" }] } as T;
+    if (path === "/api/matters/m-1/recommendations") return { recommendations: [{ id: "r-1", matter_id: "m-1", options: [{ id: "o-1" }], decisions: [{ id: "d-1" }] }] } as T;
+    if (path.startsWith("/api/calendar/events?")) return { events: [{ id: "cal-1" }] } as T;
+    if (path === "/api/cause-lists/preview") return { rows: [{ official_original_values: { court: "Court 1", empty: 42 } }] } as T;
+    if (path === "/api/case-tracking/status") return {} as T;
+    if (path.startsWith("/api/case-tracking/bookmarks?")) return { bookmarks: [{ id: "bm-1" }] } as T;
+    if (path === "/api/case-tracking/search") return { results: [{}] } as T;
+    if (path === "/api/clients/?limit=30") return { clients: [{ id: "c-min", name: "Client", matters: [{ matter_id: "m-min" }] }] } as T;
+    if (path === "/api/notices/?limit=30&include_total=true") return { notices: [{ id: "n-min", subject: "Notice", matter_links: [{ matter_id: "m-1" }] }] } as T;
+    if (path === "/api/notices/summary") return {} as T;
+    if (path === "/api/intake/requests") return { requests: [{ id: "in-min", title: "Intake request" }] } as T;
+    if (path === "/api/courts/") return { courts: [{ id: "ct-min", name: "Court" }] } as T;
+    if (init?.method === "POST" && path === "/api/matters/m-1/drafts") return { id: "d-new" } as T;
+    return {} as T;
+  };
+
+  const parity = createWorkspaceParityRepository(request);
+  assert.equal((await parity.globalSearch("xy")).matters[0].title, "");
+  assert.equal((await parity.globalSearch("   ")).matters.length, 0);
+  assert.equal((await parity.matterTimeline("m-1"))[0].title, "Event");
+  assert.equal((await parity.matterCommunications("m-1"))[0].channel, "note");
+  assert.equal((await parity.matterStatutes("m-1"))[0].statute_short_name, "Statute");
+  assert.equal((await parity.listStatutesLite())[0].short_name, "Statute");
+  assert.equal((await parity.listStatuteSectionsLite("st-1"))[0].section_label, "Sec Title");
+  assert.equal((await parity.matterStrategyEntries("m-1"))[0].title, "Strategy entry");
+  const recs = await parity.matterRecommendations("m-1");
+  assert.equal(recs[0].options[0].label, "Option");
+  assert.equal(recs[0].decisions[0].decision, "");
+  assert.equal((await parity.createDraft("m-1", { title: "D", draft_type: "brief" })).title, "D");
+  assert.equal((await parity.calendarRange("2026-12-01", "2026-12-31"))[0].title, "Event");
+  const cl = await parity.causeListPreview("2026-12-29");
+  assert.equal(cl[0].court_name, "Court not recorded");
+  assert.equal(cl[0].official_original_values?.empty, null);
+  assert.equal((await parity.caseTrackingStatus()).enabled, false);
+  assert.equal((await parity.listCaseTrackingBookmarks()).bookmarks[0].case_title, "Tracked case");
+  assert.equal((await parity.searchTrackedCases({ query: "test" }))[0].case_title, "Tracked case");
+  const cls = await parity.listClients();
+  assert.equal(cls.clients[0].name, "Client");
+  assert.equal(cls.clients[0].matters[0].matter_title, "Untitled matter");
+  const nts = await parity.listNotices();
+  assert.equal(nts.notices[0].subject, "Notice");
+  assert.equal((await parity.noticeSummary()).received_count, 0);
+  assert.equal((await parity.listIntake())[0].title, "Intake request");
+  assert.equal((await parity.listCourts())[0].name, "Court");
+
+  // Error path on non-object response
+  const badParity = createWorkspaceParityRepository(async <T>() => "bad" as T);
+  await assert.rejects(() => badParity.noticeSummary());
+});
+

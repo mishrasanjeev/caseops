@@ -1,5 +1,9 @@
 import { ContractError, dateOnly } from "./contracts.ts";
 import type { AuthorizedRequest } from "./repository.ts";
+import { multipartFilename } from "../files/api.ts";
+import type { RequestBytes } from "../viewer/contracts.ts";
+
+export const MAX_PARITY_DOWNLOAD_BYTES = 20 * 1024 * 1024;
 
 function jsonInit(method: string, body: unknown, signal?: AbortSignal): RequestInit {
   return {
@@ -162,7 +166,156 @@ export type InvoiceRecord = {
   currency: string;
   total_amount_minor: number;
   paid_amount_minor: number;
+  amount_received_minor?: number;
   balance_due_minor: number;
+};
+
+export type MatterInvoiceLineItem = {
+  id: string;
+  invoice_id: string;
+  time_entry_id: string | null;
+  description: string;
+  category: string | null;
+  sac_hsn: string | null;
+  duration_minutes: number | null;
+  unit_rate_amount_minor: number | null;
+  line_total_amount_minor: number;
+};
+
+export type MatterInvoicePayment = {
+  id: string;
+  invoice_id: string;
+  matter_id: string;
+  amount_minor: number;
+  currency: string;
+  paid_on: string;
+  payment_mode: string;
+  payment_reference: string | null;
+  notes: string | null;
+  recorded_by_name: string | null;
+  created_at: string;
+};
+
+export type MatterInvoiceExtended = InvoiceRecord & {
+  subtotal_amount_minor: number;
+  taxable_value_minor: number;
+  cgst_amount_minor: number;
+  sgst_amount_minor: number;
+  igst_amount_minor: number;
+  tax_amount_minor: number;
+  tds_deducted_minor: number;
+  payment_adjustment_minor: number;
+  amount_received_minor: number;
+  notes: string | null;
+  client_billing_name: string | null;
+  client_gstin: string | null;
+  place_of_supply: string | null;
+  rejection_reason: string | null;
+  is_superseded: boolean;
+  line_items: MatterInvoiceLineItem[];
+  payments: MatterInvoicePayment[];
+};
+
+export type CompanyUserOption = {
+  membership_id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  membership_active: boolean;
+  user_active: boolean;
+};
+
+export type MatterLinkedClientContact = {
+  client_id: string;
+  client_name: string;
+  client_type: string;
+  role: string | null;
+  is_primary: boolean;
+  primary_contact_name: string | null;
+  primary_contact_email: string | null;
+  primary_contact_phone: string | null;
+  status: string;
+};
+
+export type MatterEmailTemplate = {
+  id: string;
+  name: string;
+  kind: string;
+  description: string | null;
+  subject_template: string;
+  body_template: string;
+  is_active: boolean;
+};
+
+export type MatterComposeEmailAttachment = {
+  attachment_id: string;
+  filename: string;
+  content_type: string | null;
+  size_bytes: number;
+  sha256_hex: string;
+};
+
+export type MatterComposeEmailPreview = {
+  subject: string;
+  body: string;
+  missing_variables: string[];
+  invalid_placeholders: string[];
+  preview_token: string | null;
+  preview_expires_at: string | null;
+  attachments: MatterComposeEmailAttachment[];
+};
+
+export type NoticeUploadPolicy = {
+  company_id: string;
+  max_upload_size_bytes: number;
+  remaining_bytes: number | null;
+  state: "unlimited" | "ok" | "warning" | "hard_limit";
+};
+
+export type NoticeEmailRecipientOption = {
+  email: string;
+  name: string | null;
+  source: string;
+  matter_id: string | null;
+  matter_title: string | null;
+  client_id: string | null;
+};
+
+export type NoticeEmailRecipients = {
+  notice_id: string;
+  default_subject: string;
+  default_body: string;
+  has_file: boolean;
+  filename: string | null;
+  recipients: NoticeEmailRecipientOption[];
+};
+
+export type NoticeEmailPreview = {
+  notice_id: string;
+  source_kind: string;
+  recipient_email: string;
+  recipient_name: string | null;
+  subject: string;
+  body: string;
+  include_attachment: boolean;
+  attachment_filename: string | null;
+  attachment_size_bytes: number | null;
+  matter_id: string | null;
+  preview_token: string;
+  expires_at: string;
+};
+
+export type NoticeEmailSendResult = {
+  notice_id: string;
+  recipient_email: string;
+  recipient_name: string | null;
+  subject: string;
+  status: "sent" | "failed";
+  communication_id: string | null;
+  attachment_filename: string | null;
+  sent_at: string;
+  detail: string;
 };
 
 export type StrategyEntry = {
@@ -227,6 +380,7 @@ export type ClientRecord = {
     matter_code: string;
     matter_title: string;
     role: string | null;
+    is_primary: boolean;
     status: string;
   }[];
   updated_at: string;
@@ -256,6 +410,12 @@ export type NoticeRecord = {
   matter_links: { matter_id: string; matter_code: string; matter_title: string }[];
   has_file: boolean;
   filename: string | null;
+  content_type?: string | null;
+  size_bytes?: number | null;
+  last_emailed_at?: string | null;
+  last_emailed_to?: string | null;
+  last_email_status?: string | null;
+  last_email_error?: string | null;
   updated_at: string;
 };
 
@@ -366,6 +526,7 @@ export type TrackedCaseUpdate = {
   title: string;
   summary: string | null;
   ai_summary: string | null;
+  source_url: string | null;
   order_date: string | null;
   hearing_date: string | null;
   created_at: string;
@@ -405,6 +566,7 @@ function decodeClient(raw: unknown): ClientRecord {
         matter_code: optStr(mo.matter_code) ?? "",
         matter_title: optStr(mo.matter_title) ?? "Untitled matter",
         role: optStr(mo.role),
+        is_primary: asBool(mo.is_primary, false),
         status: optStr(mo.status) ?? "active",
       };
     }),
@@ -445,6 +607,12 @@ function decodeNotice(raw: unknown): NoticeRecord {
     }),
     has_file: asBool(r.has_file, false),
     filename: optStr(r.filename),
+    content_type: optStr(r.content_type),
+    size_bytes: optNum(r.size_bytes),
+    last_emailed_at: optStr(r.last_emailed_at),
+    last_emailed_to: optStr(r.last_emailed_to),
+    last_email_status: optStr(r.last_email_status),
+    last_email_error: optStr(r.last_email_error),
     updated_at: optStr(r.updated_at) ?? "",
   };
 }
@@ -505,6 +673,71 @@ function decodeRecommendation(raw: unknown): InteractiveRecommendation {
         decision: optStr(do_.decision) ?? "",
         notes: optStr(do_.notes),
         created_at: optStr(do_.created_at) ?? "",
+      };
+    }),
+  };
+}
+
+function decodeInvoiceExtended(raw: unknown): MatterInvoiceExtended {
+  const o = asObj(raw, "extended invoice");
+  const total = optNum(o.total_amount_minor) ?? optNum(o.subtotal_amount_minor) ?? 0;
+  const received =
+    optNum(o.amount_received_minor) ?? optNum(o.paid_amount_minor) ?? 0;
+  return {
+    id: reqStr(o.id, "invoice id"),
+    invoice_number: optStr(o.invoice_number),
+    status: optStr(o.status) ?? "draft",
+    issued_on: optStr(o.issued_on),
+    due_on: optStr(o.due_on),
+    client_name: optStr(o.client_name),
+    currency: optStr(o.currency) ?? "INR",
+    subtotal_amount_minor: optNum(o.subtotal_amount_minor) ?? total,
+    taxable_value_minor: optNum(o.taxable_value_minor) ?? total,
+    cgst_amount_minor: optNum(o.cgst_amount_minor) ?? 0,
+    sgst_amount_minor: optNum(o.sgst_amount_minor) ?? 0,
+    igst_amount_minor: optNum(o.igst_amount_minor) ?? 0,
+    tax_amount_minor: optNum(o.tax_amount_minor) ?? 0,
+    tds_deducted_minor: optNum(o.tds_deducted_minor) ?? 0,
+    payment_adjustment_minor: optNum(o.payment_adjustment_minor) ?? 0,
+    total_amount_minor: total,
+    paid_amount_minor: received,
+    amount_received_minor: received,
+    balance_due_minor:
+      optNum(o.balance_due_minor) ?? Math.max(0, total - received),
+    notes: optStr(o.notes),
+    client_billing_name: optStr(o.client_billing_name),
+    client_gstin: optStr(o.client_gstin),
+    place_of_supply: optStr(o.place_of_supply),
+    rejection_reason: optStr(o.rejection_reason),
+    is_superseded: asBool(o.is_superseded, false),
+    line_items: asArr(o.line_items, (item) => {
+      const li = asObj(item, "invoice line item");
+      return {
+        id: optStr(li.id) ?? "",
+        invoice_id: optStr(li.invoice_id) ?? "",
+        time_entry_id: optStr(li.time_entry_id),
+        description: optStr(li.description) ?? "Line item",
+        category: optStr(li.category),
+        sac_hsn: optStr(li.sac_hsn),
+        duration_minutes: optNum(li.duration_minutes),
+        unit_rate_amount_minor: optNum(li.unit_rate_amount_minor),
+        line_total_amount_minor: optNum(li.line_total_amount_minor) ?? 0,
+      };
+    }),
+    payments: asArr(o.payments, (item) => {
+      const p = asObj(item, "invoice payment");
+      return {
+        id: optStr(p.id) ?? "",
+        invoice_id: optStr(p.invoice_id) ?? "",
+        matter_id: optStr(p.matter_id) ?? "",
+        amount_minor: optNum(p.amount_minor) ?? 0,
+        currency: optStr(p.currency) ?? "INR",
+        paid_on: optStr(p.paid_on) ?? "",
+        payment_mode: optStr(p.payment_mode) ?? "Bank transfer",
+        payment_reference: optStr(p.payment_reference),
+        notes: optStr(p.notes),
+        recorded_by_name: optStr(p.recorded_by_name),
+        created_at: optStr(p.created_at) ?? "",
       };
     }),
   };
@@ -806,6 +1039,173 @@ export function createWorkspaceParityRepository(
       );
     },
 
+    async listMatterClients(
+      matterId: string,
+      signal?: AbortSignal,
+    ): Promise<MatterLinkedClientContact[]> {
+      const raw = asObj(
+        await get(
+          `/api/matters/${encodeURIComponent(matterId)}/client-verification`,
+          signal,
+        ),
+        "matter linked clients",
+      );
+      return asArr(raw.clients, (item) => {
+        const o = asObj(item, "matter client");
+        return {
+          client_id: reqStr(o.client_id, "client id"),
+          client_name: optStr(o.client_name) ?? "Client",
+          client_type: optStr(o.client_type) ?? "individual",
+          role: optStr(o.role),
+          is_primary: asBool(o.is_primary, false),
+          primary_contact_name: optStr(o.primary_contact_name),
+          primary_contact_email: optStr(o.primary_contact_email),
+          primary_contact_phone: optStr(o.primary_contact_phone),
+          status: optStr(o.status) ?? "required",
+        };
+      });
+    },
+
+    async listMatterEmailTemplates(
+      matterId: string,
+      signal?: AbortSignal,
+    ): Promise<MatterEmailTemplate[]> {
+      const raw = asObj(
+        await get(
+          `/api/matters/${encodeURIComponent(matterId)}/communications/email-templates`,
+          signal,
+        ),
+        "matter email templates",
+      );
+      return asArr(raw.templates, (item) => {
+        const o = asObj(item, "email template");
+        return {
+          id: reqStr(o.id, "template id"),
+          name: optStr(o.name) ?? "Template",
+          kind: optStr(o.kind) ?? "general",
+          description: optStr(o.description),
+          subject_template: optStr(o.subject_template) ?? "",
+          body_template: optStr(o.body_template) ?? "",
+          is_active: asBool(o.is_active, true),
+        };
+      });
+    },
+
+    async uploadMatterEmailAttachment(
+      matterId: string,
+      file: { name: string; mimeType: string; bytes: Uint8Array },
+      signal?: AbortSignal,
+    ): Promise<MatterComposeEmailAttachment> {
+      const snapshot = new Uint8Array(file.bytes);
+      const body = new FormData();
+      const part = {
+        name: multipartFilename(file.name),
+        type: file.mimeType || "application/octet-stream",
+        bytes: async () => snapshot,
+      };
+      body.append("file", part as unknown as Blob);
+      try {
+        const raw = asObj(
+          await request<unknown>(
+            `/api/matters/${encodeURIComponent(matterId)}/communications/email-attachments`,
+            { method: "POST", body, signal },
+          ),
+          "email attachment",
+        );
+        return {
+          attachment_id: reqStr(raw.attachment_id, "attachment id"),
+          filename: optStr(raw.filename) ?? file.name,
+          content_type: optStr(raw.content_type),
+          size_bytes: optNum(raw.size_bytes) ?? file.bytes.length,
+          sha256_hex: optStr(raw.sha256_hex) ?? "",
+        };
+      } finally {
+        snapshot.fill(0);
+      }
+    },
+
+    async previewMatterEmail(
+      matterId: string,
+      payload: {
+        template_id?: string | null;
+        subject?: string | null;
+        body?: string | null;
+        recipient_email: string;
+        recipient_name?: string | null;
+        client_id?: string | null;
+        attachment_ids?: string[];
+        variables?: Record<string, string>;
+      },
+    ): Promise<MatterComposeEmailPreview> {
+      const raw = asObj(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/communications/preview-email`,
+          jsonInit("POST", {
+            template_id: payload.template_id ?? null,
+            subject: payload.subject?.trim() || null,
+            body: payload.body?.trim() || null,
+            recipient_email: payload.recipient_email.trim(),
+            recipient_name: payload.recipient_name?.trim() || null,
+            client_id: payload.client_id ?? null,
+            attachment_ids: payload.attachment_ids ?? [],
+            variables: payload.variables ?? {},
+          }),
+        ),
+        "matter email preview",
+      );
+      return {
+        subject: optStr(raw.subject) ?? "",
+        body: typeof raw.body === "string" ? raw.body : "",
+        missing_variables: asArr(raw.missing_variables, (v) => String(v)),
+        invalid_placeholders: asArr(raw.invalid_placeholders, (v) => String(v)),
+        preview_token: optStr(raw.preview_token),
+        preview_expires_at: optStr(raw.preview_expires_at),
+        attachments: asArr(raw.attachments, (item) => {
+          const a = asObj(item, "preview attachment");
+          return {
+            attachment_id: optStr(a.attachment_id) ?? "",
+            filename: optStr(a.filename) ?? "attachment",
+            content_type: optStr(a.content_type),
+            size_bytes: optNum(a.size_bytes) ?? 0,
+            sha256_hex: optStr(a.sha256_hex) ?? "",
+          };
+        }),
+      };
+    },
+
+    async sendMatterEmail(
+      matterId: string,
+      payload: {
+        template_id?: string | null;
+        subject?: string | null;
+        body?: string | null;
+        recipient_email: string;
+        recipient_name?: string | null;
+        client_id?: string | null;
+        attachment_ids?: string[];
+        variables?: Record<string, string>;
+        preview_token: string;
+      },
+    ) {
+      return asObj(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/communications/send-email`,
+          jsonInit("POST", {
+            template_id: payload.template_id ?? null,
+            subject: payload.subject?.trim() || null,
+            body: payload.body?.trim() || null,
+            recipient_email: payload.recipient_email.trim(),
+            recipient_name: payload.recipient_name?.trim() || null,
+            client_id: payload.client_id ?? null,
+            attachment_ids: payload.attachment_ids ?? [],
+            variables: payload.variables ?? {},
+            preview_token: payload.preview_token,
+          }),
+        ),
+        "sent matter email",
+      );
+    },
+
     async matterStatutes(matterId: string, signal?: AbortSignal): Promise<MatterStatuteRef[]> {
       const raw = asObj(
         await get(`/api/matters/${encodeURIComponent(matterId)}/statute-references`, signal),
@@ -916,9 +1316,195 @@ export function createWorkspaceParityRepository(
             currency: optStr(o.currency) ?? "INR",
             total_amount_minor: total,
             paid_amount_minor: paid,
+            amount_received_minor: paid,
             balance_due_minor: optNum(o.balance_due_minor) ?? Math.max(0, total - paid),
           };
         }),
+      };
+    },
+
+    async listMatterInvoicesExtended(
+      matterId: string,
+      signal?: AbortSignal,
+    ): Promise<MatterInvoiceExtended[]> {
+      const raw = asObj(
+        await get(
+          `/api/matters/${encodeURIComponent(matterId)}/invoices-ext`,
+          signal,
+        ),
+        "matter invoices extended",
+      );
+      return asArr(raw.invoices, decodeInvoiceExtended);
+    },
+
+    async createMatterInvoice(
+      matterId: string,
+      payload: {
+        issued_on: string;
+        due_on?: string | null;
+        client_name?: string | null;
+        status?: "draft" | "issued";
+        notes?: string | null;
+        tax_amount_minor?: number;
+        include_uninvoiced_time_entries?: boolean;
+        manual_items?: {
+          description: string;
+          amount_minor: number;
+          category?: string | null;
+          sac_hsn?: string | null;
+        }[];
+      },
+    ): Promise<MatterInvoiceExtended> {
+      return decodeInvoiceExtended(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/invoices`,
+          jsonInit("POST", {
+            issued_on: payload.issued_on,
+            due_on: payload.due_on || null,
+            client_name: payload.client_name?.trim() || null,
+            status: payload.status ?? "draft",
+            notes: payload.notes?.trim() || null,
+            tax_amount_minor: payload.tax_amount_minor ?? 0,
+            include_uninvoiced_time_entries:
+              payload.include_uninvoiced_time_entries ?? true,
+            manual_items: payload.manual_items ?? [],
+          }),
+        ),
+      );
+    },
+
+    async issueMatterInvoice(
+      matterId: string,
+      invoiceId: string,
+    ): Promise<MatterInvoiceExtended> {
+      return decodeInvoiceExtended(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/invoices/${encodeURIComponent(invoiceId)}/issue`,
+          { method: "POST" },
+        ),
+      );
+    },
+
+    async voidMatterInvoice(
+      matterId: string,
+      invoiceId: string,
+      options?: { reason?: string | null; isDraft?: boolean },
+    ): Promise<MatterInvoiceExtended> {
+      const path = options?.isDraft
+        ? `/api/matters/${encodeURIComponent(matterId)}/invoices/${encodeURIComponent(invoiceId)}/void`
+        : `/api/matters/${encodeURIComponent(matterId)}/invoices/${encodeURIComponent(invoiceId)}/void-oc`;
+      const init = options?.isDraft
+        ? { method: "POST" }
+        : jsonInit("POST", { reason: options?.reason?.trim() || null });
+      return decodeInvoiceExtended(await request<unknown>(path, init));
+    },
+
+    async recordMatterInvoicePayment(
+      matterId: string,
+      invoiceId: string,
+      payload: {
+        amount_minor: number;
+        paid_on: string;
+        payment_mode: string;
+        payment_reference?: string | null;
+        notes?: string | null;
+      },
+    ): Promise<MatterInvoiceExtended> {
+      return decodeInvoiceExtended(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/invoices/${encodeURIComponent(invoiceId)}/payments`,
+          jsonInit("POST", {
+            amount_minor: payload.amount_minor,
+            paid_on: payload.paid_on,
+            payment_mode: payload.payment_mode.trim(),
+            payment_reference: payload.payment_reference?.trim() || null,
+            notes: payload.notes?.trim() || null,
+          }),
+        ),
+      );
+    },
+
+    async downloadMatterInvoicePdf(
+      matterId: string,
+      invoiceId: string,
+      requestBytes: RequestBytes,
+      signal?: AbortSignal,
+    ) {
+      return requestBytes(
+        `/api/matters/${encodeURIComponent(matterId)}/invoices/${encodeURIComponent(invoiceId)}/download`,
+        { maxBytes: MAX_PARITY_DOWNLOAD_BYTES, signal },
+      );
+    },
+
+    async listCompanyUsers(signal?: AbortSignal): Promise<CompanyUserOption[]> {
+      const raw = asObj(
+        await get("/api/companies/current/users", signal),
+        "company users",
+      );
+      return asArr(raw.users, (item) => {
+        const u = asObj(item, "company user");
+        return {
+          membership_id: reqStr(u.membership_id, "membership id"),
+          user_id: optStr(u.user_id) ?? "",
+          full_name: optStr(u.full_name) ?? optStr(u.email) ?? "Member",
+          email: optStr(u.email) ?? "",
+          role: optStr(u.role) ?? "member",
+          membership_active: asBool(u.membership_active, true),
+          user_active: asBool(u.user_active, true),
+        };
+      });
+    },
+
+    async manageMatterTask(
+      matterId: string,
+      taskId: string,
+      payload: {
+        owner_membership_id?: string | null;
+        status?: string;
+        priority?: string;
+        expected_updated_at?: string | null;
+        expected_lifecycle_version?: number | null;
+      },
+    ) {
+      return asObj(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/tasks/${encodeURIComponent(taskId)}`,
+          jsonInit("PATCH", payload),
+        ),
+        "updated matter task",
+      );
+    },
+
+    async listMattersLite(
+      q?: string,
+      cursor?: string | null,
+      signal?: AbortSignal,
+    ): Promise<{
+      matters: {
+        id: string;
+        matter_code: string;
+        title: string;
+        status: string;
+        client_name: string | null;
+      }[];
+      next_cursor: string | null;
+    }> {
+      const params = new URLSearchParams({ limit: "25" });
+      if (q?.trim()) params.set("q", q.trim());
+      if (cursor) params.set("cursor", cursor);
+      const raw = asObj(await get(`/api/matters/?${params}`, signal), "matters lite");
+      return {
+        matters: asArr(raw.matters, (m) => {
+          const mo = asObj(m, "matter");
+          return {
+            id: reqStr(mo.id, "matter id"),
+            matter_code: optStr(mo.matter_code) ?? "",
+            title: optStr(mo.title) ?? "Untitled matter",
+            status: optStr(mo.status) ?? "active",
+            client_name: optStr(mo.client_name),
+          };
+        }),
+        next_cursor: optStr(raw.next_cursor),
       };
     },
 
@@ -1277,11 +1863,26 @@ export function createWorkspaceParityRepository(
           title: optStr(o.title) ?? "Case update",
           summary: optStr(o.summary),
           ai_summary: aiSummaryText,
+          source_url: optStr(o.source_url),
           order_date: optStr(o.order_date),
           hearing_date: optStr(o.hearing_date),
           created_at: optStr(o.created_at) ?? "",
         };
       });
+    },
+
+    async downloadTrackedCaseOrderSource(
+      bookmarkId: string,
+      updateId: string,
+      requestBytes: RequestBytes,
+      inline = false,
+      signal?: AbortSignal,
+    ) {
+      const qs = inline ? "?inline=true" : "";
+      return requestBytes(
+        `/api/case-tracking/bookmarks/${encodeURIComponent(bookmarkId)}/updates/${encodeURIComponent(updateId)}/source${qs}`,
+        { maxBytes: MAX_PARITY_DOWNLOAD_BYTES, signal },
+      );
     },
 
     // --- Clients ---
@@ -1318,6 +1919,45 @@ export function createWorkspaceParityRepository(
     }): Promise<ClientRecord> {
       return decodeClient(
         await request<unknown>("/api/clients/", jsonInit("POST", payload)),
+      );
+    },
+
+    async assignClientToMatter(
+      matterId: string,
+      payload: {
+        client_id: string;
+        role?: string | null;
+        is_primary?: boolean | null;
+      },
+    ) {
+      const raw = asObj(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/clients`,
+          jsonInit("POST", {
+            client_id: payload.client_id,
+            role: payload.role?.trim() || null,
+            is_primary:
+              typeof payload.is_primary === "boolean"
+                ? payload.is_primary
+                : null,
+          }),
+        ),
+        "client matter assignment",
+      );
+      return {
+        id: optStr(raw.id) ?? "",
+        matter_id: optStr(raw.matter_id) ?? matterId,
+        client_id: optStr(raw.client_id) ?? payload.client_id,
+        role: optStr(raw.role),
+        is_primary: asBool(raw.is_primary, false),
+        matter_client_name: optStr(raw.matter_client_name),
+      };
+    },
+
+    async unassignClientFromMatter(matterId: string, clientId: string) {
+      await request<unknown>(
+        `/api/matters/${encodeURIComponent(matterId)}/clients/${encodeURIComponent(clientId)}`,
+        { method: "DELETE" },
       );
     },
 
@@ -1399,6 +2039,184 @@ export function createWorkspaceParityRepository(
           jsonInit("PATCH", payload),
         ),
       );
+    },
+
+    async getNoticeUploadPolicy(
+      signal?: AbortSignal,
+    ): Promise<NoticeUploadPolicy> {
+      const raw = asObj(
+        await get("/api/notices/upload-policy", signal),
+        "notice upload policy",
+      );
+      const st = optStr(raw.state);
+      const state: NoticeUploadPolicy["state"] =
+        st === "unlimited" ||
+        st === "ok" ||
+        st === "warning" ||
+        st === "hard_limit"
+          ? st
+          : "ok";
+      return {
+        company_id: optStr(raw.company_id) ?? "",
+        max_upload_size_bytes:
+          optNum(raw.max_upload_size_bytes) ?? MAX_PARITY_DOWNLOAD_BYTES,
+        remaining_bytes: optNum(raw.remaining_bytes),
+        state,
+      };
+    },
+
+    async uploadNoticeFile(
+      noticeId: string,
+      expectedUpdatedAt: string,
+      file: { name: string; mimeType: string; bytes: Uint8Array },
+      signal?: AbortSignal,
+    ): Promise<NoticeRecord> {
+      const snapshot = new Uint8Array(file.bytes);
+      const body = new FormData();
+      const part = {
+        name: multipartFilename(file.name),
+        type: file.mimeType || "application/octet-stream",
+        bytes: async () => snapshot,
+      };
+      body.append("file", part as unknown as Blob);
+      body.append("expected_updated_at", expectedUpdatedAt);
+      try {
+        return decodeNotice(
+          await request<unknown>(
+            `/api/notices/${encodeURIComponent(noticeId)}/file`,
+            { method: "POST", body, signal },
+          ),
+        );
+      } finally {
+        snapshot.fill(0);
+      }
+    },
+
+    async downloadNoticeFile(
+      noticeId: string,
+      requestBytes: RequestBytes,
+      signal?: AbortSignal,
+    ) {
+      return requestBytes(
+        `/api/notices/${encodeURIComponent(noticeId)}/download`,
+        { maxBytes: MAX_PARITY_DOWNLOAD_BYTES, signal },
+      );
+    },
+
+    async getNoticeEmailRecipients(
+      noticeId: string,
+      signal?: AbortSignal,
+    ): Promise<NoticeEmailRecipients> {
+      const raw = asObj(
+        await get(
+          `/api/notices/${encodeURIComponent(noticeId)}/email-recipients`,
+          signal,
+        ),
+        "notice email recipients",
+      );
+      return {
+        notice_id: optStr(raw.notice_id) ?? noticeId,
+        default_subject: optStr(raw.default_subject) ?? "",
+        default_body: typeof raw.default_body === "string" ? raw.default_body : "",
+        has_file: asBool(raw.has_file, false),
+        filename: optStr(raw.filename),
+        recipients: asArr(raw.recipients, (item) => {
+          const r = asObj(item, "notice email recipient");
+          return {
+            email: reqStr(r.email, "recipient email"),
+            name: optStr(r.name),
+            source: optStr(r.source) ?? "client",
+            matter_id: optStr(r.matter_id),
+            matter_title: optStr(r.matter_title),
+            client_id: optStr(r.client_id),
+          };
+        }),
+      };
+    },
+
+    async previewNoticeEmail(
+      noticeId: string,
+      payload: {
+        recipient_email: string;
+        recipient_name?: string | null;
+        subject?: string | null;
+        body?: string | null;
+        include_attachment?: boolean;
+        matter_id?: string | null;
+        client_id?: string | null;
+      },
+    ): Promise<NoticeEmailPreview> {
+      const raw = asObj(
+        await request<unknown>(
+          `/api/notices/${encodeURIComponent(noticeId)}/preview-email`,
+          jsonInit("POST", {
+            recipient_email: payload.recipient_email.trim(),
+            recipient_name: payload.recipient_name?.trim() || null,
+            subject: payload.subject?.trim() || null,
+            body: payload.body?.trim() || null,
+            include_attachment: payload.include_attachment ?? true,
+            matter_id: payload.matter_id ?? null,
+            client_id: payload.client_id ?? null,
+          }),
+        ),
+        "notice email preview",
+      );
+      return {
+        notice_id: optStr(raw.notice_id) ?? noticeId,
+        source_kind: optStr(raw.source_kind) ?? "standalone",
+        recipient_email: optStr(raw.recipient_email) ?? payload.recipient_email,
+        recipient_name: optStr(raw.recipient_name),
+        subject: optStr(raw.subject) ?? "",
+        body: typeof raw.body === "string" ? raw.body : "",
+        include_attachment: asBool(raw.include_attachment, false),
+        attachment_filename: optStr(raw.attachment_filename),
+        attachment_size_bytes: optNum(raw.attachment_size_bytes),
+        matter_id: optStr(raw.matter_id),
+        preview_token: reqStr(raw.preview_token, "notice preview token"),
+        expires_at: optStr(raw.expires_at) ?? "",
+      };
+    },
+
+    async sendNoticeEmail(
+      noticeId: string,
+      payload: {
+        recipient_email: string;
+        recipient_name?: string | null;
+        subject?: string | null;
+        body?: string | null;
+        include_attachment?: boolean;
+        matter_id?: string | null;
+        client_id?: string | null;
+        preview_token: string;
+      },
+    ): Promise<NoticeEmailSendResult> {
+      const raw = asObj(
+        await request<unknown>(
+          `/api/notices/${encodeURIComponent(noticeId)}/send-email`,
+          jsonInit("POST", {
+            recipient_email: payload.recipient_email.trim(),
+            recipient_name: payload.recipient_name?.trim() || null,
+            subject: payload.subject?.trim() || null,
+            body: payload.body?.trim() || null,
+            include_attachment: payload.include_attachment ?? true,
+            matter_id: payload.matter_id ?? null,
+            client_id: payload.client_id ?? null,
+            preview_token: payload.preview_token,
+          }),
+        ),
+        "notice email send",
+      );
+      return {
+        notice_id: optStr(raw.notice_id) ?? noticeId,
+        recipient_email: optStr(raw.recipient_email) ?? payload.recipient_email,
+        recipient_name: optStr(raw.recipient_name),
+        subject: optStr(raw.subject) ?? "",
+        status: raw.status === "failed" ? "failed" : "sent",
+        communication_id: optStr(raw.communication_id),
+        attachment_filename: optStr(raw.attachment_filename),
+        sent_at: optStr(raw.sent_at) ?? "",
+        detail: optStr(raw.detail) ?? "Notice email processed.",
+      };
     },
 
     // --- Legal Intake ---

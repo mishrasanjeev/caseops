@@ -1222,10 +1222,11 @@ function AndroidBillingCheckoutContent({
                     flexDirection: "row",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    flexWrap: "wrap",
                     gap: 8,
                   }}
                 >
-                  <Text style={styles.heading}>{inv.invoice_number}</Text>
+                  <Text style={[styles.heading, { flex: 1, minWidth: 0 }]}>{inv.invoice_number}</Text>
                   <StatusMarker status={inv.status} />
                 </View>
                 <Text style={styles.muted}>
@@ -1358,16 +1359,19 @@ function AndroidBillingCheckoutContent({
                   style={{
                     flexDirection: "row",
                     justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
                     gap: 8,
                   }}
                 >
-                  <Text style={[styles.body, { flex: 1 }]}>
+                  <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
                     {entry.narration}
                   </Text>
                   <Text
                     style={{
                       fontFamily: fonts.sansSemiBold,
                       color: isCredit ? colors.success : colors.danger,
+                      flexShrink: 0,
                     }}
                   >
                     {isCredit ? "+" : "-"}
@@ -1408,10 +1412,11 @@ function AndroidBillingCheckoutContent({
                   flexDirection: "row",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  flexWrap: "wrap",
                   gap: 8,
                 }}
               >
-                <Text style={styles.heading}>
+                <Text style={[styles.heading, { flex: 1, minWidth: 0 }]}>
                   {formatEnumLabel(payment.checkout_type)}
                 </Text>
                 <StatusMarker status={payment.status} />
@@ -1535,10 +1540,11 @@ function AndroidBillingCheckoutContent({
                     flexDirection: "row",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    flexWrap: "wrap",
                     gap: 8,
                   }}
                 >
-                  <Text style={styles.heading}>{row.invoice_number}</Text>
+                  <Text style={[styles.heading, { flex: 1, minWidth: 0 }]}>{row.invoice_number}</Text>
                   <StatusMarker status={row.status} />
                 </View>
                 <Text style={styles.muted}>

@@ -461,6 +461,28 @@ test("ai-research decoders handle sparse/null payloads, reject malformed contrac
     90_000,
   );
 
+  // includePublicLaw option forwards include_public_law cleanly in the Ask payload
+  const askBodies: Array<Record<string, unknown>> = [];
+  const publicLawRepo = createAiResearchRepository(async <T>(path: string, init?: RequestInit) => {
+    if (path.endsWith("/ask") && typeof init?.body === "string") {
+      askBodies.push(JSON.parse(init.body) as Record<string, unknown>);
+      return {
+        session: { id: "s-pl", version: 2 },
+        user_turn: { id: "tu-pl", role: "user", content: "Q" },
+        assistant_turn: { id: "ta-pl", role: "assistant", content: "A" },
+      } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  });
+  await publicLawRepo.askAssistant("s-pl", 1, "Check s.138", undefined, {
+    includePublicLaw: true,
+  });
+  await publicLawRepo.askAssistant("s-pl", 2, "Check workspace only", undefined, {
+    includePublicLaw: false,
+  });
+  assert.equal(askBodies[0]?.include_public_law, true);
+  assert.equal(askBodies[1]?.include_public_law, false);
+
   const search = await repo.searchAuthorities({ query: "q" });
   assert.equal(search.results[0].signal_color, "red");
   assert.equal(search.results[1].signal_color, "blue_i");

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { NativeButton } from "../../components/NativeControls";
 import { ResourceView } from "../../components/Content";
@@ -46,6 +47,39 @@ const streamIcons: Record<keyof typeof streamLabels, IconName> = {
   drafts_in_review: "document-text-outline",
 };
 
+const TODAY_SECTION_VISIBLE_LIMIT = 3;
+const TODAY_SECTION_MAX_HEIGHT = 336;
+
+function BoundedSectionList({
+  count,
+  testID,
+  children,
+}: {
+  count: number;
+  testID?: string;
+  children: ReactNode;
+}) {
+  if (count <= TODAY_SECTION_VISIBLE_LIMIT) {
+    return (
+      <View testID={testID} style={{ gap: 8 }}>
+        {children}
+      </View>
+    );
+  }
+  return (
+    <ScrollView
+      testID={testID}
+      nestedScrollEnabled
+      showsVerticalScrollIndicator
+      persistentScrollbar
+      style={{ maxHeight: TODAY_SECTION_MAX_HEIGHT }}
+      contentContainerStyle={{ gap: 8 }}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
 export function TodayScreen({
   resource,
   reload,
@@ -84,6 +118,7 @@ export function TodayScreen({
 }) {
   return (
     <ScrollView
+      nestedScrollEnabled
       refreshControl={
         <RefreshControl
           refreshing={resource.state === "loading"}
@@ -251,13 +286,18 @@ export function TodayScreen({
                     icon={streamIcons[stream.key]}
                   />
                   {stream.items.length ? (
-                    stream.items.map((item) => (
-                      <WorkRow
-                        key={item.id}
-                        item={item}
-                        onPress={() => openWork(item)}
-                      />
-                    ))
+                    <BoundedSectionList
+                      count={stream.items.length}
+                      testID={`today-section-list-${stream.key}`}
+                    >
+                      {stream.items.map((item) => (
+                        <WorkRow
+                          key={item.id}
+                          item={item}
+                          onPress={() => openWork(item)}
+                        />
+                      ))}
+                    </BoundedSectionList>
                   ) : (
                     <Text style={styles.muted}>
                       No items returned in this stream.
@@ -290,52 +330,63 @@ export function TodayScreen({
                     count={value.overdueInvoices.length}
                     icon="receipt-outline"
                   />
-                  {value.overdueInvoices.map((inv) => (
-                    <SurfaceCard
-                      key={inv.id}
-                      accentColor={colors.danger}
-                      onPress={
-                        openMatter ? () => openMatter(inv.matter) : undefined
-                      }
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          alignItems: "center",
-                        }}
+                  <BoundedSectionList
+                    count={value.overdueInvoices.length}
+                    testID="today-section-list-overdue-invoices"
+                  >
+                    {value.overdueInvoices.map((inv) => (
+                      <SurfaceCard
+                        key={inv.id}
+                        accentColor={colors.danger}
+                        onPress={
+                          openMatter ? () => openMatter(inv.matter) : undefined
+                        }
                       >
-                        <Text
-                          style={[
-                            styles.mono,
-                            { color: colors.brand, fontFamily: fonts.sansBold },
-                          ]}
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            justifyContent: "space-between",
+                            gap: 8,
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                          }}
                         >
-                          {inv.invoice_number || inv.matter.matter_code}
+                          <Text
+                            style={[
+                              styles.mono,
+                              {
+                                color: colors.brand,
+                                fontFamily: fonts.sansBold,
+                                flex: 1,
+                                minWidth: 0,
+                              },
+                            ]}
+                          >
+                            {inv.invoice_number || inv.matter.matter_code}
+                          </Text>
+                          <StatusMarker
+                            status="overdue"
+                            label={`${inv.days_overdue}d overdue`}
+                          />
+                        </View>
+                        <Text
+                          style={{
+                            color: colors.ink,
+                            fontFamily: fonts.sansSemiBold,
+                            fontSize: 15,
+                          }}
+                        >
+                          {inv.matter.title}
                         </Text>
-                        <StatusMarker
-                          status="overdue"
-                          label={`${inv.days_overdue}d overdue`}
-                        />
-                      </View>
-                      <Text
-                        style={{
-                          color: colors.ink,
-                          fontFamily: fonts.sansSemiBold,
-                          fontSize: 15,
-                        }}
-                      >
-                        {inv.matter.title}
-                      </Text>
-                      <Text style={styles.mono}>
-                        {[
-                          formatMoneyMinor(inv.total_amount_minor, inv.currency),
-                          `Due ${formatShortDate(inv.due_on)}`,
-                        ].join(" · ")}
-                      </Text>
-                    </SurfaceCard>
-                  ))}
+                        <Text style={styles.mono}>
+                          {[
+                            formatMoneyMinor(inv.total_amount_minor, inv.currency),
+                            `Due ${formatShortDate(inv.due_on)}`,
+                          ].join(" · ")}
+                        </Text>
+                      </SurfaceCard>
+                    ))}
+                  </BoundedSectionList>
                 </View>
               ) : null}
 
@@ -355,50 +406,57 @@ export function TodayScreen({
                       ) : undefined
                     }
                   />
-                  {value.ipCoverageActions.map((act, idx) => (
-                    <SurfaceCard
-                      key={`${act.coverage_id || act.docket_id}-${idx}`}
-                      accentColor={act.critical ? colors.danger : colors.warning}
-                      onPress={
-                        act.docket_id && openIpDocket
-                          ? () => openIpDocket(act.docket_id)
-                          : openIpHub
-                      }
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          alignItems: "center",
-                        }}
+                  <BoundedSectionList
+                    count={value.ipCoverageActions.length}
+                    testID="today-section-list-ip-coverage-actions"
+                  >
+                    {value.ipCoverageActions.map((act, idx) => (
+                      <SurfaceCard
+                        key={`${act.coverage_id || act.docket_id}-${idx}`}
+                        accentColor={act.critical ? colors.danger : colors.warning}
+                        onPress={
+                          act.docket_id && openIpDocket
+                            ? () => openIpDocket(act.docket_id)
+                            : openIpHub
+                        }
                       >
-                        <Text
+                        <View
                           style={{
-                            color: colors.ink,
-                            fontFamily: fonts.sansSemiBold,
-                            fontSize: 15,
-                            flex: 1,
+                            flexDirection: "row",
+                            justifyContent: "space-between",
+                            gap: 8,
+                            alignItems: "center",
+                            flexWrap: "wrap",
                           }}
                         >
-                          {act.docket_title}
+                          <Text
+                            style={{
+                              color: colors.ink,
+                              fontFamily: fonts.sansSemiBold,
+                              fontSize: 15,
+                              flex: 1,
+                              minWidth: 0,
+                            }}
+                          >
+                            {act.docket_title}
+                          </Text>
+                          <StatusMarker
+                            status={act.critical ? "critical" : "warning"}
+                            label={formatEnumLabel(act.kind)}
+                          />
+                        </View>
+                        <Text style={styles.muted}>
+                          {[
+                            act.deadline_title,
+                            act.due_on ? `Due ${formatShortDate(act.due_on)}` : null,
+                            act.reason,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </Text>
-                        <StatusMarker
-                          status={act.critical ? "critical" : "warning"}
-                          label={formatEnumLabel(act.kind)}
-                        />
-                      </View>
-                      <Text style={styles.muted}>
-                        {[
-                          act.deadline_title,
-                          act.due_on ? `Due ${formatShortDate(act.due_on)}` : null,
-                          act.reason,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
-                    </SurfaceCard>
-                  ))}
+                      </SurfaceCard>
+                    ))}
+                  </BoundedSectionList>
                 </View>
               ) : null}
 

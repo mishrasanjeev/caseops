@@ -135,6 +135,14 @@ const EMPTY_FILTERS: FilterState = {
 type MatterPortfolioTab = "active" | "disposed";
 
 const ALLOWED_URL_STATUSES = new Set(["intake", "active", "on_hold", "disposed"]);
+const ALLOWED_URL_FORUM_LEVELS = new Set([
+  "lower_court",
+  "high_court",
+  "supreme_court",
+  "tribunal",
+  "arbitration",
+  "advisory",
+]);
 
 type UrlFilterSyncResult = {
   tab?: MatterPortfolioTab;
@@ -161,6 +169,10 @@ function filtersFromSearchParams(
       tab = "active";
       patch.status = rawStatus;
     }
+  }
+  const rawForum = (params.get("forum_level") ?? "").trim().toLowerCase();
+  if (rawForum && ALLOWED_URL_FORUM_LEVELS.has(rawForum)) {
+    patch.forum_level = rawForum;
   }
   const rawIdle = params.get("idle_days");
   if (rawIdle) {

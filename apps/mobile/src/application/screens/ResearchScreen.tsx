@@ -962,8 +962,21 @@ export function ResearchScreen({
                     }
                   }}
                 >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.mono, { color: colors.info, fontFamily: fonts.sansBold }]}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.mono,
+                        { color: colors.info, fontFamily: fonts.sansBold, flex: 1, minWidth: 0 },
+                      ]}
+                    >
                       {formatStatuteSectionHeading(sec.section_number)}
                     </Text>
                     <View style={styles.row}>
@@ -1044,8 +1057,24 @@ export function ResearchScreen({
             <SectionRule title="Judges" count={courtProfile.judges.length} icon="people-outline" />
             {visibleJudges.map((j) => (
               <SurfaceCard key={j.id} padding={12}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                  <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14.5, flex: 1 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: colors.ink,
+                      fontFamily: fonts.sansSemiBold,
+                      fontSize: 14.5,
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
                     {j.display_name}
                   </Text>
                   <StatusMarker
@@ -1268,8 +1297,24 @@ export function ResearchScreen({
                     : undefined
                 }
               >
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    alignItems: "flex-start",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: colors.ink,
+                      fontFamily: fonts.sansBold,
+                      fontSize: 15,
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
                     {a.source_number !== null ? `[${a.source_number}] ` : ""}
                     {a.title}
                   </Text>
@@ -1549,8 +1594,16 @@ export function ResearchScreen({
               testID={`authority-result-${res.authority_document_id}`}
               onPress={() => openAuthority(res.authority_document_id)}
             >
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                <Text style={[styles.sectionLabel, { color: colors.brand, flex: 1 }]}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text style={[styles.sectionLabel, { color: colors.brand, flex: 1, minWidth: 0 }]}>
                   {res.court_name}
                 </Text>
                 <CitationSignalBadge
@@ -1666,8 +1719,16 @@ export function ResearchScreen({
                     }
                   }}
                 >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={styles.mono}>{formatShortDate(item.created_at)}</Text>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={[styles.mono, { flex: 1, minWidth: 0 }]}>{formatShortDate(item.created_at)}</Text>
                     <StatusMarker status={item.status} />
                   </View>
                   <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
@@ -1736,8 +1797,24 @@ export function ResearchScreen({
                         }
                       }}
                     >
-                      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 8,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: colors.ink,
+                            fontFamily: fonts.sansBold,
+                            fontSize: 15.5,
+                            flex: 1,
+                            minWidth: 0,
+                          }}
+                        >
                           {st.short_name}
                         </Text>
                         <StatusMarker status={st.legal_status} />

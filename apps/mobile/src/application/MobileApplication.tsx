@@ -125,6 +125,7 @@ import {
   AdminGovernanceScreen,
   BriefAnalyzerScreen,
   ProductGuideScreen,
+  type BriefAnalyzerDraft,
 } from "./screens/BriefGuideAdminScreens";
 import { BillingCheckoutScreen } from "./screens/BillingCheckoutScreen";
 import {
@@ -296,7 +297,15 @@ function recordLinkToAppRoute(
 
 function matterSectionToRecordLinkSection(
   section: MatterSection,
-): "Summary" | "Activity" | "Files" | "Work" | "Hearings" | "Billing" | "Insights" {
+):
+  | "Summary"
+  | "Activity"
+  | "Files"
+  | "Work"
+  | "Hearings"
+  | "Billing"
+  | "Insights"
+  | "Drafts" {
   switch (section) {
     case "Documents":
     case "Files":
@@ -307,6 +316,8 @@ function matterSectionToRecordLinkSection(
       return "Billing";
     case "Insights":
       return "Insights";
+    case "Drafts":
+      return "Drafts";
     case "Tasks":
     case "Work":
       return "Work";
@@ -503,6 +514,9 @@ type TransientWorkspaceSnapshot = {
   sourceListInstance: number;
   stacks: Record<Tab, Route[]>;
   draftBuffers: Record<string, string>;
+  formDrafts: {
+    briefAnalyzer?: BriefAnalyzerDraft | null;
+  };
 };
 
 const MAX_TRANSIENT_DRAFT_BUFFERS = 16;
@@ -559,6 +573,31 @@ function writeTransientDraftBuffer(
     next[bufferKey] = value.slice(0, MAX_TRANSIENT_DRAFT_CHARS);
   }
   transientWorkspace = { ...transientWorkspace, draftBuffers: next };
+}
+
+function readTransientBriefDraft(
+  principalKey: string,
+): BriefAnalyzerDraft | null {
+  if (!transientWorkspace || transientWorkspace.principalKey !== principalKey) {
+    return null;
+  }
+  return transientWorkspace.formDrafts.briefAnalyzer ?? null;
+}
+
+function writeTransientBriefDraft(
+  principalKey: string,
+  draft: BriefAnalyzerDraft | null,
+): void {
+  if (!transientWorkspace || transientWorkspace.principalKey !== principalKey) {
+    return;
+  }
+  transientWorkspace = {
+    ...transientWorkspace,
+    formDrafts: {
+      ...transientWorkspace.formDrafts,
+      briefAnalyzer: draft,
+    },
+  };
 }
 
 export function MobileApplication(props: MobileApplicationProps) {
@@ -763,6 +802,10 @@ function ApplicationContent({
       transientWorkspace?.principalKey === principalKey
         ? transientWorkspace.draftBuffers
         : {};
+    const existingFormDrafts =
+      transientWorkspace?.principalKey === principalKey
+        ? transientWorkspace.formDrafts
+        : {};
     transientWorkspace = {
       principalKey,
       tab,
@@ -770,6 +813,7 @@ function ApplicationContent({
       sourceListInstance: sourceListInstance.current,
       stacks: sanitizeStacksForResume(stacks),
       draftBuffers: existingBuffers,
+      formDrafts: existingFormDrafts,
     };
   }, [principalKey, tab, sourceKind, stacks]);
   const stack = stacks[tab],
@@ -1731,6 +1775,7 @@ function ApplicationContent({
             {route.type === "quick-work" ? (
               <QuickWorkEditor
                 repository={repository}
+                parity={parity}
                 dec22={dec22Parity}
                 matter={route.matter}
                 target={route.target}
@@ -1789,6 +1834,7 @@ function ApplicationContent({
                   parity={parity}
                   dec22={dec22Parity}
                   asyncJobs={asyncJobs}
+                  requestBytes={viewer?.requestBytes}
                   matterId={route.matterId}
                   initialSection={route.section}
                   canWrite={canWriteMatters}
@@ -1918,6 +1964,7 @@ function ApplicationContent({
                 guard={leaveGuard}
                 backHandler={screenBackRef}
                 dec22={dec22Parity}
+                contractsIp={contractsIp}
                 capabilities={identity.capabilities}
               />
             ) : route.type === "readthrough" ? (
@@ -2145,6 +2192,10 @@ function ApplicationContent({
                 asyncJobs={asyncJobs}
                 legalIntel={legalIntelVaults}
                 requestBytes={viewer?.requestBytes}
+                draftState={readTransientBriefDraft(principalKey)}
+                onDraftChange={(draft) =>
+                  writeTransientBriefDraft(principalKey, draft)
+                }
                 onOpenMatter={(matterId) =>
                   push({ type: "matter", matterId, section: "Summary" })
                 }
@@ -2165,6 +2216,8 @@ function ApplicationContent({
               <AdminGovernanceScreen
                 repo={workflowsSpacesAdmin}
                 capabilities={identity.capabilities}
+                actorRole={identity.membership.role}
+                actorMembershipId={identity.membership.id}
                 backHandler={screenBackRef}
               />
             ) : route.type === "billing-checkout" ? (
@@ -2189,6 +2242,7 @@ function ApplicationContent({
                 parity={parity}
                 dec22={dec22Parity}
                 asyncJobs={asyncJobs}
+                requestBytes={viewer?.requestBytes}
                 onOpenMatter={openMatter}
                 backHandler={screenBackRef}
               />
@@ -2231,6 +2285,7 @@ function ApplicationContent({
                 key={route.initialNoticeId ?? "all"}
                 parity={parity}
                 capabilities={identity.capabilities}
+                requestBytes={viewer?.requestBytes}
                 initialNoticeId={route.initialNoticeId}
                 onOpenMatter={openMatter}
                 backHandler={screenBackRef}
@@ -2247,6 +2302,7 @@ function ApplicationContent({
                 key={route.initialContractId ?? "all"}
                 repo={contractsIp}
                 asyncJobs={asyncJobs}
+                requestBytes={viewer?.requestBytes}
                 capabilities={identity.capabilities}
                 initialContractId={route.initialContractId}
                 backHandler={screenBackRef}
@@ -2266,6 +2322,7 @@ function ApplicationContent({
               <OutsideCounselHubScreen
                 repo={contractsIp}
                 dec22={dec22Parity}
+                parity={parity}
                 capabilities={identity.capabilities}
               />
             ) : route.type === "notification-prefs" ? (

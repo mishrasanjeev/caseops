@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
   "content_version": "2026.12.25.1",
-  "catalog_fingerprint": "e1e33be66870d12055ef978d6a156b495ebb6ec975b8122623952042ac842ec0",
+  "catalog_fingerprint": "7550e83a36c57564f422f33c9fbfd6c067f0f214cb134cb6beb5e909dfe109cb",
   "sections": [
     {
       "id": "getting-started",
       "title": "1 \u00b7 Getting started",
       "summary": "Create or join a workspace, sign in, recover access, and learn the flat seven-link navigation used to begin daily legal work.",
       "steps": [
-        "<> Create a workspace. Visit /sign-in, pick New workspace, and enter your firm or company name. You become the workspace Owner.",
-        "<> Recover access. Use /account/forgot-password from the sign-in page to request a single-use reset link. The request message is intentionally generic so it never confirms whether a workspace or email exists.",
-        "<> Add colleagues. Open Admin \u2192 Employees and assign an Owner-managed built-in or custom role. The available actions remain capability-gated by the API.",
-        "<> Verify the brand. Add your firm logo and a default contact email so draft dispatches and invoices carry them.",
-        "<> Secure your account. Open Account security to enrol MFA, save recovery codes, and complete recent MFA step-up before protected actions when policy requires it.",
-        "<> Open your first matter. Continue through daily operations, roles, and optional conflict review before opening or working an active file."
+        "Create a workspace. Visit /sign-in, pick New workspace, and enter your firm or company name. You become the workspace Owner.",
+        "Recover access. Use /account/forgot-password from the sign-in page to request a single-use reset link. The request message is intentionally generic so it never confirms whether a workspace or email exists.",
+        "Add colleagues. Open Admin \u2192 Employees and assign an Owner-managed built-in or custom role. The available actions remain capability-gated by the API.",
+        "Verify the brand. Add your firm logo and a default contact email so draft dispatches and invoices carry them.",
+        "Secure your account. Open Account security to enrol MFA, save recovery codes, and complete recent MFA step-up before protected actions when policy requires it.",
+        "Open your first matter. Continue through daily operations, roles, and optional conflict review before opening or working an active file."
       ],
       "paragraphs": [
         "CaseOps is a workspace for running a legal practice end to end \u2014 matters, documents, notices, drafting, hearings, contracts, outside counsel, billing, and the audit trail that ties them together. After sign in, use the flat left navigation ( Today, Matters, Calendar, Notices, Research, Documents, and Clients, plus IP when enabled and Settings ), the top-bar search and Ask button, or the user menu for Notifications, User guide, and Sign out."
@@ -22,7 +22,8 @@
       "callouts": [
         "New to matter-graph systems?: A matter is the unit of work. Documents, drafts, hearings, invoices and activity all hang off a matter. You do not keep drafts in a folder and hearings in a calendar \u2014 the matter is the folder and the calendar.",
         "Phones, tablets and the mobile app: The web app works in a phone or tablet browser; the menu folds behind the button at the top left. The Android app is on Google Play; sign in with your existing CaseOps account. The iOS app is not yet in the App Store; on iPhone and iPad, use the browser."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "status-labels",
@@ -35,7 +36,8 @@
       "bullets": [],
       "callouts": [
         "Current gated claims: Pine Labs production payments are disabled until UAT and founder go/no-go. OIDC/SAML SSO, SCIM, private enterprise deployment, and autonomous scoped-agent execution are planned/readiness-only. Google Workspace, Microsoft 365, inbound email, SMS, WhatsApp, and court-provider automation stay provider-gated where external credentials, admin consent, or legal source proof is missing."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "daily-operations",
@@ -52,7 +54,8 @@
         "Inspect an IP deadline before relying on it. In the IP workspace, open calculation provenance to see the stored trigger, rule, working calendar, approved extension input, override, and predecessor chain. An extension application alone does not move the legal date.",
         "Use Portfolio for the roll-up. Portfolio groups matters by lifecycle status, forum, and practice area and calls out work that needs attention."
       ],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     },
     {
       "id": "workspace",
@@ -76,6 +79,38 @@
       ],
       "callouts": [
         "Roles do not replace matter access: The API is the source of truth for every capability. Owners and admins can review an employee's matter access from Admin \u2192 Employees. The dedicated ethical-walls admin UI is still status-gated and must not be treated as a live self-service surface."
+      ],
+      "subsections": [
+        {
+          "id": "workspace:roles-at-a-glance",
+          "heading": "Roles at a glance",
+          "steps": [],
+          "paragraphs": [],
+          "bullets": [
+            "Owner. Workspace owner with the broadest built-in access, including ownership-sensitive employee administration.",
+            "Admin. Manages employees, roles, teams, workspace settings, provider operations, billing configuration, and audit tools according to assigned capabilities.",
+            "Partner. Runs matters and can receive approval and conflict-resolution capabilities without becoming a workspace owner.",
+            "Member. The standard fee-earner or legal-team role for day-to-day matter work.",
+            "Paralegal. A narrower operational role for permitted matter, document, task, and hearing work.",
+            "Viewer. Read-oriented access where the capability grid permits it. Custom roles can be configured from Admin \u2192 Roles."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "workspace:teams-and-team-leads",
+          "heading": "Teams and team leads",
+          "steps": [],
+          "paragraphs": [],
+          "bullets": [
+            "Create teams. Open Admin \u2192 Teams, select New team, and choose its kind: team, department or practice area.",
+            "Add members and leads. Select Members on a team, pick a colleague and tick Team lead where it applies. Leads show as \"(lead)\" in the list.",
+            "Team-scoped matter visibility. When an admin turns scoping on, non-owners see only their teams' matters plus firm-wide matters with no team. Owners always see every matter.",
+            "What a lead flag does today. The flag is recorded, audited and carried over to a replacement during offboarding. It does not yet give the lead extra permissions; team changes stay with owners and admins."
+          ],
+          "callouts": [
+            "Roles do not replace matter access: The API is the source of truth for every capability. Owners and admins can review an employee's matter access from Admin \u2192 Employees. The dedicated ethical-walls admin UI is still status-gated and must not be treated as a live self-service surface."
+          ]
+        }
       ]
     },
     {
@@ -83,11 +118,11 @@
       "title": "5 \u00b7 Intake, clients and optional conflict review",
       "summary": "Capture a legal request, identify the client and parties, run an optional conflict review, and promote approved intake into a matter.",
       "steps": [
-        "<> Capture the request, requester, business context, priority, target date, and proposed matter code where known.",
-        "<> Triage through New, Triaging, and In progress; reject or complete requests with a recorded reason when appropriate.",
-        "<> Promote an approved request to a matter. Client records live in Clients for users with client capabilities.",
-        "<> On the matter Overview, run Conflict check against workspace clients and matters, including the opposing and related parties entered for the scan.",
-        "<> A partner or admin reviews candidate overlaps and records Cleared, Conflicted, or an explicit Waiver with a note. The result is auditable review evidence, not a precondition for creating or activating the matter."
+        "Capture the request, requester, business context, priority, target date, and proposed matter code where known.",
+        "Triage through New, Triaging, and In progress; reject or complete requests with a recorded reason when appropriate.",
+        "Promote an approved request to a matter. Client records live in Clients for users with client capabilities.",
+        "On the matter Overview, run Conflict check against workspace clients and matters, including the opposing and related parties entered for the scan.",
+        "A partner or admin reviews candidate overlaps and records Cleared, Conflicted, or an explicit Waiver with a note. The result is auditable review evidence, not a precondition for creating or activating the matter."
       ],
       "paragraphs": [
         "Use Intake for inbound business requests before they become matters. Users with the relevant capabilities can submit, triage, assign, update, reject, complete, or promote a request once its scope is clear."
@@ -95,35 +130,25 @@
       "bullets": [],
       "callouts": [
         "Review evidence is not a status gate: Candidate matching is a review aid. A pending or conflicted result is not the same as clearance, but it does not block creation or a move to Active. After a material party change or matter reopen, the earlier result remains historical; run a fresh check before calling the matter currently cleared."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "matters",
       "title": "6 \u00b7 Opening and running a matter",
       "summary": "Create, assign, update, dispose, reopen, and operate a matter while preserving lifecycle, access, and audit controls.",
       "steps": [
-        "<> Go to Matters \u2192 New matter. Give it a clear plain-English title (e.g. Arbitral award challenge \u2014 Acme v. Kappa ).",
-        "<> Enter a unique matter code, practice area, client, and opposing party. These fields make lists and conflict review more useful.",
-        "<> Select the structured court/forum. If the catalog is unavailable, use the explicit uncatalogued fallback instead of saving stale forum metadata.",
-        "<> Open More details for the optional fields: the Temporary E-Case number, case number, CNR, next hearing date, claim, status and description. All of them can also be added from the matter later.",
-        "<> New Matter starts Active by default. If your team chooses to keep a pre-engagement file in Intake while its conflict check is pending, it can still move to Active. Conflict review remains optional and available before or after that change.",
-        "<> Create the matter, then attach the first batch of documents. See section 7 for indexing and OCR."
+        "Go to Matters \u2192 New matter. Give it a clear plain-English title (e.g. Arbitral award challenge \u2014 Acme v. Kappa ).",
+        "Enter a unique matter code, practice area, client, and opposing party. These fields make lists and conflict review more useful.",
+        "Select the structured court/forum. If the catalog is unavailable, use the explicit uncatalogued fallback instead of saving stale forum metadata.",
+        "Open More details for the optional fields: the Temporary E-Case number, case number, CNR, next hearing date, claim, status and description. All of them can also be added from the matter later.",
+        "New Matter starts Active by default. If your team chooses to keep a pre-engagement file in Intake while its conflict check is pending, it can still move to Active. Conflict review remains optional and available before or after that change.",
+        "Create the matter, then attach the first batch of documents. See section 7 for indexing and OCR."
       ],
       "paragraphs": [
-        "A new matter takes about a minute to open and is the anchor for every other workflow. Create the shell with enough identifying detail to support conflict review, then add parties, documents, dates, and work from the cockpit.",
-        "Owners, Admins, and users with a delegated Matter Manager capability can select Bulk upload matters from the Matter portfolio. Download the canonical 21-column XLSX template for status, forum, date, people, and team guidance; CSV is also available for migration tooling. Court stores the name, while Court Forum Number separately stores an optional court, bench, room, or forum reference.",
-        "Open Import activity to review accessible trademark, matter, and employee import jobs in one status view. Filter by workflow, inspect the input manifest, download a normalized row-error report, or follow the row action back to the canonical import screen. The activity view is read-only: matter and employee history stays in its existing owner and is never copied or rewritten. Older employee jobs may show checksum not recorded because that legacy workflow did not persist one.",
-        "Trademark files continue through Trademark portfolio import, matter files through Bulk upload matters, and employee files through Admin \u2192 Employees. Access to each history and its manifest/error report follows the same capability and tenant boundary as its canonical workflow.",
-        "Opening any matter puts you in the cockpit. The top bar shows parties, forum and next hearing. Seven flat tabs are always in view: Overview, Hearings, Documents (Files and Drafts), Tasks, Billing, Insights (AI recommendations, Strategy plan, Predictive intelligence, Intelligence review, and Knowledge graph), and Activity (Timeline, Notices, Communications, Outside counsel, and Matter audit). Research and Statutes open directly from the Overview actions bar."
+        "A new matter takes about a minute to open and is the anchor for every other workflow. Create the shell with enough identifying detail to support conflict review, then add parties, documents, dates, and work from the cockpit."
       ],
       "bullets": [
-        "Enter one matter per row. Matter Title, Matter Code, Practice Area, and Forum are required. Client Name is optional. Leave Matter Status blank to create the matter as Active.",
-        "Upload a CSV/XLSX file of at most 500 non-empty rows and 2 MB, then select Validate data before import. Validation does not create matters. CSV accepts UTF-8, BOM-marked UTF-16, or Windows-1252 with comma, semicolon, tab, or pipe separators. Quote any field that contains the selected separator.",
-        "CaseOps accepts the documented client-register heading aliases and can find a header below report-title rows or an import table on a later XLSX worksheet. Status and Forum ignore case and presentation separators: for example, On Hold and on_hold match.",
-        "A valid non-catalog Practice Area is preserved. Normal business punctuation is supported in applicable text and reference fields. Client Email is limited to a valid 254-character address. Common ISO, Indian day-first, month-name, and fractional Excel dates are accepted; an XLSX workbook's 1900/1904 date system is honored and its time-of-day fraction is discarded.",
-        "Review every row error. CaseOps checks required/type rules, duplicates, dates, email and phone formats, status/forum values, active users and teams, tenant boundaries, team scoping, and unsafe formulas.",
-        "Confirm the job to create every row that remains valid. Invalid rows are retained for correction, so a mixed file may complete with both successful and failed counts.",
-        "Download the error CSV and use Import History to search by file or uploader and review upload date, status, totals, imported, and failed counts.",
         "Timeline. Review hearings, orders, documents, deadlines, tasks, and material activity together; filter by event type and sort oldest- or newest-first.",
         "Tasks & Deadlines. Keep operational work and legal dates on the matter. Source-backed compliance and notice workflows may create linked deadlines; review their source before changing status.",
         "Status. Active matters use the normal lifecycle states. A completed matter is marked Disposed in the UI and is stored by the API as disposed. Older integrations that still submit closed are normalized to disposed during the compatibility window.",
@@ -133,6 +158,56 @@
       "callouts": [
         "Identifiers and spreadsheet safety stay strict: Matter Code is 2-80 characters after trimming and uppercasing, starts and ends with a letter or digit, and permits only letters, digits, and internal hyphens. Formula nodes in the selected import header/data cells and formula-like selected-table text remain blocked. A phone needs 7-20 main-number digits and may have a trailing ext, ext., or x followed by 1-10 digits. Only Client Contact Number may begin with +; after it, the formula-safe grammar permits digits, spaces, parentheses, and hyphens before the optional extension. Without +, periods, commas, #, slashes, and & are also allowed.",
         "Safe and recoverable imports: Validation expires after 24 hours and is repeated at confirmation. Repeating confirmation for a completed job creates no duplicates. The upload, validation failures, completion, row outcomes, cancellation, and error-report download remain tenant-scoped and audited. XLSX files must be unencrypted, remain inside standard Excel A-XFD/1-1,048,576 coordinates, and pass bounded archive checks before parsing."
+      ],
+      "subsections": [
+        {
+          "id": "matters:bulk-upload-matters",
+          "heading": "Bulk upload matters",
+          "steps": [
+            "Enter one matter per row. Matter Title, Matter Code, Practice Area, and Forum are required. Client Name is optional. Leave Matter Status blank to create the matter as Active.",
+            "Upload a CSV/XLSX file of at most 500 non-empty rows and 2 MB, then select Validate data before import. Validation does not create matters. CSV accepts UTF-8, BOM-marked UTF-16, or Windows-1252 with comma, semicolon, tab, or pipe separators. Quote any field that contains the selected separator.",
+            "CaseOps accepts the documented client-register heading aliases and can find a header below report-title rows or an import table on a later XLSX worksheet. Status and Forum ignore case and presentation separators: for example, On Hold and on_hold match.",
+            "A valid non-catalog Practice Area is preserved. Normal business punctuation is supported in applicable text and reference fields. Client Email is limited to a valid 254-character address. Common ISO, Indian day-first, month-name, and fractional Excel dates are accepted; an XLSX workbook's 1900/1904 date system is honored and its time-of-day fraction is discarded.",
+            "Review every row error. CaseOps checks required/type rules, duplicates, dates, email and phone formats, status/forum values, active users and teams, tenant boundaries, team scoping, and unsafe formulas.",
+            "Confirm the job to create every row that remains valid. Invalid rows are retained for correction, so a mixed file may complete with both successful and failed counts.",
+            "Download the error CSV and use Import History to search by file or uploader and review upload date, status, totals, imported, and failed counts."
+          ],
+          "paragraphs": [
+            "Owners, Admins, and users with a delegated Matter Manager capability can select Bulk upload matters from the Matter portfolio. Download the canonical 21-column XLSX template for status, forum, date, people, and team guidance; CSV is also available for migration tooling. Court stores the name, while Court Forum Number separately stores an optional court, bench, room, or forum reference."
+          ],
+          "bullets": [],
+          "callouts": [
+            "Identifiers and spreadsheet safety stay strict: Matter Code is 2-80 characters after trimming and uppercasing, starts and ends with a letter or digit, and permits only letters, digits, and internal hyphens. Formula nodes in the selected import header/data cells and formula-like selected-table text remain blocked. A phone needs 7-20 main-number digits and may have a trailing ext, ext., or x followed by 1-10 digits. Only Client Contact Number may begin with +; after it, the formula-safe grammar permits digits, spaces, parentheses, and hyphens before the optional extension. Without +, periods, commas, #, slashes, and & are also allowed.",
+            "Safe and recoverable imports: Validation expires after 24 hours and is repeated at confirmation. Repeating confirmation for a completed job creates no duplicates. The upload, validation failures, completion, row outcomes, cancellation, and error-report download remain tenant-scoped and audited. XLSX files must be unencrypted, remain inside standard Excel A-XFD/1-1,048,576 coordinates, and pass bounded archive checks before parsing."
+          ]
+        },
+        {
+          "id": "matters:import-activity-across-the-workspace",
+          "heading": "Import activity across the workspace",
+          "steps": [],
+          "paragraphs": [
+            "Open Import activity to review accessible trademark, matter, and employee import jobs in one status view. Filter by workflow, inspect the input manifest, download a normalized row-error report, or follow the row action back to the canonical import screen. The activity view is read-only: matter and employee history stays in its existing owner and is never copied or rewritten. Older employee jobs may show checksum not recorded because that legacy workflow did not persist one.",
+            "Trademark files continue through Trademark portfolio import, matter files through Bulk upload matters, and employee files through Admin \u2192 Employees. Access to each history and its manifest/error report follows the same capability and tenant boundary as its canonical workflow."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "matters:the-matter-cockpit",
+          "heading": "The matter cockpit",
+          "steps": [],
+          "paragraphs": [
+            "Opening any matter puts you in the cockpit. The top bar shows parties, forum and next hearing. Seven flat tabs are always in view: Overview, Hearings, Documents (Files and Drafts), Tasks, Billing, Insights (AI recommendations, Strategy plan, Predictive intelligence, Intelligence review, and Knowledge graph), and Activity (Timeline, Notices, Communications, Outside counsel, and Matter audit). Research and Statutes open directly from the Overview actions bar."
+          ],
+          "bullets": [
+            "Timeline. Review hearings, orders, documents, deadlines, tasks, and material activity together; filter by event type and sort oldest- or newest-first.",
+            "Tasks & Deadlines. Keep operational work and legal dates on the matter. Source-backed compliance and notice workflows may create linked deadlines; review their source before changing status.",
+            "Status. Active matters use the normal lifecycle states. A completed matter is marked Disposed in the UI and is stored by the API as disposed. Older integrations that still submit closed are normalized to disposed during the compatibility window.",
+            "Next hearing. The header shows the date plus its source: manual, case tracking, court sync, proceeding intelligence, cause list, or unknown. A manually locked date is never overwritten. An exact, verified provider match updates an unlocked date directly; ambiguous or mismatched provider results are rejected.",
+            "History. Every next-hearing change records old date, new date, actor or system source, reason, source reference, timestamp, and whether the manual lock was active."
+          ],
+          "callouts": []
+        }
       ]
     },
     {
@@ -140,48 +215,319 @@
       "title": "7 \u00b7 Documents and indexing",
       "summary": "Upload governed files, follow processing and indexing states, inspect source metadata, and use matter or IP document views.",
       "steps": [
-        "<> Select the exact active applicant-side rule and working calendar, enter the trigger date and certainty, then propose the counterstatement deadline.",
-        "<> Confirm the calculated deadline with distinct primary and backup membership owners. The linked operational Matter is required before confirmation.",
-        "<> At the counterstatement stage, record the TM-O filing reference, final signed document, filing evidence, signatory, authority, verification place/date, paragraph ranges, and knowledge basis.",
-        "<> Record service separately. At the applicant-evidence stage, propose and confirm the Rule 46 deadline and explicitly choose either filed evidence or reliance on pleaded facts; no action is never treated as an election.",
-        "<> Confirm the sourced opponent profile, relied-on rights, client instruction, and limitation date. A watch hit can be closed with evidence without marking an opposition filed; missing instruction is escalated through an urgent shared task before limitation.",
-        "<> Propose and confirm the notice deadline from the exact active opponent rule and working calendar with distinct primary and backup owners. Record the signed TM-O notice, filing receipt, verification, source, and lawyer reason.",
-        "<> If the Registry rejects the filing, record the rejection evidence and corrective due date. CaseOps opens a corrective task and keeps the filed stage blocked until an accepted corrected notice is recorded.",
-        "<> Record notice service separately. At the evidence stages, confirm the governed deadlines and make explicit Rule 45 and Rule 47 elections; filed-evidence elections require final document and filing evidence references.",
-        "<> Generate from the confirmed application and opposition identifiers, current proceeding, linked immutable document versions, and retrieved authorities. Conflicting required identifiers block generation.",
-        "<> Save every lawyer change as a new revision and open the revision comparison before review. The original generated and previously filed bodies remain available unchanged.",
-        "<> Clear every blocker before approval: unresolved placeholders, changed proceeding context or deadlines, lost authorities, missing or changed source hashes, and unmapped exhibit references fail closed. Warnings remain visible for lawyer resolution.",
-        "<> Finalize the approved revision and download the filing bundle. The Registry-formatted DOCX is separated from the internal generation manifest and filing checklist inside the ZIP."
+        "Open Matters from the left navigation.",
+        "Select the required matter to open its cockpit.",
+        "Open the Documents tab.",
+        "Click Upload (or drag and drop files onto the Documents tab).",
+        "Select the file and upload it. CaseOps scans the file, extracts text (running OCR for scanned PDFs), and updates its status to Indexed."
       ],
       "paragraphs": [
-        "Every document uploaded to a matter is queued for extraction and embedding so you can search it semantically alongside the CaseOps public corpus. Expect PDFs, DOCX, emails (EML) and scanned pages. Scanned pages run through OCR before indexing.",
-        "Manual court orders can be uploaded from the matter or hearings view as PDF, DOC, DOCX, or image files within the configured file-size limit. Extraction starts only after the file-safety gate passes. If text is not available immediately, the order shows OCR pending; failed OCR or extraction shows a redacted error and a Retry action.",
-        "In IP docket, select New trademark to create the docket, trademark asset, application, class scope, representation, parties, and any application number as one controlled operation. A draft or pre-filing record does not require an application number. A filed record requires either a confirmed application number or an explicit registry-source statement that allocation is pending.",
-        "Open Registry reconciliation to connect an application or proceeding to one IP-office identifier. Record the office, jurisdiction, identifier type, source URL, and match evidence, then confirm or reject the match with a written reason before adding source snapshots.",
-        "Open Madrid portfolio to docket an outbound Indian basic-mark filing, an international registration, or each designated member as a separate controlled record. The international registration retains WIPO status; every designation retains its own national status, local agent, deadlines, documents, fees, and source history.",
-        "Open Post-registration for assignment, transmission, registered-user, licence, name/address, association, division, limitation, disclaimer, certified-copy and well-known-mark work. Renewal and restoration remain in Trademark renewals; cancellation, rectification and non-use remain separate proceedings.",
-        "Open Foreign associates for application- or search-led instructions to approved local counsel.",
-        "Open Journal watch to define docket-specific word, phonetic, device, class, proprietor, and jurisdiction criteria. Every profile records its check frequency, notification recipients, provider, and cost ceiling. A cost ceiling or unavailable provider visibly pauses the profile instead of silently skipping a check."
+        "Every document uploaded to a matter is queued for extraction and embedding so you can search it semantically alongside the CaseOps public corpus. Expect PDFs, DOCX, emails (EML) and scanned pages. Scanned pages run through OCR before indexing."
       ],
       "bullets": [
         "Upload. Drag and drop onto the Documents tab, or paste a file list. Files above 50 MB are rejected at the edge.",
         "Status pills. Queued \u2192 Indexed. OCR pending appears on scans and typically clears in a few minutes.",
         "Retry. A failed extraction shows a Retry button. Re-indexing a document does not duplicate chunks.",
         "Private by matter. Documents inherit the matter's server-side access restrictions. They are never pooled across tenants or used for cross-tenant training.",
-        "Delete. Members with documents:delete (Owner and Admin by default; other employees only through a custom role in Admin \u2192 Roles) see Delete on the document row and in the viewer. The dialog lists every linked record first and asks for a reason. A notice with a reply or an open reply deadline must be resolved first. Deleting hides the document everywhere and retains it for audit; linked records keep their own data and show the source as removed.",
-        "Application, registration, opposition, rectification, cancellation, non-use removal, appeal, and court identifiers retain separate labels and legal owners. An opposition or post-registration proceeding number is never displayed or stored as the trademark application number.",
-        "Punctuation and spacing variants are normalized for matching while the source form remains visible. A possible duplicate is saved for review and cannot silently merge records or enter filed phase.",
-        "Duplicate review shows the accessible candidates and blocking reasons before a decision. Confirming a separate filing or superseding a number requires a current preview and a written reason; supersession does not delete or merge either docket.",
-        "Correcting a number creates a new identifier version. The prior source value, effective range, correction reason, and audit evidence remain in history.",
-        "Manual intake stores both the source JSON and normalized register JSON with retrieval time, parser version, attribution, and SHA-256 hashes. A correction supersedes its predecessor with a reason; source snapshots cannot be edited or deleted.",
-        "Every changed field remains a candidate until it is accepted, rejected, mapped, or deferred. Proprietor, status, deadline, refusal, opposition, cancellation, registration, and renewal fields are high risk and require IP approval. Mapping a provider field to one of those canonical paths applies the same approval rule.",
-        "Accepting a change records candidate and reconciled IP docket events. A deadline field also queues a durable calculation proposal; CaseOps does not invent or confirm a legal deadline without an approved rule and calendar version."
+        "Delete. Members with documents:delete (Owner and Admin by default; other employees only through a custom role in Admin \u2192 Roles) see Delete on the document row and in the viewer. The dialog lists every linked record first and asks for a reason. A notice with a reply or an open reply deadline must be resolved first. Deleting hides the document everywhere and retains it for audit; linked records keep their own data and show the source as removed."
       ],
       "callouts": [
         "No unsafe court-source bypass: CaseOps does not bypass captcha, login, or session-gated court sources. Orders can come from configured lawful adapters, manual entry, or uploaded documents that pass file-safety checks.",
         "What gets embedded: Only extracted text goes into the search index \u2014 not the raw file. An audit entry records who uploaded and who retrieved it. The original PDF stays in the document store and is served over a short-lived signed URL when a user opens it.",
         "IP workspace availability and registry data: The IP workspace is included in every CaseOps plan; a workspace admin completes setup before the team adds records. Registry data is entered or imported by your team: there is no live IP India or WIPO feed, and journal watch compares the journal entries you record rather than fetching journals. Curated links to official IP India pages and forms are references, not live records.",
         "Exceptions remain evidence-backed: An extension, waiver, skipped stage, supersession, or closure requires its source, evidence, authority, and authorized confirmation. Withdrawing the opposition does not close the linked Matter."
+      ],
+      "subsections": [
+        {
+          "id": "documents:court-order-uploads",
+          "heading": "Court-order uploads",
+          "steps": [],
+          "paragraphs": [
+            "Manual court orders can be uploaded from the matter or hearings view as PDF, DOC, DOCX, or image files within the configured file-size limit. Extraction starts only after the file-safety gate passes. If text is not available immediately, the order shows OCR pending; failed OCR or extraction shows a redacted error and a Retry action."
+          ],
+          "bullets": [],
+          "callouts": [
+            "No unsafe court-source bypass: CaseOps does not bypass captcha, login, or session-gated court sources. Orders can come from configured lawful adapters, manual entry, or uploaded documents that pass file-safety checks.",
+            "What gets embedded: Only extracted text goes into the search index \u2014 not the raw file. An audit entry records who uploaded and who retrieved it. The original PDF stays in the document store and is served over a short-lived signed URL when a user opens it.",
+            "IP workspace availability and registry data: The IP workspace is included in every CaseOps plan; a workspace admin completes setup before the team adds records. Registry data is entered or imported by your team: there is no live IP India or WIPO feed, and journal watch compares the journal entries you record rather than fetching journals. Curated links to official IP India pages and forms are references, not live records."
+          ]
+        },
+        {
+          "id": "documents:manual-trademark-applications",
+          "heading": "Manual trademark applications",
+          "steps": [],
+          "paragraphs": [
+            "In IP docket, select New trademark to create the docket, trademark asset, application, class scope, representation, parties, and any application number as one controlled operation. A draft or pre-filing record does not require an application number. A filed record requires either a confirmed application number or an explicit registry-source statement that allocation is pending."
+          ],
+          "bullets": [
+            "Application, registration, opposition, rectification, cancellation, non-use removal, appeal, and court identifiers retain separate labels and legal owners. An opposition or post-registration proceeding number is never displayed or stored as the trademark application number.",
+            "Punctuation and spacing variants are normalized for matching while the source form remains visible. A possible duplicate is saved for review and cannot silently merge records or enter filed phase.",
+            "Duplicate review shows the accessible candidates and blocking reasons before a decision. Confirming a separate filing or superseding a number requires a current preview and a written reason; supersession does not delete or merge either docket.",
+            "Correcting a number creates a new identifier version. The prior source value, effective range, correction reason, and audit evidence remain in history."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "documents:registry-reconciliation",
+          "heading": "Registry reconciliation",
+          "steps": [],
+          "paragraphs": [
+            "Open Registry reconciliation to connect an application or proceeding to one IP-office identifier. Record the office, jurisdiction, identifier type, source URL, and match evidence, then confirm or reject the match with a written reason before adding source snapshots."
+          ],
+          "bullets": [
+            "Manual intake stores both the source JSON and normalized register JSON with retrieval time, parser version, attribution, and SHA-256 hashes. A correction supersedes its predecessor with a reason; source snapshots cannot be edited or deleted.",
+            "Every changed field remains a candidate until it is accepted, rejected, mapped, or deferred. Proprietor, status, deadline, refusal, opposition, cancellation, registration, and renewal fields are high risk and require IP approval. Mapping a provider field to one of those canonical paths applies the same approval rule.",
+            "Accepting a change records candidate and reconciled IP docket events. A deadline field also queues a durable calculation proposal; CaseOps does not invent or confirm a legal deadline without an approved rule and calendar version.",
+            "The unresolved queue is paginated independently from bounded evidence history, so an older pending review remains reachable. If accepted state changed after a diff was created, CaseOps rejects the stale decision and requires a fresh snapshot.",
+            "A no-change check still updates freshness and attempt history. Authentication, rate-limit, parsing, outage, configuration, or policy failures preserve the last successful snapshot and accepted legal state.",
+            "Court or CNR proceedings reference the existing Matter bookmark and TrackedCase. Court status, provider snapshots, and updates stay with case tracking and are never copied into the IP registry record.",
+            "IP India live automation remains disabled until an approved provider contract, licensing basis, credentials, and verified legal coverage exist. The current workspace supports sourced manual evidence without claiming a provider call."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "documents:madrid-international-registrations",
+          "heading": "Madrid international registrations",
+          "steps": [],
+          "paragraphs": [
+            "Open Madrid portfolio to docket an outbound Indian basic-mark filing, an international registration, or each designated member as a separate controlled record. The international registration retains WIPO status; every designation retains its own national status, local agent, deadlines, documents, fees, and source history."
+          ],
+          "bullets": [
+            "Outbound intake requires an eligible Indian trademark application, office of origin, MM2 or applicable form, classes and goods/services. Original and subsequent designations remain distinguishable and link to the same parent registration without sharing legal status.",
+            "Record forms, fees, certification, irregularities, WIPO notification, national examination, provisional refusal, response, publication, opposition, grant or refusal statements, changes, renewals, and local-agent instructions as versioned transactions. Link the canonical deadline, document, or cost evidence used for the transaction.",
+            "A WIPO or national-office snapshot is always a source candidate. Counsel opens the linked source and explicitly accepts, keeps separate, or rejects it before CaseOps changes the authority-owned status. A stale version is rejected and must be reviewed again.",
+            "Basic-mark dependency and central-attack reviews record affected registrations, designations, deadlines, documents, and recommended work. They do not automatically cancel, narrow, or otherwise change legal status.",
+            "WIPO live search, document retrieval, and polling remain disabled until an approved provider contract, licensing basis, credentials, verified legal coverage, and activation decision exist. The current workspace is manual, source-linked docketing and makes no provider call."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "documents:post-registration-recordals-and-title",
+          "heading": "Post-registration recordals and title",
+          "steps": [],
+          "paragraphs": [
+            "Open Post-registration for assignment, transmission, registered-user, licence, name/address, association, division, limitation, disclaimer, certified-copy and well-known-mark work. Renewal and restoration remain in Trademark renewals; cancellation, rectification and non-use remain separate proceedings."
+          ],
+          "bullets": [
+            "Select the affected application or registration, whole-right or partial-class scope, parties, execution/effective dates, legal basis, form, docket-linked instruments and cost items. Every party cites a selected canonical instrument.",
+            "An authorized reviewer approves the package before filing. Record the acknowledgement, defect, corrected instrument, rejection, withdrawal or Registry acceptance as a separate transaction; prior attempts remain in history.",
+            "Registry acceptance requires a confirmed affected application or registration link, immutable snapshot, exact source, acceptance evidence, Registry-recorded date and IP approval. Source links open from evidence and history.",
+            "The dated title view separates Registry-recorded ownership from effective, pending and beneficial interests. It surfaces overlapping title, partial scope, unavailable or restricted source documents, effective-but-unrecorded interests, title gaps and related-right cycles without changing another family member.",
+            "Download the date-specific title report for the supported chain and its unresolved issues. The report is based only on records and sources visible to the signed-in user and remains subject to lawyer review."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "documents:foreign-associate-filings",
+          "heading": "Foreign-associate filings",
+          "steps": [],
+          "paragraphs": [
+            "Open Foreign associates for application- or search-led instructions to approved local counsel."
+          ],
+          "bullets": [
+            "Select the target jurisdiction, approved Matter assignment, client authority, scoped docket data, docket-linked documents, estimate, currency, tax evidence, budget policy, responsible lawyer and response deadline.",
+            "Privileged or internal documents remain excluded unless selected explicitly by an IP approver. The selected source version opens from the instruction workspace.",
+            "Record connector-backed or external dispatch separately from delivery and independent associate acknowledgement. Schedule idempotent in-app or email acknowledgement reminders with a named escalation owner.",
+            "Preserve associate queries and lawyer-approved responses, approve later fee, tax or exchange-rate estimates, and reassign a refused instruction without deleting its correspondence or version history.",
+            "A filing report remains unverified until independent evidence is recorded. Completion also requires the paid associate invoice, actual docket cost and matched client-billing reconciliation."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "documents:journal-watch",
+          "heading": "Journal watch",
+          "steps": [],
+          "paragraphs": [
+            "Open Journal watch to define docket-specific word, phonetic, device, class, proprietor, and jurisdiction criteria. Every profile records its check frequency, notification recipients, provider, and cost ceiling. A cost ceiling or unavailable provider visibly pauses the profile instead of silently skipping a check."
+          ],
+          "bullets": [
+            "Manual journal intake records the journal and application numbers, published mark, classes and goods, proprietor, publication scope, source URL and page, retrieval time, attribution, and parser version. The source record is append-only and an idempotency key can replay only its original payload and exact results.",
+            "Each hit shows the compared profile, candidate mark, class and goods overlap, similarity-method evidence, publication date, and official source link. AI and device-similarity signals are advisory; an attorney must independently verify the source and record a reasoned disposition.",
+            "Final source-dependent decisions and action handoffs are blocked while the source is unavailable or unconfirmed. Authorized recipients receive a durable in-app notification when a new accessible hit is recorded.",
+            "A confirmed relevant hit can create an opposition proceeding, enforcement Matter, task, operational deadline, or client-report evidence item without re-entering the source and reviewer decision. The receiving Matter or IP owner remains canonical.",
+            "Corrections and re-advertisements link to the prior publication and hit. Prior evidence remains unchanged, partial published scope remains visible, delayed intake raises a stale alert, and an earlier deadline state is superseded only after the successor source is reviewed and confirmed.",
+            "Live journal-provider polling remains paused until the provider contract, source licence, credentials, cost policy, and legal coverage are approved. The current workflow supports sourced manual evidence and makes no external call when those controls are absent."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "documents:rectification-cancellation-and-non-use-proceedings",
+          "heading": "Rectification, cancellation, and non-use proceedings",
+          "steps": [],
+          "paragraphs": [
+            "Open the post-registration workspace in the IP docket to create a claimant- or respondent-side proceeding against the exact application. Keep its proceeding number, profile, challenged classes, grounds, forum, form, fee, service, rule map, and source records distinct from opposition."
+          ],
+          "bullets": [
+            "A rule applied mutatis mutandis requires counsel to record the source rule, mapped provisions, excluded provisions, and confirmation. An opposition template cannot be silently reused.",
+            "Link a parallel court or Registry proceeding without merging either record. Record sourced stays and lift orders before proposing a legal disposition.",
+            "Settlement, withdrawal, and closure require the legal effect, effective date, evidence, and authorized confirmation. Candidate outcomes are limited to the proceeding type and require a separate review.",
+            "Approval records the reviewed candidate but never changes the trademark registration automatically. Any authoritative register update remains a separate sourced, authorized action."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "documents:ip-and-matter-relationships",
+          "heading": "IP and Matter relationships",
+          "steps": [],
+          "paragraphs": [
+            "An IP docket can reference more than one accessible Matter. Open the docket's Matter relationships panel to add an operational, litigation, advisory, appeal, enforcement, billing, or other role with a written reason. Creating an IP docket with a Matter creates its operational relationship automatically."
+          ],
+          "bullets": [
+            "Each relationship keeps an effective date and retirement history. Retire a relationship instead of deleting it; retiring the operational role also clears the compatibility Matter pointer.",
+            "The relationship panel shows the Matter and IP lifecycle states side by side. Disposing or reopening a Matter does not archive, close, or reopen the IP docket, and an IP lifecycle change does not change the Matter status.",
+            "Accessible IP legal events appear in the linked Matter timeline by reference and open the source IP record. CaseOps does not create a duplicate Matter activity for the event.",
+            "If the two records have different access policies, authorized users see a warning. A user who cannot access both sides sees no relationship metadata, count, or hidden record identity."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "documents:applicant-opposition-docketing",
+          "heading": "Applicant opposition docketing",
+          "steps": [
+            "Select the exact active applicant-side rule and working calendar, enter the trigger date and certainty, then propose the counterstatement deadline.",
+            "Confirm the calculated deadline with distinct primary and backup membership owners. The linked operational Matter is required before confirmation.",
+            "At the counterstatement stage, record the TM-O filing reference, final signed document, filing evidence, signatory, authority, verification place/date, paragraph ranges, and knowledge basis.",
+            "Record service separately. At the applicant-evidence stage, propose and confirm the Rule 46 deadline and explicitly choose either filed evidence or reliance on pleaded facts; no action is never treated as an election."
+          ],
+          "paragraphs": [
+            "In the opposition workspace, confirm the applicant profile and source notice first. A pending Registry opposition number remains visible and must be recorded separately from the application number before stage progression."
+          ],
+          "bullets": [],
+          "callouts": [
+            "Exceptions remain evidence-backed: An extension, waiver, skipped stage, supersession, or closure requires its source, evidence, authority, and authorized confirmation. Withdrawing the opposition does not close the linked Matter."
+          ]
+        },
+        {
+          "id": "documents:opponent-opposition-docketing",
+          "heading": "Opponent opposition docketing",
+          "steps": [
+            "Confirm the sourced opponent profile, relied-on rights, client instruction, and limitation date. A watch hit can be closed with evidence without marking an opposition filed; missing instruction is escalated through an urgent shared task before limitation.",
+            "Propose and confirm the notice deadline from the exact active opponent rule and working calendar with distinct primary and backup owners. Record the signed TM-O notice, filing receipt, verification, source, and lawyer reason.",
+            "If the Registry rejects the filing, record the rejection evidence and corrective due date. CaseOps opens a corrective task and keeps the filed stage blocked until an accepted corrected notice is recorded.",
+            "Record notice service separately. At the evidence stages, confirm the governed deadlines and make explicit Rule 45 and Rule 47 elections; filed-evidence elections require final document and filing evidence references."
+          ],
+          "paragraphs": [
+            "Select the opponent side when the firm is preparing the notice of opposition. Keep the application number and Registry opposition number separate; pending opposition-number allocation remains visible until the Registry number is recorded."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "documents:trademark-pleading-review-and-filing",
+          "heading": "Trademark pleading review and filing",
+          "steps": [
+            "Generate from the confirmed application and opposition identifiers, current proceeding, linked immutable document versions, and retrieved authorities. Conflicting required identifiers block generation.",
+            "Save every lawyer change as a new revision and open the revision comparison before review. The original generated and previously filed bodies remain available unchanged.",
+            "Clear every blocker before approval: unresolved placeholders, changed proceeding context or deadlines, lost authorities, missing or changed source hashes, and unmapped exhibit references fail closed. Warnings remain visible for lawyer resolution.",
+            "Finalize the approved revision and download the filing bundle. The Registry-formatted DOCX is separated from the internal generation manifest and filing checklist inside the ZIP.",
+            "Record filing, Registry rejection, corrected revision, and service as separate human actions with references. A rejected filing reopens drafting without rewriting the originally filed version."
+          ],
+          "paragraphs": [
+            "Open Trademark pleadings inside an opposition proceeding. The available notice, counterstatement, and evidence templates follow the represented side, current stage, and Registry jurisdiction."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "documents:shared-evidence-hearing-order-and-appeal-work",
+          "heading": "Shared evidence, hearing, order, and appeal work",
+          "steps": [
+            "Record the filed Rule 45, Rule 46, or Rule 47 affidavit package with its exhibits, index, verification, relied-on documents, filing receipt, and service evidence. Further evidence stays blocked until the matching leave or order is recorded.",
+            "Schedule the canonical shared hearing with responsible attendance and reminders. Link the cause list, issue checklist, evidence bundle, authorities, written submissions, and post-hearing note to that hearing.",
+            "Record an authorized deadline extension as a replacement of the confirmed legal deadline. The original calculation and responsibility history remain available; the replacement receives fresh ownership and reminders.",
+            "Record the operative order, affected application and opposition, costs, compliance directions, appeal review, and final order document. A later appeal must link that order to a separate appeal proceeding and appeal identifier, or to an accessible Matter.",
+            "Use the evidence-backed stage transition for withdrawal, settlement closure, waiver, abandonment, or other exceptional outcomes. Closing an opposition does not close its linked Matter."
+          ],
+          "paragraphs": [],
+          "bullets": [],
+          "callouts": [
+            "Specialist details remain bounded: Multi-class partial outcomes, translation workflow, adjournment detail, nonappearance, security for costs, and downstream application disposition remain separately controlled work."
+          ]
+        },
+        {
+          "id": "documents:trademark-renewals",
+          "heading": "Trademark renewals",
+          "steps": [
+            "Select a term and schedule instruction notifications. Active primary and backup deadline owners receive an immediate in-app request plus the future reminder offsets; repeating the action does not duplicate them.",
+            "Record the client decision, scope, authority, channel, and evidence reference. Receiving an instruction cancels queued no-instruction reminders. A reviewer then accepts, rejects, or requests clarification.",
+            "Record filing initiation with its provider reference. This state is not Filed, Registry accepted, or Completed.",
+            "Link the confirmed filing event, then the separate registry-acceptance event. Completion requires an accepted certificate document and a confirmed next-term deadline calculated from that acceptance event."
+          ],
+          "paragraphs": [
+            "Open Trademark renewals for the portfolio-wide due, instructed, filing, accepted, grace, and overdue register. Each term shows the confirmed legal deadline, rule citation, source version, grace date, recorded state, and any date-derived state that still needs an explicit workflow transition."
+          ],
+          "bullets": [],
+          "callouts": [
+            "Calendar status never rewrites legal state: When the renewal date passes, the portfolio reports Grace period or Overdue and flags reconciliation. A user must still record the legal transition with a reason; the report does not silently change the canonical term."
+          ]
+        },
+        {
+          "id": "documents:ip-reports",
+          "heading": "IP reports",
+          "steps": [],
+          "paragraphs": [
+            "Open IP reports for internal portfolio register, application status, opposition status, deadline control, renewal, watch, workload, data-quality, and integration-freshness snapshots. Every result shows its generated time, applied scope, audience, confidentiality, source freshness, row limit, and snapshot hash."
+          ],
+          "bullets": [
+            "Application and opposition reports retain their separate registry identifiers and use the same permission-filtered portfolio reader.",
+            "Workload, deadline, renewal, and integration results are read from their existing operational owners; generating a report does not create a second docket, deadline, renewal, export, or connector record.",
+            "Sources that are stale, unavailable, or not activated appear as such. Restricted records outside the user's access are omitted without a count."
+          ],
+          "callouts": [
+            "Current delivery boundary: Internal previews remain transient. An IP approver may publish or schedule a reviewed client-safe snapshot only to explicitly granted IP records. CaseOps regenerates the preview and rejects a changed snapshot; internal notes, strategy, privilege, work product, drafts, AI traces, provider errors, and ungranted records are excluded."
+          ]
+        },
+        {
+          "id": "documents:ip-client-portal",
+          "heading": "IP client portal",
+          "steps": [
+            "Grant only the required IP docket and categories, with an expiry when appropriate.",
+            "Generate and review an Internal report, select the client's active grants, then publish now or schedule delivery.",
+            "Publish only an approved, non-privileged internal document version whose taxonomy category and docket are granted.",
+            "Review each client instruction and accept, reject, or request clarification. A client instruction never changes legal state before firm acknowledgement.",
+            "Revoke access with a reason. Active sessions are invalidated and queued publication delivery is cancelled."
+          ],
+          "paragraphs": [
+            "Open IP client portal to grant a named client selected dockets, identifier/status visibility, event and date categories, approved document categories, an expiry, and instruction rights. The same workspace lists active and historical grants, approved-document publication, delivery state, and client instructions."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "documents:ip-document-workflow",
+          "heading": "IP document workflow",
+          "steps": [
+            "Choose an accessible docket, file, classification, naming details, document date, confidentiality, and privilege label.",
+            "Select Preview controlled name. Review the proposed name and filing state. Any changed input requires a new preview.",
+            "Upload the reviewed document. CaseOps scans before storage, hashes the bytes, and uses the shared extraction/OCR job. A duplicate hash plus matching metadata offers a reusable link instead of another file.",
+            "Move the current version through review. Approved and Filed actions require the approval capability and lock the exact version, actor, and time. Uploading replacement bytes creates a new version and supersedes the prior one.",
+            "Document managers preview bulk classification/name changes before apply. Taxonomy administrators preview supplied law-firm aliases before import."
+          ],
+          "paragraphs": [
+            "When the IP workspace is enabled for your firm, open IP docket to classify, name, version, and link portfolio documents without forcing them into a synthetic Matter. Original bytes, filename, hash, processing result, and every immutable version remain available separately from the controlled display name."
+          ],
+          "bullets": [],
+          "callouts": [
+            "Privilege and OCR are fail-closed: Privileged or confidential documents cannot be used for portal sharing, export, notification content, or AI retrieval through the IP document policy boundary. Low or incomplete extraction disables AI/search legal conclusions until the original is reviewed or a clearer version is uploaded. This workflow records filing state; it does not submit a filing or send a document externally."
+          ]
+        },
+        {
+          "id": "documents:retire-an-ip-document",
+          "heading": "Retire an IP document",
+          "steps": [
+            "Open the document and select Retire. CaseOps first checks which records rely on it.",
+            "If a recordal, foreign-associate instruction, docket event, renewal certificate, client-portal publication or patent source still relies on it, each is listed with an Open link. Release them first.",
+            "When nothing relies on it, enter a reason of at least 10 characters and select Retire document. The reason is recorded with your name.",
+            "The document shows a Retired badge with the date, name and reason. Tick Show retired documents to see it."
+          ],
+          "paragraphs": [
+            "Retiring keeps the file, its versions and its audit trail, but stops it being offered or accepted as evidence anywhere in the IP workspace."
+          ],
+          "bullets": [],
+          "callouts": [
+            "Who can retire: Partners, admins, owners, or the person who uploaded the document. Retiring cannot be undone, and a document already published to a client cannot be retired."
+          ]
+        }
       ]
     },
     {
@@ -189,11 +535,11 @@
       "title": "8 \u00b7 Notices and reply deadlines",
       "summary": "Record notices, calculate and review response deadlines, assign responsibility, and preserve deadline evidence and overrides.",
       "steps": [
-        "<> Open Notices, choose New notice, and set the direction to Received or Sent.",
-        "<> Record the subject, date, type, authority or counterparty, department, optional owner, summary, status, and received-notice reply due details where relevant.",
-        "<> Optionally select any number of accessible matters. Leave every matter clear when the notice is not yet associated with a case.",
-        "<> Optionally attach the primary notice file. CaseOps saves the notice record before uploading the file, so a file error cannot erase or duplicate the notice itself.",
-        "<> Track work from the register by changing an editable notice's status or owner. Use linked matter chips to return to the relevant matter workspace."
+        "Open Notices, choose New notice, and set the direction to Received or Sent.",
+        "Record the subject, date, type, authority or counterparty, department, optional owner, summary, status, and received-notice reply due details where relevant.",
+        "Optionally select any number of accessible matters. Leave every matter clear when the notice is not yet associated with a case.",
+        "Optionally attach the primary notice file. CaseOps saves the notice record before uploading the file, so a file error cannot erase or duplicate the notice itself.",
+        "Track work from the register by changing an editable notice's status or owner. Use linked matter chips to return to the relevant matter workspace."
       ],
       "paragraphs": [
         "Open Notices from the main navigation to manage incoming and outgoing notices across the workspace. A notice can be standalone, linked to one matter, or linked to several matters. Existing matter attachment notices also appear in this register with a clear read-only legacy label."
@@ -205,7 +551,8 @@
       ],
       "callouts": [
         "Legacy notice boundary: Legacy notices created as matter attachments stay downloadable and searchable in the global register, but they are read-only there. Use the matter's Notices tab for its older attachment-specific reply and supporting-document workflow. Sent notices do not create reply deadlines."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "communications",
@@ -223,18 +570,19 @@
       ],
       "callouts": [
         "Provider-gated imports and delivery: Connector sync, content import, and external messaging require the relevant credentials, consent, signing, and UAT evidence. A visible queue or preference does not mean an external provider is active."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "drafting",
       "title": "10 \u00b7 Drafting with citations",
       "summary": "Create legal drafts, supply facts and source material, generate cited content, compare revisions, review, and finalize.",
       "steps": [
-        "<> Click New draft from Documents \u2192 Drafting (choose the matter, then pick a template or start from scratch) or open Documents \u2192 Drafts \u2192 New draft inside a matter.",
-        "<> Add a focus note \u2014 one or two lines of what this draft must argue. This is the single most load-bearing field.",
-        "<> Press Generate. Generation time depends on source coverage and provider availability. Inspect the proposed citations and available grounding context when the draft opens.",
-        "<> Review for: fact placeholders to resolve, citations to verify, and statute attribution. The reviewer findings block at the foot of the draft calls these out.",
-        "<> Request approval from a partner. Approval is recorded in the audit trail alongside the draft version."
+        "Click New draft from Documents \u2192 Drafting (choose the matter, then pick a template or start from scratch) or open Documents \u2192 Drafts \u2192 New draft inside a matter.",
+        "Add a focus note \u2014 one or two lines of what this draft must argue. This is the single most load-bearing field.",
+        "Press Generate. Generation time depends on source coverage and provider availability. Inspect the proposed citations and available grounding context when the draft opens.",
+        "Review for: fact placeholders to resolve, citations to verify, and statute attribution. The reviewer findings block at the foot of the draft calls these out.",
+        "Request approval from a partner. Approval is recorded in the audit trail alongside the draft version."
       ],
       "paragraphs": [
         "Open Documents \u2192 Drafting (or a matter's Documents \u2192 Drafts tab) to see drafts awaiting review and recent drafts first, or click New draft to pick a matter and template. The Drafting Studio prepares a first draft from available matter context and retrieved sources. Proposed citations and factual statements can be wrong or incomplete. Open the cited authorities, compare them with the draft and verify the facts before use."
@@ -242,7 +590,8 @@
       "bullets": [],
       "callouts": [
         "Verify generated facts and citations: Missing facts may be marked as [____] placeholders. A refusal or placeholder does not prove that every unsupported fact was detected. Check FIR numbers, dates, amounts and witness names against the record; do not use an unsupported statement."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "hearings",
@@ -262,7 +611,8 @@
       ],
       "callouts": [
         "Cause-list and tracking sources: Cause-list entries land in matter_cause_list_entries via manual entry, import, or configured lawful adapters. Active matters with a reliable CNR or exact case-number-plus-court identity are linked in bounded batches; explicit bookmarks remain supported. The bench resolver normalises free-text rosters like \"Justice X & Justice Y\" into clickable judge profiles using the high-quality confidence floor - no silent guesses. Per-court source adapters ship only after lawful access and source-quality proof."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "case-tracking",
@@ -286,7 +636,8 @@
         "Manual fallback. Manual refresh is rate-limited, cost-attributed, and disabled when provider health is red or the row is quarantined. Existing evidence remains available and the page directs the user to manual docketing while the connector is degraded.",
         "Replay and quarantine. Admin replay is previewed, tenant-scoped, limited to 25 rows, step-up protected where MFA policy applies, and executed by the next bounded poll. A poison record can be quarantined without stopping other cases. Rate limits, timeouts and temporary outages use bounded automatic recovery, not permanent quarantine or mandatory manual replay. Incident closure requires a successful canary plus root-cause and prevention evidence."
       ],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     },
     {
       "id": "compliance",
@@ -302,7 +653,8 @@
         "Activation. Generated tasks and deadlines stay draft or review-linked unless a tenant/admin setting allows auto-activation. A lawyer confirms, edits, assigns, rejects, waives, completes, or retries items from the matter-level compliance panel.",
         "Rejections. Rejected items do not appear as active compliance, and every confirm, reject, waive, complete, and retry action is audited."
       ],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     },
     {
       "id": "cause-list",
@@ -318,7 +670,8 @@
         "Fix source data first. The page has no per-row override editor. If preview data is incomplete, update the underlying matter, hearing, or imported cause-list entry and run the preview again.",
         "PDF audit. Each download records filters, row count, actor, timestamp, checksum, and file name."
       ],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     },
     {
       "id": "litigation-intelligence",
@@ -338,7 +691,8 @@
       ],
       "callouts": [
         "Decision support, not legal advice: These tools are preparation and review aids. They do not replace legal judgment, do not create court filings automatically, and do not use audio, voice analysis, emotion detection, biometric signals, psychological scoring, mental-health inference, or broad external scraping."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "bench-strategy",
@@ -355,7 +709,8 @@
       ],
       "callouts": [
         "No outcome-forecast copy: Bench-aware drafting stays on source selection, citation coverage, and limitation notes. Selection of supporting citations is allowed and required - that's what advocates do - but the system never claims an outcome."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "judge-mapping",
@@ -373,7 +728,8 @@
       ],
       "callouts": [
         "Automated refresh remains governed: The judge-mapping refresh job is deployed but paused until source, provider, legal, and UAT approval is complete. CaseOps does not bypass captcha, login, or session-gated court sources."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "statutes",
@@ -391,7 +747,8 @@
       ],
       "callouts": [
         "Verified source coverage: Catalog coverage remains incomplete. An Act name or a section count is not proof of verified text. Selectable provisions require official text, its hash, publisher, issuing body, exact source version and a checked provision-level link. The source and trust state remain visible; pending or quarantined content cannot be attached or used as verified grounding. Historical provisions retain their source edition and applicability limitations."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "research",
@@ -414,7 +771,8 @@
       "callouts": [
         "No result, unavailable, and changed sources: A genuine zero-result is separate from disabled access, expired terms, quota or budget exhaustion, authentication failure, provider outage, removed content, and a changed provider contract. A bounded stale cache is labelled during an outage. Imported content is hashed; a changed version resets two-person legal review and invalidates linked frozen research reports.",
         "Intelligent-review safety boundary: The review abstains when accessible frozen sources are insufficient, rejects citations that cannot be matched to source text, rechecks target and source access after provider work, and labels stale sources. It does not produce judge favourability, outcome probability, guaranteed strategy, or a claim of exhaustive research. The displayed review keeps its template, prompt-policy, model-run, source-freshness, and output-hash evidence for audit."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "contracts",
@@ -430,25 +788,27 @@
         "Obligations. Payment, reporting, consent and termination obligations lift into the Obligations list with due dates and owners.",
         "Redlines. Select View redline on a.docx the other side marked up. The viewer reads Word's own tracked changes: insertions, deletions, moved passages (counted once, not as a deletion plus an insertion) and formatting, with author and time. An amber warning means the file holds tracked changes it cannot display, such as images, tables, numbering, headers, footers, notes or comments; review those in Word. It does not compare two separate files, accept or reject changes, or export a newly tracked Word document."
       ],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     },
     {
       "id": "recommendations",
       "title": "20 \u00b7 Recommendations",
       "summary": "Generate source-backed recommendations, review cited support and counter-material, and record an authorized decision.",
-      "steps": [],
-      "paragraphs": [
-        "CaseOps produces explainable recommendations \u2014 forum choice, supporting authorities, next best action \u2014 with rationale, assumptions, missing facts and a confidence label. Recommendations must show the source trail and limitation note before anyone accepts them."
-      ],
-      "bullets": [
+      "steps": [
         "Rationale. A model-proposed explanation. Verify that available authorities and the matter record support it; citations do not guarantee that the explanation is correct.",
         "Assumptions. Facts the system took as given. Wrong assumptions are your signal to reject the recommendation.",
         "Missing facts. Fields the system flagged as absent or too thin. Filling these in and re-running sharpens the output.",
         "Confidence. High / Medium / Low. Low-confidence recommendations are deliberately surfaced, not hidden."
       ],
+      "paragraphs": [
+        "CaseOps produces explainable recommendations \u2014 forum choice, supporting authorities, next best action \u2014 with rationale, assumptions, missing facts and a confidence label. Recommendations must show the source trail and limitation note before anyone accepts them."
+      ],
+      "bullets": [],
       "callouts": [
         "Human review is the default: No recommendation auto-acts. Accepting a recommendation is a tracked action; the audit log records who accepted, when, and against what version of the underlying draft or pack. If the first structured output uses prohibited prediction or final-instruction wording, CaseOps may make one corrective generation attempt. It never makes a third provider call; a still-unsafe or failed repair is refused, audited, and saves no recommendation."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "outside-counsel",
@@ -463,7 +823,8 @@
         "Assignments. From a matter's Outside Counsel surface, assign a panel record and record the fee arrangement, budget, scope, dates, and assignment status supported by the form.",
         "Spend and payment state. Record assignment-level spend and payment status where available. The current UI does not promise rate cards, outcome history, generated brief packets, budget alert enforcement, realization, or aging roll-ups."
       ],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     },
     {
       "id": "billing",
@@ -480,7 +841,8 @@
         "Double-billing guard. Time entries already attached to an invoice cannot be billed again unless the original invoice path is voided or adjusted under the tenant's audit rules.",
         "PDF export. Downloadable invoice PDFs are rendered server-side from stored invoice data. Invoice downloads and billing profile or rate changes are audited. External payment links are used only when a tenant has explicitly configured an approved provider."
       ],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     },
     {
       "id": "admin",
@@ -501,7 +863,8 @@
       ],
       "callouts": [
         "Status-gated admin surfaces: The dedicated ethical-walls UI is marked Coming soon on the Admin page. Do not promise self-service wall creation or dissolution until that surface and its production evidence are live."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "security",
@@ -523,7 +886,8 @@
       ],
       "callouts": [
         "Request a security review: Availability, documentation and any agreement are confirmed separately."
-      ]
+      ],
+      "subsections": []
     },
     {
       "id": "troubleshooting",
@@ -541,7 +905,99 @@
         "Confirm the record is a primary received notice, Reply required is enabled, and a reply due date is present. To complete the linked deadline, upload via Reply document or use Mark reply sent; a supporting document alone does not change reply status."
       ],
       "bullets": [],
-      "callouts": []
+      "callouts": [],
+      "subsections": [
+        {
+          "id": "troubleshooting:a-document-won-t-index",
+          "heading": "A document won't index",
+          "steps": [],
+          "paragraphs": [
+            "Check the status pill in Documents. Most failures are OCR timeouts on very large scans \u2014 press Retry. Persistent failures usually mean the PDF has no extractable text and no OCR layer; convert to DOCX or re-scan at a higher DPI."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "troubleshooting:citations-in-my-draft-look-wrong",
+          "heading": "Citations in my draft look wrong",
+          "steps": [],
+          "paragraphs": [
+            "Use the grounding panel on the right side of the Drafting Studio to inspect available source references. Check each citation against its source; generated text may contain errors. If an authority is wrong for the point, open it, remove it from the shortlist, and regenerate. The reviewer findings block at the foot of the draft also flags likely mismatches."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "troubleshooting:research-returned-0-results",
+          "heading": "Research returned 0 results",
+          "steps": [],
+          "paragraphs": [
+            "The query may be too generic ( bail ) or the indexed corpus may not cover that jurisdiction and year. Rewrite with the issue, statute, forum, and date range rather than assuming the system will narrow it."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "troubleshooting:a-colleague-cannot-see-a-matter-i-opened",
+          "heading": "A colleague cannot see a matter I opened",
+          "steps": [],
+          "paragraphs": [
+            "Ask an owner or admin to review the employee's built-in/custom role, capabilities, active status, and matter access under Admin \u2192 Employees. The dedicated ethical-walls UI is not yet a live self-service remedy."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "troubleshooting:a-tracked-case-was-skipped",
+          "heading": "A tracked case was skipped",
+          "steps": [],
+          "paragraphs": [
+            "Open provider operations. Skipped and blocked runs show the reason: outside the 6 PM-8 PM IST window, provider disabled, missing configuration, source blocked, tenant batch limit, or backlog carried forward. Disabled providers make no external calls. A configured connector with no recent successful check is shown as unhealthy, never as healthy merely because it is enabled. Preview any replay, review its bounded scope and cost basis, then confirm and monitor the durable job."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "troubleshooting:a-compliance-due-date-is-missing",
+          "heading": "A compliance due date is missing",
+          "steps": [],
+          "paragraphs": [
+            "Check the source snippet and confidence label. Ambiguous text, missing order date, missing court calendar, or phrases like \"next date\" keep the item review-required. Add the date manually only after lawyer review; CaseOps will not invent one."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "troubleshooting:a-rejected-compliance-item-still-appears-active",
+          "heading": "A rejected compliance item still appears active",
+          "steps": [],
+          "paragraphs": [
+            "Refresh the matter compliance panel and inspect the review status. A rejected item should not appear as active compliance. If it does, export the audit trail for the matter and contact support with the item ID."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "troubleshooting:a-notice-reply-deadline-is-missing-or-still-open",
+          "heading": "A notice reply deadline is missing or still open",
+          "steps": [],
+          "paragraphs": [
+            "Confirm the record is a primary received notice, Reply required is enabled, and a reply due date is present. To complete the linked deadline, upload via Reply document or use Mark reply sent; a supporting document alone does not change reply status."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "troubleshooting:a-cause-list-pdf-has-missing-fields",
+          "heading": "A cause-list PDF has missing fields",
+          "steps": [],
+          "paragraphs": [
+            "The preview must show Not available or a warning for missing serial number, file number, court, case number, title, judge, court number, item number, lawyers appearing, or hearing date. Correct the underlying matter, hearing, or imported cause-list record, then preview again before downloading; the page has no per-row override editor."
+          ],
+          "bullets": [],
+          "callouts": []
+        }
+      ]
     },
     {
       "id": "glossary",
@@ -550,26 +1006,28 @@
       "steps": [],
       "paragraphs": [],
       "bullets": [],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     },
     {
       "id": "patents",
       "title": "28. Patent intake and source records",
       "summary": "Record restricted invention families, separate applications, sourced parties and priority relationships, corrections, retained history, and explicit record closure. Intake records do not establish legal entitlement or automate prosecution.",
       "steps": [
-        "<> Record the disclosure. Select the client, enter the disclosure date and narrative, then retain the source document in the family Documents area. Family membership does not establish priority.",
-        "<> Add separate applications. Record the application type, jurisdiction, office, dates, identifiers and exact source versions. Applications keep their own record lifecycle and correction history.",
-        "<> Record parties. Use Parties for inventor, applicant, proprietor, agent and licensee facts. Pin the address and source version; replace an incorrect fact with a reason instead of overwriting history.",
-        "<> Record priority and parents. Open an application's Priorities area, select an authorized parent application and the relationship type, then record the priority date and source. A parent may belong to another family without moving either application. The family Relationships area shows the recorded links.",
-        "<> Correct or withdraw a record. Corrections and withdrawals append new evidence and preserve the original source. A withdrawal here withdraws the recorded link, not the patent application. Historical evidence for a closed parent remains readable; a new link requires an active parent and an active child.",
-        "<> Review and close explicitly. Inspect recorded review notes, download the exact retained source version, and use Lifecycle for an authorized closure with an impact preview. Source edits and relationship changes do not reopen closed records."
+        "Record the disclosure. Select the client, enter the disclosure date and narrative, then retain the source document in the family Documents area. Family membership does not establish priority.",
+        "Add separate applications. Record the application type, jurisdiction, office, dates, identifiers and exact source versions. Applications keep their own record lifecycle and correction history.",
+        "Record parties. Use Parties for inventor, applicant, proprietor, agent and licensee facts. Pin the address and source version; replace an incorrect fact with a reason instead of overwriting history.",
+        "Record priority and parents. Open an application's Priorities area, select an authorized parent application and the relationship type, then record the priority date and source. A parent may belong to another family without moving either application. The family Relationships area shows the recorded links.",
+        "Correct or withdraw a record. Corrections and withdrawals append new evidence and preserve the original source. A withdrawal here withdraws the recorded link, not the patent application. Historical evidence for a closed parent remains readable; a new link requires an active parent and an active child.",
+        "Review and close explicitly. Inspect recorded review notes, download the exact retained source version, and use Lifecycle for an authorized closure with an impact preview. Source edits and relationship changes do not reopen closed records."
       ],
       "paragraphs": [
         "Open Patent intake to maintain restricted invention families and separate application records. Application, publication and grant identifiers retain their source form; an application number may be explicitly recorded as pending allocation.",
         "These are intake and evidence records. They do not confirm legal priority, grant, ownership or filing, calculate patent deadlines, or complete a prosecution or maintenance action. Verify the governing source and the domain availability shown in the workspace before relying on automation."
       ],
       "bullets": [],
-      "callouts": []
+      "callouts": [],
+      "subsections": []
     }
   ]
 }

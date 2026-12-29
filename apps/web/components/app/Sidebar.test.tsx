@@ -95,6 +95,7 @@ describe("SidebarBody R5 flat navigation and capability gating", () => {
     ["/app/matters/record-id/documents", "Matters"],
     ["/app/intake", "Matters"],
     ["/app/portfolio", "Matters"],
+    ["/app/court-reports", "Matters"],
     ["/app/case-tracking", "Matters"],
     ["/app/imports", "Matters"],
     ["/app/hearings", "Calendar"],

@@ -1091,6 +1091,22 @@
       "required_capabilities": []
     },
     {
+      "id": "court-reports",
+      "label": "Court monitoring",
+      "href": "/app/court-reports",
+      "icon": "PanelsTopLeft",
+      "group": "more",
+      "summary": "Pin custom court cards to monitor pending, disposed, and active matter counts by court or forum.",
+      "keywords": [
+        "court monitoring",
+        "court reports",
+        "pin card",
+        "custom court cards",
+        "court wise"
+      ],
+      "required_capabilities": []
+    },
+    {
       "id": "courts",
       "label": "Courts",
       "href": "/app/courts",
@@ -1408,6 +1424,437 @@
       "required_capabilities": [
         "platform:admin"
       ]
+    }
+  ],
+  "workflows": [
+    {
+      "id": "upload-document-to-matter",
+      "title": "Upload a document to a matter",
+      "summary": "Upload PDFs, DOCX files, emails, or scanned records directly from a matter's Documents tab so CaseOps scans and indexes them.",
+      "section_id": "documents",
+      "keywords": [
+        "upload document",
+        "upload file",
+        "attach document",
+        "matter document",
+        "add file to matter",
+        "document upload"
+      ],
+      "aliases": [
+        "upload a document to a matter",
+        "upload documents to a matter",
+        "add document to case",
+        "attach file to matter"
+      ],
+      "steps": [
+        "Open Matters from the left navigation.",
+        "Select the required matter to open its cockpit.",
+        "Open Documents.",
+        "Click Upload (or drag and drop files onto the Documents tab).",
+        "Select the file and upload it — CaseOps scans, extracts text, and indexes it automatically."
+      ],
+      "routes": [
+        {
+          "label": "Matters",
+          "href": "/app/matters"
+        },
+        {
+          "label": "Documents",
+          "href": "/app/documents"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "create-new-matter",
+      "title": "Create a new matter",
+      "summary": "Open a new matter from the Matters view to track parties, court details, documents, hearings, tasks, and billing in one place.",
+      "section_id": "matters",
+      "keywords": [
+        "create matter",
+        "new matter",
+        "open matter",
+        "add case",
+        "create case"
+      ],
+      "aliases": [
+        "create a new matter",
+        "open a new case",
+        "add a matter"
+      ],
+      "steps": [
+        "Open Matters from the left navigation.",
+        "Click New matter.",
+        "Enter the matter title, matter code, practice area, client, and opposing party.",
+        "Select the court or forum, and optionally expand More details for case number, CNR, or next hearing date.",
+        "Click Create matter to open the matter cockpit."
+      ],
+      "routes": [
+        {
+          "label": "Matters",
+          "href": "/app/matters"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "assign-matter-task",
+      "title": "Create and assign a task",
+      "summary": "Add operational tasks inside a matter and assign them to a colleague so due dates appear in Today and Calendar.",
+      "section_id": "matters",
+      "keywords": [
+        "assign task",
+        "create task",
+        "new task",
+        "matter task",
+        "due date"
+      ],
+      "aliases": [
+        "assign a task",
+        "add a task to a matter",
+        "delegate task"
+      ],
+      "steps": [
+        "Open Matters from the left navigation and select the required matter.",
+        "Open the Tasks tab inside the matter cockpit.",
+        "Click New task and enter the task title, description, priority, and due date.",
+        "Select the assignee from your workspace members.",
+        "Save the task so it appears in Today and Calendar for the assignee."
+      ],
+      "routes": [
+        {
+          "label": "Matters",
+          "href": "/app/matters"
+        },
+        {
+          "label": "Today",
+          "href": "/app/today"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "create-send-invoice",
+      "title": "Create and send a matter invoice",
+      "summary": "Record time or expenses inside a matter's Billing tab, generate an invoice, and track payment receipts.",
+      "section_id": "billing",
+      "keywords": [
+        "create invoice",
+        "send invoice",
+        "generate invoice",
+        "matter billing",
+        "billing receipt",
+        "record payment"
+      ],
+      "aliases": [
+        "generate billing invoices and receipts",
+        "bill a client",
+        "issue an invoice"
+      ],
+      "steps": [
+        "Open Matters and select the required matter.",
+        "Open the Billing tab inside the matter cockpit.",
+        "Record billable time entries or expenses for the matter.",
+        "Click Create invoice, verify line items and tax details, and issue the invoice.",
+        "Download or send the invoice and record payment receipts when settled."
+      ],
+      "routes": [
+        {
+          "label": "Matters",
+          "href": "/app/matters"
+        },
+        {
+          "label": "Matter billing",
+          "href": "/app/admin/matter-billing"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "record-track-notice",
+      "title": "Record and track a legal notice",
+      "summary": "Log incoming or outgoing legal notices, calculate reply deadlines, and assign an owner to track responses.",
+      "section_id": "notices",
+      "keywords": [
+        "send notice",
+        "create notice",
+        "legal notice",
+        "reply deadline",
+        "notice response"
+      ],
+      "aliases": [
+        "record a notice",
+        "track a legal notice",
+        "add a notice"
+      ],
+      "steps": [
+        "Open Notices from the left navigation (or Activity -> Notices inside a matter).",
+        "Click New notice and link it to the relevant matter.",
+        "Enter the notice details, sender or recipient, and trigger date so CaseOps calculates the reply deadline.",
+        "Upload the notice document and assign a responsible owner.",
+        "Save the notice to track reminders and record the reply when sent."
+      ],
+      "routes": [
+        {
+          "label": "Notices",
+          "href": "/app/notices"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "track-court-case",
+      "title": "Track a court case on eCourts",
+      "summary": "Search for a court case using any available details, bookmark or link it to a matter, and monitor orders and hearing changes.",
+      "section_id": "case-tracking",
+      "keywords": [
+        "track court case",
+        "case tracking",
+        "ecourts",
+        "refresh case",
+        "bookmark case",
+        "court sync"
+      ],
+      "aliases": [
+        "track a case",
+        "link a case to ecourts",
+        "search court case"
+      ],
+      "steps": [
+        "Open Matters and select the Case tracking tab.",
+        "Enter available details such as case name, party name, CNR number, case number, court name, or court code.",
+        "Click Search to look up matching cases.",
+        "Review the matching result and click Bookmark (or Link to matter when opened from a matter).",
+        "Use Refresh or scheduled updates to check for new orders, hearings, and status changes."
+      ],
+      "routes": [
+        {
+          "label": "Case tracking",
+          "href": "/app/case-tracking"
+        }
+      ],
+      "required_capabilities": [
+        "authorities:search"
+      ]
+    },
+    {
+      "id": "pin-court-monitoring-card",
+      "title": "Pin a custom court monitoring card",
+      "summary": "Pin custom court cards in Court monitoring to track pending, disposed, intake, and total matters by court, forum, or practice area.",
+      "section_id": "daily-operations",
+      "keywords": [
+        "pin court card",
+        "pin card",
+        "court monitoring",
+        "custom court card",
+        "court reports"
+      ],
+      "aliases": [
+        "add a court card",
+        "monitor a court",
+        "pin a court"
+      ],
+      "steps": [
+        "Open Matters and select the Court monitoring tab (or open Portfolio).",
+        "Click Pin card.",
+        "Pick a court from the quick-pick chips or enter a card title, court name, forum level, or practice area.",
+        "Click Save card to pin it to your court monitoring grid.",
+        "Review Pending, Disposed, Intake, and Total counts on the card and click View matching matters to filter the matter list."
+      ],
+      "routes": [
+        {
+          "label": "Court monitoring",
+          "href": "/app/court-reports"
+        },
+        {
+          "label": "Portfolio",
+          "href": "/app/portfolio"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "add-assign-outside-counsel",
+      "title": "Add and assign outside counsel",
+      "summary": "Maintain external law firms and advocates under Outside counsel and assign them to matters to track work and legal spend.",
+      "section_id": "outside-counsel",
+      "keywords": [
+        "outside counsel",
+        "assign counsel",
+        "add counsel",
+        "external counsel",
+        "panel counsel"
+      ],
+      "aliases": [
+        "add outside counsel",
+        "assign outside counsel to a matter",
+        "external lawyer"
+      ],
+      "steps": [
+        "Open Clients from the left navigation and switch to the Outside counsel tab.",
+        "Add the external firm or counsel profile with contact details, courts, and practice areas.",
+        "Open the target matter and go to Activity -> Outside counsel.",
+        "Click Assign outside counsel, pick the counsel record, and enter the role or budget.",
+        "Save the assignment to track briefs, deliverables, and external spend."
+      ],
+      "routes": [
+        {
+          "label": "Outside counsel",
+          "href": "/app/outside-counsel"
+        },
+        {
+          "label": "Matters",
+          "href": "/app/matters"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "invite-manage-employees-teams",
+      "title": "Invite colleagues and manage teams",
+      "summary": "Invite employees, assign built-in or custom roles, and organize colleagues into teams with optional team-scoped matter visibility.",
+      "section_id": "workspace",
+      "keywords": [
+        "invite employee",
+        "add user",
+        "manage teams",
+        "create team",
+        "assign role",
+        "add colleague"
+      ],
+      "aliases": [
+        "invite team members",
+        "manage employees and teams",
+        "add staff"
+      ],
+      "steps": [
+        "Open Settings -> Admin and select Employees.",
+        "Click Invite employee, enter their email and name, and assign a built-in or custom role.",
+        "To organize groups, open Admin -> Teams and click New team.",
+        "Select Members on the team to add colleagues and optionally mark a Team lead.",
+        "Turn on team-scoped matter visibility if non-owners should only see their teams' matters."
+      ],
+      "routes": [
+        {
+          "label": "Admin",
+          "href": "/app/admin"
+        },
+        {
+          "label": "Employees",
+          "href": "/app/admin/employees"
+        },
+        {
+          "label": "Teams",
+          "href": "/app/admin/teams"
+        }
+      ],
+      "required_capabilities": [
+        "workspace:admin"
+      ]
+    },
+    {
+      "id": "create-finalize-draft",
+      "title": "Create and finalize a legal draft",
+      "summary": "Create a pleading or document draft linked to a matter, generate cited revisions, review changes, and finalize for export.",
+      "section_id": "drafting",
+      "keywords": [
+        "create draft",
+        "finalize draft",
+        "legal draft",
+        "generate draft",
+        "pleading draft"
+      ],
+      "aliases": [
+        "create and finalize a draft",
+        "draft a pleading",
+        "write a legal draft"
+      ],
+      "steps": [
+        "Open Documents -> Drafting (or the Documents -> Drafts tab inside a matter).",
+        "Click New draft, select the matter and template, and enter key facts or focus notes.",
+        "Generate or edit the draft with verified matter and authority citations.",
+        "Compare revisions, verify every cited source, and submit for partner review.",
+        "Finalize the approved revision and export the clean DOCX or PDF."
+      ],
+      "routes": [
+        {
+          "label": "Drafting",
+          "href": "/app/drafting"
+        },
+        {
+          "label": "Matters",
+          "href": "/app/matters"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "manage-hearings-reminders",
+      "title": "Schedule hearings and prepare hearing packs",
+      "summary": "Record court dates on a matter, prepare source-backed hearing packs, and keep Calendar and reminders synchronized.",
+      "section_id": "hearings",
+      "keywords": [
+        "schedule hearing",
+        "manage hearings",
+        "hearing pack",
+        "hearing reminder",
+        "court date"
+      ],
+      "aliases": [
+        "add a hearing",
+        "manage hearings and reminders",
+        "prepare for a hearing"
+      ],
+      "steps": [
+        "Open Calendar -> Hearings (or the Hearings tab inside a matter).",
+        "Click Schedule hearing and enter the hearing date, court or bench, and purpose.",
+        "Upload or link relevant court orders and preparation notes.",
+        "Generate a source-backed hearing pack before the court date.",
+        "Update the outcome and next hearing date after the appearance."
+      ],
+      "routes": [
+        {
+          "label": "Hearings",
+          "href": "/app/hearings"
+        },
+        {
+          "label": "Calendar",
+          "href": "/app/calendar"
+        }
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "review-contract-playbook",
+      "title": "Upload and review a contract with playbooks",
+      "summary": "Create a contract record, extract clauses and obligations, and compare positions against an approved playbook.",
+      "section_id": "contracts",
+      "keywords": [
+        "review contract",
+        "upload contract",
+        "contract playbook",
+        "extract clauses",
+        "contract obligations"
+      ],
+      "aliases": [
+        "add a contract",
+        "compare contract to playbook",
+        "analyze a contract"
+      ],
+      "steps": [
+        "Open Documents -> Contracts and click New contract.",
+        "Upload the contract file and optionally link it to a client or matter.",
+        "Run clause and obligation extraction once the file is indexed.",
+        "Compare extracted clauses against an approved playbook to review deviations.",
+        "Save review decisions and track key obligations and renewal dates."
+      ],
+      "routes": [
+        {
+          "label": "Contracts",
+          "href": "/app/contracts"
+        }
+      ],
+      "required_capabilities": []
     }
   ]
 }

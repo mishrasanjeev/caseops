@@ -7,6 +7,10 @@ via ``dispatch_ai_job``, and return ``202 Accepted`` immediately (<500 ms).
 
 from __future__ import annotations
 
+import threading
+import time
+from collections import OrderedDict
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import (
@@ -83,6 +87,62 @@ _RECOMMENDATION_STAGE_LABELS: dict[str, str] = {
     "next_best_action": "Queued for next-best action analysis",
     "litigation_strategy": "Queued for litigation strategy analysis",
 }
+
+STALLED_QUEUED_REWAKE_SECONDS = 20.0
+_REWAKE_LOCK = threading.Lock()
+_LAST_WAKE_BY_JOB_ID: OrderedDict[str, float] = OrderedDict()
+_MAX_TRACKED_WAKES = 512
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _record_job_wake(job_id: str, *, now_mono: float | None = None) -> None:
+    ts = time.monotonic() if now_mono is None else now_mono
+    with _REWAKE_LOCK:
+        _LAST_WAKE_BY_JOB_ID[job_id] = ts
+        _LAST_WAKE_BY_JOB_ID.move_to_end(job_id)
+        while len(_LAST_WAKE_BY_JOB_ID) > _MAX_TRACKED_WAKES:
+            _LAST_WAKE_BY_JOB_ID.popitem(last=False)
+
+
+def _acquire_rewake_slot(job_id: str, *, now_mono: float | None = None) -> bool:
+    ts = time.monotonic() if now_mono is None else now_mono
+    with _REWAKE_LOCK:
+        last = _LAST_WAKE_BY_JOB_ID.get(job_id)
+        if last is not None and (ts - last) < STALLED_QUEUED_REWAKE_SECONDS:
+            return False
+        _LAST_WAKE_BY_JOB_ID[job_id] = ts
+        _LAST_WAKE_BY_JOB_ID.move_to_end(job_id)
+        while len(_LAST_WAKE_BY_JOB_ID) > _MAX_TRACKED_WAKES:
+            _LAST_WAKE_BY_JOB_ID.popitem(last=False)
+        return True
+
+
+def _dispatch_enqueued_ai_job(
+    *,
+    session: DbSession,
+    background_tasks: BackgroundTasks,
+    job_id: str,
+    job_status: str,
+    deduplicated: bool,
+) -> None:
+    if not deduplicated:
+        _record_job_wake(job_id)
+        dispatch_ai_job(
+            session=session,
+            background_tasks=background_tasks,
+            job_id=job_id,
+            runner=run_async_ai_job,
+        )
+    elif job_status == "queued" and _acquire_rewake_slot(job_id):
+        dispatch_ai_job(
+            session=session,
+            background_tasks=background_tasks,
+            job_id=job_id,
+            runner=run_async_ai_job,
+        )
 
 
 def _load_accessible_matter(
@@ -164,10 +224,22 @@ def get_ai_jobs(
 )
 def get_ai_job(
     job_id: str,
+    background_tasks: BackgroundTasks,
     context: CurrentContext,
     session: DbSession,
 ) -> AsyncAiJobRecord:
-    return get_async_ai_job(session, context=context, job_id=job_id)
+    record = get_async_ai_job(session, context=context, job_id=job_id)
+    if record.status == "queued":
+        queued_age = (datetime.now(UTC) - _utc(record.created_at)).total_seconds()
+        if queued_age >= STALLED_QUEUED_REWAKE_SECONDS and _acquire_rewake_slot(record.id):
+            session.rollback()
+            dispatch_ai_job(
+                session=session,
+                background_tasks=background_tasks,
+                job_id=record.id,
+                runner=run_async_ai_job,
+            )
+    return record
 
 
 @router.post(
@@ -237,13 +309,13 @@ def enqueue_recommendation_job(
             "lawyer_thinking": payload.lawyer_thinking,
         },
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -293,13 +365,13 @@ def enqueue_draft_generate_job(
             "court_profile": payload.court_profile,
         },
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -333,13 +405,13 @@ def enqueue_hearing_pack_job(
         resource_id=hearing_id,
         payload={"matter_id": matter_id, "hearing_id": hearing_id},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -375,13 +447,13 @@ def enqueue_matter_file_qa_job(
             "request": payload.model_dump(mode="json"),
         },
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -412,13 +484,13 @@ def enqueue_contract_clauses_extract_job(
             "party_request": payload.model_dump(mode="json") if payload is not None else None,
         },
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -445,13 +517,13 @@ def enqueue_contract_obligations_extract_job(
         resource_id=contract_id,
         payload={"contract_id": contract_id},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -478,13 +550,13 @@ def enqueue_contract_playbook_compare_job(
         resource_id=contract_id,
         payload={"contract_id": contract_id},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -517,13 +589,13 @@ def enqueue_brief_analysis_job(
         resource_id=payload.matter_id or "workspace",
         payload={"request": payload.model_dump(mode="json")},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -555,13 +627,13 @@ def enqueue_matter_summary_regenerate_job(
         resource_id=matter_id,
         payload={"matter_id": matter_id},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -584,13 +656,13 @@ def enqueue_official_cause_list_auto_sync_job(
         resource_id=f"auto:{payload.listing_date.isoformat()}",
         payload={"mode": "auto_sync", "request": payload.model_dump(mode="json")},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -613,13 +685,13 @@ def enqueue_official_cause_list_sync_job(
         resource_id=f"single:{payload.court_name[:40]}",
         payload={"mode": "single", "request": payload.model_dump(mode="json")},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -642,13 +714,13 @@ def enqueue_ip_official_feeds_sync_job(
         resource_id="ip-official-feeds",
         payload={"request": payload.model_dump(mode="json")},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -672,13 +744,13 @@ def enqueue_legal_update_source_sync_job(
         resource_id=source_key,
         payload={"source_key": source_key, "limit": limit},
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)
 
 
@@ -707,11 +779,11 @@ def enqueue_bulk_order_import_job(
             "request": payload.model_dump(mode="json") if payload is not None else None,
         },
     )
-    if not deduplicated:
-        dispatch_ai_job(
-            session=session,
-            background_tasks=background_tasks,
-            job_id=job.id,
-            runner=run_async_ai_job,
-        )
+    _dispatch_enqueued_ai_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
+        job_status=job.status,
+        deduplicated=deduplicated,
+    )
     return to_async_ai_job_record(job, deduplicated=deduplicated)

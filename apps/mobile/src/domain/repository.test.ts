@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   createNoteSubmission,
   createRepository,
+  mutationFailureMessage,
   readFailure,
   verifySavedNote,
 } from "./repository.ts";
@@ -348,6 +349,60 @@ test("post-save grant revocation is retained separately from save acknowledgemen
   assert.equal(result.state, "acknowledged");
   if (result.state === "acknowledged") assert.equal(result.restricted, true);
 });
+test("MOB-007 repository.drafts paginates via next_cursor, supports >100 drafts, and rejects repeating cursors", async () => {
+  const paths: string[] = [];
+  const mkDraft = (id: string, title: string, ipDocketId: string | null = null) =>
+    draftFixture({
+      id,
+      title,
+      ip_docket_id: ipDocketId,
+      current_version_id: `${id}-v1`,
+      versions: [
+        {
+          id: `${id}-v1`,
+          draft_id: id,
+          revision: 1,
+          body: `Body for ${title}`,
+          citations: [],
+          verified_citation_count: 0,
+        },
+      ],
+    });
+  const { repository } = setup((path) => {
+    paths.push(path);
+    if (path === "/api/matters/matter-test/drafts") {
+      return {
+        drafts: Array.from({ length: 60 }, (_, i) =>
+          mkDraft(`draft-${i + 1}`, `Generated Draft ${i + 1}`),
+        ),
+        next_cursor: "cursor-page-2",
+      };
+    }
+    if (path === "/api/matters/matter-test/drafts?cursor=cursor-page-2") {
+      return {
+        drafts: Array.from({ length: 50 }, (_, i) =>
+          mkDraft(`draft-${i + 61}`, `Generated Draft ${i + 61}`, "ip-1"),
+        ),
+        next_cursor: null,
+      };
+    }
+    throw new Error(`Unexpected path ${path}`);
+  });
+  const all = await repository.drafts("matter-test");
+  assert.equal(all.length, 110);
+  assert.equal(all[109].ip_docket_id, "ip-1");
+  assert.deepEqual(paths, [
+    "/api/matters/matter-test/drafts",
+    "/api/matters/matter-test/drafts?cursor=cursor-page-2",
+  ]);
+
+  const { repository: loopingRepo } = setup(() => ({
+    drafts: [draftFixture()],
+    next_cursor: "loop-cursor",
+  }));
+  await assert.rejects(() => loopingRepo.drafts("matter-test"), /repeating draft continuation/);
+});
+
 test("read errors distinguish restricted/offline/unsupported responses from emptiness", async () => {
   assert.equal(readFailure(failure(403)).kind, "restricted");
   assert.equal(readFailure(failure(404)).kind, "restricted");
@@ -359,6 +414,22 @@ test("read errors distinguish restricted/offline/unsupported responses from empt
   } catch (error) {
     assert.equal(readFailure(error).kind, "contract");
   }
+
+  // Timeout, AbortError, and mutationFailureMessage branches
+  const timeoutUnknown = Object.assign(new Error("Timed out"), { timedOut: true, outcome: "unknown" });
+  const timeoutRejected = Object.assign(new Error("Timed out"), { timedOut: true, outcome: "rejected" });
+  assert.match(readFailure(timeoutUnknown).message, /check if the server saved/i);
+  assert.match(readFailure(timeoutRejected).message, /did not finish responding/i);
+  assert.match(mutationFailureMessage(timeoutUnknown), /timed out/i);
+  assert.equal(
+    mutationFailureMessage(Object.assign(new Error("  Duplicate code  "), { status: 409 })),
+    "Duplicate code",
+  );
+  assert.match(mutationFailureMessage(new TypeError("network down")), /connection/i);
+  const abortErr = new Error("aborted");
+  abortErr.name = "AbortError";
+  assert.equal(readFailure(abortErr).kind, "offline");
+  assert.equal(readFailure(failure(500)).kind, "unavailable");
 });
 test("drafts follows bounded next_cursor pagination without crashing on multi-page matters", async () => {
   const { repository, calls } = setup((path) => {

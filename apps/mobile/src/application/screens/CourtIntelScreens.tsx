@@ -8,8 +8,12 @@ import {
   Text,
   View,
 } from "react-native";
+import { Directory, File, Paths } from "expo-file-system";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import type { MatterRef } from "../../domain/contracts";
+import type { ContractsIpOpsRepository } from "../../domain/contracts-ip-ops";
+import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
+import type { RequestBytes } from "../../viewer/contracts";
 import {
   formatPortfolioReportCsv,
   meaningfulTextError,
@@ -43,6 +47,8 @@ import {
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
+  RecordPickerField,
+  RecordPickerSheet,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -438,10 +444,11 @@ export function ActiveAlertsScreen({
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 12,
           paddingVertical: 4,
         }}
       >
-        <Text style={styles.body}>Show dismissed alerts</Text>
+        <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>Show dismissed alerts</Text>
         <Switch
           testID="alerts-show-dismissed-switch"
           value={includeDismissed}
@@ -907,10 +914,11 @@ export function PortfolioReportSheet({
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 12,
           paddingVertical: 4,
         }}
       >
-        <Text style={styles.body}>Include disposed matters</Text>
+        <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>Include disposed matters</Text>
         <Switch
           testID="portfolio-report-disposed-switch"
           value={includeDisposed}
@@ -955,12 +963,13 @@ export function PortfolioReportSheet({
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
+                  gap: 12,
                   paddingVertical: 6,
                   borderBottomWidth: 1,
                   borderBottomColor: colors.line,
                 }}
               >
-                <Text style={styles.body}>{col.label}</Text>
+                <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>{col.label}</Text>
                 <Switch
                   testID={`portfolio-col-switch-${col.key}`}
                   value={checked}
@@ -2051,9 +2060,10 @@ export function HearingVcLinkPanel({
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
+            gap: 12,
           }}
         >
-          <Text style={styles.body}>Mark as verified from official circular</Text>
+          <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>Mark as verified from official circular</Text>
           <Switch
             testID="vc-verified-switch"
             value={verifiedFlag}
@@ -2472,10 +2482,14 @@ export function OfficialCauseListSheet({
 export function BulkOrderImportPanel({
   dec22,
   asyncJobs,
+  parity,
+  requestBytes,
   bookmarkId,
 }: {
   dec22: Dec22ParityRepository;
   asyncJobs?: AsyncAiJobsRepository;
+  parity?: WorkspaceParityRepository;
+  requestBytes?: RequestBytes;
   bookmarkId: string;
 }) {
   const toast = useToast();
@@ -2483,7 +2497,61 @@ export function BulkOrderImportPanel({
   const [job, setJob] = useState<BulkOrderImportJob | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [openingSourceId, setOpeningSourceId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const openOrderSource = async (item: {
+    update_id: string;
+    source_title: string;
+    source_url: string | null;
+  }) => {
+    const raw = item.source_url?.trim();
+    if (!raw) return;
+    if (raw.startsWith("/api/")) {
+      if (!requestBytes || !parity) {
+        toast.show(
+          "Order source download requires an active binary session transport.",
+          "info",
+        );
+        return;
+      }
+      setOpeningSourceId(item.update_id);
+      try {
+        const fetched = await parity.downloadTrackedCaseOrderSource(
+          bookmarkId,
+          item.update_id,
+          requestBytes,
+          false,
+        );
+        try {
+          if (!fetched.bytes.byteLength) {
+            throw new Error("Order document was empty.");
+          }
+          const ext = fetched.contentType.includes("pdf") ? "pdf" : "html";
+          const safeName = `order-${item.update_id}.${ext}`;
+          const dir = new Directory(Paths.cache, "caseops-court-orders");
+          if (!dir.exists) dir.create();
+          const targetFile = new File(dir, safeName);
+          await targetFile.write(fetched.bytes);
+          const shareUri = targetFile.contentUri || targetFile.uri;
+          await Share.share({
+            title: item.source_title,
+            message: item.source_title,
+            url: shareUri,
+          });
+          toast.show("Order source ready.", "success");
+        } finally {
+          fetched.bytes.fill(0);
+        }
+      } catch (err) {
+        toast.show(mutationFailureMessage(err), "danger");
+      } finally {
+        setOpeningSourceId(null);
+      }
+      return;
+    }
+    await openVerifiedHttpsUrl(raw, toast);
+  };
 
   const importAsyncJob = useMobileAsyncAiJob({
     repo: asyncJobs,
@@ -2675,31 +2743,54 @@ export function BulkOrderImportPanel({
           {!preview.can_upload_documents && preview.permission_reason ? (
             <InlineBanner tone="warning" message={preview.permission_reason} />
           ) : null}
-          {preview.items.map((item) => (
-            <View
-              key={item.update_id}
-              style={{
-                borderTopWidth: 1,
-                borderTopColor: colors.line,
-                paddingTop: 6,
-                gap: 4,
-              }}
-            >
-              <Text style={styles.body}>{item.source_title}</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                <StatusMarker
-                  status={item.already_imported ? "closed" : "active"}
-                  label={item.already_imported ? "Already imported" : "Ready"}
-                />
-                {item.source_order_date ? (
-                  <StatusMarker status="closed" label={formatShortDate(item.source_order_date)} />
-                ) : null}
-                {item.date_review_required ? (
-                  <StatusMarker status="warning" label="Date needs review" />
+          {preview.items.map((item) => {
+            const hasSafeSource = Boolean(
+              item.source_url &&
+                (item.source_url.startsWith("/api/") ||
+                  safeHttpsUrl(item.source_url)),
+            );
+            return (
+              <View
+                key={item.update_id}
+                style={{
+                  borderTopWidth: 1,
+                  borderTopColor: colors.line,
+                  paddingTop: 6,
+                  gap: 4,
+                }}
+              >
+                <Text style={styles.body}>{item.source_title}</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  <StatusMarker
+                    status={item.already_imported ? "closed" : "active"}
+                    label={item.already_imported ? "Already imported" : "Ready"}
+                  />
+                  {item.source_order_date ? (
+                    <StatusMarker status="closed" label={formatShortDate(item.source_order_date)} />
+                  ) : null}
+                  {item.date_review_required ? (
+                    <StatusMarker status="warning" label="Date needs review" />
+                  ) : null}
+                </View>
+                {hasSafeSource ? (
+                  <View style={styles.row}>
+                    <ActionChip
+                      testID={`bulk-order-source-${item.update_id}`}
+                      label={
+                        openingSourceId === item.update_id
+                          ? "Opening..."
+                          : "Open order source"
+                      }
+                      icon="open-outline"
+                      variant="outline"
+                      disabled={openingSourceId !== null}
+                      onPress={() => void openOrderSource(item)}
+                    />
+                  </View>
                 ) : null}
               </View>
-            </View>
-          ))}
+            );
+          })}
           {preview.can_upload_documents && preview.available_count > 0 ? (
             <ActionChip
               testID="bulk-order-start-btn"
@@ -2773,6 +2864,8 @@ export function BulkOrderImportPanel({
 export function OutsideCounselDirectorySheet({
   visible,
   dec22,
+  contractsIp,
+  parity,
   matterId,
   canManage,
   onClose,
@@ -2780,6 +2873,8 @@ export function OutsideCounselDirectorySheet({
 }: {
   visible: boolean;
   dec22: Dec22ParityRepository;
+  contractsIp?: ContractsIpOpsRepository;
+  parity?: WorkspaceParityRepository;
   matterId?: string | null;
   canManage: boolean;
   onClose: () => void;
@@ -2796,6 +2891,29 @@ export function OutsideCounselDirectorySheet({
   const [res, setRes] = useState<Awaited<
     ReturnType<Dec22ParityRepository["searchOutsideCounselDirectory"]>
   > | null>(null);
+
+  // Add / Edit workspace counsel form state
+  const [addFormOpen, setAddFormOpen] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [formName, setFormName] = useState("");
+  const [formContact, setFormContact] = useState("");
+  const [formEmail, setFormEmail] = useState("");
+  const [formPhone, setFormPhone] = useState("");
+  const [formCity, setFormCity] = useState("");
+  const [formPracticeAreas, setFormPracticeAreas] = useState("");
+  const [formJurisdictions, setFormJurisdictions] = useState("");
+  const [formAssignToMatter, setFormAssignToMatter] = useState(Boolean(matterId));
+  const [formErr, setFormErr] = useState<string | null>(null);
+
+  // Assign workspace counsel to a picked matter (when no matterId prop was supplied)
+  const [assignTargetCounsel, setAssignTargetCounsel] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [assignMatterId, setAssignMatterId] = useState<string | null>(null);
+  const [assignMatterLabel, setAssignMatterLabel] = useState<string | null>(null);
+  const [assignMatterPickerOpen, setAssignMatterPickerOpen] = useState(false);
+  const [assignRoleInput, setAssignRoleInput] = useState("Outside Counsel");
 
   const runSearch = async () => {
     setBusy(true);
@@ -2820,6 +2938,149 @@ export function OutsideCounselDirectorySheet({
       void runSearch();
     }
   }, [visible]);
+
+  const splitTags = (raw: string): string[] =>
+    raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  const openAddWorkspaceForm = () => {
+    setEditId(null);
+    setFormName("");
+    setFormContact("");
+    setFormEmail("");
+    setFormPhone("");
+    setFormCity("");
+    setFormPracticeAreas("");
+    setFormJurisdictions("");
+    setFormAssignToMatter(Boolean(matterId));
+    setFormErr(null);
+    setAddFormOpen(true);
+  };
+
+  const openEditWorkspaceForm = (w: {
+    id: string;
+    name: string;
+    primary_contact_name: string | null;
+    email: string | null;
+    phone: string | null;
+    city: string | null;
+    practice_areas: string[];
+    courts: string[];
+  }) => {
+    setEditId(w.id);
+    setFormName(w.name);
+    setFormContact(w.primary_contact_name ?? "");
+    setFormEmail(w.email ?? "");
+    setFormPhone(w.phone ?? "");
+    setFormCity(w.city ?? "");
+    setFormPracticeAreas(w.practice_areas.join(", "));
+    setFormJurisdictions(w.courts.join(", "));
+    setFormErr(null);
+    setAddFormOpen(true);
+  };
+
+  const handleSaveWorkspaceCounsel = async () => {
+    if (!contractsIp) return;
+    if (formName.trim().length < 2) {
+      setFormErr("Enter a firm or advocate name (at least 2 characters).");
+      return;
+    }
+    setBusy(true);
+    setFormErr(null);
+    try {
+      const payload = {
+        name: formName.trim(),
+        primary_contact_name: formContact.trim() || null,
+        primary_contact_email: formEmail.trim() || null,
+        primary_contact_phone: formPhone.trim() || null,
+        firm_city: formCity.trim() || null,
+        practice_areas: splitTags(formPracticeAreas),
+        jurisdictions: splitTags(formJurisdictions),
+      };
+      if (editId) {
+        await contractsIp.updateOutsideCounsel(editId, payload);
+        toast.show("Outside counsel updated.", "success");
+      } else {
+        const created = await contractsIp.createOutsideCounsel({
+          ...payload,
+          panel_status: "active",
+        });
+        if (matterId && formAssignToMatter) {
+          await contractsIp.assignOutsideCounsel({
+            matter_id: matterId,
+            counsel_id: created.id,
+            role_summary: roleSummary.trim() || "Outside Counsel",
+          });
+          toast.show(`${created.name} added & assigned to matter.`, "success");
+        } else {
+          toast.show(`${created.name} added to workspace panel.`, "success");
+        }
+      }
+      setAddFormOpen(false);
+      setEditId(null);
+      onImported?.();
+      await runSearch();
+    } catch (err) {
+      setFormErr(mutationFailureMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleCounselStatus = async (w: {
+    id: string;
+    name: string;
+    status: string;
+  }) => {
+    if (!contractsIp) return;
+    const nextStatus = w.status === "inactive" ? "active" : "inactive";
+    setBusy(true);
+    try {
+      await contractsIp.updateOutsideCounsel(w.id, {
+        panel_status: nextStatus,
+      });
+      toast.show(
+        nextStatus === "active"
+          ? `${w.name} activated.`
+          : `${w.name} deactivated.`,
+        "success",
+      );
+      onImported?.();
+      await runSearch();
+    } catch (err) {
+      toast.show(mutationFailureMessage(err), "danger");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAssignWorkspaceCounsel = async (
+    counselId: string,
+    counselName: string,
+    targetMatterId: string,
+    role: string,
+  ) => {
+    if (!contractsIp) return;
+    setBusy(true);
+    try {
+      await contractsIp.assignOutsideCounsel({
+        matter_id: targetMatterId,
+        counsel_id: counselId,
+        role_summary: role.trim() || "Outside Counsel",
+      });
+      setAssignTargetCounsel(null);
+      setAssignMatterId(null);
+      setAssignMatterLabel(null);
+      toast.show(`${counselName} assigned to matter.`, "success");
+      onImported?.();
+    } catch (err) {
+      toast.show(mutationFailureMessage(err), "danger");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleImport = async (item: {
     name: string;
@@ -2868,7 +3129,7 @@ export function OutsideCounselDirectorySheet({
     <SheetModal
       visible={visible}
       title="Search Outside Counsel & Indian Directory"
-      subtitle="Search your workspace panel alongside curated Indian advocates and law firms."
+      subtitle="Manage your workspace panel and search curated Indian advocates and law firms."
       onClose={onClose}
       testID="outside-counsel-directory-sheet"
     >
@@ -2900,15 +3161,208 @@ export function OutsideCounselDirectorySheet({
           placeholder="Arguing Counsel / Local Counsel"
         />
       ) : null}
-      <ActionChip
-        testID="oc-dir-run-search"
-        label={busy ? "Searching..." : "Search Counsel"}
-        icon="search-outline"
-        variant="primary"
-        disabled={busy}
-        fullWidth
-        onPress={runSearch}
-      />
+      <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+        <ActionChip
+          testID="oc-dir-run-search"
+          label={busy ? "Searching..." : "Search Counsel"}
+          icon="search-outline"
+          variant="primary"
+          disabled={busy}
+          onPress={runSearch}
+        />
+        {canManage && contractsIp ? (
+          <ActionChip
+            testID="oc-dir-add-workspace-btn"
+            label="Add counsel to workspace"
+            icon="person-add-outline"
+            variant="secondary"
+            disabled={busy}
+            onPress={openAddWorkspaceForm}
+          />
+        ) : null}
+      </View>
+
+      {addFormOpen && canManage && contractsIp ? (
+        <SurfaceCard
+          testID="oc-dir-workspace-form"
+          accentColor={colors.brand}
+        >
+          <Text style={styles.heading}>
+            {editId ? "Edit workspace counsel" : "Add counsel to workspace"}
+          </Text>
+          <FocusedInput
+            testID="oc-ws-form-name"
+            label="Advocate or firm name *"
+            value={formName}
+            onChangeText={setFormName}
+            placeholder="Full name or law firm"
+          />
+          <FocusedInput
+            testID="oc-ws-form-contact"
+            label="Primary contact"
+            value={formContact}
+            onChangeText={setFormContact}
+            placeholder="Contact person name"
+          />
+          <FocusedInput
+            testID="oc-ws-form-email"
+            label="Email"
+            value={formEmail}
+            onChangeText={setFormEmail}
+            placeholder="advocate@chambers.in"
+            autoCapitalize="none"
+            keyboardType="email-address"
+          />
+          <FocusedInput
+            testID="oc-ws-form-phone"
+            label="Phone"
+            value={formPhone}
+            onChangeText={setFormPhone}
+            placeholder="+91 ..."
+            keyboardType="phone-pad"
+          />
+          <FocusedInput
+            testID="oc-ws-form-city"
+            label="City"
+            value={formCity}
+            onChangeText={setFormCity}
+            placeholder="New Delhi / Mumbai"
+          />
+          <FocusedInput
+            label="Practice areas (comma-separated)"
+            value={formPracticeAreas}
+            onChangeText={setFormPracticeAreas}
+            placeholder="Arbitration, Commercial Litigation"
+          />
+          <FocusedInput
+            label="Courts / Jurisdictions (comma-separated)"
+            value={formJurisdictions}
+            onChangeText={setFormJurisdictions}
+            placeholder="Delhi High Court, Supreme Court"
+          />
+          {!editId && matterId ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                paddingVertical: 4,
+              }}
+            >
+              <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+                Assign to this matter immediately
+              </Text>
+              <Switch
+                testID="oc-ws-form-assign-switch"
+                value={formAssignToMatter}
+                onValueChange={setFormAssignToMatter}
+                accessibilityLabel="Assign newly added counsel to this matter"
+                accessibilityState={{ checked: formAssignToMatter }}
+              />
+            </View>
+          ) : null}
+          {formErr ? <InlineBanner tone="danger" message={formErr} /> : null}
+          <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+            <ActionChip
+              testID="oc-ws-form-save"
+              label={busy ? "Saving..." : editId ? "Save changes" : "Save counsel"}
+              icon="checkmark-outline"
+              variant="primary"
+              disabled={busy}
+              onPress={() => void handleSaveWorkspaceCounsel()}
+            />
+            <ActionChip
+              label="Cancel"
+              variant="outline"
+              disabled={busy}
+              onPress={() => {
+                setAddFormOpen(false);
+                setEditId(null);
+              }}
+            />
+          </View>
+        </SurfaceCard>
+      ) : null}
+
+      {assignTargetCounsel && canManage && contractsIp && parity ? (
+        <SurfaceCard
+          testID="oc-dir-assign-matter-box"
+          accentColor={colors.info}
+        >
+          <Text style={styles.heading}>
+            Assign {assignTargetCounsel.name} to a matter
+          </Text>
+          <RecordPickerField
+            testID="oc-dir-assign-matter-trigger"
+            clearTestID="oc-dir-assign-matter-clear"
+            label="Matter *"
+            valueLabel={assignMatterLabel}
+            placeholder="Pick a matter..."
+            onPress={() => setAssignMatterPickerOpen(true)}
+            onClear={() => {
+              setAssignMatterId(null);
+              setAssignMatterLabel(null);
+            }}
+          />
+          <FocusedInput
+            label="Role summary"
+            value={assignRoleInput}
+            onChangeText={setAssignRoleInput}
+            placeholder="Arguing Counsel / Local Counsel"
+          />
+          <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+            <ActionChip
+              testID="oc-dir-assign-matter-confirm"
+              label={busy ? "Assigning..." : "Confirm assignment"}
+              icon="checkmark-outline"
+              variant="primary"
+              disabled={busy || !assignMatterId}
+              onPress={() => {
+                if (assignMatterId) {
+                  void handleAssignWorkspaceCounsel(
+                    assignTargetCounsel.id,
+                    assignTargetCounsel.name,
+                    assignMatterId,
+                    assignRoleInput,
+                  );
+                }
+              }}
+            />
+            <ActionChip
+              label="Cancel"
+              variant="outline"
+              onPress={() => setAssignTargetCounsel(null)}
+            />
+          </View>
+          <RecordPickerSheet
+            testID="oc-dir-assign-matter-picker"
+            visible={assignMatterPickerOpen}
+            title="Select matter"
+            subtitle="Search matters to assign outside counsel."
+            searchPlaceholder="Search by code or title..."
+            selectedId={assignMatterId}
+            selectedLabel={assignMatterLabel}
+            loadPage={async (query, cursor, signal) => {
+              const page = await parity.listMattersLite(query, cursor, signal);
+              return {
+                items: page.matters.map((m) => ({
+                  id: m.id,
+                  title: `${m.matter_code} · ${m.title}`,
+                  subtitle: m.client_name || undefined,
+                  badgeStatus: m.status,
+                })),
+                nextCursor: page.next_cursor,
+              };
+            }}
+            onSelect={(opt) => {
+              setAssignMatterId(opt.id);
+              setAssignMatterLabel(opt.title);
+            }}
+            onClose={() => setAssignMatterPickerOpen(false)}
+          />
+        </SurfaceCard>
+      ) : null}
 
       {error ? <InlineBanner tone="danger" message={error} /> : null}
 
@@ -2931,14 +3385,86 @@ export function OutsideCounselDirectorySheet({
           {res.workspace_results.length === 0 ? (
             <Text style={styles.muted}>No matching advocates on your current panel.</Text>
           ) : (
-            res.workspace_results.map((w) => (
-              <SurfaceCard key={w.id} testID={`oc-dir-workspace-${w.id}`}>
-                <Text style={styles.heading}>{w.name}</Text>
-                <Text style={styles.muted}>
-                  {[w.firm_name, w.city, w.courts.join(", ")].filter(Boolean).join(" · ")}
-                </Text>
-              </SurfaceCard>
-            ))
+            res.workspace_results.map((w) => {
+              const isInactive = w.status === "inactive";
+              return (
+                <SurfaceCard key={w.id} testID={`oc-dir-workspace-${w.id}`}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.heading,
+                        { flex: 1, minWidth: 0 },
+                      ]}
+                    >
+                      {w.name}
+                    </Text>
+                    <View style={{ flexShrink: 0 }}>
+                      <StatusMarker status={w.status} />
+                    </View>
+                  </View>
+                  <Text style={styles.muted}>
+                    {[w.firm_name, w.city, w.courts.join(", ")].filter(Boolean).join(" · ")}
+                  </Text>
+                  {w.email || w.phone ? (
+                    <Text style={styles.label}>
+                      {[w.email, w.phone].filter(Boolean).join(" · ")}
+                    </Text>
+                  ) : null}
+                  {canManage && contractsIp ? (
+                    <View style={[styles.row, { flexWrap: "wrap", gap: 8, paddingTop: 4 }]}>
+                      {!isInactive && (matterId || parity) ? (
+                        <ActionChip
+                          testID={`oc-dir-ws-assign-${w.id}`}
+                          label="Assign to matter"
+                          icon="person-add-outline"
+                          variant="primary"
+                          disabled={busy}
+                          onPress={() => {
+                            if (matterId) {
+                              void handleAssignWorkspaceCounsel(
+                                w.id,
+                                w.name,
+                                matterId,
+                                roleSummary,
+                              );
+                            } else {
+                              setAssignTargetCounsel({ id: w.id, name: w.name });
+                              setAssignMatterId(null);
+                              setAssignMatterLabel(null);
+                              setAssignRoleInput("Outside Counsel");
+                            }
+                          }}
+                        />
+                      ) : null}
+                      <ActionChip
+                        testID={`oc-dir-ws-edit-${w.id}`}
+                        label="Edit"
+                        icon="create-outline"
+                        variant="outline"
+                        disabled={busy}
+                        onPress={() => openEditWorkspaceForm(w)}
+                      />
+                      <ActionChip
+                        testID={`oc-dir-ws-toggle-${w.id}`}
+                        label={isInactive ? "Activate" : "Deactivate"}
+                        icon={isInactive ? "checkmark-circle-outline" : "close-circle-outline"}
+                        variant={isInactive ? "secondary" : "danger"}
+                        disabled={busy}
+                        onPress={() => void handleToggleCounselStatus(w)}
+                      />
+                    </View>
+                  ) : null}
+                </SurfaceCard>
+              );
+            })
           )}
 
           <SectionRule title={`Indian Legal Directory (${res.external_suggestions.length})`} />

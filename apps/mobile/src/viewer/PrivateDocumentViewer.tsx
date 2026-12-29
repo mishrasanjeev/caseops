@@ -239,6 +239,7 @@ function ViewerInstance({
         <Content
           key={state.revision}
           revision={state.revision}
+          expiresAt={state.expiresAt}
           controller={controller}
           position={positionRef.current}
           changed={(next) => changed(next, state.revision)}
@@ -286,12 +287,14 @@ function ViewerInstance({
 
 function Content({
   revision,
+  expiresAt,
   controller,
   position,
   changed,
   navigate,
 }: {
   revision: number;
+  expiresAt: number;
   controller: PrivateViewerController;
   position: Position;
   changed: (position: Position) => void;
@@ -316,6 +319,7 @@ function Content({
   ) : (
     <IsolatedRenderer
       revision={revision}
+      expiresAt={expiresAt}
       content={content}
       controller={controller}
       position={position}
@@ -407,6 +411,7 @@ function TextReader({
 }
 function IsolatedRenderer({
   revision,
+  expiresAt,
   content,
   controller,
   position,
@@ -414,6 +419,7 @@ function IsolatedRenderer({
   navigate,
 }: {
   revision: number;
+  expiresAt: number;
   content: ViewerContent;
   controller: PrivateViewerController;
   position: Position;
@@ -434,6 +440,7 @@ function IsolatedRenderer({
     offset: 0,
     ended: false,
   });
+  const lastSentExpiresAt = useRef(0);
   const latestChanged = useRef(changed);
   latestChanged.current = changed;
   const send = (command: Record<string, unknown>) =>
@@ -451,6 +458,19 @@ function IsolatedRenderer({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (
+      transfer.current.started &&
+      expiresAt > lastSentExpiresAt.current
+    ) {
+      const ttl = Math.min(VIEWER_LIMITS.leaseMs, expiresAt - Date.now());
+      if (ttl > 0) {
+        lastSentExpiresAt.current = expiresAt;
+        send({ type: "extend", ttl });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expiresAt]);
   const rendered = useRef(false);
   return (
     <WebView<unknown>
@@ -484,11 +504,16 @@ function IsolatedRenderer({
           if (message.type === "ready") {
             if (state.started) throw new Error("Repeated renderer admission");
             state.started = true;
-            const ttl = controller.getSnapshot().expiresAt - Date.now();
+            const currentExpiresAt = controller.getSnapshot().expiresAt;
+            const ttl = Math.min(
+              VIEWER_LIMITS.leaseMs,
+              currentExpiresAt - Date.now(),
+            );
             if (ttl <= 0) {
               controller.rendererExpired(revision);
               return;
             }
+            lastSentExpiresAt.current = currentExpiresAt;
             send({
               type: "begin",
               kind: content.kind,

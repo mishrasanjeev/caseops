@@ -2,11 +2,24 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ContractError } from "./contracts.ts";
 import {
+  buildEmployeeUpdateBody,
   createWorkflowsSpacesAdminRepository,
   decodeAccessReviewPage,
+  decodeAdminEmployee,
+  decodeAdminEmployeeAudit,
+  decodeAdminEmployeeMatterAccess,
+  decodeAdminEmployeeOffboardingCommit,
+  decodeAdminEmployeeOffboardingPreview,
   decodeAdminEmployees,
   decodeAdminEthicalWalls,
+  decodeAdminTeam,
+  decodeAdminTeamAssignableMatters,
+  decodeAdminTeamBulkAssignMatters,
+  decodeAdminTeamDeletionImpact,
+  decodeAdminTeamDetail,
+  decodeAdminTeamEligibleMembers,
   decodeAdminTeamList,
+  decodeAdminTeamReassignMatters,
   decodeAgentWorkflowCatalog,
   decodeAgentWorkflowRun,
   decodeAiTokenGovernance,
@@ -918,3 +931,496 @@ test("createWorkflowTemplate, expanded shared spaces/audio/brief payloads, and e
 });
 
 
+
+test("MOB-009: AdminEmployee decoders, RBAC payload stripping, audit, matter access, and offboarding APIs", async () => {
+  const fullEmpPayload = {
+    company_id: "comp-1",
+    membership_id: "mem-42",
+    user_id: "u-42",
+    email: "meera@firm.in",
+    full_name: "Meera Rao",
+    role: "member",
+    custom_role_id: "cr-1",
+    custom_role_name: "Litigation Counsel",
+    membership_active: true,
+    user_active: true,
+    mobile: "+91 98100 12345",
+    designation: "Senior Associate",
+    department: "Litigation",
+    employee_code: "EMP-042",
+    manager_membership_id: "mem-1",
+    manager_name: "Asha Sharma",
+    joined_on: "2024-04-01",
+    employment_status: "active",
+    last_login_at: "2026-12-28T09:00:00Z",
+    setup_sent_at: "2024-03-28T09:00:00Z",
+    setup_completed_at: "2024-03-29T09:00:00Z",
+    password_reset_sent_at: null,
+    force_password_change: false,
+    created_at: "2024-03-28T09:00:00Z",
+    updated_at: "2026-12-28T09:00:00Z",
+    teams: [
+      {
+        team_id: "t-1",
+        team_name: "Delhi Litigation",
+        team_slug: "delhi-litigation",
+        is_lead: true,
+        is_active: true,
+      },
+    ],
+  };
+
+  const decoded = decodeAdminEmployee(fullEmpPayload);
+  assert.equal(decoded.company_id, "comp-1");
+  assert.equal(decoded.employee_code, "EMP-042");
+  assert.equal(decoded.mobile, "+91 98100 12345");
+  assert.equal(decoded.manager_name, "Asha Sharma");
+  assert.equal(decoded.teams.length, 1);
+  assert.equal(decoded.teams[0].is_lead, true);
+
+  // CRITICAL RBAC CHECK 1: Firm Admin must NEVER emit role or employment_status
+  const adminBody = buildEmployeeUpdateBody({
+    full_name: "Meera Rao",
+    department: "Arbitration",
+    designation: "Senior Associate",
+    role: "partner",
+    employment_status: "inactive",
+    actorRole: "admin",
+    targetRole: "member",
+    current: decoded,
+  });
+  assert.deepEqual(adminBody, { department: "Arbitration" });
+  assert.equal("role" in adminBody, false);
+  assert.equal("employment_status" in adminBody, false);
+
+  // CRITICAL RBAC CHECK 2: Missing/undefined actorRole fails closed
+  const unknownActorBody = buildEmployeeUpdateBody({
+    department: "Corporate",
+    role: "admin",
+    employment_status: "inactive",
+    targetRole: "member",
+  });
+  assert.deepEqual(unknownActorBody, { department: "Corporate" });
+
+  // CRITICAL RBAC CHECK 3: Owner editing another Owner must NEVER emit role or employment_status
+  const ownerOnOwnerBody = buildEmployeeUpdateBody({
+    mobile: "+91 99999 00000",
+    role: "member",
+    employment_status: "inactive",
+    actorRole: "owner",
+    targetRole: "owner",
+  });
+  assert.deepEqual(ownerOnOwnerBody, { mobile: "+91 99999 00000" });
+
+  // CRITICAL RBAC CHECK 4: Owner editing non-owner DOES emit changed role & employment_status
+  const ownerOnMemberBody = buildEmployeeUpdateBody({
+    full_name: "Meera Rao",
+    department: "Litigation",
+    role: "partner",
+    employment_status: "active",
+    actorRole: "owner",
+    targetRole: "member",
+    current: decoded,
+  });
+  assert.deepEqual(ownerOnMemberBody, { role: "partner" });
+
+  // Repository integration for all MOB-009 employee endpoints
+  const seen: Array<{ method: string; path: string; body?: unknown }> = [];
+  const ownerEmpPayload = {
+    ...fullEmpPayload,
+    membership_id: "mem-1",
+    user_id: "u-1",
+    email: "owner@firm.in",
+    full_name: "Asha Sharma",
+    role: "owner",
+  };
+  const repo = createWorkflowsSpacesAdminRepository(async <T>(
+    path: string,
+    init?: RequestInit,
+  ): Promise<T> => {
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    seen.push({ method, path, body });
+    if (path === "/api/companies/current/employees/mem-42" && method === "GET") {
+      return fullEmpPayload as T;
+    }
+    if (path === "/api/companies/current/employees/mem-42" && method === "PATCH") {
+      return { ...fullEmpPayload, ...(body as Record<string, unknown>) } as T;
+    }
+    if (path.startsWith("/api/companies/current/employees/mem-42/audit")) {
+      return {
+        employee: fullEmpPayload,
+        events: [
+          {
+            id: "ev-1",
+            action: "employee.updated",
+            actor_membership_id: "mem-1",
+            actor_label: "Asha Sharma",
+            target_type: "employee",
+            target_id: "mem-42",
+            result: "success",
+            metadata: { changes: { department: { before: "Litigation", after: "Arbitration" } } },
+            created_at: "2026-12-28T10:00:00Z",
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/companies/current/employees/mem-42/matter-access") {
+      return {
+        membership_id: "mem-42",
+        teams: fullEmpPayload.teams,
+        matters: [
+          {
+            matter_id: "m-1",
+            matter_code: "MAT-101",
+            matter_title: "Acme v. Beta",
+            restricted_access: true,
+            has_grant: true,
+            grant_id: "gr-1",
+            is_assignee: false,
+            is_walled: false,
+            direct_access_level: "edit",
+            effective_access_level: "edit",
+            team_sources: [
+              { source_type: "team", team_id: "t-1", team_name: "Delhi Litigation", access_level: "view" },
+            ],
+            has_effective_access: true,
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/companies/current/employees/mem-42/offboarding/preview") {
+      return {
+        employee: fullEmpPayload,
+        reassign_to: ownerEmpPayload,
+        supported_objects: [
+          {
+            object_type: "matters",
+            id: "m-1",
+            label: "MAT-101 - Acme v. Beta",
+            relation: "assignee",
+            supported: true,
+            matter_id: "m-1",
+          },
+        ],
+        unsupported_objects: [],
+        supported_counts: { matters: 1 },
+        unsupported_counts: {},
+        blockers: [],
+        can_commit: true,
+      } as T;
+    }
+    if (path === "/api/companies/current/employees/mem-42/offboarding/commit") {
+      return {
+        employee: { ...fullEmpPayload, employment_status: "inactive", membership_active: false },
+        reassigned_to: ownerEmpPayload,
+        preview: {
+          employee: fullEmpPayload,
+          reassign_to: ownerEmpPayload,
+          supported_objects: [],
+          unsupported_objects: [],
+          supported_counts: {},
+          unsupported_counts: {},
+          blockers: [],
+          can_commit: true,
+        },
+        deactivated: true,
+        sessions_revoked: true,
+      } as T;
+    }
+    throw new Error(`Unexpected path: ${method} ${path}`);
+  });
+
+  const empDetail = await repo.employeeDetail("mem-42");
+  assert.equal(empDetail.full_name, "Meera Rao");
+
+  const updated = await repo.updateEmployee("mem-42", {
+    department: "Arbitration",
+    role: "partner",
+    employment_status: "inactive",
+    actorRole: "admin",
+    targetRole: "member",
+    current: empDetail,
+  });
+  assert.equal(updated.department, "Arbitration");
+  assert.deepEqual(seen[1].body, { department: "Arbitration" });
+
+  const audit = await repo.getEmployeeAudit("mem-42", 25);
+  assert.equal(audit.events.length, 1);
+  assert.equal(audit.events[0].action, "employee.updated");
+
+  const access = await repo.getEmployeeMatterAccess("mem-42");
+  assert.equal(access.matters.length, 1);
+  assert.equal(access.matters[0].team_sources[0].team_name, "Delhi Litigation");
+
+  const preview = await repo.previewEmployeeOffboarding("mem-42", {
+    reassign_to_membership_id: "mem-1",
+    notes: "Handover complete",
+  });
+  assert.equal(preview.can_commit, true);
+  assert.equal(preview.supported_counts.matters, 1);
+
+  const commit = await repo.commitEmployeeOffboarding("mem-42", {
+    reassign_to_membership_id: "mem-1",
+    notes: "Handover complete",
+  });
+  assert.equal(commit.deactivated, true);
+  assert.equal(commit.sessions_revoked, true);
+  assert.equal(commit.employee.employment_status, "inactive");
+
+  // Contract errors on malformed payloads
+  assert.throws(() => decodeAdminEmployee({}), ContractError);
+  assert.throws(() => decodeAdminEmployeeAudit(null), ContractError);
+  assert.throws(() => decodeAdminEmployeeMatterAccess({}), ContractError);
+  assert.throws(() => decodeAdminEmployeeOffboardingPreview({}), ContractError);
+  assert.throws(() => decodeAdminEmployeeOffboardingCommit({}), ContractError);
+});
+
+test("MOB-010: AdminTeam decoders and full lifecycle APIs (detail, update, leader, members, deletion impact, reassign, delete, matters)", async () => {
+  const seen: Array<{ method: string; path: string; body?: unknown }> = [];
+  const baseTeam = {
+    id: "team-1",
+    company_id: "comp-1",
+    name: "Delhi Litigation",
+    slug: "delhi-litigation",
+    description: "Delhi HC desk",
+    kind: "team",
+    department: "Disputes",
+    practice_area: "Commercial",
+    is_active: true,
+    member_count: 1,
+    leader_membership_id: "mem-1",
+    leader_name: "Asha Sharma",
+    leader_email: "owner@firm.in",
+    assigned_matter_count: 1,
+    can_manage_team: true,
+    can_manage_members: true,
+    is_current_user_lead: true,
+    is_current_user_member: true,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-12-28T00:00:00Z",
+    members: [
+      {
+        id: "tm-1",
+        team_id: "team-1",
+        membership_id: "mem-1",
+        member_name: "Asha Sharma",
+        member_email: "owner@firm.in",
+        is_lead: true,
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ],
+  };
+  const assignedMatter = {
+    matter_id: "m-1",
+    matter_code: "MAT-101",
+    matter_title: "Acme v. Beta",
+    client_name: "Acme",
+    case_number: "CS 1/2026",
+    status: "active",
+    access_level: "edit",
+    assignment_source: "team_grant",
+    grant_id: "gr-1",
+    granted_at: "2026-12-01T00:00:00Z",
+  };
+
+  const repo = createWorkflowsSpacesAdminRepository(async <T>(
+    path: string,
+    init?: RequestInit,
+  ): Promise<T> => {
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    seen.push({ method, path, body });
+    if (path === "/api/teams/team-1/detail") {
+      return {
+        team: baseTeam,
+        assigned_matters: [assignedMatter],
+        permissions: {
+          team_scoping_enabled: true,
+          viewer_role: "workspace_owner",
+          can_edit_team: true,
+          can_delete_team: true,
+          can_appoint_leader: true,
+          can_manage_members: true,
+          can_assign_matters: true,
+          can_toggle_scoping: true,
+          access_level_counts: { view: 0, edit: 1, manage: 0 },
+          primary_scoped_matter_count: 1,
+          rules: ["Owners manage all teams."],
+        },
+        activity: [
+          {
+            id: "act-1",
+            action: "team.updated",
+            actor_membership_id: "mem-1",
+            actor_name: "Asha Sharma",
+            target_type: "team",
+            target_id: "team-1",
+            summary: "Updated team metadata",
+            created_at: "2026-12-28T00:00:00Z",
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/teams/team-1" && method === "PATCH") {
+      return { ...baseTeam, ...(body as Record<string, unknown>) } as T;
+    }
+    if (path === "/api/teams/team-1/leader" && method === "PUT") {
+      return { ...baseTeam, leader_membership_id: (body as any).membership_id } as T;
+    }
+    if (path.startsWith("/api/teams/team-1/eligible-members")) {
+      return {
+        team_id: "team-1",
+        members: [
+          {
+            membership_id: "mem-2",
+            full_name: "Meera Rao",
+            email: "meera@firm.in",
+            department: "Litigation",
+            designation: "Associate",
+            is_already_member: false,
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/teams/team-1/members" && method === "POST") {
+      return { ...baseTeam, member_count: 2 } as T;
+    }
+    if (path === "/api/teams/team-1/members/tm-1/lead" && method === "PATCH") {
+      return baseTeam as T;
+    }
+    if (path.startsWith("/api/teams/team-1/members/mem-2") && method === "DELETE") {
+      return baseTeam as T;
+    }
+    if (path === "/api/teams/team-1/deletion-impact") {
+      return {
+        team_id: "team-1",
+        team_name: "Delhi Litigation",
+        member_count: 1,
+        team_scoping_enabled: true,
+        scoped_matter_count: 2,
+        live_ethical_wall_count: 0,
+        live_access_grant_count: 1,
+        shared_ip_queue_count: 0,
+        shared_ip_view_count: 0,
+        can_delete: false,
+        blocked_by: ["scoped_matters"],
+      } as T;
+    }
+    if (path === "/api/teams/team-1/reassign-matters" && method === "POST") {
+      return {
+        source_team_id: "team-1",
+        target_team_id: (body as any).target_team_id,
+        reassigned_primary_matter_count: 2,
+        migrated_grant_count: 1,
+      } as T;
+    }
+    if (path === "/api/teams/team-1" && method === "DELETE") {
+      return undefined as T;
+    }
+    if (path.startsWith("/api/teams/team-1/assignable-matters")) {
+      return {
+        team_id: "team-1",
+        matters: [
+          {
+            matter_id: "m-2",
+            matter_code: "MAT-202",
+            matter_title: "Gamma Deal",
+            client_name: "Gamma",
+            case_number: null,
+            status: "active",
+            current_access_level: null,
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/teams/team-1/matters/bulk" && method === "POST") {
+      return {
+        team_id: "team-1",
+        access_level: "manage",
+        assigned_count: 1,
+        updated_count: 0,
+        matter_ids: ["m-2"],
+        assigned_matters: [assignedMatter],
+      } as T;
+    }
+    if (path === "/api/teams/team-1/matters/m-1" && method === "PATCH") {
+      return { ...assignedMatter, access_level: "manage" } as T;
+    }
+    if (path === "/api/teams/team-1/matters/m-1" && method === "DELETE") {
+      return undefined as T;
+    }
+    throw new Error(`Unexpected path: ${method} ${path}`);
+  });
+
+  const detail = await repo.getTeamDetail("team-1");
+  assert.equal(detail.team.leader_membership_id, "mem-1");
+  assert.equal(detail.permissions.viewer_role, "workspace_owner");
+  assert.equal(detail.assigned_matters[0].access_level, "edit");
+  assert.equal(detail.activity.length, 1);
+
+  const upd = await repo.updateTeam("team-1", {
+    name: "Delhi SC & HC",
+    description: "Updated scope",
+    is_active: false,
+  });
+  assert.equal(upd.is_active, false);
+
+  const led = await repo.setTeamLeader("team-1", "mem-2");
+  assert.equal(led.leader_membership_id, "mem-2");
+
+  const elig = await repo.listEligibleTeamMembers("team-1", "Meera");
+  assert.equal(elig.members.length, 1);
+  assert.equal(elig.members[0].is_already_member, false);
+
+  const added = await repo.addTeamMember("team-1", { membership_id: "mem-2", is_lead: true });
+  assert.equal(added.member_count, 2);
+
+  await repo.setTeamMemberLead("team-1", "tm-1", false);
+  await repo.removeTeamMember("team-1", "mem-2", "tm-2");
+  assert.ok(
+    seen.some(
+      (c) =>
+        c.method === "DELETE" &&
+        c.path === "/api/teams/team-1/members/mem-2?expected_team_membership_id=tm-2",
+    ),
+  );
+
+  const impact = await repo.getTeamDeletionImpact("team-1");
+  assert.equal(impact.can_delete, false);
+  assert.deepEqual(impact.blocked_by, ["scoped_matters"]);
+
+  const reassigned = await repo.reassignTeamMatters("team-1", "team-2");
+  assert.equal(reassigned.reassigned_primary_matter_count, 2);
+  assert.equal(reassigned.target_team_id, "team-2");
+
+  const reassignedFirmWide = await repo.reassignTeamMatters("team-1", null);
+  assert.equal(reassignedFirmWide.target_team_id, null);
+
+  await repo.deleteTeam("team-1");
+
+  const assignable = await repo.listTeamAssignableMatters("team-1", "Gamma");
+  assert.equal(assignable.matters[0].matter_code, "MAT-202");
+
+  const bulk = await repo.bulkAssignTeamMatters("team-1", {
+    matter_ids: ["m-2"],
+    access_level: "manage",
+  });
+  assert.equal(bulk.assigned_count, 1);
+
+  const matUpd = await repo.updateTeamMatterAccess("team-1", "m-1", {
+    access_level: "manage",
+  });
+  assert.equal(matUpd.access_level, "manage");
+
+  await repo.removeTeamMatterAccess("team-1", "m-1");
+
+  // Contract errors on malformed payloads
+  assert.throws(() => decodeAdminTeam({}), ContractError);
+  assert.throws(() => decodeAdminTeamDetail(null), ContractError);
+  assert.throws(() => decodeAdminTeamEligibleMembers({}), ContractError);
+  assert.throws(() => decodeAdminTeamAssignableMatters({}), ContractError);
+  assert.throws(() => decodeAdminTeamDeletionImpact({}), ContractError);
+  assert.throws(() => decodeAdminTeamReassignMatters({}), ContractError);
+  assert.throws(() => decodeAdminTeamBulkAssignMatters({}), ContractError);
+});

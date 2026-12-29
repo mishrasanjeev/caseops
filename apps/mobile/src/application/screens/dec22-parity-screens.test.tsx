@@ -874,7 +874,7 @@ test("Dec 21-22 MatterScreen New Draft, CauseList Clear Note, QuickWorkEditor VC
         parity={api.parity}
         dec22={api.dec22Parity}
         matterId={TEST_MATTER_ID}
-        initialSection="Documents"
+        initialSection="Drafts"
         canWrite
         capabilities={[...FULL_CAPABILITIES, "drafts:create", "drafts:edit"]}
         addNote={() => {}}
@@ -891,12 +891,17 @@ test("Dec 21-22 MatterScreen New Draft, CauseList Clear Note, QuickWorkEditor VC
     ),
   );
   await msDrafts.flush(8);
-  await msDrafts.press(msDrafts.findByTestId("matter-new-manual-draft"));
+  // MOB-007: manual draft creation button removed; generated drafts are shown under Drafts tab
+  assert.equal(
+    msDrafts.findAll((n: any) => n.props?.testID === "matter-new-manual-draft").length,
+    0,
+  );
+  const firstDraftRow = msDrafts.findAll((n: any) =>
+    String(n.props?.testID ?? "").startsWith("matter-draft-"),
+  )[0];
+  assert.ok(firstDraftRow, "Expected generated draft card in Matter Drafts tab");
+  await msDrafts.press(firstDraftRow);
   await msDrafts.flush(4);
-  await msDrafts.changeText(msDrafts.findByTestId("matter-draft-title-input"), "Written Submissions");
-  await msDrafts.changeText(msDrafts.findByTestId("matter-draft-body-input"), "## Submissions\n1. Facts");
-  await msDrafts.press(msDrafts.findByTestId("matter-draft-create-submit"));
-  await msDrafts.flush(8);
   assert.ok(openedDraftId.length > 0);
   msDrafts.unmount();
 

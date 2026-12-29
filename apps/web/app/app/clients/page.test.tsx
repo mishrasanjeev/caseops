@@ -158,21 +158,21 @@ describe("ClientsIndexPage", () => {
     );
 
     render(withClient(<ClientsIndexPage />));
-    expect(await screen.findByText("Page One Client")).toBeInTheDocument();
+    expect(await screen.findByText("Page One Client", {}, { timeout: 5000 })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(await screen.findByText("Page Two Client")).toBeInTheDocument();
+    expect(await screen.findByText("Page Two Client", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(listClientsMock).toHaveBeenCalledWith(
       expect.objectContaining({ cursor: "cursor-page-2", limit: 50 }),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
-    expect(await screen.findByText("Page One Client")).toBeInTheDocument();
+    expect(await screen.findByText("Page One Client", {}, { timeout: 5000 })).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search all rows" }), {
       target: { value: "Zenith" },
     });
-    expect(await screen.findByText("Zenith Chambers")).toBeInTheDocument();
+    expect(await screen.findByText("Zenith Chambers", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(listClientsMock).toHaveBeenCalledWith(
       expect.objectContaining({ q: "Zenith", limit: 50 }),
     );

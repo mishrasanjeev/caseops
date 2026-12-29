@@ -219,3 +219,177 @@ test("MOB-21 identities are path encoded and unsupported response aliases fail c
     createMatterFilesApi(request, { ...scope, sessionKey: "" }),
   );
 });
+
+test("MOB-002 files api covers metadata update, retry, reindex, deletion preview/delete, and OCR/translation renditions", async () => {
+  const calls: Array<{ path: string; method?: string; body?: unknown }> = [];
+  const request: AuthorizedRequest = async <T>(path: string, init?: RequestInit) => {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    calls.push({ path, method: init?.method, body });
+    if (path.endsWith("/metadata") || path.endsWith("/retry") || path.endsWith("/reindex")) {
+      if (path.includes("/renditions/")) {
+        return {
+          rendition: {
+            id: "ren-1",
+            attachment_id: "att-1",
+            rendition_type: "ocr",
+            status: "queued",
+            has_pdf: false,
+          },
+        } as T;
+      }
+      return attachmentFixture({
+        id: "att-1",
+        document_type: "pleading_reply",
+        document_date: "2026-12-15",
+        lifecycle_stage: "pleadings",
+      }) as T;
+    }
+    if (path.endsWith("/deletion-preview")) {
+      return {
+        attachment_id: "att-1",
+        matter_id: scope.matterId,
+        filename: "synthetic.txt",
+        already_deleted: false,
+        deletable: true,
+        dependency_fingerprint: "fp-1",
+        blocking: [],
+        informational: [],
+        retention_note: "Retained.",
+      } as T;
+    }
+    if (init?.method === "DELETE") {
+      return {
+        matter_id: scope.matterId,
+        attachment_id: "att-1",
+        filename: "synthetic.txt",
+        deleted_at: "2026-12-29T10:00:00Z",
+        deleted_by_membership_id: "mem-1",
+        reason: "Duplicate upload",
+        already_deleted: false,
+        retention_note: "Retained.",
+      } as T;
+    }
+    if (path.endsWith("/renditions") && !init?.method) {
+      return {
+        attachment_id: "att-1",
+        providers: {
+          ocr_provider_available: true,
+          translation_available: true,
+          third_party_processing_permitted: true,
+          ocr_languages: ["hi", "en"],
+          translation_pairs: [{ source: "hi", target: "en" }],
+        },
+        renditions: [
+          {
+            id: "ren-1",
+            attachment_id: "att-1",
+            kind: "ocr",
+            status: "completed",
+            source_language: "hi",
+            target_language: "hi",
+            has_output_file: true,
+          },
+        ],
+      } as T;
+    }
+    if (path.endsWith("/renditions") && init?.method === "POST") {
+      return {
+        created: true,
+        rendition: {
+          id: "ren-1",
+          attachment_id: "att-1",
+          kind: "ocr",
+          status: "queued",
+          has_output_file: false,
+        },
+      } as T;
+    }
+    if (path.endsWith("/translations") && init?.method === "POST") {
+      return {
+        created: true,
+        rendition: {
+          id: "ren-2",
+          attachment_id: "att-1",
+          kind: "translation",
+          status: "queued",
+          target_language: "en",
+          has_output_file: false,
+        },
+      } as T;
+    }
+    if (path.endsWith("/review") && init?.method === "POST") {
+      return {
+        id: "ren-1",
+        attachment_id: "att-1",
+        kind: "ocr",
+        status: "completed",
+        review_status: "reviewed",
+        has_output_file: true,
+      } as T;
+    }
+    if (path.endsWith("/renditions/ren-1") && !init?.method) {
+      return {
+        id: "ren-1",
+        attachment_id: "att-1",
+        attachment_filename: "synthetic.txt",
+        kind: "ocr",
+        status: "completed",
+        has_output_file: true,
+        pages: [{ page: 1, text: "Extracted text", paragraphs: [] }],
+      } as T;
+    }
+    throw new Error(`Unexpected path ${path}`);
+  };
+
+  const bytePaths: string[] = [];
+  const requestBytes = async (path: string) => {
+    bytePaths.push(path);
+    return {
+      bytes: new Uint8Array([37, 80, 68, 70]),
+      contentType: "application/pdf",
+      status: 200,
+      contentRange: null,
+      cacheControl: null,
+    };
+  };
+
+  const api = createMatterFilesApi(request, scope);
+  const updated = await api.updateMetadata("att-1", {
+    document_type: "pleading_reply",
+    document_date: "2026-12-15",
+    lifecycle_stage: "pleadings",
+  });
+  assert.equal(updated.document_type, "pleading_reply");
+  await api.retryProcessing("att-1");
+  await api.reindex("att-1");
+  const prev = await api.deletionPreview("att-1");
+  assert.equal(prev.dependency_fingerprint, "fp-1");
+  const del = await api.deleteAttachment("att-1", {
+    reason: "Duplicate upload",
+    expected_dependency_fingerprint: "fp-1",
+  });
+  assert.equal(del.reason, "Duplicate upload");
+  const rends = await api.listRenditions("att-1");
+  assert.equal(rends.renditions.length, 1);
+  await api.startOcrRendition("att-1", { source_language: "hi", target_language: "en" });
+  await api.startOcrRendition("att-1", { source_language: "en" });
+  await api.startTranslationRendition("att-1", "ren-1", "en");
+  const detail = await api.getRenditionDetail("att-1", "ren-1");
+  assert.equal(detail.pages[0].text, "Extracted text");
+  await api.retryRendition("att-1", "ren-1");
+  const rev = await api.reviewRendition("att-1", "ren-1", {
+    review_status: "reviewed",
+    note: "Verified all pages",
+  });
+  assert.equal(rev.review_status, "reviewed");
+  const pdf = await api.downloadRenditionPdf("att-1", "ren-1", requestBytes);
+  assert.equal(pdf.bytes.byteLength, 4);
+  assert.equal(
+    bytePaths[0],
+    `/api/matters/${scope.matterId}/attachments/att-1/renditions/ren-1/download`,
+  );
+  assert.ok(calls.some((c) => c.method === "PATCH" && c.path.endsWith("/attachments/att-1/metadata")));
+  assert.ok(calls.some((c) => c.method === "POST" && c.path.endsWith("/attachments/att-1/retry")));
+  assert.ok(calls.some((c) => c.method === "POST" && c.path.endsWith("/attachments/att-1/reindex")));
+  assert.ok(calls.some((c) => c.method === "DELETE" && c.path.endsWith("/attachments/att-1")));
+});

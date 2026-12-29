@@ -45,6 +45,7 @@ export type CanonicalMatterSection =
   | "Overview"
   | "Hearings"
   | "Documents"
+  | "Drafts"
   | "Tasks"
   | "Billing"
   | "Insights"

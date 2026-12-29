@@ -40,6 +40,11 @@ const realClock: ViewerClock = {
   clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 };
 
+const PROACTIVE_RENEW_LEAD_MS = Math.min(
+  60_000,
+  Math.floor(VIEWER_LIMITS.leaseMs / 5),
+);
+
 export class PrivateViewerController {
   private state: ViewerState = {
     phase: "idle",
@@ -49,7 +54,9 @@ export class PrivateViewerController {
   };
   private listeners = new Set<() => void>();
   private abort: AbortController | null = null;
+  private extendAbort: AbortController | null = null;
   private timer: unknown;
+  private proactiveTimer: unknown;
   private bytes: ViewerContent | null = null;
   private generation = 0;
   private unsubscribe: (() => void) | null = null;
@@ -87,9 +94,80 @@ export class PrivateViewerController {
     this.generation++;
     this.abort?.abort();
     this.abort = null;
+    this.extendAbort?.abort();
+    this.extendAbort = null;
     this.clock.clearTimeout(this.timer);
     this.timer = undefined;
+    this.clock.clearTimeout(this.proactiveTimer);
+    this.proactiveTimer = undefined;
   }
+  private scheduleLeaseTimers(expiresAt: number) {
+    this.clock.clearTimeout(this.timer);
+    this.clock.clearTimeout(this.proactiveTimer);
+    this.timer = undefined;
+    this.proactiveTimer = undefined;
+    const remaining = Math.max(0, expiresAt - this.clock.now());
+    this.timer = this.clock.setTimeout(() => {
+      void this.load(true);
+    }, remaining);
+    if (this.clearVisible && remaining > PROACTIVE_RENEW_LEAD_MS) {
+      const proactiveDelay = remaining - PROACTIVE_RENEW_LEAD_MS;
+      this.proactiveTimer = this.clock.setTimeout(() => {
+        if (this.clock.now() >= this.state.expiresAt) return;
+        void this.extendLease();
+      }, proactiveDelay);
+    }
+  }
+  extendLease = async (): Promise<boolean> => {
+    if (
+      this.state.phase !== "ready" ||
+      this.clock.now() >= this.state.expiresAt ||
+      !this.clearVisible ||
+      this.extendAbort
+    )
+      return false;
+    const run = this.generation;
+    const abort = new AbortController();
+    this.extendAbort = abort;
+    const deadline = this.clock.setTimeout(() => {
+      if (run !== this.generation || this.extendAbort !== abort) return;
+      abort.abort();
+      this.stop();
+      this.wipe();
+      this.publish(
+        "blocked",
+        "The document access check timed out. Reopen to try again.",
+      );
+    }, VIEWER_LIMITS.requestMs);
+    try {
+      const nextExpiresAt = await this.authorized(abort.signal);
+      if (
+        run !== this.generation ||
+        abort.signal.aborted ||
+        this.state.phase !== "ready" ||
+        this.clock.now() >= nextExpiresAt
+      )
+        return false;
+      this.extendAbort = null;
+      this.state = { ...this.state, expiresAt: nextExpiresAt };
+      this.scheduleLeaseTimers(nextExpiresAt);
+      for (const listener of this.listeners) listener();
+      return true;
+    } catch {
+      if (run === this.generation && !abort.signal.aborted) {
+        this.stop();
+        this.wipe();
+        this.publish(
+          "blocked",
+          "Current access, source identity or private response policy could not be verified. Return to Files and reopen the document.",
+        );
+      }
+      return false;
+    } finally {
+      if (this.extendAbort === abort) this.extendAbort = null;
+      this.clock.clearTimeout(deadline);
+    }
+  };
   private wipe() {
     this.bytes?.bytes.fill(0);
     this.bytes = null;
@@ -292,12 +370,7 @@ export class PrivateViewerController {
       )
         return;
       this.publish("ready", "", expiresAt);
-      this.timer = this.clock.setTimeout(
-        () => {
-          void this.load(true);
-        },
-        Math.max(0, expiresAt - this.clock.now()),
-      );
+      this.scheduleLeaseTimers(expiresAt);
     } catch {
       if (run === this.generation) {
         this.stop();

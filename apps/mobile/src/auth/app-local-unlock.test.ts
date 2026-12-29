@@ -32,6 +32,12 @@ import {
 } from "../domain/record-links.ts";
 import { LOCAL_NATIVE_LINK_POLICY } from "../../../web/lib/native-link-policy.cjs";
 import { runPrivateFileCleanup } from "../files/private-imports.ts";
+import {
+  acquireDocumentPickerLease,
+  clearDocumentPickerLeases,
+  isDocumentPickerLeaseActive,
+  remainingDocumentPickerLeaseMs,
+} from "../files/picker-lease.ts";
 import { createWelcomeBrowserLease } from "./welcome-browser-lease.ts";
 import { PRIVACY_POLICY_OPEN_TIMEOUT_MS } from "../domain/privacy-policy.ts";
 
@@ -456,6 +462,11 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
     "./src/files/staging": { TempCleanupError },
     "./src/files/camera": { CameraCaptureError },
     "./src/files/private-imports": { runPrivateFileCleanup },
+    "./src/files/picker-lease": {
+      clearDocumentPickerLeases,
+      isDocumentPickerLeaseActive,
+      remainingDocumentPickerLeaseMs,
+    },
     "./src/components/brand-fonts": { useBrandFonts: () => true },
     "./src/components/theme": {
       colors: {
@@ -1464,5 +1475,88 @@ test("late foreground rejection recovery cannot run behind the app or across a n
     } finally {
       f.close();
     }
+  }
+});
+
+test("actual App document picker lease keeps PrivateApplication mounted under privacy cover within TTL, fails closed on TTL expiry, and locks normally without lease", async (t) => {
+  clearDocumentPickerLeases();
+  // 1. Active picker lease prevents lock + unmount on background/return within TTL while displaying privacy cover.
+  const f = host();
+  try {
+    f.render();
+    await f.flush();
+    await f.flush();
+    assert.ok(f.props("PrivateApplication"));
+    const revBefore = f.events.filter((x) => x === "server-revalidate").length;
+
+    const release = acquireDocumentPickerLease(60_000);
+    f.appState("inactive");
+    f.render();
+    assert.match(f.text(), /PrivateApplication/);
+    assert.match(f.text(), /app-picker-privacy-cover/);
+
+    f.appState("background");
+    f.render();
+    assert.match(f.text(), /PrivateApplication/);
+    assert.match(f.text(), /app-picker-privacy-cover/);
+
+    f.appState("active");
+    release();
+    f.render();
+    await f.flush();
+    assert.ok(f.props("PrivateApplication"));
+    assert.doesNotMatch(f.text(), /app-picker-privacy-cover/);
+    assert.doesNotMatch(f.text(), /LocalLockPanel/);
+    assert.equal(
+      f.events.filter((x) => x === "server-revalidate").length,
+      revBefore,
+    );
+  } finally {
+    clearDocumentPickerLeases();
+    f.close();
+  }
+
+  // 2. Exceeding the lease TTL while backgrounded fails closed into lock + unmount.
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_700_000_000_000 });
+  const g = host();
+  try {
+    g.render();
+    await g.flush();
+    await g.flush();
+    assert.ok(g.props("PrivateApplication"));
+
+    acquireDocumentPickerLease(120_000);
+    g.appState("background");
+    g.render();
+    assert.match(g.text(), /PrivateApplication/);
+    assert.match(g.text(), /app-picker-privacy-cover/);
+
+    t.mock.timers.tick(120_000);
+    g.render();
+    assert.doesNotMatch(g.text(), /PrivateApplication/);
+    assert.doesNotMatch(g.text(), /app-picker-privacy-cover/);
+    assert.match(g.text(), /CaseOps locked/);
+    assert.equal(isDocumentPickerLeaseActive(), false);
+  } finally {
+    clearDocumentPickerLeases();
+    g.close();
+    t.mock.timers.reset();
+  }
+
+  // 3. Normal background without picker lease still locks and unmounts immediately.
+  const h = host();
+  try {
+    h.render();
+    await h.flush();
+    await h.flush();
+    assert.ok(h.props("PrivateApplication"));
+    h.appState("background");
+    h.render();
+    assert.doesNotMatch(h.text(), /PrivateApplication/);
+    assert.doesNotMatch(h.text(), /app-picker-privacy-cover/);
+    assert.match(h.text(), /CaseOps locked/);
+  } finally {
+    clearDocumentPickerLeases();
+    h.close();
   }
 });

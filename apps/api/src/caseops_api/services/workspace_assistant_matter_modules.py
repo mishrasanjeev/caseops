@@ -76,7 +76,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.services.session_context import SessionContext
 
-MAX_SOURCE_TEXT_CHARS = 1600
+MAX_SOURCE_TEXT_CHARS = 3200
 
 
 def _quoted(value: str | None, *, limit: int = 120) -> str:

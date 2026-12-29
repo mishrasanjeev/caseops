@@ -31,6 +31,14 @@ export const hearingModes = [
   "virtual",
   "hybrid",
 ] as const;
+export type QuickAssigneeOption = {
+  membership_id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+};
 export type QuickRecord = {
   kind: QuickKind;
   id: string;
@@ -38,6 +46,7 @@ export type QuickRecord = {
   fields: QuickFields;
   version: string | null;
   immutable: boolean | null;
+  owner_membership_id: string | null;
   owner_name: string | null;
   reminderChannels?: string[];
   reminderCritical?: boolean;
@@ -46,6 +55,7 @@ export type QuickSnapshot = {
   matter: Matter;
   tasks: QuickRecord[];
   hearings: QuickRecord[];
+  available_assignees: QuickAssigneeOption[];
 };
 const uuid = (value: unknown) => {
   const result = string(value, "work identity", 36);
@@ -138,6 +148,10 @@ export function decodeQuickRecord(
   };
   if (kind === "task") {
     const source = choice(row.source_type, ["user", "proceeding_intelligence"]);
+    const ownerMembershipId =
+      row.owner_membership_id === null || row.owner_membership_id === undefined
+        ? null
+        : string(row.owner_membership_id, "task owner id", 64);
     return {
       ...base,
       immutable: source !== "user" ? true : base.immutable,
@@ -148,14 +162,18 @@ export function decodeQuickRecord(
           return null;
         }
       })(),
+      owner_membership_id: ownerMembershipId,
       owner_name:
-        row.owner_name === null ? null : string(row.owner_name, "task owner"),
+        row.owner_name === null || row.owner_name === undefined
+          ? null
+          : string(row.owner_name, "task owner"),
       fields: {
         title: string(row.title, "task title", 255),
         description: nullableText(row.description),
         due_on: row.due_on === null ? "" : dateOnly(row.due_on),
         status: choice(row.status, [...taskStatuses, "cancelled"]),
         priority: choice(row.priority, ["low", "medium", "high", "urgent"]),
+        owner_membership_id: ownerMembershipId ?? "",
       },
     };
   }
@@ -228,11 +246,28 @@ export function decodeQuickRecord(
   return {
     ...base,
     version,
+    owner_membership_id: null,
     owner_name: null,
     fields,
     ...(channels
       ? { reminderChannels: channels, reminderCritical: critical }
       : {}),
+  };
+}
+function decodeQuickAssignee(value: unknown): QuickAssigneeOption {
+  const row = object(value, "available assignee");
+  return {
+    membership_id: string(row.membership_id, "assignee membership id", 64),
+    user_id:
+      typeof row.user_id === "string" && row.user_id.trim()
+        ? row.user_id
+        : "",
+    full_name: string(row.full_name, "assignee name", 255),
+    email:
+      typeof row.email === "string" && row.email.trim() ? row.email : "",
+    role:
+      typeof row.role === "string" && row.role.trim() ? row.role : "member",
+    is_active: typeof row.is_active === "boolean" ? row.is_active : true,
   };
 }
 export function decodeQuickSnapshot(
@@ -253,10 +288,19 @@ export function decodeQuickSnapshot(
       throw new ContractError("duplicate work identity");
     return rows;
   };
+  const availableAssignees = Array.isArray(raw.available_assignees)
+    ? array(
+        raw.available_assignees,
+        "available assignees",
+        decodeQuickAssignee,
+        500,
+      )
+    : [];
   return {
     matter,
     tasks: records(raw.tasks, "task"),
     hearings: records(raw.hearings, "hearing"),
+    available_assignees: availableAssignees,
   };
 }
 export function createQuickWorkRepository(request: AuthorizedRequest) {
@@ -305,6 +349,7 @@ export function quickDefaults(kind: QuickKind): QuickFields {
         due_on: "",
         status: "todo",
         priority: "medium",
+        owner_membership_id: "",
       }
     : {
         hearing_on: "",
@@ -385,6 +430,11 @@ function normalized(
     if (validate("status")) choice(fields.status, taskStatuses);
     if (validate("priority"))
       choice(fields.priority, ["low", "medium", "high", "urgent"]);
+    if (
+      validate("owner_membership_id") &&
+      (fields.owner_membership_id?.length ?? 0) > 64
+    )
+      throw new ContractError("task owner");
   } else {
     if (validate("hearing_on")) dateOnly(fields.hearing_on);
     if (creating) {
@@ -499,6 +549,15 @@ export function quickPayload(
       (changed.has(key) && normalizedFields[key] !== original.fields[key])
     )
       payload[key] = normalizedFields[key] || null;
+  if (kind === "task") {
+    const ownerVal = normalizedFields.owner_membership_id ?? "";
+    const origOwner = original?.fields.owner_membership_id ?? "";
+    if (!original) {
+      if (ownerVal) payload.owner_membership_id = ownerVal;
+    } else if (changed.has("owner_membership_id") && ownerVal !== origOwner) {
+      payload.owner_membership_id = ownerVal || null;
+    }
+  }
   if (kind === "hearing") {
     for (const key of additiveHearingKeys) {
       const val = normalizedFields[key];
@@ -553,6 +612,7 @@ export type QuickOutcome = {
 export type QuickState = {
   phase: "loading" | "editing" | "saving" | "outcome" | "closed";
   matter: Matter | null;
+  availableAssignees: readonly QuickAssigneeOption[];
   contentAvailable: boolean;
   fields: QuickFields;
   record: QuickRecord | null;
@@ -574,6 +634,7 @@ export function createQuickWorkController(
   let state: QuickState = {
     phase: "loading",
     matter: null,
+    availableAssignees: [],
     contentAvailable: false,
     fields: {},
     record: null,
@@ -610,6 +671,7 @@ export function createQuickWorkController(
     reviewed = null;
     emit({
       matter: null,
+      availableAssignees: [],
       contentAvailable: false,
       fields: {},
       record: null,
@@ -641,6 +703,7 @@ export function createQuickWorkController(
       ...(purge
         ? {
             matter: null,
+            availableAssignees: [],
             contentAvailable: false,
             fields: {},
             record: null,
@@ -687,6 +750,7 @@ export function createQuickWorkController(
           emit({
             contentAvailable: true,
             matter: snapshot.matter,
+            availableAssignees: snapshot.available_assignees,
             ...(!Object.keys(state.fields).length
               ? {
                   record: target.id ? find(snapshot) : null,
@@ -718,6 +782,7 @@ export function createQuickWorkController(
           phase: "editing",
           contentAvailable: true,
           matter: snapshot.matter,
+          availableAssignees: snapshot.available_assignees,
           record,
           fields: record ? { ...record.fields } : quickDefaults(target.kind),
           dirty: false,
@@ -926,6 +991,7 @@ export function createQuickWorkController(
         phase: "editing",
         contentAvailable: true,
         matter: snapshot.matter,
+        availableAssignees: snapshot.available_assignees,
         record,
         fields: record ? { ...record.fields } : quickDefaults(target.kind),
         dirty: false,
@@ -964,6 +1030,7 @@ export function createQuickWorkController(
         ...state,
         phase: "closed",
         matter: null,
+        availableAssignees: [],
         contentAvailable: false,
         fields: {},
         record: null,

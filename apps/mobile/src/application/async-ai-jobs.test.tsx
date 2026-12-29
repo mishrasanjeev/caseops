@@ -26,7 +26,11 @@ import {
 } from "../domain/repository.ts";
 import { JsonTransport, MobileApiError, type MobileRequestInit } from "../network/http.ts";
 import { useMobileAsyncAiJob } from "./useAsyncAiJob.ts";
-import { AssistantScreen } from "./screens/AssistantScreen.tsx";
+import {
+  AssistantScreen,
+  addAssistantScope,
+  removeAssistantScope,
+} from "./screens/AssistantScreen.tsx";
 import { MatterStrategyAiPanel } from "./screens/MatterExtendedTabs.tsx";
 import { DraftScreen } from "./screens/DraftScreen.tsx";
 import { BriefAnalyzerScreen } from "./screens/BriefGuideAdminScreens.tsx";
@@ -300,6 +304,9 @@ test("useMobileAsyncAiJob auto-resumes, tolerates transient poll failures, suppo
         stage_label: "Completed",
         result: { id: "rec-done-1" },
       }) as T;
+    }
+    if (path === "/api/ai-jobs/job-cancel-1" && method === "GET") {
+      return makeJob({ id: "job-cancel-1", status: "running", progress_pct: 25 }) as T;
     }
     if (path === "/api/ai-jobs/job-cancel-1/cancel" && method === "POST") {
       cancelled = true;
@@ -626,9 +633,9 @@ test("ai-jobs, useMobileAsyncAiJob, and AsyncJobBanner cover every failure, poll
       throw "raw-cancel-fail";
     }
     if (path.startsWith("/api/ai-jobs/") && method === "GET") {
-      if (mode === "poll_fail") throw new Error("offline");
       if (mode === "refresh_err") throw new Error("Still down");
       if (mode === "refresh_str") throw "raw-refresh-fail";
+      if (mode !== "refresh_done") throw new Error("offline");
       return makeJob({ id: "job-edge-1", status: "completed", progress_pct: 100 }) as T;
     }
     if (mode === "start_done") {
@@ -932,5 +939,229 @@ test("Mobile screens cover sync fallbacks, AssistantScreen cancel/timeout, Resea
   );
   await wfScreen.flush(8);
   wfScreen.unmount();
+});
+
+test("useMobileAsyncAiJob keeps polling past 5 transient errors with backoff, fails cleanly on terminal HTTP errors, and refreshes immediately on AppState active", async () => {
+  rnMockControls.reset();
+
+  // 1. Transient errors beyond maxConsecutivePollErrors keep polling and recover automatically
+  let transientAttempts = 0;
+  const completed: string[] = [];
+  const transientRepo = createAsyncAiJobsRepository(async <T,>(path: string, init: MobileRequestInit = {}) => {
+    const method = (init.method || "GET").toUpperCase();
+    if (path.endsWith("/recommendations/async")) {
+      return makeJob({ id: "job-transient-1", status: "running", progress_pct: 20 }) as T;
+    }
+    if (path === "/api/ai-jobs/job-transient-1" && method === "GET") {
+      transientAttempts += 1;
+      if (transientAttempts <= 6) {
+        throw new MobileApiError("Temporary gateway timeout", 503, "provider_unavailable");
+      }
+      return makeJob({ id: "job-transient-1", status: "completed", progress_pct: 100 }) as T;
+    }
+    return { jobs: [] } as T;
+  });
+
+  let hookRef: ReturnType<typeof useMobileAsyncAiJob> | null = null;
+  function TransientHarness() {
+    const h = useMobileAsyncAiJob({
+      repo: transientRepo,
+      pollIntervalMs: 10,
+      maxConsecutivePollErrors: 5,
+      onCompleted: (j) => {
+        completed.push(j.id);
+      },
+    });
+    hookRef = h;
+    return (
+      <AsyncJobBanner
+        subjectLabel="Forum analysis"
+        job={h.job}
+        error={h.error}
+        pollWarning={h.pollWarning}
+      />
+    );
+  }
+  const tTree = renderTree(wrap(<TransientHarness />));
+  await tTree.flush(2);
+  await hookRef!.start((r) => r.enqueueRecommendation(TEST_MATTER_ID, { type: "forum" }));
+  await new Promise((r) => setTimeout(r, 450));
+  await tTree.flush(8);
+  assert.ok(transientAttempts >= 7, `expected polling to continue past 5 errors, saw ${transientAttempts}`);
+  assert.deepEqual(completed, ["job-transient-1"]);
+  assert.equal(hookRef!.pollWarning, null);
+  tTree.unmount();
+
+  // 2. Terminal HTTP error (403/404) stops polling and exposes error feedback
+  let terminalCalls = 0;
+  const terminalRepo = createAsyncAiJobsRepository(async <T,>(path: string, init: MobileRequestInit = {}) => {
+    const method = (init.method || "GET").toUpperCase();
+    if (path.endsWith("/recommendations/async")) {
+      return makeJob({ id: "job-term-1", status: "running", progress_pct: 30 }) as T;
+    }
+    if (path === "/api/ai-jobs/job-term-1" && method === "GET") {
+      terminalCalls += 1;
+      throw new MobileApiError("Access denied to job.", 403, "forbidden");
+    }
+    return { jobs: [] } as T;
+  });
+  let termRef: ReturnType<typeof useMobileAsyncAiJob> | null = null;
+  function TerminalHarness() {
+    const h = useMobileAsyncAiJob({ repo: terminalRepo, pollIntervalMs: 12 });
+    termRef = h;
+    return (
+      <AsyncJobBanner
+        subjectLabel="Forum analysis"
+        job={h.job}
+        error={h.error}
+        pollWarning={h.pollWarning}
+      />
+    );
+  }
+  const termTree = renderTree(wrap(<TerminalHarness />));
+  await termTree.flush(2);
+  await termRef!.start((r) => r.enqueueRecommendation(TEST_MATTER_ID, { type: "forum" }));
+  await new Promise((r) => setTimeout(r, 70));
+  await termTree.flush(6);
+  assert.equal(terminalCalls, 1, "terminal 403 must stop polling immediately");
+  assert.equal(termRef!.isActive, false);
+  assert.ok(termRef!.error instanceof MobileApiError && termRef!.error.status === 403);
+  assert.match(termTree.textContent(), /Access denied to job/i);
+  termTree.unmount();
+
+  // 3. AppState transition to "active" immediately refreshes active job without waiting for next interval
+  let resumePollCount = 0;
+  const resumeCompleted: string[] = [];
+  const resumeRepo = createAsyncAiJobsRepository(async <T,>(path: string, init: MobileRequestInit = {}) => {
+    const method = (init.method || "GET").toUpperCase();
+    if (path.endsWith("/recommendations/async")) {
+      return makeJob({ id: "job-appstate-1", status: "running", progress_pct: 50 }) as T;
+    }
+    if (path === "/api/ai-jobs/job-appstate-1" && method === "GET") {
+      resumePollCount += 1;
+      return makeJob({ id: "job-appstate-1", status: "completed", progress_pct: 100 }) as T;
+    }
+    return { jobs: [] } as T;
+  });
+  let resumeRef: ReturnType<typeof useMobileAsyncAiJob> | null = null;
+  function ResumeHarness() {
+    const h = useMobileAsyncAiJob({
+      repo: resumeRepo,
+      pollIntervalMs: 60_000,
+      onCompleted: (j) => {
+        resumeCompleted.push(j.id);
+      },
+    });
+    resumeRef = h;
+    return <AsyncJobBanner subjectLabel="Forum analysis" job={h.job} error={h.error} />;
+  }
+  const rTree = renderTree(wrap(<ResumeHarness />));
+  await rTree.flush(2);
+  await resumeRef!.start((r) => r.enqueueRecommendation(TEST_MATTER_ID, { type: "forum" }));
+  await rTree.flush(4);
+  assert.equal(resumePollCount, 0);
+  rnMockControls.emitAppState("background");
+  rnMockControls.emitAppState("active");
+  await rTree.flush(8);
+  assert.equal(resumePollCount, 1);
+  assert.deepEqual(resumeCompleted, ["job-appstate-1"]);
+  rTree.unmount();
+});
+
+test("AssistantScreen strips default tenant scope when matter scope is selected, restores tenant when cleared, and wires include_public_law toggle", async () => {
+  rnMockControls.reset();
+
+  // Pure scope helper unit assertions
+  const tenant = { scope_type: "tenant" as const, scope_id: TEST_COMPANY_ID, label: "Workspace" };
+  const matterA = { scope_type: "matter" as const, scope_id: "m-1", label: "Matter A" };
+  const matterB = { scope_type: "matter" as const, scope_id: "m-2", label: "Matter B" };
+  const afterMatterA = addAssistantScope([tenant], matterA);
+  assert.deepEqual(afterMatterA, [matterA]);
+  const afterMatterB = addAssistantScope(afterMatterA, matterB);
+  assert.deepEqual(afterMatterB, [matterA, matterB]);
+  const afterRemoveA = removeAssistantScope(afterMatterB, matterA, tenant);
+  assert.deepEqual(afterRemoveA, [matterB]);
+  const afterRemoveAll = removeAssistantScope(afterRemoveA, matterB, tenant);
+  assert.deepEqual(afterRemoveAll, [tenant]);
+
+  // Screen integration: selecting a matter sends only matter scope, and include_public_law switch forwards option
+  const api = createMockMobileApi();
+  const createdScopes: Array<Array<{ scope_type: string; scope_id: string }>> = [];
+  const askCalls: Array<{ question: string; includePublicLaw?: boolean }> = [];
+  const trackedRepo = {
+    ...api.aiResearch,
+    searchScopeOptions: async () => [
+      { scope_type: "matter" as const, scope_id: TEST_MATTER_ID, label: "Acme v. Horizon", secondary_text: "MAT-01" },
+    ],
+    createAssistantSession: async (
+      title: string,
+      scopes: { scope_type: any; scope_id: string }[],
+    ) => {
+      createdScopes.push(scopes);
+      return api.aiResearch.createAssistantSession(title, scopes);
+    },
+    askAssistant: async (
+      sessionId: string,
+      version: number,
+      q: string,
+      signal?: AbortSignal,
+      options?: { includePublicLaw?: boolean },
+    ) => {
+      askCalls.push({ question: q, includePublicLaw: options?.includePublicLaw });
+      return api.aiResearch.askAssistant(sessionId, version, q, signal, options);
+    },
+  };
+
+  const tree = renderTree(
+    wrap(
+      <AssistantScreen
+        repo={trackedRepo}
+        companyId={TEST_COMPANY_ID}
+        companyName="Chambers"
+        capabilities={[...FULL_CAPABILITIES, "ai:generate"]}
+      />,
+    ),
+  );
+  await tree.flush(8);
+  await tree.press(tree.queryByTestId("assistant-new-session")!);
+  await tree.flush(4);
+  assert.ok(tree.queryByTestId(`assistant-selected-scope-tenant-${TEST_COMPANY_ID}`));
+
+  const scopeSearch = tree.queryByTestId("assistant-scope-search-input");
+  assert.ok(scopeSearch);
+  await tree.changeText(scopeSearch, "Acme");
+  await tree.flush(2);
+  await tree.press(tree.queryByTestId("assistant-scope-search-submit")!);
+  await tree.flush(6);
+  await tree.press(tree.queryByTestId(`assistant-scope-option-matter-${TEST_MATTER_ID}`)!);
+  await tree.flush(4);
+  assert.equal(tree.queryByTestId(`assistant-selected-scope-tenant-${TEST_COMPANY_ID}`), null);
+  assert.ok(tree.queryByTestId(`assistant-selected-scope-matter-${TEST_MATTER_ID}`));
+
+  const createBtn = tree.findPressableByLabel(/Create conversation/i);
+  assert.ok(createBtn);
+  await tree.press(createBtn);
+  await tree.flush(10);
+  assert.deepEqual(createdScopes[0], [{ scope_type: "matter", scope_id: TEST_MATTER_ID }]);
+
+  // Verify include_public_law Switch toggles from false -> true and forwards to askAssistant
+  const sw = tree.queryByTestId("assistant-include-public-law-switch");
+  assert.ok(sw);
+  assert.equal(sw.props.value, false);
+  assert.equal(sw.props.accessibilityState?.checked, false);
+  sw.props.onValueChange(true);
+  await tree.flush(4);
+  const swAfter = tree.queryByTestId("assistant-include-public-law-switch");
+  assert.equal(swAfter?.props.value, true);
+  assert.equal(swAfter?.props.accessibilityState?.checked, true);
+
+  const qInput = tree.queryByTestId("assistant-question-input");
+  assert.ok(qInput);
+  await tree.changeText(qInput, "Does Section 138 apply here?");
+  await tree.flush(2);
+  await tree.press(tree.queryByTestId("assistant-send")!);
+  await tree.flush(8);
+  assert.equal(askCalls[0]?.includePublicLaw, true);
+  tree.unmount();
 });
 

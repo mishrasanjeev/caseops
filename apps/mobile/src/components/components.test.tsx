@@ -1938,3 +1938,43 @@ test("RegisterHeader, HeroSpotlightCard and RecordRow render their sparse varian
   assert.equal(opened, 1);
   tree.unmount();
 });
+
+test("ToastProvider renders visible high-contrast text and distinct semantic background for every tone", async () => {
+  rnMockControls.reset();
+  let triggerToast: ((msg: string, tone?: "info" | "success" | "warning" | "danger") => void) | null = null;
+  function Probe() {
+    const toast = useToast();
+    triggerToast = toast.show;
+    return null;
+  }
+  const tree = renderTree(
+    <ToastProvider>
+      <Probe />
+    </ToastProvider>,
+  );
+
+  const expectedBg: Record<"info" | "success" | "warning" | "danger", string> = {
+    info: colors.sidebar,
+    success: colors.success,
+    warning: colors.warning,
+    danger: colors.danger,
+  };
+
+  for (const tone of ["info", "success", "warning", "danger"] as const) {
+    const message = `Toast notice for ${tone}`;
+    triggerToast!(message, tone);
+    await tree.flush(2);
+    const banner = tree.findByTestId("toast-banner") as Node;
+    const textNode = tree.findByTestId("toast-message") as Node;
+    const bannerStyle = flatStyle(banner.props.style);
+    const textStyle = flatStyle(textNode.props.style);
+    assert.equal(bannerStyle.backgroundColor, expectedBg[tone], `${tone} should use semantic background`);
+    assert.notEqual(
+      bannerStyle.backgroundColor,
+      textStyle.color,
+      `${tone} toast background must never match text color`,
+    );
+    assert.equal(tree.textContent(textNode), message);
+  }
+  tree.unmount();
+});

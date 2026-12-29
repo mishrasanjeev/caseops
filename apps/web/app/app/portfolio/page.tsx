@@ -46,7 +46,14 @@ export default function PortfolioPage() {
       <PageHeader
         title="Portfolio"
         description="Firm-wide roll-up of every matter you can see. Break-outs by status, forum, and practice area; plus the active matters that need attention."
-        actions={<MatterPortfolioReportDialog triggerLabel="Customise portfolio report" />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button href="/app/court-reports" variant="outline" size="sm">
+              Court monitoring
+            </Button>
+            <MatterPortfolioReportDialog triggerLabel="Customise portfolio report" />
+          </div>
+        }
       />
       <MattersViews current="portfolio" />
 
@@ -62,18 +69,21 @@ export default function PortfolioPage() {
           onRetry={healthQuery.refetch}
         />
       ) : health.total_visible_count === 0 ? (
-        <EmptyState
-          icon={PanelsTopLeft}
-          title="No matters to show"
-          description="The portfolio counts the matters you can open, and there are none yet."
-          action={
-            canCreateMatter ? (
-              <Button href={NEW_MATTER_LINK} size="sm">
-                New matter
-              </Button>
-            ) : undefined
-          }
-        />
+        <>
+          <EmptyState
+            icon={PanelsTopLeft}
+            title="No matters to show"
+            description="The portfolio counts the matters you can open, and there are none yet."
+            action={
+              canCreateMatter ? (
+                <Button href={NEW_MATTER_LINK} size="sm">
+                  New matter
+                </Button>
+              ) : undefined
+            }
+          />
+          <CustomCourtCardsSection />
+        </>
       ) : (
         <>
           <section className="grid gap-4 md:grid-cols-4">

@@ -211,6 +211,7 @@ const DEFAULT_CONFIG = {
     maxPageTextCharacters: 200,
     chunkBytes: 128,
     renderMs: 5_000,
+    leaseMs: 300_000,
   },
   assets: {
     "cmaps/test.bcmap": Buffer.from("CMAP").toString("base64"),
@@ -564,6 +565,26 @@ test("rendererMain rejects protocol violations, password/XFA PDFs, oversized tex
         env.sendMessage({ id: "doc-1", type: "begin", kind: "pdf", mime: "application/pdf", length: 4, ttl: 15 });
         await new Promise((resolve) => setTimeout(resolve, 40));
         assert.deepEqual(env.sent.at(-1), { id: "doc-1", type: "expired" });
+      },
+    },
+    {
+      name: "extend command refreshes active TTL without clearing rendered canvas and rejects over-budget TTL",
+      async run(env) {
+        const b = Buffer.from("%PDF");
+        env.sendMessage({ id: "doc-1", type: "begin", kind: "pdf", mime: "application/pdf", length: b.length, ttl: 60 });
+        env.sendMessage({ id: "doc-1", type: "chunk", sequence: 0, data: b.toString("base64") });
+        env.sendMessage({ id: "doc-1", type: "end" });
+        await flush();
+        assert.equal(env.elements.content.hidden, false);
+        // Extend lease before expiry
+        env.sendMessage({ id: "doc-1", type: "extend", ttl: 300_000 });
+        await new Promise((resolve) => setTimeout(resolve, 75));
+        assert.equal(env.elements.content.hidden, false);
+        assert.equal(env.sent.some((m) => m.type === "expired"), false);
+        // Over-limit TTL fails closed
+        env.sendMessage({ id: "doc-1", type: "extend", ttl: 300_001 });
+        assert.deepEqual(env.sent.at(-1), { id: "doc-1", type: "error" });
+        assert.equal(env.elements.content.hidden, true);
       },
     },
   ];

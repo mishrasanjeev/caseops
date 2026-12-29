@@ -229,11 +229,6 @@
       "class": "provider-callback",
       "reason": "Fed by provider sync or a mail add-in rather than a screen (unconfirmed; review)."
     },
-    "POST /api/matters/{matter_id}/attachments/{attachment_id}/renditions/{rendition_id}/translations": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
     "PATCH /api/matters/{matter_id}/client-verification/{client_id}": {
       "class": "user-facing-gap",
       "reason": "Writes data a user may need; no screen calls it yet.",

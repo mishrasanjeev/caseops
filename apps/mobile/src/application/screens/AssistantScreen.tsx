@@ -6,6 +6,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Switch,
   Text,
   TextInput,
   View,
@@ -98,6 +99,50 @@ function resolveCitationTarget(cit: AssistantCitation): CitationNavTarget | null
   return null;
 }
 
+type SelectedAssistantScope = {
+  scope_type: AssistantScopeOption["scope_type"];
+  scope_id: string;
+  label: string;
+};
+
+export function addAssistantScope(
+  current: SelectedAssistantScope[],
+  option: SelectedAssistantScope,
+): SelectedAssistantScope[] {
+  if (option.scope_type === "tenant") {
+    return [option];
+  }
+  const withoutTenant = current.filter((item) => item.scope_type !== "tenant");
+  if (
+    withoutTenant.some(
+      (item) =>
+        item.scope_type === option.scope_type &&
+        item.scope_id === option.scope_id,
+    )
+  ) {
+    return withoutTenant;
+  }
+  return [...withoutTenant, option];
+}
+
+export function removeAssistantScope(
+  current: SelectedAssistantScope[],
+  target: Pick<SelectedAssistantScope, "scope_type" | "scope_id">,
+  fallbackTenantScope: SelectedAssistantScope,
+): SelectedAssistantScope[] {
+  const remaining = current.filter(
+    (item) =>
+      !(
+        item.scope_type === target.scope_type &&
+        item.scope_id === target.scope_id
+      ),
+  );
+  if (remaining.length === 0 && target.scope_type !== "tenant") {
+    return [fallbackTenantScope];
+  }
+  return remaining;
+}
+
 export function AssistantScreen({
   repo,
   companyId,
@@ -127,6 +172,7 @@ export function AssistantScreen({
   const [loadingTurns, setLoadingTurns] = useState(false);
   const [turnsError, setTurnsError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
+  const [includePublicLaw, setIncludePublicLaw] = useState(false);
   const [optimisticPrompt, setOptimisticPrompt] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -137,6 +183,12 @@ export function AssistantScreen({
   const sessionAbortRef = useRef<AbortController | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
 
+  const defaultTenantScope: SelectedAssistantScope = {
+    scope_type: "tenant",
+    scope_id: companyId,
+    label: `${companyName} (Workspace)`,
+  };
+
   // New session modal — auto-open when navigated from a Matter with initialScope
   const [createOpen, setCreateOpen] = useState(Boolean(initialScope));
   const [newTitle, setNewTitle] = useState(
@@ -144,12 +196,8 @@ export function AssistantScreen({
   );
   const [scopeQuery, setScopeQuery] = useState("");
   const [scopeResults, setScopeResults] = useState<AssistantScopeOption[]>([]);
-  const [selectedScopes, setSelectedScopes] = useState<
-    { scope_type: AssistantScopeOption["scope_type"]; scope_id: string; label: string }[]
-  >(
-    initialScope
-      ? [{ ...initialScope }]
-      : [{ scope_type: "tenant", scope_id: companyId, label: `${companyName} (Workspace)` }],
+  const [selectedScopes, setSelectedScopes] = useState<SelectedAssistantScope[]>(
+    initialScope ? [{ ...initialScope }] : [defaultTenantScope],
   );
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -335,6 +383,7 @@ export function AssistantScreen({
         activeSession.version,
         text,
         ctrl.signal,
+        { includePublicLaw },
       );
       if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
       setActiveSession(result.session);
@@ -531,13 +580,23 @@ export function AssistantScreen({
                       gap: 8,
                     }}
                   >
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}
+                    >
                       <Text
                         style={{
                           color: isUser ? colors.sidebarMuted : colors.brand,
                           fontFamily: fonts.sansSemiBold,
                           fontSize: 12,
                           letterSpacing: 0,
+                          flex: 1,
+                          minWidth: 0,
                         }}
                       >
                         {isUser ? "You" : "Workspace Assistant"}
@@ -723,75 +782,117 @@ export function AssistantScreen({
               backgroundColor: colors.surface,
               borderTopWidth: 1,
               borderTopColor: colors.line,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              flexDirection: "row",
-              alignItems: "flex-end",
-              gap: 8,
             }}
           >
-            <TextInput
-              testID="assistant-question-input"
-              accessibilityLabel="Ask Workspace"
-              value={question}
-              onChangeText={setQuestion}
-              placeholder="Ask a grounded question..."
-              placeholderTextColor={colors.muted}
-              multiline
-              maxLength={2000}
+            <View
               style={{
-                flex: 1,
-                minHeight: target,
-                maxHeight: 120,
-                backgroundColor: colors.paper,
-                borderWidth: 1,
-                borderColor: colors.rule,
-                borderRadius: radii.md,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                color: colors.ink,
-                fontFamily: fonts.sans,
-                fontSize: 15,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                paddingHorizontal: 14,
+                paddingTop: 8,
+                paddingBottom: 4,
               }}
-            />
-            {sending ? (
-              <Pressable
-                testID="assistant-cancel"
-                accessibilityRole="button"
-                accessibilityLabel="Cancel waiting for response"
-                onPress={cancelAsk}
-                style={({ pressed }) => ({
-                  minWidth: target,
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={{
+                    color: colors.ink,
+                    fontFamily: fonts.sansMedium,
+                    fontSize: 13,
+                    lineHeight: 18,
+                  }}
+                >
+                  Include public case law & statutes
+                </Text>
+                <Text style={[styles.label, { fontSize: 12 }]}>
+                  Search public authorities alongside your scoped workspace records
+                </Text>
+              </View>
+              <Switch
+                testID="assistant-include-public-law-switch"
+                accessibilityLabel="Include public case law and statutes"
+                accessibilityState={{ checked: includePublicLaw }}
+                value={includePublicLaw}
+                onValueChange={setIncludePublicLaw}
+                trackColor={{ false: colors.rule, true: colors.brand }}
+                thumbColor={colors.surface}
+              />
+            </View>
+            <View
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                flexDirection: "row",
+                alignItems: "flex-end",
+                gap: 8,
+              }}
+            >
+              <TextInput
+                testID="assistant-question-input"
+                accessibilityLabel="Ask Workspace"
+                value={question}
+                onChangeText={setQuestion}
+                placeholder="Ask a grounded question..."
+                placeholderTextColor={colors.muted}
+                multiline
+                maxLength={2000}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
                   minHeight: target,
+                  maxHeight: 120,
+                  backgroundColor: colors.paper,
+                  borderWidth: 1,
+                  borderColor: colors.rule,
                   borderRadius: radii.md,
-                  backgroundColor: colors.danger,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  opacity: pressed ? 0.78 : 1,
-                })}
-              >
-                <ChamberIcon name="close-circle-outline" size={18} color={colors.surface} />
-              </Pressable>
-            ) : (
-              <Pressable
-                testID="assistant-send"
-                accessibilityRole="button"
-                accessibilityLabel="Send question"
-                disabled={question.trim().length < 2}
-                onPress={() => void handleAsk()}
-                style={({ pressed }) => ({
-                  minWidth: target,
-                  minHeight: target,
-                  borderRadius: radii.md,
-                  backgroundColor: colors.brand,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  opacity: question.trim().length < 2 ? 0.45 : pressed ? 0.78 : 1,
-                })}
-              >
-                <ChamberIcon name="send" size={18} color={colors.surface} />
-              </Pressable>
-            )}
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  color: colors.ink,
+                  fontFamily: fonts.sans,
+                  fontSize: 15,
+                }}
+              />
+              {sending ? (
+                <Pressable
+                  testID="assistant-cancel"
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel waiting for response"
+                  onPress={cancelAsk}
+                  style={({ pressed }) => ({
+                    minWidth: target,
+                    minHeight: target,
+                    borderRadius: radii.md,
+                    backgroundColor: colors.danger,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: pressed ? 0.78 : 1,
+                  })}
+                >
+                  <ChamberIcon name="close-circle-outline" size={18} color={colors.surface} />
+                </Pressable>
+              ) : (
+                <Pressable
+                  testID="assistant-send"
+                  accessibilityRole="button"
+                  accessibilityLabel="Send question"
+                  disabled={question.trim().length < 2}
+                  onPress={() => void handleAsk()}
+                  style={({ pressed }) => ({
+                    minWidth: target,
+                    minHeight: target,
+                    borderRadius: radii.md,
+                    backgroundColor: colors.brand,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: question.trim().length < 2 ? 0.45 : pressed ? 0.78 : 1,
+                  })}
+                >
+                  <ChamberIcon name="send" size={18} color={colors.surface} />
+                </Pressable>
+              )}
+            </View>
           </View>
         ) : null}
 
@@ -922,8 +1023,24 @@ export function AssistantScreen({
               accentColor={session.status === "active" ? colors.brand : colors.muted}
               onPress={() => void openSession(session)}
             >
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                }}
+              >
+                <Text
+                  style={{
+                    color: colors.ink,
+                    fontFamily: fonts.sansBold,
+                    fontSize: 15.5,
+                    flex: 1,
+                    minWidth: 0,
+                  }}
+                >
                   {session.title}
                 </Text>
                 <StatusMarker status={session.status} />
@@ -978,15 +1095,13 @@ export function AssistantScreen({
             {selectedScopes.map((sc) => (
               <ActionChip
                 key={`${sc.scope_type}:${sc.scope_id}`}
+                testID={`assistant-selected-scope-${sc.scope_type}-${sc.scope_id}`}
                 label={sc.label}
                 icon="close-circle-outline"
                 variant="selected"
                 onPress={() =>
                   setSelectedScopes((prev) =>
-                    prev.filter(
-                      (x) =>
-                        !(x.scope_type === sc.scope_type && x.scope_id === sc.scope_id),
-                    ),
+                    removeAssistantScope(prev, sc, defaultTenantScope),
                   )
                 }
               />
@@ -997,6 +1112,8 @@ export function AssistantScreen({
         <View style={{ gap: 6 }}>
           <Text style={styles.fieldLabel}>Add a matter, client, IP record, or document</Text>
           <SearchBar
+            testID="assistant-scope-search-input"
+            submitTestID="assistant-scope-search-submit"
             value={scopeQuery}
             onChangeText={setScopeQuery}
             onSubmit={() => void searchScopes()}
@@ -1009,14 +1126,14 @@ export function AssistantScreen({
           {scopeResults.map((opt) => (
             <Pressable
               key={`${opt.scope_type}:${opt.scope_id}`}
+              testID={`assistant-scope-option-${opt.scope_type}-${opt.scope_id}`}
               onPress={() => {
                 setSelectedScopes((prev) =>
-                  prev.some(
-                    (x) =>
-                      x.scope_type === opt.scope_type && x.scope_id === opt.scope_id,
-                  )
-                    ? prev
-                    : [...prev, { scope_type: opt.scope_type, scope_id: opt.scope_id, label: opt.label }],
+                  addAssistantScope(prev, {
+                    scope_type: opt.scope_type,
+                    scope_id: opt.scope_id,
+                    label: opt.label,
+                  }),
                 );
               }}
               style={{

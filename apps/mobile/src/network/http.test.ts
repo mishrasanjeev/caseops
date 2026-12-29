@@ -1147,3 +1147,74 @@ test("checkedBytesRequest and JsonTransport allow billing invoice/receipt PDFs o
   ]);
 });
 
+test("checkedBytesRequest and JsonTransport allow rendition, matter invoice, case-tracking source, notice, and contract downloads on both iOS and Android", async () => {
+  const u1 = "11111111-1111-4111-8111-111111111111";
+  const u2 = "22222222-2222-4222-8222-222222222222";
+  const u3 = "33333333-3333-4333-8333-333333333333";
+  const allowedPaths = [
+    `/api/matters/${u1}/attachments/${u2}/renditions/${u3}/download`,
+    `/api/matters/${u1}/invoices/${u2}/download`,
+    `/api/case-tracking/bookmarks/${u1}/updates/${u2}/source`,
+    `/api/case-tracking/bookmarks/${u1}/updates/${u2}/source?inline=true`,
+    `/api/notices/${u1}/download`,
+    `/api/contracts/${u1}/attachments/${u2}/download`,
+    `/api/contracts/${u1}/attachments/${u2}/preview`,
+  ];
+
+  for (const platform of ["ios", "android"] as const) {
+    for (const path of allowedPaths) {
+      assert.doesNotThrow(
+        () => checkedBytesRequest(path, { maxBytes: 1024 }, platform),
+        `${platform} should allow ${path}`,
+      );
+    }
+
+    const fetched: string[] = [];
+    const transport = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform, version: "1.0.0" },
+      async (url) => {
+        fetched.push(url);
+        return byteResponse([new Uint8Array([0x25, 0x50, 0x44, 0x46])]);
+      },
+    );
+    for (const path of allowedPaths) {
+      const res = await transport.requestBytes(
+        path,
+        { maxBytes: 1024 },
+        `tok-${platform}`,
+      );
+      assert.equal(res.status, 200);
+      assert.equal(res.bytes.length, 4);
+    }
+    assert.deepEqual(
+      fetched,
+      allowedPaths.map((p) => `https://caseops.ai${p}`),
+    );
+  }
+
+  for (const rejected of [
+    `/api/matters/${u1}/attachments/${u2}/renditions/${u3}/download?inline=true`,
+    `/api/matters/not-a-uuid/attachments/${u2}/renditions/${u3}/download`,
+    `/api/matters/${u1}/invoices/${u2}/download?inline=true`,
+    `/api/matters/${u1}/invoices/not-a-uuid/download`,
+    `/api/case-tracking/bookmarks/${u1}/updates/${u2}/source?inline=false`,
+    `/api/case-tracking/bookmarks/${u1}/updates/${u2}/source?inline=true&other=1`,
+    `/api/notices/${u1}/download?inline=true`,
+    `/api/notices/not-a-uuid/download`,
+    `/api/contracts/${u1}/attachments/${u2}/redline`,
+    `/api/contracts/${u1}/attachments/${u2}/download?inline=true`,
+    `/api/contracts/${u1}/attachments/${u2}/preview?inline=true`,
+    `/api/contracts/not-a-uuid/attachments/${u2}/download`,
+  ]) {
+    for (const platform of ["ios", "android"] as const) {
+      assert.throws(
+        () => checkedBytesRequest(rejected, { maxBytes: 1024 }, platform),
+        `${platform} must reject ${rejected}`,
+      );
+    }
+  }
+});
+

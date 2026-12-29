@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 938, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 921, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 942, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 925, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -597,6 +597,14 @@ ALERTS_DEC29_DESKTOP_CASES = (
     (ALERTS_DEC29_FILE, "Notification bell navigates directly to action-linked task alerts, marks read, and preserves deep links through sign-in"),
     (ALERTS_DEC29_FILE, "Prepaid wallet passbook renders billing ledger cleanly with INR precision"),
 )
+# Dec 29 Bugs & Enhancements (Ram Web, Ram Mobile & Uday Mobile — 29 Dec 2026).
+DEC29_BUGS_FILE = "dec29-2026-bugs-and-enhancements.spec.ts"
+DEC29_BUGS_DESKTOP_CASES = (
+    (DEC29_BUGS_FILE, "User Guide renders ordered steps without JSX artifacts and syncs trailing-slash mode query"),
+    (DEC29_BUGS_FILE, "Court monitoring pin cards page creates displays counts drills down and removes cards"),
+    (DEC29_BUGS_FILE, "Case Tracking accepts partial court and state search and exposes Find matching case on incomplete bookmarks"),
+    (DEC29_BUGS_FILE, "Ask Workspace keeps explicit matter scope across multi-turn follow-up queries and tracks async insights jobs"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -1016,6 +1024,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in DEC28_DESKTOP_CASES),
     # Alerts, Action Links & Prepaid Wallet Billing (29 Dec 2026).
     *(("app-chromium", file, (file, title)) for file, title in ALERTS_DEC29_DESKTOP_CASES),
+    # Dec 29 Bugs & Enhancements (Ram Web, Ram Mobile & Uday Mobile — 29 Dec 2026).
+    *(("app-chromium", file, (file, title)) for file, title in DEC29_BUGS_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

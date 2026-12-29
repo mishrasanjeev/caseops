@@ -15,8 +15,10 @@ import {
 import {
   capturePhoto,
   cleanupPickedFile,
+  isBoundedDocumentPickerActive,
   nativeFileMultipart,
   nativeFileStager,
+  pickBoundedDocumentBytes,
   pickFile,
   purgeMatterFileTemps,
 } from "../files/native.ts";
@@ -273,6 +275,66 @@ test("files/native handles Android & iOS picking, staging, multipart encoding, c
   assert.equal(photo.uri, camFile);
   cleanupPickedFile(photo);
   purgeMatterFileTemps();
+
+  // Direct pickBoundedDocumentBytes coverage across text/csv/md/vtt/srt/pdf MIME types & guards
+  rnMockControls.setPlatformOS("android");
+  assert.equal(isBoundedDocumentPickerActive(), false);
+  await assert.rejects(
+    () => pickBoundedDocumentBytes({ maxBytes: 0 }),
+    /Invalid bounded/,
+  );
+
+  const boundedCases: Array<[string, string | undefined, string, string]> = [
+    ["captions.vtt", "application/octet-stream", "WEBVTT\n00:00.000 --> 00:01.000\nHi\n", "text/vtt"],
+    ["rows.csv", "application/octet-stream", "a,b\n1,2\n", "text/csv"],
+    ["notes.md", "application/octet-stream", "# Heading\nBody\n", "text/markdown"],
+    ["subs.srt", "application/octet-stream", "1\n00:00:00,000 --> 00:00:01,000\nHi\n", "text/plain"],
+    ["scan.pdf", undefined, "%PDF-1.4\nbody\n", "application/pdf"],
+    ["brief.pdf", "application/pdf; charset=utf-8", "%PDF-1.4\nbrief\n", "application/pdf"],
+  ];
+  for (const [name, mimeType, body, expectedMime] of boundedCases) {
+    const uri = `file:///mock-sandbox/Library/Caches/${name}`;
+    rnMockControls.seedFile(uri, body);
+    rnMockControls.documentPickerResult = {
+      canceled: false,
+      assets: [{ uri, name, mimeType, size: body.length }],
+    } as any;
+    const res = await pickBoundedDocumentBytes({
+      maxBytes: 1024 * 1024,
+      types: ["application/pdf", "text/plain"],
+    });
+    assert.ok(res);
+    assert.equal(res.name, name);
+    assert.equal(res.mimeType, expectedMime);
+    assert.equal(res.size, body.length);
+    assert.equal(isBoundedDocumentPickerActive(), false);
+  }
+
+  // Bad filename with path separator rejected cleanly and picker flag reset
+  const badUri = "file:///mock-sandbox/Library/Caches/bad.pdf";
+  rnMockControls.seedFile(badUri, "%PDF-1.4\nbad\n");
+  rnMockControls.documentPickerResult = {
+    canceled: false,
+    assets: [{ uri: badUri, name: "../bad.pdf", mimeType: "application/pdf", size: 13 }],
+  } as any;
+  await assert.rejects(
+    () => pickBoundedDocumentBytes({ maxBytes: 1024 * 1024 }),
+    /filename/,
+  );
+  assert.equal(isBoundedDocumentPickerActive(), false);
+
+  // Aborted signal rejected cleanly
+  const ac = new AbortController();
+  ac.abort();
+  rnMockControls.documentPickerResult = {
+    canceled: false,
+    assets: [{ uri: badUri, name: "good.pdf", mimeType: "application/pdf", size: 13 }],
+  } as any;
+  await assert.rejects(
+    () => pickBoundedDocumentBytes({ maxBytes: 1024 * 1024, signal: ac.signal }),
+    /File preparation ended|cancelled|canceled|aborted/i,
+  );
+  assert.equal(isBoundedDocumentPickerActive(), false);
 });
 
 test("brand-fonts hook loads vendored faces, settles cleanly on expo-font failure, and theme helpers resolve tones", async () => {

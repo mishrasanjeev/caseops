@@ -1920,9 +1920,24 @@ def search_cases(
         )
 
     raw_cnr = normalize_cnr(payload.cnr_number)
-    has_other_criteria = bool(payload.query or payload.case_number or payload.court_code)
-    # When searching independently with other criteria (party/keyword, case number, or
-    # court code), a non-16-char or non-eCourts CNR must not short-circuit or block search.
+    effective_case_number = payload.case_number or payload.filing_number
+    if (
+        payload.year is not None
+        and effective_case_number
+        and str(payload.year) not in effective_case_number
+    ):
+        effective_case_number = f"{effective_case_number}/{payload.year}"
+    has_other_criteria = bool(
+        payload.query
+        or effective_case_number
+        or payload.court_code
+        or payload.court_name
+        or payload.state
+        or payload.year
+    )
+    # When searching independently with other criteria (party/keyword, case/filing number,
+    # court code, court name, state, or year), a non-16-char or non-eCourts CNR must not
+    # short-circuit or block search.
     effective_cnr = raw_cnr
     if raw_cnr and has_other_criteria and not re.fullmatch(r"[A-Z]{4}[0-9]{12}", raw_cnr):
         effective_cnr = None
@@ -1930,10 +1945,20 @@ def search_cases(
     query = CaseSearchQuery(
         query=payload.query,
         cnr_number=effective_cnr,
-        case_number=payload.case_number,
+        case_number=effective_case_number,
         court_code=payload.court_code,
         state=payload.state,
         court_name=payload.court_name,
+        filing_date_from=(
+            f"{payload.year}-01-01"
+            if payload.year is not None and not effective_case_number
+            else None
+        ),
+        filing_date_to=(
+            f"{payload.year}-12-31"
+            if payload.year is not None and not effective_case_number
+            else None
+        ),
         require_complete_results=require_complete_results or complete_results_for_matter,
     )
     if provider_replay_requested():
@@ -2007,7 +2032,20 @@ def search_cases(
             )
             dispatch_provider_spend(session, reservation_id=reservation_id, company_id=company_id)
             session.commit()
-            snapshots = active_provider.search_cases(query=query)
+            try:
+                snapshots = active_provider.search_cases(query=query)
+            except CaseTrackingProviderError as provider_exc:
+                # For open user searches (not strict matter-resolution calls), a
+                # provider 404/case_not_found means no matching case was found
+                # rather than a transport failure.
+                if (
+                    provider_exc.response_class == "case_not_found"
+                    and not query.require_complete_results
+                    and matter is None
+                ):
+                    snapshots = []
+                else:
+                    raise
     except (CaseTrackingProviderUnavailable, CaseTrackingProviderError, HTTPException) as exc:
         release_provider_spend_in_session(
             session,
@@ -2917,6 +2955,30 @@ def _tracked_case_record(
         disabled_reason = IDENTITY_GAP_MESSAGES[identity_problem]
     elif provider_court_code_missing:
         disabled_reason = "Add the provider court code or CNR before refreshing this case."
+
+    has_searchable_details = bool(
+        (case.case_title or "").strip()
+        or (case.court_name or "").strip()
+        or (case.case_number or "").strip()
+        or (case.cnr_number or "").strip()
+        or (case.court_code or "").strip()
+        or bool(case.party_names_json)
+    )
+    can_search_with_available_details = bool(
+        enabled
+        and configured
+        and not effective_quarantine
+        and not provider_health_red
+        and not manual_allowed
+        and (identity_problem is not None or provider_court_code_missing)
+        and has_searchable_details
+    )
+    safe_metadata = _tenant_safe_metadata(case.metadata_json or {})
+    if can_search_with_available_details:
+        safe_metadata["can_search_with_available_details"] = True
+        if last_success is None and not case.last_error:
+            safe_metadata["lookup_readiness"] = "ready_to_search"
+
     return TrackedCaseRecord(
         id=case.id,
         provider=case.provider,
@@ -2949,10 +3011,11 @@ def _tracked_case_record(
         ),
         manual_refresh_allowed=manual_allowed,
         manual_refresh_disabled_reason=disabled_reason,
+        can_search_with_available_details=can_search_with_available_details,
         refresh_cost_minor=cost_minor,
         refresh_currency=currency,
         last_error=case.last_error,
-        metadata=_tenant_safe_metadata(case.metadata_json or {}),
+        metadata=safe_metadata,
     )
 
 

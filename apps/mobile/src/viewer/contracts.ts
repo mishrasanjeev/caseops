@@ -8,7 +8,7 @@ export const VIEWER_LIMITS = Object.freeze({
   maxImagePixels: 16_000_000,
   maxTextCharacters: 500_000,
   maxPageTextCharacters: 100_000,
-  leaseMs: 15_000,
+  leaseMs: 300_000,
   requestMs: 15_000,
   renderMs: 15_000,
   chunkBytes: 48 * 1024,

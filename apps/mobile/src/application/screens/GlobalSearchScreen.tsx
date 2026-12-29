@@ -235,8 +235,16 @@ export function GlobalSearchScreen({
                   onPress={() => onOpenMatter(m)}
                   padding={12}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold, flex: 1, minWidth: 0 }]}>
                       {m.matter_code}
                     </Text>
                     <StatusMarker status={m.status} />
@@ -280,8 +288,16 @@ export function GlobalSearchScreen({
                   onPress={() => onOpenNotice(n.id)}
                   padding={12}
                 >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.sectionLabel, { color: colors.warning }]}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={[styles.sectionLabel, { color: colors.warning, flex: 1, minWidth: 0 }]}>
                       {formatEnumLabel(n.direction)}
                     </Text>
                     <StatusMarker status={n.status} />
@@ -307,8 +323,16 @@ export function GlobalSearchScreen({
                   onPress={() => onOpenContract(c.id)}
                   padding={12}
                 >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.mono, { fontFamily: fonts.sansBold }]}>{c.contract_code}</Text>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={[styles.mono, { fontFamily: fonts.sansBold, flex: 1, minWidth: 0 }]}>{c.contract_code}</Text>
                     <StatusMarker status={c.status} />
                   </View>
                   <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>

@@ -278,6 +278,23 @@ function normalizeSessionList(
   };
 }
 
+function normalizeAssistantModeParam(raw: string | null | undefined): "workspace" | "guide" {
+  const cleaned = (raw ?? "").trim().replace(/\/+$/, "").toLowerCase();
+  return cleaned === "guide" ? "guide" : "workspace";
+}
+
+function formatGuideSummaryText(answer: string, steps: readonly string[]): string {
+  const trimmed = answer.trim();
+  if (!trimmed) return "";
+  if (steps.length === 0) return trimmed;
+  // Strip any legacy inline "Step-by-step:" block so ordered steps are never duplicated.
+  const splitIdx = trimmed.search(/\n+\s*Step-by-step:\s*\n/i);
+  if (splitIdx >= 0) {
+    return trimmed.slice(0, splitIdx).trim();
+  }
+  return trimmed;
+}
+
 export function WorkspaceAssistant() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -286,9 +303,13 @@ export function WorkspaceAssistant() {
     q: "",
     mode: "",
   });
+  const normalizedUrlMode = normalizeAssistantModeParam(urlParams.mode);
   const [assistantMode, setAssistantMode] = useState<"workspace" | "guide">(
-    () => (urlParams.mode === "guide" ? "guide" : "workspace"),
+    () => normalizedUrlMode,
   );
+  useEffect(() => {
+    setAssistantMode((current) => (current === normalizedUrlMode ? current : normalizedUrlMode));
+  }, [normalizedUrlMode]);
   const [guideQuestion, setGuideQuestion] = useState("");
   const [guideBusy, setGuideBusy] = useState(false);
   const [guideError, setGuideError] = useState<string | null>(null);
@@ -510,11 +531,6 @@ export function WorkspaceAssistant() {
     }
     setUrlParams({ q: "" });
   }, [active, question, setUrlParams, urlParams.q]);
-
-  useEffect(() => {
-    const nextMode = urlParams.mode === "guide" ? "guide" : "workspace";
-    setAssistantMode((current) => (current === nextMode ? current : nextMode));
-  }, [urlParams.mode]);
 
   useEffect(() => {
     const wanted = urlParams.session.trim();
@@ -1645,16 +1661,26 @@ export function WorkspaceAssistant() {
                         User guide v{entry.response.content_version}
                       </span>
                     </div>
-                    <p className="text-sm leading-6 text-[var(--color-ink-2)]">
-                      {entry.response.answer}
-                    </p>
+                    {(() => {
+                      const summaryText = formatGuideSummaryText(
+                        entry.response.answer,
+                        entry.response.steps,
+                      );
+                      return summaryText ? (
+                        <p className="whitespace-pre-line text-sm leading-6 text-[var(--color-ink-2)]">
+                          {summaryText}
+                        </p>
+                      ) : null;
+                    })()}
                     {entry.response.steps.length > 0 ? (
                       <ol
-                        className="list-decimal space-y-1.5 pl-5 text-sm leading-6 text-[var(--color-ink)]"
+                        className="list-decimal space-y-2 pl-5 text-sm leading-6 text-[var(--color-ink)]"
                         data-testid="product-guide-answer-steps"
                       >
                         {entry.response.steps.map((stepText, idx) => (
-                          <li key={idx}>{stepText}</li>
+                          <li key={idx} className="pl-1">
+                            {stepText}
+                          </li>
                         ))}
                       </ol>
                     ) : null}

@@ -14,6 +14,8 @@ import { NativeDatePicker } from "../../components/NativeDatePicker";
 import {
   ActionChip,
   FilterChipRow,
+  RecordPickerField,
+  RecordPickerSheet,
   formatEnumLabel,
 } from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
@@ -33,10 +35,12 @@ import {
   type Dec22ParityRepository,
 } from "../../domain/dec22-parity";
 import type { Repository } from "../../domain/repository";
+import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import type { LeaveGuard } from "../types";
 
 export function QuickWorkEditor({
   repository,
+  parity,
   dec22,
   matter,
   target,
@@ -45,6 +49,7 @@ export function QuickWorkEditor({
   onClose,
 }: {
   repository: Repository;
+  parity?: WorkspaceParityRepository;
   dec22?: Dec22ParityRepository;
   matter: Matter;
   target: QuickTarget;
@@ -57,6 +62,10 @@ export function QuickWorkEditor({
   const [customTimezoneMode, setCustomTimezoneMode] = useState(false);
   const [vcSuggestBusy, setVcSuggestBusy] = useState(false);
   const [vcSuggestNote, setVcSuggestNote] = useState<string | null>(null);
+  const [assigneePickerOpen, setAssigneePickerOpen] = useState(false);
+  const [pickedAssigneeLabel, setPickedAssigneeLabel] = useState<string | null>(
+    null,
+  );
 
   const controller = useMemo(
     () =>
@@ -283,13 +292,106 @@ export function QuickWorkEditor({
               "high",
               "urgent",
             ])}
-            <View style={styles.surfaceInset}>
-              <Text style={styles.muted}>
-                {target.id
-                  ? `Responsible person: ${state.record?.owner_name || "Unassigned"}. Assignment is unchanged by this editor.`
-                  : "New task is unassigned. Assignment can be reviewed in the workspace."}
-              </Text>
-            </View>
+            {(() => {
+              const selectedOwnerId = (
+                state.fields.owner_membership_id || ""
+              ).trim();
+              const matchedAssignee = state.availableAssignees.find(
+                (m) => m.membership_id === selectedOwnerId,
+              );
+              const ownerLabel = !selectedOwnerId
+                ? null
+                : matchedAssignee?.full_name ??
+                  pickedAssigneeLabel ??
+                  (selectedOwnerId === state.record?.owner_membership_id
+                    ? state.record?.owner_name
+                    : null) ??
+                  "Assigned team member";
+              const ownerSubtitle = matchedAssignee
+                ? [formatEnumLabel(matchedAssignee.role), matchedAssignee.email]
+                    .filter(Boolean)
+                    .join(" · ")
+                : null;
+              return (
+                <>
+                  <RecordPickerField
+                    testID="quick-task-assignee-trigger"
+                    clearTestID="quick-task-assignee-clear"
+                    label="Assignee"
+                    valueLabel={ownerLabel}
+                    valueSubtitle={ownerSubtitle}
+                    placeholder="Unassigned — tap to assign a team member"
+                    disabled={!editing}
+                    onPress={() => setAssigneePickerOpen(true)}
+                    onClear={
+                      editing && selectedOwnerId
+                        ? () => {
+                            setPickedAssigneeLabel(null);
+                            controller.change("owner_membership_id", "");
+                          }
+                        : undefined
+                    }
+                  />
+                  <RecordPickerSheet
+                    testID="quick-task-assignee-picker"
+                    visible={assigneePickerOpen}
+                    title="Assign task"
+                    subtitle="Select an eligible team member or clear to leave unassigned."
+                    searchPlaceholder="Search teammates by name or email..."
+                    selectedId={selectedOwnerId || null}
+                    selectedLabel={ownerLabel}
+                    allowClear
+                    loadPage={async (query, _cursor, signal) => {
+                      const needle = query.trim().toLowerCase();
+                      let pool = state.availableAssignees.filter(
+                        (m) => m.is_active,
+                      );
+                      if (pool.length === 0 && parity) {
+                        const users = await parity.listCompanyUsers(signal);
+                        pool = users
+                          .filter((u) => u.membership_active && u.user_active)
+                          .map((u) => ({
+                            membership_id: u.membership_id,
+                            user_id: u.user_id,
+                            full_name: u.full_name,
+                            email: u.email,
+                            role: u.role,
+                            is_active: true,
+                          }));
+                      }
+                      const filtered = needle
+                        ? pool.filter(
+                            (m) =>
+                              m.full_name.toLowerCase().includes(needle) ||
+                              m.email.toLowerCase().includes(needle) ||
+                              m.role.toLowerCase().includes(needle),
+                          )
+                        : pool;
+                      return {
+                        items: filtered.map((m) => ({
+                          id: m.membership_id,
+                          title: m.full_name,
+                          subtitle: [formatEnumLabel(m.role), m.email]
+                            .filter(Boolean)
+                            .join(" · "),
+                          badgeStatus: "active",
+                        })),
+                        nextCursor: null,
+                      };
+                    }}
+                    onSelect={(option) => {
+                      setPickedAssigneeLabel(option.title);
+                      controller.change("owner_membership_id", option.id);
+                    }}
+                    onClear={() => {
+                      setPickedAssigneeLabel(null);
+                      controller.change("owner_membership_id", "");
+                    }}
+                    onClose={() => setAssigneePickerOpen(false)}
+                  />
+                </>
+              );
+            })()}
           </View>
         ) : (
           <View style={[styles.card, { gap: 14 }]}>

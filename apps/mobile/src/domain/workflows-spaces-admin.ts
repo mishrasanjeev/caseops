@@ -1038,22 +1038,174 @@ export function decodeProductGuideSearch(v: unknown): ProductGuideSearchResult {
 // 4. Tier-1 Mobile Admin & Governance Hub
 // ---------------------------------------------------------------------------
 
+export type AssignableEmployeeRole =
+  | "admin"
+  | "partner"
+  | "member"
+  | "paralegal"
+  | "viewer";
+
+export type EmployeeEmploymentStatus =
+  | "invited"
+  | "active"
+  | "inactive"
+  | "offboarding";
+
+export type TeamKind = "team" | "department" | "practice_area";
+
+export type TeamAccessLevel = "view" | "edit" | "manage";
+
+export type AdminEmployeeTeamBadge = {
+  team_id: string;
+  team_name: string;
+  team_slug: string;
+  is_lead: boolean;
+  is_active: boolean;
+};
+
 export type AdminEmployeeRecord = {
+  company_id: string;
   membership_id: string;
   user_id: string;
   email: string;
   full_name: string;
   role: string;
+  custom_role_id: string | null;
   custom_role_name: string | null;
+  membership_active: boolean;
+  user_active: boolean;
+  mobile: string | null;
   designation: string | null;
   department: string | null;
+  employee_code: string | null;
+  manager_membership_id: string | null;
+  manager_name: string | null;
+  joined_on: string | null;
   employment_status: string;
-  membership_active: boolean;
   last_login_at: string | null;
+  setup_sent_at: string | null;
+  setup_completed_at: string | null;
+  password_reset_sent_at: string | null;
+  force_password_change: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  teams: AdminEmployeeTeamBadge[];
+};
+
+export type UpdateEmployeePayload = {
+  full_name?: string;
+  role?: AssignableEmployeeRole;
+  employment_status?: EmployeeEmploymentStatus;
+  mobile?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  employee_code?: string | null;
+  manager_membership_id?: string | null;
+  joined_on?: string | null;
+  /**
+   * RBAC context: role and employment_status are ONLY serialized when
+   * actorRole === "owner" AND targetRole !== "owner".
+   */
+  actorRole?: string | null;
+  targetRole?: string | null;
+  /** Optional snapshot of current employee record to omit unchanged fields. */
+  current?: Partial<AdminEmployeeRecord> | null;
+};
+
+export type AdminEmployeeAuditEvent = {
+  id: string;
+  action: string;
+  actor_membership_id: string | null;
+  actor_label: string | null;
+  target_type: string;
+  target_id: string | null;
+  result: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+};
+
+export type AdminEmployeeAuditResponse = {
+  employee: AdminEmployeeRecord;
+  events: AdminEmployeeAuditEvent[];
+};
+
+export type AdminEmployeeMatterAccessSource = {
+  source_type: string;
+  team_id: string | null;
+  team_name: string | null;
+  access_level: string;
+};
+
+export type AdminEmployeeMatterAccessRow = {
+  matter_id: string;
+  matter_code: string;
+  matter_title: string;
+  restricted_access: boolean;
+  has_grant: boolean;
+  grant_id: string | null;
+  is_assignee: boolean;
+  is_walled: boolean;
+  direct_access_level: string | null;
+  effective_access_level: string | null;
+  team_sources: AdminEmployeeMatterAccessSource[];
+  has_effective_access: boolean;
+};
+
+export type AdminEmployeeMatterAccessResponse = {
+  membership_id: string;
+  teams: AdminEmployeeTeamBadge[];
+  matters: AdminEmployeeMatterAccessRow[];
+};
+
+export type AdminEmployeeOffboardingObject = {
+  object_type: string;
+  id: string;
+  label: string;
+  relation: string;
+  supported: boolean;
+  matter_id: string | null;
+};
+
+export type AdminEmployeeOffboardingPreview = {
+  employee: AdminEmployeeRecord;
+  reassign_to: AdminEmployeeRecord | null;
+  supported_objects: AdminEmployeeOffboardingObject[];
+  unsupported_objects: AdminEmployeeOffboardingObject[];
+  supported_counts: Record<string, number>;
+  unsupported_counts: Record<string, number>;
+  blockers: string[];
+  can_commit: boolean;
+};
+
+export type AdminEmployeeOffboardingCommit = {
+  employee: AdminEmployeeRecord;
+  reassigned_to: AdminEmployeeRecord;
+  preview: AdminEmployeeOffboardingPreview;
+  deactivated: boolean;
+  sessions_revoked: boolean;
+};
+
+export type AdminEmployeeOffboardingRequestPayload = {
+  reassign_to_membership_id?: string | null;
+  deactivate?: boolean;
+  revoke_sessions?: boolean;
+  notify?: boolean;
+  notes?: string | null;
+};
+
+export type AdminTeamMemberRecord = {
+  id: string;
+  team_id: string;
+  membership_id: string;
+  member_name: string;
+  member_email: string;
+  is_lead: boolean;
+  created_at: string | null;
 };
 
 export type AdminTeamRecord = {
   id: string;
+  company_id: string;
   name: string;
   slug: string;
   description: string | null;
@@ -1062,15 +1214,126 @@ export type AdminTeamRecord = {
   practice_area: string | null;
   is_active: boolean;
   member_count: number;
+  leader_membership_id: string | null;
   leader_name: string | null;
+  leader_email: string | null;
   assigned_matter_count: number;
-  members: {
-    id: string;
-    membership_id: string;
-    member_name: string;
-    member_email: string;
-    is_lead: boolean;
-  }[];
+  can_manage_team: boolean;
+  can_manage_members: boolean;
+  is_current_user_lead: boolean;
+  is_current_user_member: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  members: AdminTeamMemberRecord[];
+};
+
+export type AdminTeamEligibleMember = {
+  membership_id: string;
+  full_name: string;
+  email: string;
+  department: string | null;
+  designation: string | null;
+  is_already_member: boolean;
+};
+
+export type AdminTeamEligibleMembersResponse = {
+  team_id: string;
+  members: AdminTeamEligibleMember[];
+};
+
+export type AdminTeamAssignedMatter = {
+  matter_id: string;
+  matter_code: string;
+  matter_title: string;
+  client_name: string | null;
+  case_number: string | null;
+  status: string;
+  access_level: TeamAccessLevel;
+  assignment_source: string;
+  grant_id: string | null;
+  granted_at: string | null;
+};
+
+export type AdminTeamAssignableMatter = {
+  matter_id: string;
+  matter_code: string;
+  matter_title: string;
+  client_name: string | null;
+  case_number: string | null;
+  status: string;
+  current_access_level: TeamAccessLevel | null;
+};
+
+export type AdminTeamAssignableMattersResponse = {
+  team_id: string;
+  matters: AdminTeamAssignableMatter[];
+};
+
+export type AdminTeamActivityRecord = {
+  id: string;
+  action: string;
+  actor_membership_id: string | null;
+  actor_name: string | null;
+  target_type: string;
+  target_id: string | null;
+  matter_id: string | null;
+  matter_code: string | null;
+  matter_title: string | null;
+  summary: string;
+  previous_value: string | null;
+  new_value: string | null;
+  created_at: string;
+};
+
+export type AdminTeamPermissionSummary = {
+  team_scoping_enabled: boolean;
+  viewer_role: string;
+  can_edit_team: boolean;
+  can_delete_team: boolean;
+  can_appoint_leader: boolean;
+  can_manage_members: boolean;
+  can_assign_matters: boolean;
+  can_toggle_scoping: boolean;
+  access_level_counts: Record<string, number>;
+  primary_scoped_matter_count: number;
+  rules: string[];
+};
+
+export type AdminTeamDetail = {
+  team: AdminTeamRecord;
+  assigned_matters: AdminTeamAssignedMatter[];
+  permissions: AdminTeamPermissionSummary;
+  activity: AdminTeamActivityRecord[];
+};
+
+export type AdminTeamDeletionImpact = {
+  team_id: string;
+  team_name: string;
+  member_count: number;
+  team_scoping_enabled: boolean;
+  scoped_matter_count: number;
+  live_ethical_wall_count: number;
+  live_access_grant_count: number;
+  shared_ip_queue_count: number;
+  shared_ip_view_count: number;
+  can_delete: boolean;
+  blocked_by: string[];
+};
+
+export type AdminTeamReassignMattersResult = {
+  source_team_id: string;
+  target_team_id: string | null;
+  reassigned_primary_matter_count: number;
+  migrated_grant_count: number;
+};
+
+export type AdminTeamBulkAssignMattersResult = {
+  team_id: string;
+  access_level: TeamAccessLevel;
+  assigned_count: number;
+  updated_count: number;
+  matter_ids: string[];
+  assigned_matters: AdminTeamAssignedMatter[];
 };
 
 export type AdminEthicalWallRecord = {
@@ -1183,34 +1446,271 @@ export type TenantAiPolicyRecord = {
   policy_version: number;
 };
 
+function decodeCountRecord(v: unknown): Record<string, number> {
+  const o = optObj(v);
+  if (!o) return {};
+  const out: Record<string, number> = {};
+  for (const [k, val] of Object.entries(o)) {
+    if (typeof val === "number" && Number.isFinite(val)) {
+      out[k] = val;
+    }
+  }
+  return out;
+}
+
+function normalizeTeamAccessLevel(v: unknown): TeamAccessLevel {
+  const raw = rawStr(v, "view");
+  if (raw === "edit" || raw === "manage") return raw;
+  return "view";
+}
+
+function normalizeOptionalTeamAccessLevel(v: unknown): TeamAccessLevel | null {
+  const s = optStr(v);
+  if (!s) return null;
+  return normalizeTeamAccessLevel(s);
+}
+
+function decodeEmployeeTeamBadge(item: unknown): AdminEmployeeTeamBadge {
+  const tb = asObj(item, "EmployeeTeamBadgeRecord");
+  return {
+    team_id: reqStr(tb.team_id, "team_id"),
+    team_name: reqStr(tb.team_name, "team_name"),
+    team_slug: rawStr(tb.team_slug),
+    is_lead: asBool(tb.is_lead, false),
+    is_active: asBool(tb.is_active, true),
+  };
+}
+
+export function decodeAdminEmployee(item: unknown): AdminEmployeeRecord {
+  const e = asObj(item, "EmployeeRecord");
+  return {
+    company_id: rawStr(e.company_id),
+    membership_id: reqStr(e.membership_id, "membership_id"),
+    user_id: reqStr(e.user_id, "user_id"),
+    email: reqStr(e.email, "email"),
+    full_name: reqStr(e.full_name, "full_name"),
+    role: rawStr(e.role, "member"),
+    custom_role_id: optStr(e.custom_role_id),
+    custom_role_name: optStr(e.custom_role_name),
+    membership_active: asBool(e.membership_active, true),
+    user_active: asBool(e.user_active, true),
+    mobile: optStr(e.mobile),
+    designation: optStr(e.designation),
+    department: optStr(e.department),
+    employee_code: optStr(e.employee_code),
+    manager_membership_id: optStr(e.manager_membership_id),
+    manager_name: optStr(e.manager_name),
+    joined_on: optStr(e.joined_on),
+    employment_status: rawStr(e.employment_status, "active"),
+    last_login_at: optStr(e.last_login_at),
+    setup_sent_at: optStr(e.setup_sent_at),
+    setup_completed_at: optStr(e.setup_completed_at),
+    password_reset_sent_at: optStr(e.password_reset_sent_at),
+    force_password_change: asBool(e.force_password_change, false),
+    created_at: optStr(e.created_at),
+    updated_at: optStr(e.updated_at),
+    teams: asArr(e.teams, decodeEmployeeTeamBadge, 100),
+  };
+}
+
 export function decodeAdminEmployees(v: unknown): AdminEmployeeRecord[] {
   const o = asObj(v, "EmployeeListResponse");
-  return asArr(
-    o.employees,
-    (item) => {
-      const e = asObj(item, "EmployeeRecord");
-      return {
-        membership_id: reqStr(e.membership_id, "membership_id"),
-        user_id: reqStr(e.user_id, "user_id"),
-        email: reqStr(e.email, "email"),
-        full_name: reqStr(e.full_name, "full_name"),
-        role: rawStr(e.role, "member"),
-        custom_role_name: optStr(e.custom_role_name),
-        designation: optStr(e.designation),
-        department: optStr(e.department),
-        employment_status: rawStr(e.employment_status, "active"),
-        membership_active: asBool(e.membership_active, true),
-        last_login_at: optStr(e.last_login_at),
-      };
-    },
-    300,
-  );
+  return asArr(o.employees, decodeAdminEmployee, 300);
+}
+
+function cleanNullableInput(v: string | null | undefined): string | null {
+  if (v === null || v === undefined) return null;
+  const trimmed = v.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Builds the PATCH /api/companies/current/employees/{id} request body with strict RBAC:
+ * - NEVER emits `role` or `employment_status` unless `actorRole === "owner"` AND
+ *   `targetRole !== "owner"`.
+ * - Omits unchanged fields when `current` is supplied so Firm Admins editing profile
+ *   fields never hit 403 or trigger spurious audit diffs.
+ */
+export function buildEmployeeUpdateBody(
+  payload: UpdateEmployeePayload,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const current = payload.current ?? null;
+  const targetRole = payload.targetRole ?? current?.role ?? null;
+  const canChangeRoleOrStatus =
+    payload.actorRole === "owner" && targetRole !== "owner";
+
+  if (payload.full_name !== undefined) {
+    const trimmed = payload.full_name.trim();
+    if (trimmed && (!current || trimmed !== current.full_name)) {
+      body.full_name = trimmed;
+    }
+  }
+
+  const nullableProfileFields: Array<
+    | "mobile"
+    | "designation"
+    | "department"
+    | "employee_code"
+    | "manager_membership_id"
+    | "joined_on"
+  > = [
+    "mobile",
+    "designation",
+    "department",
+    "employee_code",
+    "manager_membership_id",
+    "joined_on",
+  ];
+
+  for (const key of nullableProfileFields) {
+    if (payload[key] !== undefined) {
+      const next = cleanNullableInput(payload[key]);
+      const prev = current ? cleanNullableInput(current[key] ?? null) : undefined;
+      if (!current || next !== prev) {
+        body[key] = next;
+      }
+    }
+  }
+
+  if (canChangeRoleOrStatus) {
+    if (payload.role !== undefined && (!current || payload.role !== current.role)) {
+      body.role = payload.role;
+    }
+    if (
+      payload.employment_status !== undefined &&
+      (!current || payload.employment_status !== current.employment_status)
+    ) {
+      body.employment_status = payload.employment_status;
+    }
+  }
+
+  return body;
+}
+
+export function decodeAdminEmployeeAudit(
+  v: unknown,
+): AdminEmployeeAuditResponse {
+  const o = asObj(v, "EmployeeAuditResponse");
+  return {
+    employee: decodeAdminEmployee(o.employee),
+    events: asArr(
+      o.events,
+      (item) => {
+        const ev = asObj(item, "EmployeeAuditEventRecord");
+        return {
+          id: reqStr(ev.id, "audit event id"),
+          action: rawStr(ev.action, "updated"),
+          actor_membership_id: optStr(ev.actor_membership_id),
+          actor_label: optStr(ev.actor_label),
+          target_type: rawStr(ev.target_type, "employee"),
+          target_id: optStr(ev.target_id),
+          result: rawStr(ev.result, "success"),
+          metadata: optObj(ev.metadata) ?? {},
+          created_at: rawStr(ev.created_at),
+        };
+      },
+      200,
+    ),
+  };
+}
+
+export function decodeAdminEmployeeMatterAccess(
+  v: unknown,
+): AdminEmployeeMatterAccessResponse {
+  const o = asObj(v, "EmployeeMatterAccessResponse");
+  return {
+    membership_id: reqStr(o.membership_id, "membership_id"),
+    teams: asArr(o.teams, decodeEmployeeTeamBadge, 100),
+    matters: asArr(
+      o.matters,
+      (item) => {
+        const m = asObj(item, "EmployeeMatterAccessRow");
+        return {
+          matter_id: reqStr(m.matter_id, "matter_id"),
+          matter_code: rawStr(m.matter_code),
+          matter_title: rawStr(m.matter_title),
+          restricted_access: asBool(m.restricted_access, false),
+          has_grant: asBool(m.has_grant, false),
+          grant_id: optStr(m.grant_id),
+          is_assignee: asBool(m.is_assignee, false),
+          is_walled: asBool(m.is_walled, false),
+          direct_access_level: optStr(m.direct_access_level),
+          effective_access_level: optStr(m.effective_access_level),
+          team_sources: asArr(
+            m.team_sources,
+            (src) => {
+              const s = asObj(src, "EmployeeMatterAccessSource");
+              return {
+                source_type: rawStr(s.source_type, "team"),
+                team_id: optStr(s.team_id),
+                team_name: optStr(s.team_name),
+                access_level: rawStr(s.access_level, "view"),
+              };
+            },
+            50,
+          ),
+          has_effective_access: asBool(m.has_effective_access, false),
+        };
+      },
+      500,
+    ),
+  };
+}
+
+function decodeOffboardingObject(
+  item: unknown,
+): AdminEmployeeOffboardingObject {
+  const o = asObj(item, "EmployeeOffboardingObject");
+  return {
+    object_type: rawStr(o.object_type, "record"),
+    id: reqStr(o.id, "offboarding object id"),
+    label: rawStr(o.label),
+    relation: rawStr(o.relation),
+    supported: asBool(o.supported, true),
+    matter_id: optStr(o.matter_id),
+  };
+}
+
+export function decodeAdminEmployeeOffboardingPreview(
+  v: unknown,
+): AdminEmployeeOffboardingPreview {
+  const o = asObj(v, "EmployeeOffboardingPreviewResponse");
+  return {
+    employee: decodeAdminEmployee(o.employee),
+    reassign_to: o.reassign_to ? decodeAdminEmployee(o.reassign_to) : null,
+    supported_objects: asArr(o.supported_objects, decodeOffboardingObject, 500),
+    unsupported_objects: asArr(
+      o.unsupported_objects,
+      decodeOffboardingObject,
+      500,
+    ),
+    supported_counts: decodeCountRecord(o.supported_counts),
+    unsupported_counts: decodeCountRecord(o.unsupported_counts),
+    blockers: asStrArr(o.blockers, 100),
+    can_commit: asBool(o.can_commit, false),
+  };
+}
+
+export function decodeAdminEmployeeOffboardingCommit(
+  v: unknown,
+): AdminEmployeeOffboardingCommit {
+  const o = asObj(v, "EmployeeOffboardingCommitResponse");
+  return {
+    employee: decodeAdminEmployee(o.employee),
+    reassigned_to: decodeAdminEmployee(o.reassigned_to),
+    preview: decodeAdminEmployeeOffboardingPreview(o.preview),
+    deactivated: asBool(o.deactivated, true),
+    sessions_revoked: asBool(o.sessions_revoked, true),
+  };
 }
 
 export function decodeAdminTeam(v: unknown): AdminTeamRecord {
   const t = asObj(v, "TeamRecord");
+  const teamId = reqStr(t.id, "team id");
   return {
-    id: reqStr(t.id, "team id"),
+    id: teamId,
+    company_id: rawStr(t.company_id),
     name: reqStr(t.name, "team name"),
     slug: rawStr(t.slug),
     description: optStr(t.description),
@@ -1219,18 +1719,28 @@ export function decodeAdminTeam(v: unknown): AdminTeamRecord {
     practice_area: optStr(t.practice_area),
     is_active: asBool(t.is_active, true),
     member_count: asNum(t.member_count, 0),
+    leader_membership_id: optStr(t.leader_membership_id),
     leader_name: optStr(t.leader_name),
+    leader_email: optStr(t.leader_email),
     assigned_matter_count: asNum(t.assigned_matter_count, 0),
+    can_manage_team: asBool(t.can_manage_team, false),
+    can_manage_members: asBool(t.can_manage_members, false),
+    is_current_user_lead: asBool(t.is_current_user_lead, false),
+    is_current_user_member: asBool(t.is_current_user_member, false),
+    created_at: optStr(t.created_at),
+    updated_at: optStr(t.updated_at),
     members: asArr(
       t.members,
       (m) => {
         const mo = asObj(m, "TeamMembershipRecord");
         return {
           id: reqStr(mo.id, "team_membership_id"),
+          team_id: rawStr(mo.team_id, teamId),
           membership_id: reqStr(mo.membership_id, "membership_id"),
           member_name: rawStr(mo.member_name),
           member_email: rawStr(mo.member_email),
           is_lead: asBool(mo.is_lead, false),
+          created_at: optStr(mo.created_at),
         };
       },
       200,
@@ -1246,6 +1756,175 @@ export function decodeAdminTeamList(v: unknown): {
   return {
     teams: asArr(o.teams, decodeAdminTeam, 200),
     team_scoping_enabled: asBool(o.team_scoping_enabled, false),
+  };
+}
+
+export function decodeAdminTeamAssignedMatter(
+  item: unknown,
+): AdminTeamAssignedMatter {
+  const m = asObj(item, "TeamAssignedMatterRecord");
+  return {
+    matter_id: reqStr(m.matter_id, "matter_id"),
+    matter_code: rawStr(m.matter_code),
+    matter_title: rawStr(m.matter_title),
+    client_name: optStr(m.client_name),
+    case_number: optStr(m.case_number),
+    status: rawStr(m.status, "active"),
+    access_level: normalizeTeamAccessLevel(m.access_level),
+    assignment_source: rawStr(m.assignment_source, "team_grant"),
+    grant_id: optStr(m.grant_id),
+    granted_at: optStr(m.granted_at),
+  };
+}
+
+export function decodeAdminTeamDetail(v: unknown): AdminTeamDetail {
+  const o = asObj(v, "TeamDetailResponse");
+  const perm = optObj(o.permissions) ?? {};
+  return {
+    team: decodeAdminTeam(o.team),
+    assigned_matters: asArr(
+      o.assigned_matters,
+      decodeAdminTeamAssignedMatter,
+      300,
+    ),
+    permissions: {
+      team_scoping_enabled: asBool(perm.team_scoping_enabled, false),
+      viewer_role: rawStr(perm.viewer_role, "viewer"),
+      can_edit_team: asBool(perm.can_edit_team, false),
+      can_delete_team: asBool(perm.can_delete_team, false),
+      can_appoint_leader: asBool(perm.can_appoint_leader, false),
+      can_manage_members: asBool(perm.can_manage_members, false),
+      can_assign_matters: asBool(perm.can_assign_matters, false),
+      can_toggle_scoping: asBool(perm.can_toggle_scoping, false),
+      access_level_counts: decodeCountRecord(perm.access_level_counts),
+      primary_scoped_matter_count: asNum(perm.primary_scoped_matter_count, 0),
+      rules: asStrArr(perm.rules, 50),
+    },
+    activity: asArr(
+      o.activity,
+      (item) => {
+        const a = asObj(item, "TeamActivityRecord");
+        return {
+          id: reqStr(a.id, "team activity id"),
+          action: rawStr(a.action, "updated"),
+          actor_membership_id: optStr(a.actor_membership_id),
+          actor_name: optStr(a.actor_name),
+          target_type: rawStr(a.target_type, "team"),
+          target_id: optStr(a.target_id),
+          matter_id: optStr(a.matter_id),
+          matter_code: optStr(a.matter_code),
+          matter_title: optStr(a.matter_title),
+          summary: rawStr(a.summary),
+          previous_value: optStr(a.previous_value),
+          new_value: optStr(a.new_value),
+          created_at: rawStr(a.created_at),
+        };
+      },
+      200,
+    ),
+  };
+}
+
+export function decodeAdminTeamEligibleMembers(
+  v: unknown,
+): AdminTeamEligibleMembersResponse {
+  const o = asObj(v, "TeamEligibleMembersResponse");
+  return {
+    team_id: reqStr(o.team_id, "team_id"),
+    members: asArr(
+      o.members,
+      (item) => {
+        const m = asObj(item, "TeamEligibleMemberRecord");
+        return {
+          membership_id: reqStr(m.membership_id, "membership_id"),
+          full_name: rawStr(m.full_name),
+          email: rawStr(m.email),
+          department: optStr(m.department),
+          designation: optStr(m.designation),
+          is_already_member: asBool(m.is_already_member, false),
+        };
+      },
+      300,
+    ),
+  };
+}
+
+export function decodeAdminTeamAssignableMatters(
+  v: unknown,
+): AdminTeamAssignableMattersResponse {
+  const o = asObj(v, "TeamAssignableMattersResponse");
+  return {
+    team_id: reqStr(o.team_id, "team_id"),
+    matters: asArr(
+      o.matters,
+      (item) => {
+        const m = asObj(item, "TeamAssignableMatterRecord");
+        return {
+          matter_id: reqStr(m.matter_id, "matter_id"),
+          matter_code: rawStr(m.matter_code),
+          matter_title: rawStr(m.matter_title),
+          client_name: optStr(m.client_name),
+          case_number: optStr(m.case_number),
+          status: rawStr(m.status, "active"),
+          current_access_level: normalizeOptionalTeamAccessLevel(
+            m.current_access_level,
+          ),
+        };
+      },
+      300,
+    ),
+  };
+}
+
+export function decodeAdminTeamDeletionImpact(
+  v: unknown,
+): AdminTeamDeletionImpact {
+  const o = asObj(v, "TeamDeletionImpact");
+  return {
+    team_id: reqStr(o.team_id, "team_id"),
+    team_name: rawStr(o.team_name),
+    member_count: asNum(o.member_count, 0),
+    team_scoping_enabled: asBool(o.team_scoping_enabled, false),
+    scoped_matter_count: asNum(o.scoped_matter_count, 0),
+    live_ethical_wall_count: asNum(o.live_ethical_wall_count, 0),
+    live_access_grant_count: asNum(o.live_access_grant_count, 0),
+    shared_ip_queue_count: asNum(o.shared_ip_queue_count, 0),
+    shared_ip_view_count: asNum(o.shared_ip_view_count, 0),
+    can_delete: asBool(o.can_delete, false),
+    blocked_by: asStrArr(o.blocked_by, 20),
+  };
+}
+
+export function decodeAdminTeamReassignMatters(
+  v: unknown,
+): AdminTeamReassignMattersResult {
+  const o = asObj(v, "TeamReassignMattersResponse");
+  return {
+    source_team_id: reqStr(o.source_team_id, "source_team_id"),
+    target_team_id: optStr(o.target_team_id),
+    reassigned_primary_matter_count: asNum(
+      o.reassigned_primary_matter_count,
+      0,
+    ),
+    migrated_grant_count: asNum(o.migrated_grant_count, 0),
+  };
+}
+
+export function decodeAdminTeamBulkAssignMatters(
+  v: unknown,
+): AdminTeamBulkAssignMattersResult {
+  const o = asObj(v, "TeamBulkAssignMattersResponse");
+  return {
+    team_id: reqStr(o.team_id, "team_id"),
+    access_level: normalizeTeamAccessLevel(o.access_level),
+    assigned_count: asNum(o.assigned_count, 0),
+    updated_count: asNum(o.updated_count, 0),
+    matter_ids: asStrArr(o.matter_ids, 300),
+    assigned_matters: asArr(
+      o.assigned_matters,
+      decodeAdminTeamAssignedMatter,
+      300,
+    ),
   };
 }
 
@@ -1849,7 +2528,7 @@ export function createWorkflowsSpacesAdminRepository(
 
     // Tier-1 Mobile Admin & Governance
     employees: async (
-      opts?: { q?: string; status?: string },
+      opts?: { q?: string; status?: string; role?: string; department?: string },
       signal?: AbortSignal,
     ) =>
       decodeAdminEmployees(
@@ -1857,8 +2536,97 @@ export function createWorkflowsSpacesAdminRepository(
           `/api/companies/current/employees${buildQuery({
             q: opts?.q,
             status: opts?.status,
+            role: opts?.role,
+            department: opts?.department,
           })}`,
           { signal },
+        ),
+      ),
+    employeeDetail: async (membershipId: string, signal?: AbortSignal) =>
+      decodeAdminEmployee(
+        await request(
+          `/api/companies/current/employees/${encodeURIComponent(membershipId)}`,
+          { signal },
+        ),
+      ),
+    updateEmployee: async (
+      membershipId: string,
+      payload: UpdateEmployeePayload,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminEmployee(
+        await request(
+          `/api/companies/current/employees/${encodeURIComponent(membershipId)}`,
+          jsonInit("PATCH", buildEmployeeUpdateBody(payload), signal),
+        ),
+      ),
+    getEmployeeAudit: async (
+      membershipId: string,
+      limit = 100,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminEmployeeAudit(
+        await request(
+          `/api/companies/current/employees/${encodeURIComponent(membershipId)}/audit${buildQuery({
+            limit: String(limit),
+          })}`,
+          { signal },
+        ),
+      ),
+    getEmployeeMatterAccess: async (
+      membershipId: string,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminEmployeeMatterAccess(
+        await request(
+          `/api/companies/current/employees/${encodeURIComponent(membershipId)}/matter-access`,
+          { signal },
+        ),
+      ),
+    previewEmployeeOffboarding: async (
+      membershipId: string,
+      payload?: AdminEmployeeOffboardingRequestPayload,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminEmployeeOffboardingPreview(
+        await request(
+          `/api/companies/current/employees/${encodeURIComponent(membershipId)}/offboarding/preview`,
+          jsonInit(
+            "POST",
+            {
+              reassign_to_membership_id:
+                cleanNullableInput(payload?.reassign_to_membership_id) ?? null,
+              deactivate: payload?.deactivate ?? true,
+              revoke_sessions: payload?.revoke_sessions ?? true,
+              notify: payload?.notify ?? false,
+              notes: cleanNullableInput(payload?.notes) ?? null,
+            },
+            signal,
+          ),
+        ),
+      ),
+    commitEmployeeOffboarding: async (
+      membershipId: string,
+      payload: AdminEmployeeOffboardingRequestPayload & {
+        reassign_to_membership_id: string;
+      },
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminEmployeeOffboardingCommit(
+        await request(
+          `/api/companies/current/employees/${encodeURIComponent(membershipId)}/offboarding/commit`,
+          jsonInit(
+            "POST",
+            {
+              reassign_to_membership_id:
+                payload.reassign_to_membership_id.trim(),
+              deactivate: payload.deactivate ?? true,
+              revoke_sessions: payload.revoke_sessions ?? true,
+              notify: payload.notify ?? false,
+              notes: cleanNullableInput(payload.notes) ?? null,
+            },
+            signal,
+          ),
         ),
       ),
     resendEmployeeSetup: async (membershipId: string, signal?: AbortSignal) => {
@@ -1892,32 +2660,243 @@ export function createWorkflowsSpacesAdminRepository(
     },
     teams: async (signal?: AbortSignal) =>
       decodeAdminTeamList(await request("/api/teams/", { signal })),
+    getTeamDetail: async (teamId: string, signal?: AbortSignal) =>
+      decodeAdminTeamDetail(
+        await request(`/api/teams/${encodeURIComponent(teamId)}/detail`, {
+          signal,
+        }),
+      ),
     createTeam: async (
       input: {
         name: string;
         slug: string;
-        kind?: "team" | "department" | "practice_area";
+        kind?: TeamKind;
         description?: string;
+        department?: string;
         practice_area?: string;
+        leader_membership_id?: string | null;
+        member_membership_ids?: string[];
       },
+      signal?: AbortSignal,
+    ) => {
+      const body: Record<string, unknown> = {
+        name: input.name.trim(),
+        slug: input.slug.trim().toLowerCase(),
+        kind: input.kind ?? "team",
+        description: input.description?.trim() || null,
+        practice_area: input.practice_area?.trim() || null,
+      };
+      if (input.department !== undefined) {
+        body.department = input.department.trim() || null;
+      }
+      if (input.leader_membership_id !== undefined) {
+        body.leader_membership_id = input.leader_membership_id?.trim() || null;
+      }
+      if (input.member_membership_ids !== undefined) {
+        body.member_membership_ids = input.member_membership_ids;
+      }
+      return decodeAdminTeam(
+        await request("/api/teams/", jsonInit("POST", body, signal)),
+      );
+    },
+    updateTeam: async (
+      teamId: string,
+      payload: {
+        name?: string;
+        slug?: string;
+        description?: string | null;
+        kind?: TeamKind;
+        department?: string | null;
+        practice_area?: string | null;
+        is_active?: boolean;
+      },
+      signal?: AbortSignal,
+    ) => {
+      const body: Record<string, unknown> = {};
+      if (payload.name !== undefined) body.name = payload.name.trim();
+      if (payload.slug !== undefined) {
+        body.slug = payload.slug.trim().toLowerCase();
+      }
+      if (payload.description !== undefined) {
+        body.description = payload.description === null ? "" : payload.description.trim();
+      }
+      if (payload.kind !== undefined) body.kind = payload.kind;
+      if (payload.department !== undefined) {
+        body.department = payload.department === null ? "" : payload.department.trim();
+      }
+      if (payload.practice_area !== undefined) {
+        body.practice_area =
+          payload.practice_area === null ? "" : payload.practice_area.trim();
+      }
+      if (payload.is_active !== undefined) body.is_active = payload.is_active;
+      return decodeAdminTeam(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}`,
+          jsonInit("PATCH", body, signal),
+        ),
+      );
+    },
+    setTeamLeader: async (
+      teamId: string,
+      membershipId: string | null,
       signal?: AbortSignal,
     ) =>
       decodeAdminTeam(
         await request(
-          "/api/teams/",
+          `/api/teams/${encodeURIComponent(teamId)}/leader`,
+          jsonInit(
+            "PUT",
+            { membership_id: cleanNullableInput(membershipId) },
+            signal,
+          ),
+        ),
+      ),
+    listEligibleTeamMembers: async (
+      teamId: string,
+      q?: string,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminTeamEligibleMembers(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/eligible-members${buildQuery({ q })}`,
+          { signal },
+        ),
+      ),
+    addTeamMember: async (
+      teamId: string,
+      payload: { membership_id: string; is_lead?: boolean },
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminTeam(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/members`,
           jsonInit(
             "POST",
             {
-              name: input.name.trim(),
-              slug: input.slug.trim().toLowerCase(),
-              kind: input.kind ?? "team",
-              description: input.description?.trim() || null,
-              practice_area: input.practice_area?.trim() || null,
+              membership_id: payload.membership_id.trim(),
+              is_lead: Boolean(payload.is_lead),
             },
             signal,
           ),
         ),
       ),
+    removeTeamMember: async (
+      teamId: string,
+      membershipId: string,
+      expectedTeamMembershipId?: string,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminTeam(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(membershipId)}${buildQuery({
+            expected_team_membership_id: expectedTeamMembershipId,
+          })}`,
+          { method: "DELETE", signal },
+        ),
+      ),
+    setTeamMemberLead: async (
+      teamId: string,
+      teamMembershipId: string,
+      isLead: boolean,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminTeam(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(teamMembershipId)}/lead`,
+          jsonInit("PATCH", { is_lead: isLead }, signal),
+        ),
+      ),
+    getTeamDeletionImpact: async (teamId: string, signal?: AbortSignal) =>
+      decodeAdminTeamDeletionImpact(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/deletion-impact`,
+          { signal },
+        ),
+      ),
+    reassignTeamMatters: async (
+      teamId: string,
+      targetTeamId: string | null,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminTeamReassignMatters(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/reassign-matters`,
+          jsonInit(
+            "POST",
+            { target_team_id: cleanNullableInput(targetTeamId) },
+            signal,
+          ),
+        ),
+      ),
+    deleteTeam: async (teamId: string, signal?: AbortSignal): Promise<void> => {
+      await request(`/api/teams/${encodeURIComponent(teamId)}`, {
+        method: "DELETE",
+        signal,
+      });
+    },
+    listTeamAssignableMatters: async (
+      teamId: string,
+      q?: string,
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminTeamAssignableMatters(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/assignable-matters${buildQuery({ q })}`,
+          { signal },
+        ),
+      ),
+    bulkAssignTeamMatters: async (
+      teamId: string,
+      payload: {
+        matter_ids: string[];
+        access_level: TeamAccessLevel;
+        reason?: string | null;
+      },
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminTeamBulkAssignMatters(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/matters/bulk`,
+          jsonInit(
+            "POST",
+            {
+              matter_ids: payload.matter_ids,
+              access_level: payload.access_level,
+              reason: cleanNullableInput(payload.reason),
+            },
+            signal,
+          ),
+        ),
+      ),
+    updateTeamMatterAccess: async (
+      teamId: string,
+      matterId: string,
+      payload: { access_level: TeamAccessLevel; reason?: string | null },
+      signal?: AbortSignal,
+    ) =>
+      decodeAdminTeamAssignedMatter(
+        await request(
+          `/api/teams/${encodeURIComponent(teamId)}/matters/${encodeURIComponent(matterId)}`,
+          jsonInit(
+            "PATCH",
+            {
+              access_level: payload.access_level,
+              reason: cleanNullableInput(payload.reason),
+            },
+            signal,
+          ),
+        ),
+      ),
+    removeTeamMatterAccess: async (
+      teamId: string,
+      matterId: string,
+      signal?: AbortSignal,
+    ): Promise<void> => {
+      await request(
+        `/api/teams/${encodeURIComponent(teamId)}/matters/${encodeURIComponent(matterId)}`,
+        { method: "DELETE", signal },
+      );
+    },
     setTeamScoping: async (enabled: boolean, signal?: AbortSignal) => {
       const o = asObj(
         await request(
