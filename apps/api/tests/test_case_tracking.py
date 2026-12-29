@@ -1918,9 +1918,10 @@ def test_case_tracking_refresh_detects_order_and_enqueues_in_app_idempotently(
         assert "current_status" in snapshots[0].normalized_json
         assert operations[0].correlation_id != operations[1].correlation_id
         intents = list(session.scalars(select(NotificationDeliveryIntent)))
-        assert len(intents) == 1
-        assert intents[0].channel == "in_app"
-        assert intents[0].event_type == "case_tracking.new_order"
+        # Critical new_order updates emit Tier 1 in_app + email intents idempotently.
+        assert {row.channel for row in intents} == {"in_app", "email"}
+        assert len(intents) == 2
+        assert {row.event_type for row in intents} == {"case_tracking.new_order"}
 
 
 def test_exact_release_smoke_is_qa_only_idempotent_and_reuses_verified_evidence(

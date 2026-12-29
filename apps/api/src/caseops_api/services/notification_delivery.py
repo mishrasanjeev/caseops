@@ -846,19 +846,13 @@ def enqueue_notification_delivery_intent(
     retain_content = is_in_app or external_ready
     is_public_court_notice = source_type in _PUBLIC_COURT_COORDINATE_SOURCE_TYPES
     is_safe_system_notice = source_type in _FREE_SYSTEM_EMAIL_SOURCE_TYPES
-    from caseops_api.services.notification_links import (
-        resolve_notification_action_path,
-        sanitize_action_path,
-    )
+    from caseops_api.services.notification_links import sanitize_action_path
 
-    resolved_action_path = sanitize_action_path(action_path) or resolve_notification_action_path(
-        source_type=source_type,
-        event_type=event_type,
-        matter_id=matter.id if matter is not None else None,
-        ip_docket_id=ip_docket.id if ip_docket is not None else None,
-        source_id=source_id,
-        portal_recipient=recipient_portal_user is not None,
-    )
+    # Persist action_path in intent metadata only when explicitly supplied by the
+    # caller; delivery transports and recipient_inbox dynamically resolve default
+    # action paths from (source_type, event_type, matter_id, ip_docket_id, source_id)
+    # without altering legacy redacted metadata_json key contracts.
+    resolved_action_path = sanitize_action_path(action_path)
     safe_title = (
         title
         if (is_in_app or ((is_public_court_notice or is_safe_system_notice) and retain_content))
