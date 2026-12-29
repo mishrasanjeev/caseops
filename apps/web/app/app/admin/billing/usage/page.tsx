@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { BillingStepUpModal, useBillingStepUp } from "@/components/billing/BillingStepUpModal";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -32,6 +33,7 @@ import {
   formatMoneyMinor,
   ratioPercent,
 } from "@/lib/billing-format";
+import { useCapability } from "@/lib/capabilities";
 
 function quotaLabel(percent: number): string {
   if (percent >= 95) return "95% limit warning";
@@ -183,6 +185,8 @@ function ProviderSpendTable({ rows }: { rows: BillingProviderSpendRow[] }) {
 }
 
 export default function TenantBillingUsagePage() {
+  const canAdmin = useCapability("workspace:admin");
+  const stepUp = useBillingStepUp("billing_export");
   const [downloading, setDownloading] = useState(false);
   const usageQuery = useQuery({
     queryKey: ["billing", "usage"],
@@ -203,11 +207,16 @@ export default function TenantBillingUsagePage() {
   async function exportSpend() {
     setDownloading(true);
     try {
-      await downloadApiFile(
-        "/api/billing/reports/spend/export",
-        "caseops-spend-report.csv",
+      await stepUp.runWithStepUp(
+        async () => {
+          await downloadApiFile(
+            "/api/billing/reports/spend/export",
+            "caseops-spend-report.csv",
+          );
+          toast.success("Spend report downloaded.");
+        },
+        (retryErr) => toast.error(apiErrorMessage(retryErr, "Could not export spend report.")),
       );
-      toast.success("Spend report downloaded.");
     } catch (err) {
       toast.error(apiErrorMessage(err, "Could not export spend report."));
     } finally {
@@ -229,6 +238,11 @@ export default function TenantBillingUsagePage() {
         snapshot.manual_refreshes_limit_daily ?? null,
       )
     : 0;
+  const includedCreditsExhausted =
+    snapshot !== undefined &&
+    snapshot.ai_credits_included !== null &&
+    snapshot.ai_credits_included !== undefined &&
+    snapshot.ai_credits_used >= snapshot.ai_credits_included;
   const quotaWarnings = snapshot
     ? [
         { label: "AI credits", percent: creditPct },
@@ -248,7 +262,7 @@ export default function TenantBillingUsagePage() {
             <Button href="/app/admin/billing" variant="outline">
               Billing
             </Button>
-            <Button type="button" onClick={exportSpend} disabled={downloading}>
+            <Button type="button" onClick={exportSpend} disabled={!canAdmin || downloading}>
               <Download className="h-4 w-4" aria-hidden />
               Export spend
             </Button>
@@ -313,13 +327,12 @@ export default function TenantBillingUsagePage() {
                 <span>{quotaLabel(warning.percent)}</span>
               </div>
             ))}
-            {snapshot.ai_credits_used >= (snapshot.ai_credits_included ?? 0) ? (
+            {includedCreditsExhausted ? (
               <div className="rounded-lg border border-[var(--color-line)] p-3 text-[var(--color-warning-700)]">
                 Included credits are exhausted. Buy credits before additional AI actions run.
               </div>
             ) : null}
-            {quotaWarnings.length === 0 &&
-            snapshot.ai_credits_used < (snapshot.ai_credits_included ?? 0) ? (
+            {quotaWarnings.length === 0 && !includedCreditsExhausted ? (
               <div className="text-[var(--color-mute)]">No active quota warnings.</div>
             ) : null}
             <Link
@@ -344,6 +357,8 @@ export default function TenantBillingUsagePage() {
           <BreakdownTable title="Blocked events" rows={report.blocked_events} />
         </div>
       ) : null}
+
+      <BillingStepUpModal {...stepUp.modalProps} />
     </div>
   );
 }

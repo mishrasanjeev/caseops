@@ -793,6 +793,9 @@ export const pineLabsUatReadinessResponse = z.object({
   production_activation_blocked: z.boolean(),
   activation_blockers: z.array(z.string()).default([]),
   latest_decision: z.record(z.string(), z.unknown()).nullable(),
+  webhook_secret_configured: z.boolean().optional().default(false),
+  live_checkout_enabled: z.boolean().optional().default(false),
+  resolved_api_base_url: z.string().nullable().optional().default(null),
   scenarios: z.array(
     z.object({
       scenario_code: z.string(),

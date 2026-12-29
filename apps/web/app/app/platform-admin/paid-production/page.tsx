@@ -43,7 +43,7 @@ import type {
   ProductionBillingSignoffResponse,
   SecretRotationEvidenceListResponse,
 } from "@/lib/api/schemas";
-import { formatMoneyMinor } from "@/lib/billing-format";
+import { formatMoneyExactMinor, formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
 import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
@@ -294,6 +294,19 @@ function PineEvidenceTable({
           </Badge>
           <Badge tone="neutral">Mode: {enumLabel(readiness?.provider_mode) || "Unknown"}</Badge>
           <Badge tone="neutral">Env: {enumLabel(readiness?.environment) || "Unknown"}</Badge>
+          {readiness ? (
+            <>
+              <Badge tone={readiness.webhook_secret_configured ? "success" : "warning"}>
+                Webhook secret: {readiness.webhook_secret_configured ? "Configured" : "Missing"}
+              </Badge>
+              <Badge tone={readiness.live_checkout_enabled ? "success" : "neutral"}>
+                Live checkout: {readiness.live_checkout_enabled ? "Enabled" : "Disabled"}
+              </Badge>
+              {readiness.resolved_api_base_url ? (
+                <Badge tone="neutral">API: {readiness.resolved_api_base_url}</Badge>
+              ) : null}
+            </>
+          ) : null}
         </div>
         {(readiness?.activation_blockers ?? []).length > 0 ? (
           <div className="rounded-lg border border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-700)]">
@@ -562,7 +575,23 @@ function FinanceExceptions({ rows }: { rows: Record<string, unknown>[] }) {
                     </Badge>
                   </td>
                   <td className="py-3 pr-4">
-                    {valueToString(row.provider_order_id ?? row.provider_reference ?? row.id)}
+                    <div>
+                      {valueToString(
+                        row.payment_order_id ??
+                          row.provider_order_id ??
+                          row.provider_reference ??
+                          row.id,
+                      )}
+                    </div>
+                    {typeof row.amount_delta_minor === "number" && row.amount_delta_minor !== 0 ? (
+                      <div className="mt-0.5 text-xs text-[var(--color-warning-700)]">
+                        Delta:{" "}
+                        {formatMoneyExactMinor(
+                          row.amount_delta_minor,
+                          typeof row.currency === "string" ? row.currency : "INR",
+                        )}
+                      </div>
+                    ) : null}
                   </td>
                 </tr>
               ))}

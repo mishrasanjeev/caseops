@@ -162,6 +162,10 @@ def generate_step_preview(
     # this branch is the live path; tests that omit them skip the
     # check (DEFAULT_POLICY allows everything anyway).
     if session is not None and context is not None and context.company.id:
+        from caseops_api.services.saas_billing import (
+            assert_ai_credits_available,
+            estimate_ai_credits_for_call,
+        )
         from caseops_api.services.tenant_ai_policy import (
             is_model_allowed,
             resolve_tenant_policy,
@@ -181,6 +185,15 @@ def generate_step_preview(
             fallback_allowed = is_model_allowed(
                 policy, purpose=PURPOSE, model=llm.fallback_model
             )
+        assert_ai_credits_available(
+            session,
+            company_id=context.company.id,
+            estimated_credits=estimate_ai_credits_for_call(
+                purpose=PURPOSE,
+                prompt_tokens=1200,
+                completion_tokens=_PREVIEW_MAX_TOKENS,
+            ),
+        )
 
     checker = (
         getattr(session, "has_read_only_unlocked_transaction", None)
@@ -211,6 +224,11 @@ def generate_step_preview(
         raise
 
     if session is not None and context is not None:
+        from caseops_api.services.saas_billing import (
+            debit_ai_credits,
+            estimate_ai_credits_for_call,
+        )
+
         _write_model_run(
             session,
             context=context,
@@ -220,6 +238,20 @@ def generate_step_preview(
             provider_hint=completion.provider,
             status_label="ok",
             error=None,
+        )
+        debit_ai_credits(
+            session,
+            company_id=context.company.id,
+            actor_membership_id=context.membership.id,
+            matter_id=None,
+            purpose=PURPOSE,
+            credits=estimate_ai_credits_for_call(
+                purpose=PURPOSE,
+                prompt_tokens=completion.prompt_tokens,
+                completion_tokens=completion.completion_tokens,
+            ),
+            source_object_type="drafting_preview",
+            source_object_id=template_type.value,
         )
         session.commit()
 

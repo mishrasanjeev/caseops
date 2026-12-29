@@ -449,12 +449,19 @@ def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isola
     assert co_resp.status_code == 200, co_resp.text
     co_data = co_resp.json()
     assert co_data["total_amount_minor"] == 89_910  # 10% off 99,900 GST-inclusive
-    assert co_data["amount_minor"] == 76_195
+    assert co_data["amount_minor"] == 76_194
+    assert co_data["tax_amount_minor"] == 13_716  # even paise so CGST (6858) == SGST (6858)
     order_provider_id = co_data["provider_order_id"]
 
     # 2. Automated pending-order reconciliation polls Pine Labs and settles the order.
     class _FakeGateway:
-        def fetch_payment_status(self, *, provider_order_id: str):
+        def fetch_payment_status(
+            self,
+            *,
+            provider_order_id: str,
+            resource_type: str | None = None,
+        ):
+            _ = resource_type
             assert provider_order_id == order_provider_id
             return PineLabsPaymentStatusResult(
                 provider_order_id=provider_order_id,
@@ -479,8 +486,10 @@ def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isola
             description: str | None,
             return_url: str,
             webhook_url: str,
+            failure_url: str | None = None,
             expire_days: int = 30,
             gstin: str | None = None,
+            **_extra: object,
         ):
             _ = (
                 amount_minor,
@@ -490,6 +499,7 @@ def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isola
                 customer_phone,
                 description,
                 return_url,
+                failure_url,
                 webhook_url,
                 expire_days,
                 gstin,
@@ -647,3 +657,393 @@ def test_reconciliation_settlements_coupons_manual_invoice_gst_and_webhook_isola
         assert events_after == events_before
         assert session.scalar(select(func.count(BillingSellerProfile.id))) >= 1
         assert session.scalar(select(func.count(BillingWalletLedger.id))) >= 0
+
+
+def test_return_url_pay_with_wallet_live_refund_credit_notes_coupons_and_ios_guide(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    from caseops_api.db.models import BillingCreditNote, BillingPaymentOrder, BillingRefundRecord
+
+    _enable_mock_pine_labs(monkeypatch)
+    token, company_id = _setup_founder(client, monkeypatch)
+    headers = auth_headers(token)
+
+    # 1. Manual invoice with omitted tax_amount_minor auto-computes 18% GST & lists via admin API.
+    auto_gst_inv = client.post(
+        "/api/platform-admin/manual-invoices",
+        headers=headers,
+        json={
+            "company_id": company_id,
+            "invoice_number": "MAN-AUTOGST-001",
+            "amount_minor": 100_000,
+            "reason": "Auto 18% GST invoice",
+        },
+    )
+    assert auto_gst_inv.status_code == 200, auto_gst_inv.text
+    inv_data = auto_gst_inv.json()
+    assert inv_data["tax_amount_minor"] == 18_000
+
+    list_manual = client.get(
+        f"/api/platform-admin/manual-invoices?company_id={company_id}",
+        headers=headers,
+    )
+    assert list_manual.status_code == 200, list_manual.text
+    assert any(r["invoice_number"] == "MAN-AUTOGST-001" for r in list_manual.json()["invoices"])
+
+    # 2. Pay pending invoice with wallet: iOS blocked (403), empty wallet blocked (402),
+    # then succeeds after platform-admin wallet adjustment (with non-negative debit guard).
+    ios_pay = client.post(
+        f"/api/billing/invoices/{inv_data['id']}/pay-with-wallet",
+        headers={**headers, "X-CaseOps-Client-Platform": "ios"},
+    )
+    assert ios_pay.status_code == 403
+    assert "ios_checkout_disabled" in ios_pay.text
+
+    empty_pay = client.post(
+        f"/api/billing/invoices/{inv_data['id']}/pay-with-wallet",
+        headers={**headers, "X-CaseOps-Client-Platform": "web"},
+    )
+    assert empty_pay.status_code == 402
+
+    over_debit = client.post(
+        f"/api/platform-admin/companies/{company_id}/wallet-adjust",
+        headers=headers,
+        json={
+            "amount_minor": -50_000,
+            "narration": "Test over-debit guard",
+            "reason": "Should fail non-negative balance",
+        },
+    )
+    assert over_debit.status_code in (400, 409)
+
+    adj_credit = client.post(
+        f"/api/platform-admin/companies/{company_id}/wallet-adjust",
+        headers=headers,
+        json={
+            "amount_minor": 150_000,
+            "narration": "Goodwill wallet credit for pending invoice",
+            "reason": "Goodwill wallet credit for pending invoice",
+        },
+    )
+    assert adj_credit.status_code == 200, adj_credit.text
+    assert adj_credit.json()["wallet_balance_minor"] == 150_000
+
+    paid_via_wallet = client.post(
+        f"/api/billing/invoices/{inv_data['id']}/pay-with-wallet",
+        headers={**headers, "X-CaseOps-Client-Platform": "web"},
+    )
+    assert paid_via_wallet.status_code == 200, paid_via_wallet.text
+    pw_body = paid_via_wallet.json()
+    assert pw_body["status"] == "paid"
+    assert pw_body["amount_paid_minor"] == 118_000
+    assert pw_body["wallet_balance_minor"] == 32_000
+    assert pw_body["receipt_number"].startswith("CO-RCP-FY")
+
+    # Filtered wallet passbook CSV export honors direction & category filters.
+    filtered_csv = client.get(
+        "/api/billing/wallet/ledger/export?direction=debit&category=invoice_settlement",
+        headers=headers,
+    )
+    assert filtered_csv.status_code == 200
+    assert "MAN-AUTOGST-001" in filtered_csv.text
+    assert "Goodwill wallet credit" not in filtered_csv.text
+
+    # 3. GET & CSRF-exempt POST /api/payments/pine-labs/return -> 303 strictly to public_app_url.
+    topup = client.post(
+        "/api/billing/wallet/topup",
+        headers={**headers, "X-CaseOps-Client-Platform": "web"},
+        json={"amount_minor": 100_000},
+    )
+    assert topup.status_code == 200
+    chk_id = topup.json()["id"]
+    prov_ord_id = topup.json()["provider_order_id"]
+
+    ret_get = client.get(
+        f"/api/payments/pine-labs/return?checkout_session={chk_id}&next=https://evil.example/phish",
+        follow_redirects=False,
+    )
+    assert ret_get.status_code == 303
+    assert ret_get.headers["location"].startswith(str(get_settings().public_app_url).rstrip("/"))
+    assert "evil.example" not in ret_get.headers["location"]
+
+    ret_post = client.post(
+        "/api/payments/pine-labs/return",
+        data={"checkout_session": chk_id, "status": "PROCESSED"},
+        follow_redirects=False,
+    )
+    assert ret_post.status_code == 303
+    assert f"checkout_session={chk_id}" in ret_post.headers["location"]
+
+    # 4. Settle wallet topup, execute refund via provider -> Credit Note + wallet reversal + GSTR2B.
+    wh_paid = _send_webhook(
+        client,
+        {
+            "order_id": prov_ord_id,
+            "payment_id": "pl-pay-refund-src",
+            "status": "paid",
+            "amount_received_minor": 118_000,
+            "payment_mode": "UPI",
+        },
+        "wh-topup-for-refund",
+    )
+    assert wh_paid.status_code == 200
+    with get_session_factory()() as session:
+        pay_order = session.scalar(
+            select(BillingPaymentOrder).where(
+                BillingPaymentOrder.provider_order_id == prov_ord_id
+            )
+        )
+        assert pay_order is not None
+        pay_order_id = pay_order.id
+
+    bal_before_refund = client.get("/api/billing/wallet/ledger", headers=headers).json()[
+        "wallet_balance_minor"
+    ]
+    assert bal_before_refund == 132_000
+
+    # Partial refund (50% = 59,000 gross -> reverses 50,000 wallet + issues Credit Note).
+    partial_rfnd = client.post(
+        "/api/platform-admin/finance/refunds",
+        headers=headers,
+        json={
+            "company_id": company_id,
+            "payment_order_id": pay_order_id,
+            "provider_order_id": prov_ord_id,
+            "amount_minor": 59_000,
+            "reason": "Customer requested 50% partial wallet refund",
+            "execute_via_provider": True,
+        },
+    )
+    assert partial_rfnd.status_code == 200, partial_rfnd.text
+    assert partial_rfnd.json()["status"] == "processed"
+    assert partial_rfnd.json().get("credit_note_number", "").startswith("CO-CN-")
+
+    bal_after_refund = client.get("/api/billing/wallet/ledger", headers=headers).json()[
+        "wallet_balance_minor"
+    ]
+    assert bal_after_refund == 82_000
+
+    # Over-refund exceeding remaining 59,000 minor is rejected (400).
+    over_rfnd = client.post(
+        "/api/platform-admin/finance/refunds",
+        headers=headers,
+        json={
+            "company_id": company_id,
+            "payment_order_id": pay_order_id,
+            "provider_order_id": prov_ord_id,
+            "amount_minor": 90_000,
+            "reason": "Over-refund attempt",
+            "execute_via_provider": True,
+        },
+    )
+    assert over_rfnd.status_code == 400
+
+    # GSTR-2B tax summary JSON & CSV include issued BillingCreditNote and block CRLF FY injection.
+    tax_json = client.get("/api/billing/tax-summary", headers=headers).json()
+    assert tax_json["totals"]["credit_note_count"] >= 1
+    assert tax_json["totals"]["credit_note_total_minor"] == 59_000
+    assert len(tax_json["credit_notes"]) >= 1
+
+    tax_csv = client.get("/api/billing/tax-summary/export", headers=headers)
+    assert tax_csv.status_code == 200
+    assert "credit_note" in tax_csv.text
+
+    bad_fy_long = client.get(
+        "/api/billing/tax-summary/export?financial_year=2026-27%0d%0aX-Injected:1",
+        headers=headers,
+    )
+    assert bad_fy_long.status_code == 422
+
+    bad_fy_crlf = client.get(
+        "/api/billing/tax-summary/export?financial_year=FY26%0d%0aX",
+        headers=headers,
+    )
+    assert bad_fy_crlf.status_code == 400
+
+    # 5. REFUND_FAILED webhook updates pending refund to failed without refunding order.
+    with get_session_factory()() as session:
+        pend_rfnd = BillingRefundRecord(
+            company_id=company_id,
+            payment_order_id=pay_order_id,
+            provider="pine_labs_plural",
+            provider_order_id=prov_ord_id,
+            provider_refund_id="rfnd-pending-fail",
+            status="pending",
+            reason="Pending bank refund",
+            amount_minor=10_000,
+            currency="INR",
+        )
+        session.add(pend_rfnd)
+        session.commit()
+        pend_id = pend_rfnd.id
+
+    rfnd_fail_wh = _send_webhook(
+        client,
+        {
+            "event_type": "REFUND_FAILED",
+            "order_id": prov_ord_id,
+            "status": "PROCESSED",
+        },
+        "wh-refund-failed-1",
+    )
+    assert rfnd_fail_wh.status_code == 200
+    with get_session_factory()() as session:
+        updated_rfnd = session.get(BillingRefundRecord, pend_id)
+        assert updated_rfnd is not None and updated_rfnd.status == "failed"
+        assert session.scalar(select(func.count(BillingCreditNote.id))) >= 1
+
+    # 6. 100% coupon settles cleanly in-band & scoped coupon enforces plan/segment/single-use.
+    with get_session_factory()() as session:
+        session.add_all(
+            [
+                BillingCoupon(
+                    code="FREE100",
+                    discount_type="percent",
+                    discount_value=100,
+                    status="active",
+                    plan_scope_json=["solo_core"],
+                    max_redemptions=2,
+                ),
+                BillingCoupon(
+                    code="FIRM50",
+                    discount_type="percent",
+                    discount_value=50,
+                    status="active",
+                    segment_scope_json=["law_firm"],
+                ),
+            ]
+        )
+        session.commit()
+
+    wrong_seg = client.post(
+        "/api/billing/checkout",
+        headers=headers,
+        json={"plan_code": "solo_core", "interval": "month", "coupon_code": "FIRM50"},
+    )
+    assert wrong_seg.status_code == 400
+
+    free_co = client.post(
+        "/api/billing/checkout",
+        headers=headers,
+        json={"plan_code": "solo_core", "interval": "month", "coupon_code": "FREE100"},
+    )
+    assert free_co.status_code == 200, free_co.text
+    assert free_co.json()["status"] == "paid"
+    assert free_co.json()["total_amount_minor"] == 0
+
+    # Reusing same coupon by same company is rejected (single-use per workspace).
+    reuse_co = client.post(
+        "/api/billing/checkout",
+        headers=headers,
+        json={"plan_code": "solo_core", "interval": "month", "coupon_code": "FREE100"},
+    )
+    assert reuse_co.status_code == 400
+
+    # 7. Product Guide filters billing sections & suggested queries on iOS (Guideline 3.1.1).
+    ios_guide = client.get(
+        "/api/product-guide/catalog",
+        headers={**headers, "X-CaseOps-Client-Platform": "ios"},
+    )
+    assert ios_guide.status_code == 200
+    ios_body = ios_guide.json()
+    assert not any("billing" in str(s.get("id", "")).lower() for s in ios_body.get("sections", []))
+    assert not any("billing" in str(q).lower() for q in ios_body.get("suggested_queries", []))
+
+    web_guide = client.get(
+        "/api/product-guide/catalog",
+        headers={**headers, "X-CaseOps-Client-Platform": "web"},
+    )
+    assert web_guide.status_code == 200
+    assert any(
+        "billing" in str(s.get("id", "")).lower()
+        for s in web_guide.json().get("sections", [])
+    )
+
+
+def test_pine_labs_return_callback_post_body_variants_and_bounds(client: TestClient) -> None:
+    """Exercise JSON dict/non-dict/malformed, empty POST, and 413 body-limit branches."""
+
+    import asyncio
+
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    from caseops_api.api.routes.payments import _read_bounded_webhook_body
+
+    # 1. JSON dict POST merges scalar fields and skips None / nested objects/lists.
+    json_dict_resp = client.post(
+        "/api/payments/pine-labs/return",
+        headers={"Content-Type": "application/json"},
+        json={
+            "checkout_session": "sess-json-1",
+            "order_id": "ord-json-1",
+            "ignored_none": None,
+            "ignored_dict": {"nested": True},
+            "ignored_list": ["a", "b"],
+        },
+        follow_redirects=False,
+    )
+    assert json_dict_resp.status_code == 303
+    assert "/app/admin/billing" in json_dict_resp.headers["location"]
+
+    # 2. JSON non-dict payload (array) is ignored safely and still redirects 303.
+    json_list_resp = client.post(
+        "/api/payments/pine-labs/return",
+        headers={"Content-Type": "application/json"},
+        content=b'["not-a-dict"]',
+        follow_redirects=False,
+    )
+    assert json_list_resp.status_code == 303
+    assert "/app/admin/billing" in json_list_resp.headers["location"]
+
+    # 3. Malformed JSON payload is ignored safely and falls back to query params.
+    bad_json_resp = client.post(
+        "/api/payments/pine-labs/return?checkout_session=sess-q-1",
+        headers={"Content-Type": "application/json"},
+        content=b"{broken-json",
+        follow_redirects=False,
+    )
+    assert bad_json_resp.status_code == 303
+    assert "/app/admin/billing" in bad_json_resp.headers["location"]
+
+    # 4. Empty POST body skips form parsing cleanly.
+    empty_post_resp = client.post(
+        "/api/payments/pine-labs/return",
+        content=b"",
+        follow_redirects=False,
+    )
+    assert empty_post_resp.status_code == 303
+    assert "/app/admin/billing" in empty_post_resp.headers["location"]
+
+    # 5. Oversized POST body (> 64 KiB) returns 413 Content Too Large.
+    oversized_resp = client.post(
+        "/api/payments/pine-labs/return",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        content=b"a=" + (b"x" * 70_000),
+        follow_redirects=False,
+    )
+    assert oversized_resp.status_code == 413
+
+    # 6. Streaming request without Content-Length that exceeds max_bytes raises 413.
+    chunks = [b"x" * 32, b"y" * 32]
+
+    async def _receive() -> dict[str, object]:
+        if chunks:
+            return {"type": "http.request", "body": chunks.pop(0), "more_body": bool(chunks)}
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    req = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/payments/pine-labs/webhook",
+            "headers": [],
+        },
+        receive=_receive,
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(_read_bounded_webhook_body(req, max_bytes=40))
+    assert exc_info.value.status_code == 413
+
+

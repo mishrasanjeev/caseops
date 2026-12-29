@@ -670,7 +670,7 @@ def test_enh001_saas_invoice_and_statement_use_the_branded_layout(client: TestCl
     assert _watermark_present(pdf.content, "PAID")
     verified = _assert_qr_resolves(client, pdf.content, rendered.text)
     assert verified["document_type"] == "CaseOps subscription invoice"
-    assert verified["issuer_name"] == "CaseOps"
+    assert verified["issuer_name"] == "Orchestrum Technologies LLP"
     assert verified["amount_minor"] == 118000
     statement = client.get("/api/billing/statement?format=pdf", headers=auth_headers(token))
     assert statement.status_code == 200, statement.text

@@ -271,10 +271,12 @@ def _pine_labs_required_config() -> list[str]:
 
 
 def _pine_labs_missing() -> list[str]:
+    from caseops_api.services.pine_labs import resolve_pine_labs_api_base_url
+
     settings = get_settings()
     return _config_missing(
         [
-            ("PINE_LABS_API_BASE_URL", settings.pine_labs_api_base_url),
+            ("PINE_LABS_API_BASE_URL", resolve_pine_labs_api_base_url(settings)),
             (
                 "PINE_LABS_CLIENT_ID_OR_API_KEY",
                 settings.pine_labs_client_id or settings.pine_labs_api_key,
@@ -654,9 +656,12 @@ def connector_registry(
             name="Pine Labs Plural",
             category="payments",
             provider="pine_labs_plural",
-            enabled=False,
+            enabled=bool(
+                not billing_readiness.get("provider_disabled")
+                and (billing_readiness.get("live_mode") or billing_readiness.get("uat_safe"))
+            ),
             configured=not pine_missing,
-            blocked=True,
+            blocked=bool(billing_readiness.get("provider_disabled") or pine_missing),
             webhook_status="configured" if settings.pine_labs_webhook_secret else "missing",
             required_config_names=_pine_labs_required_config(),
             scopes=[],
@@ -665,13 +670,27 @@ def connector_registry(
                 "/app/platform-admin/provider-events" if platform else "/app/admin/billing"
             ),
             internal_cost_label="payment MDR/fixed-fee",
-            risk_label="production payments disabled",
+            risk_label=(
+                "live payments active"
+                if billing_readiness.get("live_mode")
+                else (
+                    "uat payments active"
+                    if billing_readiness.get("uat_safe")
+                    else "production payments disabled"
+                )
+            ),
             platform_notes=[
                 (
                     "Payment provider reports "
-                    f"provider_disabled={billing_readiness['provider_disabled']}."
+                    f"provider_disabled={billing_readiness['provider_disabled']}, "
+                    f"mode={billing_readiness.get('mode', 'disabled')}."
                 ),
-                "Do not enable live payments until founder UAT go/no-go.",
+                (
+                    "Live Pine Labs Online checkout, UPI AutoPay, and settlement "
+                    "reconciliation active."
+                    if billing_readiness.get("live_mode")
+                    else "Configure Pine Labs credentials and enable live checkout when ready."
+                ),
             ],
             platform=platform,
         ),

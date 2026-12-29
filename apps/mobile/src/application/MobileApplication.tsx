@@ -676,8 +676,8 @@ function ApplicationContent({
     [request],
   );
   const billingRepo = useMemo(
-    () => createMobileBillingRepository(request, Platform.OS),
-    [request],
+    () => createMobileBillingRepository(request, Platform.OS, viewer?.requestBytes),
+    [request, viewer],
   );
   const conduct = useMemo(() => workspaceConductRepository(request), [request]);
   const sources = useMemo(
@@ -2132,6 +2132,7 @@ function ApplicationContent({
               <BillingCheckoutScreen
                 repo={billingRepo}
                 capabilities={identity.capabilities}
+                requestBytes={viewer?.requestBytes}
               />
             ) : route.type === "cause-list" ? (
               <CauseListScreen

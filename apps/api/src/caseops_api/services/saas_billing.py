@@ -3,8 +3,10 @@ from __future__ import annotations
 import calendar
 import hashlib
 import json
+import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -24,6 +26,7 @@ from caseops_api.db.models import (
     BillingCouponRedemption,
     BillingCreditLedger,
     BillingCreditLedgerEventType,
+    BillingCreditNote,
     BillingEnrollment,
     BillingMandateStatus,
     BillingManualInvoice,
@@ -35,6 +38,7 @@ from caseops_api.db.models import (
     BillingPlanVersion,
     BillingProfitRollup,
     BillingProviderEvent,
+    BillingRefundRecord,
     BillingSubscription,
     BillingSubscriptionItem,
     BillingSubscriptionStatus,
@@ -50,6 +54,7 @@ from caseops_api.db.models import (
     PlatformAdminMembership,
     TrackedCase,
     TrackedCaseBookmark,
+    User,
 )
 from caseops_api.db.session import CaseOpsSession, serialize_sqlite_writer
 from caseops_api.schemas.saas_billing import (
@@ -106,6 +111,7 @@ from caseops_api.services.pine_labs import (
     PineLabsGatewayClient,
     PineLabsPaymentStatusResult,
     redact_provider_payload,
+    resolve_pine_labs_api_base_url,
 )
 from caseops_api.services.platform_audit import record_platform_audit
 from caseops_api.services.production_safety import resolve_finance_references
@@ -118,6 +124,8 @@ from caseops_api.services.provider_costs import (
 from caseops_api.services.provider_spend import provider_spend_rows
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_id_today, company_today, tenant_zone
+
+logger = logging.getLogger(__name__)
 
 CATALOG_VERSION = "2026.11.v1"
 GRANDFATHERED_PLAN_CODE = "grandfathered_free"
@@ -877,37 +885,55 @@ def provider_readiness() -> dict[str, Any]:
     settings = get_settings()
     env = settings.pine_labs_env.strip().lower()
     mock = env == "mock"
-    configured = bool(
-        settings.pine_labs_api_base_url
-        and (settings.pine_labs_payment_link_path or settings.pine_labs_payment_order_path)
+    resolved_base_url = resolve_pine_labs_api_base_url(settings)
+    has_creds = bool(
+        resolved_base_url
         and settings.pine_labs_merchant_id
         and (settings.pine_labs_client_id or settings.pine_labs_api_key)
         and (settings.pine_labs_client_secret or settings.pine_labs_api_secret)
     )
-    base_url = (settings.pine_labs_api_base_url or "").strip().lower()
+    has_webhook_secret = bool(settings.pine_labs_webhook_secret)
+    base_url_lower = (resolved_base_url or "").strip().lower()
     uat_safe_base_url = any(
-        marker in base_url
+        marker in base_url_lower
         for marker in ("uat", "sandbox", "test", "staging", "localhost", "127.0.0.1")
     )
-    uat_configured = env == "uat" and configured and uat_safe_base_url
-    live_mode = env in {"prod", "production", "live"}
-    live_active = live_mode and configured and settings.pine_labs_live_checkout_enabled
+    live_safe_base_url = bool(
+        base_url_lower.startswith("https://")
+        and not any(
+            marker in base_url_lower
+            for marker in ("uat", "sandbox", "staging", "localhost", "127.0.0.1")
+        )
+    )
+    uat_configured = env == "uat" and has_creds and uat_safe_base_url
+    live_env = env in {"prod", "production", "live"}
+    live_active = (
+        live_env
+        and has_creds
+        and has_webhook_secret
+        and live_safe_base_url
+        and settings.pine_labs_live_checkout_enabled
+    )
     disabled = (
         not mock
         and not live_active
-        and (not uat_configured or env in {"disabled", "off", "false"} or live_mode)
+        and (not uat_configured or env in {"disabled", "off", "false"} or live_env)
     )
     return {
         "provider": "pine_labs_plural",
         "mode": env,
-        "configured": configured,
+        "configured": has_creds,
         "provider_disabled": disabled,
         "mock": mock,
         "uat_safe": bool(uat_configured),
+        "live_mode": bool(live_active),
         "live_checkout_enabled": bool(settings.pine_labs_live_checkout_enabled),
+        "webhook_secret_configured": has_webhook_secret,
+        "payment_links_enabled": bool(settings.pine_labs_payment_links_enabled),
+        "resolved_api_base_url": resolved_base_url,
         "production_activation_blocked": bool(
-            (live_mode and not settings.pine_labs_live_checkout_enabled)
-            or (configured and not mock and not uat_configured and not live_active)
+            (live_env and not live_active)
+            or (has_creds and not mock and not uat_configured and not live_active)
         ),
         "subscriptions_enabled": settings.pine_labs_subscriptions_enabled,
         "allowed_payment_methods": list(settings.pine_labs_allowed_payment_methods),
@@ -915,13 +941,42 @@ def provider_readiness() -> dict[str, Any]:
     }
 
 
+def _exact_tax_components(
+    amount_minor: int,
+    *,
+    tax_rate_bps: int,
+    tax_behavior: str,
+) -> tuple[int, int, int]:
+    """Compute (taxable, tax, total) with Decimal ROUND_HALF_UP and even tax so CGST == SGST."""
+
+    amt = max(0, int(amount_minor))
+    bps = max(0, int(tax_rate_bps))
+    if amt == 0 or bps == 0:
+        return amt, 0, amt
+    if tax_behavior == "inclusive":
+        half_tax = int(
+            (Decimal(amt) * Decimal(bps) / Decimal(2 * (10_000 + bps))).quantize(
+                Decimal("1"), rounding=ROUND_HALF_UP
+            )
+        )
+        tax = half_tax * 2
+        return max(0, amt - tax), tax, amt
+    half_tax = int(
+        (Decimal(amt) * Decimal(bps) / Decimal(20_000)).quantize(
+            Decimal("1"), rounding=ROUND_HALF_UP
+        )
+    )
+    tax = half_tax * 2
+    return amt, tax, amt + tax
+
+
 def _calculate_amounts(price: BillingPlanPrice, quantity: int) -> tuple[int, int, int]:
     amount = int(price.amount_minor or 0) * quantity
-    if price.tax_behavior == "inclusive":
-        tax = round(amount * price.tax_rate_bps / (10_000 + price.tax_rate_bps))
-        return amount - tax, tax, amount
-    tax = round(amount * price.tax_rate_bps / 10_000)
-    return amount, tax, amount + tax
+    return _exact_tax_components(
+        amount,
+        tax_rate_bps=price.tax_rate_bps,
+        tax_behavior=price.tax_behavior,
+    )
 
 
 def _apply_coupon_if_present(
@@ -931,13 +986,21 @@ def _apply_coupon_if_present(
     amount_minor: int,
     tax_rate_bps: int,
     tax_behavior: str,
+    company_id: str | None = None,
+    plan_code: str | None = None,
+    segment: str | None = None,
+    currency: str | None = None,
 ) -> tuple[BillingCoupon | None, int, int, int, int]:
     """Validate an optional coupon code and return (coupon, discount_minor, amount, tax, total)."""
 
     cleaned = (coupon_code or "").strip().upper()
     if not cleaned:
-        tax = round(amount_minor * tax_rate_bps / 10_000)
-        return None, 0, amount_minor, tax, amount_minor + tax
+        taxable, tax, total = _exact_tax_components(
+            amount_minor,
+            tax_rate_bps=tax_rate_bps,
+            tax_behavior=tax_behavior,
+        )
+        return None, 0, taxable, tax, total
     coupon = session.scalar(select(BillingCoupon).where(BillingCoupon.code == cleaned))
     now = _now()
     if coupon is None or coupon.status != "active":
@@ -960,16 +1023,54 @@ def _apply_coupon_if_present(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Coupon redemption limit has been reached.",
         )
+    if currency and coupon.currency and coupon.currency.strip().upper() != currency.strip().upper():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Coupon code applies only to {coupon.currency} plans.",
+        )
+    segment_scope = list(coupon.segment_scope_json or [])
+    if segment and segment_scope and segment not in segment_scope:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Coupon code is not valid for this plan segment.",
+        )
+    plan_scope = list(coupon.plan_scope_json or [])
+    if plan_code and plan_scope and plan_code not in plan_scope:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Coupon code is not valid for the selected plan.",
+        )
+    if company_id and coupon.duration == "once":
+        prior_redemption = session.scalar(
+            select(BillingCouponRedemption.id)
+            .where(
+                BillingCouponRedemption.coupon_id == coupon.id,
+                BillingCouponRedemption.company_id == company_id,
+            )
+            .limit(1)
+        )
+        if prior_redemption is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This coupon code has already been redeemed for your workspace.",
+            )
     if coupon.discount_type == "percent":
-        discount_minor = min(amount_minor, round(amount_minor * int(coupon.discount_value) / 100))
+        discount_minor = min(
+            amount_minor,
+            int(
+                (Decimal(amount_minor) * Decimal(int(coupon.discount_value)) / Decimal(100))
+                .quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            ),
+        )
     else:
         discount_minor = min(amount_minor, int(coupon.discount_value))
     discounted_amount = max(0, amount_minor - discount_minor)
-    if tax_behavior == "inclusive":
-        tax = round(discounted_amount * tax_rate_bps / (10_000 + tax_rate_bps))
-        return coupon, discount_minor, discounted_amount - tax, tax, discounted_amount
-    tax = round(discounted_amount * tax_rate_bps / 10_000)
-    return coupon, discount_minor, discounted_amount, tax, discounted_amount + tax
+    taxable, tax, total = _exact_tax_components(
+        discounted_amount,
+        tax_rate_bps=tax_rate_bps,
+        tax_behavior=tax_behavior,
+    )
+    return coupon, discount_minor, taxable, tax, total
 
 
 def _estimated_payment_gateway_cost_minor(session: Session, amount_minor: int) -> int:
@@ -981,11 +1082,45 @@ def _estimated_payment_gateway_cost_minor(session: Session, amount_minor: int) -
 
 
 def _merchant_reference(company: Company, plan_code: str) -> str:
-    stamp = _now().strftime("%Y%m%d%H%M%S")
+    """Build a collision-free Pine Labs merchant reference guaranteed <= 48 chars."""
+
+    stamp = _now().strftime("%y%m%d%H%M%S")
     suffix = uuid4().hex[:8]
-    safe_slug = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in company.slug)
-    safe_plan = plan_code.replace("_", "-")
-    return f"co-{safe_slug}-{safe_plan}-{stamp}-{suffix}"[:160]
+    safe_slug = "".join(
+        ch if ch.isalnum() or ch == "-" else "-" for ch in company.slug
+    ).strip("-")[:10]
+    safe_plan = "".join(
+        ch if ch.isalnum() or ch == "-" else "-" for ch in plan_code.replace("_", "-")
+    ).strip("-")[:10]
+    return f"co-{safe_slug or 'co'}-{safe_plan or 'plan'}-{stamp}-{suffix}"[:48]
+
+
+def _dispatch_post_commit_emails(
+    session: Session,
+    email_targets: list[tuple[str, str]],
+) -> None:
+    """Dispatch receipt emails strictly after committing DB transactions so locks never span I/O."""
+
+    if not email_targets:
+        return
+    from caseops_api.services.saas_wallet_and_invoicing import dispatch_billing_email_best_effort
+
+    sent_any = False
+    for invoice_id, company_id in email_targets:
+        invoice = session.get(BillingManualInvoice, invoice_id)
+        company = session.get(Company, company_id)
+        if invoice is None or company is None:
+            continue
+        emailed, _ = dispatch_billing_email_best_effort(
+            session,
+            invoice=invoice,
+            company=company,
+            kind="payment_receipt",
+        )
+        if emailed:
+            sent_any = True
+    if sent_any:
+        session.commit()
 
 
 def create_checkout(
@@ -997,6 +1132,8 @@ def create_checkout(
 ) -> BillingCheckoutResponse:
     from caseops_api.services.saas_wallet_and_invoicing import (
         assert_checkout_platform_allowed,
+        build_pine_labs_return_url,
+        build_pine_labs_webhook_url,
         create_upi_mandate_subscription_checkout,
     )
 
@@ -1024,6 +1161,7 @@ def create_checkout(
                 context=context,
                 plan_code=payload.plan_code,
                 interval="year" if payload.interval == "year" else "month",
+                coupon_code=payload.coupon_code,
                 client_platform=platform,
                 success_url=payload.success_url,
                 cancel_url=payload.cancel_url,
@@ -1076,6 +1214,10 @@ def create_checkout(
             amount_minor=int(price.amount_minor or 0) * quantity,
             tax_rate_bps=price.tax_rate_bps,
             tax_behavior=price.tax_behavior,
+            company_id=context.company.id,
+            plan_code=plan.plan_code,
+            segment=plan.segment,
+            currency=price.currency,
         )
     settings = get_settings()
     if total > settings.pine_labs_provider_limit_max_amount_minor:
@@ -1121,6 +1263,11 @@ def create_checkout(
     )
     session.add(checkout)
     session.flush()
+    if not success_url:
+        checkout.success_url = (
+            f"{str(settings.public_app_url).rstrip('/')}/app/admin/billing"
+            f"?checkout_session={checkout.id}"
+        )
     order = BillingPaymentOrder(
         company_id=context.company.id,
         checkout_session_id=checkout.id,
@@ -1136,6 +1283,36 @@ def create_checkout(
     session.add(order)
     session.flush()
 
+    # Handle 100% coupon discount (₹0 payable) cleanly in-band without calling Pine Labs with 0.
+    if total == 0 and coupon is not None:
+        post_commit_emails: list[tuple[str, str]] = []
+        apply_billing_payment_result(
+            session,
+            order=order,
+            result=PineLabsPaymentStatusResult(
+                provider_order_id=f"coupon-{order.id[:12]}",
+                provider_reference=order.merchant_reference,
+                status="paid",
+                amount_received_minor=0,
+                raw_payload={"coupon_code": coupon.code, "discount_minor": discount_minor},
+                payment_mode="COUPON_100",
+                payment_method_summary=f"100% Coupon ({coupon.code})",
+            ),
+            event_source="coupon_100",
+            post_commit_emails=post_commit_emails,
+        )
+        record_from_context(
+            session,
+            context,
+            action="billing.checkout.settled_by_coupon",
+            target_type="billing_checkout_session",
+            target_id=checkout.id,
+            metadata={"plan_code": plan.plan_code, "coupon_code": coupon.code},
+        )
+        session.commit()
+        _dispatch_post_commit_emails(session, post_commit_emails)
+        return checkout_response(checkout)
+
     readiness = provider_readiness()
     if readiness["provider_disabled"]:
         checkout.status = BillingCheckoutStatus.PROVIDER_DISABLED
@@ -1144,7 +1321,8 @@ def create_checkout(
         checkout.status = BillingCheckoutStatus.PAYMENT_PENDING
         checkout.provider_order_id = provider_order_id
         checkout.provider_checkout_url = (
-            f"{settings.public_app_url}/billing/checkout/{checkout.id}?provider=mock"
+            f"{str(settings.public_app_url).rstrip('/')}/app/admin/billing"
+            f"?checkout_session={checkout.id}&provider=mock"
         )
         order.status = BillingPaymentOrderStatus.PENDING
         order.provider_order_id = provider_order_id
@@ -1181,9 +1359,13 @@ def create_checkout(
         customer_phone = account.billing_phone
         customer_gstin = account.gstin
         customer_id = account.provider_customer_id
-        return_url = success_url or f"{settings.public_app_url}/app/admin/billing"
-        failure_url = cancel_url or return_url
-        webhook_url = f"{settings.public_app_url}/api/payments/pine-labs/webhook"
+        return_url = build_pine_labs_return_url(settings, checkout_session=checkout_id)
+        failure_url = build_pine_labs_return_url(
+            settings,
+            checkout_session=checkout_id,
+            return_status="failed",
+        )
+        webhook_url = build_pine_labs_webhook_url(settings)
         use_hosted_checkout = bool(settings.pine_labs_payment_order_path)
 
         # Phase 1 commit: persist CREATED checkout + payment order before
@@ -1219,7 +1401,9 @@ def create_checkout(
                     customer_phone=customer_phone,
                     description=f"CaseOps {plan_display_name}",
                     return_url=return_url,
+                    failure_url=failure_url,
                     webhook_url=webhook_url,
+                    gstin=customer_gstin,
                 )
         except Exception as exc:
             failed_checkout = session.scalar(
@@ -1259,7 +1443,12 @@ def create_checkout(
                 },
             )
             session.commit()
-            raise
+            if isinstance(exc, HTTPException):
+                raise
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Pine Labs could not initiate checkout. Please try again shortly.",
+            ) from exc
 
         # Phase 2 write: reload checkout & order in a short transaction and
         # persist the gateway link + audit trail without regressing a checkout
@@ -1291,6 +1480,8 @@ def create_checkout(
             order.status = BillingPaymentOrderStatus.PENDING
         if not order.provider_order_id and result.provider_order_id:
             order.provider_order_id = result.provider_order_id
+        if not order.provider_link_id and result.provider_link_id:
+            order.provider_link_id = result.provider_link_id
         if not order.payment_url and result.payment_url:
             order.payment_url = result.payment_url
         if not order.provider_payload_json:
@@ -1374,12 +1565,96 @@ def _order_for_checkout(session: Session, checkout: BillingCheckoutSession) -> B
     return order
 
 
+def _fetch_live_status_for_checkout_order(
+    checkout: BillingCheckoutSession,
+    order: BillingPaymentOrder,
+) -> PineLabsPaymentStatusResult:
+    gateway = PineLabsGatewayClient()
+    if checkout.checkout_type == "subscription_mandate" and (
+        order.provider_subscription_id or checkout.provider_subscription_id
+    ):
+        sub_id = str(order.provider_subscription_id or checkout.provider_subscription_id)
+        return gateway.fetch_payment_status(provider_order_id=sub_id, resource_type="subscription")
+    if order.provider_link_id:
+        return gateway.fetch_payment_status(
+            provider_order_id=order.provider_link_id,
+            resource_type="payment_link",
+        )
+    assert order.provider_order_id is not None
+    return gateway.fetch_payment_status(
+        provider_order_id=order.provider_order_id,
+        resource_type="payment_link" if order.provider_order_id.startswith("pl-") else "order",
+    )
+
+
+def sync_checkout_session_by_id(
+    session: Session,
+    *,
+    checkout_id: str,
+) -> BillingCheckoutResponse:
+    """Server-side status sync used by Pine Labs return redirect callback (no session cookie)."""
+
+    checkout = session.get(BillingCheckoutSession, checkout_id)
+    if checkout is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Checkout not found.")
+    if checkout.status in {BillingCheckoutStatus.PAID, BillingCheckoutStatus.PROVIDER_DISABLED}:
+        return checkout_response(checkout)
+    order = _order_for_checkout(session, checkout)
+    if (
+        not order.provider_order_id
+        and not order.provider_link_id
+        and not order.provider_subscription_id
+    ):
+        return checkout_response(checkout)
+
+    company_id = checkout.company_id
+    order_id = order.id
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+    result = _fetch_live_status_for_checkout_order(checkout, order)
+
+    checkout = session.scalar(
+        select(BillingCheckoutSession)
+        .where(
+            BillingCheckoutSession.id == checkout_id,
+            BillingCheckoutSession.company_id == company_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    order = session.scalar(
+        select(BillingPaymentOrder)
+        .where(
+            BillingPaymentOrder.id == order_id,
+            BillingPaymentOrder.company_id == company_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if checkout is None or order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Checkout not found.")
+    post_commit_emails: list[tuple[str, str]] = []
+    apply_billing_payment_result(
+        session,
+        order=order,
+        result=result,
+        event_source="return_callback_sync",
+        post_commit_emails=post_commit_emails,
+    )
+    session.commit()
+    _dispatch_post_commit_emails(session, post_commit_emails)
+    return checkout_response(checkout)
+
+
 def sync_checkout(
     session: Session,
     *,
     context: SessionContext,
     session_id: str,
+    client_platform: str | None = "web",
 ) -> BillingCheckoutResponse:
+    from caseops_api.services.saas_wallet_and_invoicing import assert_checkout_platform_allowed
+
+    assert_checkout_platform_allowed(client_platform)
     checkout = session.scalar(
         select(BillingCheckoutSession).where(
             BillingCheckoutSession.id == session_id,
@@ -1409,15 +1684,14 @@ def sync_checkout(
             amount_received_minor=checkout.total_amount_minor if mock_status == "paid" else 0,
             raw_payload={"mock": True, "status": mock_status},
         )
-    elif order.provider_order_id:
+    elif order.provider_order_id or order.provider_link_id or order.provider_subscription_id:
         checkout_id = checkout.id
         order_id = order.id
-        provider_order_id = order.provider_order_id
         company_id = context.company.id
         checker = getattr(session, "has_read_only_unlocked_transaction", None)
         if callable(checker) and checker():
             session.rollback()
-        result = PineLabsGatewayClient().fetch_payment_status(provider_order_id=provider_order_id)
+        result = _fetch_live_status_for_checkout_order(checkout, order)
         checkout = session.scalar(
             select(BillingCheckoutSession)
             .where(
@@ -1441,11 +1715,13 @@ def sync_checkout(
             status_code=status.HTTP_409_CONFLICT,
             detail="Checkout cannot be synced before provider order creation.",
         )
+    post_commit_emails: list[tuple[str, str]] = []
     apply_billing_payment_result(
         session,
         order=order,
         result=result,
         event_source="status_sync",
+        post_commit_emails=post_commit_emails,
     )
     record_from_context(
         session,
@@ -1456,6 +1732,7 @@ def sync_checkout(
         metadata={"status": result.status},
     )
     session.commit()
+    _dispatch_post_commit_emails(session, post_commit_emails)
     return checkout_response(checkout)
 
 
@@ -1477,6 +1754,7 @@ def _create_or_update_profit_rollup(
         session,
         order.amount_paid_minor or checkout.total_amount_minor,
     )
+    discount_minor = int((checkout.metadata_json or {}).get("discount_minor") or 0)
     if row is None:
         row = BillingProfitRollup(
             company_id=order.company_id,
@@ -1485,7 +1763,10 @@ def _create_or_update_profit_rollup(
             period_end=period_end,
         )
         session.add(row)
-    row.gross_revenue_minor = (row.gross_revenue_minor or 0) + checkout.amount_minor
+    row.gross_revenue_minor = (
+        (row.gross_revenue_minor or 0) + checkout.amount_minor + discount_minor
+    )
+    row.discount_minor = (row.discount_minor or 0) + discount_minor
     row.recognized_revenue_minor = (row.recognized_revenue_minor or 0) + checkout.amount_minor
     row.tax_collected_minor = (row.tax_collected_minor or 0) + checkout.tax_amount_minor
     row.payment_gateway_cost_minor = (row.payment_gateway_cost_minor or 0) + gateway_cost
@@ -1591,18 +1872,21 @@ def _activate_subscription_from_checkout(
                 source_object_id=order.id,
                 expires_at=now + timedelta(days=31 * expiry_months),
             )
-        elif checkout.checkout_type == "addon":
-            interval = str((checkout.metadata_json or {}).get("interval") or "month")
+        else:
+            interval = str((checkout.metadata_json or {}).get("interval") or "one_time")
+            item_type = "add_on" if checkout.checkout_type == "addon" else "one_time_add_on"
+            item_status = "active" if checkout.checkout_type == "addon" else "purchased"
             item = BillingSubscriptionItem(
                 subscription_id=subscription.id,
                 item_code=plan.plan_code,
-                item_type="add_on",
+                item_type=item_type,
                 quantity=quantity,
                 amount_minor=checkout.amount_minor,
                 currency=checkout.currency,
                 interval=interval,
-                status="active",
+                status=item_status,
                 provider_item_id=order.provider_order_id,
+                metadata_json={"payment_order_id": order.id, "checkout_session_id": checkout.id},
             )
             session.add(item)
             session.flush()
@@ -1617,6 +1901,7 @@ def _activate_subscription_from_checkout(
                 metadata={
                     "add_on_code": plan.plan_code,
                     "interval": interval,
+                    "item_type": item_type,
                     "source": "checkout",
                     "payment_order_id": order.id,
                 },
@@ -1633,7 +1918,9 @@ def _record_coupon_redemption_if_applied(
     coupon_id = meta.get("coupon_id")
     if not coupon_id:
         return
-    coupon = session.get(BillingCoupon, str(coupon_id))
+    coupon = session.scalar(
+        select(BillingCoupon).where(BillingCoupon.id == str(coupon_id)).with_for_update()
+    )
     if coupon is None:
         return
     existing = session.scalar(
@@ -1658,12 +1945,166 @@ def _record_coupon_redemption_if_applied(
     session.add(coupon)
 
 
+def _record_refund_accounting(
+    session: Session,
+    *,
+    order: BillingPaymentOrder,
+    checkout: BillingCheckoutSession,
+    result: PineLabsPaymentStatusResult,
+    is_partial: bool,
+) -> None:
+    """Idempotently record refund, credit note, wallet reversal, invoice & rollup updates."""
+
+    from caseops_api.services.production_safety import resolve_finance_references
+    from caseops_api.services.saas_wallet_and_invoicing import reverse_wallet_credit_for_refund
+
+    gross_paid = int(order.amount_paid_minor or (order.amount_minor + order.tax_amount_minor))
+    refund_gross = int(result.amount_received_minor or 0)
+    if refund_gross <= 0 or (not is_partial and refund_gross >= gross_paid):
+        refund_gross = gross_paid
+    refund_ref = (
+        result.provider_payment_id
+        or result.provider_reference
+        or f"pl-refund-{order.id[:12]}-{refund_gross}"
+    )
+
+    # Proportional taxable & GST split for Refund Record, Credit Note + Profit Rollup reversal.
+    if gross_paid > 0 and refund_gross < gross_paid:
+        cn_tax = int(
+            (Decimal(refund_gross) * Decimal(int(order.tax_amount_minor)) / Decimal(gross_paid))
+            .quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        )
+        cn_taxable = max(0, refund_gross - cn_tax)
+    else:
+        cn_taxable = int(order.amount_minor)
+        cn_tax = int(order.tax_amount_minor)
+
+    refund_row = session.scalar(
+        select(BillingRefundRecord).where(
+            BillingRefundRecord.company_id == order.company_id,
+            BillingRefundRecord.payment_order_id == order.id,
+            or_(
+                BillingRefundRecord.provider_refund_id == refund_ref,
+                BillingRefundRecord.status == "pending",
+            ),
+        )
+    )
+    if refund_row is None:
+        refund_references = resolve_finance_references(
+            session,
+            company_id=order.company_id,
+            subscription_id=order.subscription_id,
+            payment_order_id=order.id,
+        )
+        refund_row = BillingRefundRecord(
+            company_id=refund_references.company_id,
+            subscription_id=refund_references.subscription_id,
+            payment_order_id=refund_references.payment_order_id,
+            provider=order.provider,
+            provider_order_id=order.provider_order_id,
+            provider_refund_id=refund_ref,
+            status="processed",
+            reason="Pine Labs refund processed",
+            amount_minor=refund_gross,
+            tax_reversal_minor=cn_tax,
+            currency=order.currency,
+            processed_at=_now(),
+            payload_json={
+                "event_type": result.event_type,
+                "partial": is_partial,
+                "raw": redact_provider_payload(result.raw_payload),
+            },
+        )
+        session.add(refund_row)
+        session.flush()
+    else:
+        if refund_row.status == "processed" and refund_row.provider_refund_id == refund_ref:
+            return
+        refund_row.provider_order_id = refund_row.provider_order_id or order.provider_order_id
+        refund_row.provider_refund_id = refund_ref
+        refund_row.status = "processed"
+        refund_row.amount_minor = refund_gross
+        refund_row.tax_reversal_minor = cn_tax
+        refund_row.processed_at = refund_row.processed_at or _now()
+        session.add(refund_row)
+        session.flush()
+
+    existing_cn = session.scalar(
+        select(BillingCreditNote).where(BillingCreditNote.refund_record_id == refund_row.id)
+    )
+    if existing_cn is None:
+        today = company_id_today(session, order.company_id, at=_now())
+        cn_number = f"CO-CN-{today.strftime('%Y%m%d')}-{refund_row.id[:8].upper()}"
+        credit_note_references = resolve_finance_references(
+            session,
+            company_id=order.company_id,
+            subscription_id=order.subscription_id,
+            payment_order_id=order.id,
+            refund_record_id=refund_row.id,
+        )
+        session.add(
+            BillingCreditNote(
+                company_id=credit_note_references.company_id,
+                subscription_id=credit_note_references.subscription_id,
+                payment_order_id=credit_note_references.payment_order_id,
+                refund_record_id=credit_note_references.refund_record_id,
+                credit_note_number=cn_number,
+                status="issued",
+                reason=refund_row.reason or "Refund credit note",
+                amount_minor=cn_taxable,
+                tax_amount_minor=cn_tax,
+                currency=order.currency,
+                issued_on=today,
+                metadata_json={"provider_refund_id": refund_ref, "partial": is_partial},
+            )
+        )
+
+    if checkout.checkout_type == "wallet_topup":
+        reverse_wallet_credit_for_refund(
+            session,
+            order=order,
+            refund_gross_minor=refund_gross,
+            refund_reference=refund_ref,
+        )
+
+    if order.invoice_id:
+        inv = session.get(BillingManualInvoice, order.invoice_id)
+        if inv is not None:
+            if not is_partial and refund_gross >= gross_paid:
+                inv.status = "refunded"
+            inv.amount_received_minor = max(0, int(inv.amount_received_minor or 0) - refund_gross)
+            session.add(inv)
+
+    period_start, period_end = _month_window(order.paid_at or _now())
+    rollup = session.scalar(
+        select(BillingProfitRollup).where(
+            BillingProfitRollup.company_id == order.company_id,
+            BillingProfitRollup.period_start == period_start,
+            BillingProfitRollup.period_end == period_end,
+        )
+    )
+    if rollup is not None:
+        rollup.recognized_revenue_minor = max(
+            0, (rollup.recognized_revenue_minor or 0) - cn_taxable
+        )
+        rollup.tax_collected_minor = max(0, (rollup.tax_collected_minor or 0) - cn_tax)
+        rollup.gross_profit_minor = rollup.recognized_revenue_minor - (
+            rollup.total_variable_cost_minor or 0
+        )
+        if rollup.recognized_revenue_minor > 0:
+            rollup.gross_margin_bps = round(
+                rollup.gross_profit_minor * 10_000 / rollup.recognized_revenue_minor
+            )
+        session.add(rollup)
+
+
 def apply_billing_payment_result(
     session: Session,
     *,
     order: BillingPaymentOrder,
     result: PineLabsPaymentStatusResult,
     event_source: str,
+    post_commit_emails: list[tuple[str, str]] | None = None,
 ) -> None:
     from caseops_api.services.saas_wallet_and_invoicing import (
         credit_wallet_from_payment,
@@ -1675,6 +2116,33 @@ def apply_billing_payment_result(
     if checkout is None:
         return
     normalized = result.status
+    event_key = (result.event_type or "").strip().lower().replace(".", "_")
+    if event_key in {"refund_failed", "payment_refund_failed"}:
+        pending_refund = session.scalar(
+            select(BillingRefundRecord)
+            .where(
+                BillingRefundRecord.company_id == order.company_id,
+                BillingRefundRecord.payment_order_id == order.id,
+                BillingRefundRecord.status == "pending",
+            )
+            .order_by(BillingRefundRecord.created_at.desc())
+            .limit(1)
+        )
+        if pending_refund is not None:
+            pending_refund.status = "failed"
+            session.add(pending_refund)
+        record_audit(
+            session,
+            company_id=order.company_id,
+            action="billing.refund.failed",
+            target_type="billing_payment_order",
+            target_id=order.id,
+            actor_type=AuditActorType.SYSTEM,
+            actor_label=event_source,
+            metadata={"event_type": result.event_type},
+        )
+        return
+
     if normalized == "paid":
         if order.status in {BillingPaymentOrderStatus.PAID, BillingPaymentOrderStatus.REFUNDED}:
             return
@@ -1705,14 +2173,17 @@ def apply_billing_payment_result(
         invoice = issue_saas_invoice_for_payment(session, order=order, checkout=checkout)
         if checkout.checkout_type == "wallet_topup":
             credit_wallet_from_payment(session, order=order, checkout=checkout, invoice=invoice)
-        company = session.get(Company, order.company_id)
-        if company is not None:
-            dispatch_billing_email_best_effort(
-                session,
-                invoice=invoice,
-                company=company,
-                kind="payment_receipt",
-            )
+        if post_commit_emails is not None:
+            post_commit_emails.append((invoice.id, order.company_id))
+        else:
+            company = session.get(Company, order.company_id)
+            if company is not None:
+                dispatch_billing_email_best_effort(
+                    session,
+                    invoice=invoice,
+                    company=company,
+                    kind="payment_receipt",
+                )
     elif normalized in {"failed", "cancelled", "expired"}:
         if order.status == BillingPaymentOrderStatus.PAID:
             return
@@ -1735,14 +2206,20 @@ def apply_billing_payment_result(
             )
 
             notify_billing_payment_failed(session, order=order, checkout=checkout)
-    elif normalized == "refunded":
+    elif normalized in {"refunded", "partially_refunded"}:
         if order.status != BillingPaymentOrderStatus.PAID:
             return
-        order.status = BillingPaymentOrderStatus.REFUNDED
+        is_partial = normalized == "partially_refunded"
+        if not is_partial:
+            order.status = BillingPaymentOrderStatus.REFUNDED
         order.provider_payload_json = redact_provider_payload(result.raw_payload)
-        # Refund and payment-adjustment events are operational records at launch.
-        # They must not silently delete data or downgrade an already-activated
-        # subscription; platform finance can reconcile or grant adjustments.
+        _record_refund_accounting(
+            session,
+            order=order,
+            checkout=checkout,
+            result=result,
+            is_partial=is_partial,
+        )
     else:
         if order.status not in TERMINAL_ORDER_STATUSES:
             order.status = BillingPaymentOrderStatus.PENDING
@@ -1848,7 +2325,10 @@ def assert_ai_credits_available(
     *,
     company_id: str | None,
     estimated_credits: int,
+    client_platform: str | None = "web",
 ) -> None:
+    from caseops_api.services.saas_wallet_and_invoicing import normalize_client_platform
+
     if not company_id or estimated_credits <= 0:
         return
     # This check runs immediately before the external provider call.  Keep the
@@ -1856,6 +2336,32 @@ def assert_ai_credits_available(
     # latency or block a concurrent lifecycle transaction.  Successful calls
     # materialize the projected grant/expiry state in ``debit_ai_credits``.
     with session.no_autoflush:
+        account = session.scalar(
+            select(BillingAccount).where(BillingAccount.company_id == company_id)
+        )
+        wallet_rate = get_settings().billing_wallet_credit_rate_minor
+        wallet_balance = int(account.wallet_balance_minor or 0) if account is not None else 0
+        billing_mode = account.billing_mode if account is not None else BillingMode.SUBSCRIPTION
+
+        # Strict prepaid_wallet fence: always verify wallet balance regardless of plan credit cap.
+        if billing_mode == BillingMode.PREPAID_WALLET:
+            needed_minor = estimated_credits * wallet_rate
+            if wallet_balance < needed_minor:
+                detail = (
+                    "Insufficient workspace usage balance for this action. "
+                    "Contact your workspace administrator."
+                    if normalize_client_platform(client_platform) == "ios"
+                    else (
+                        "Insufficient prepaid wallet balance for this AI action. "
+                        "Please load funds into your CaseOps wallet."
+                    )
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail=detail,
+                )
+            return
+
         subscription = _latest_subscription(session, company_id)
         if subscription is None:
             # Preserve the established unrestricted behaviour for tenants
@@ -1874,18 +2380,12 @@ def assert_ai_credits_available(
             entitlements=entitlements,
         )
         if projected < estimated_credits:
-            shortfall = estimated_credits - max(0, projected)
-            wallet_needed = shortfall * get_settings().billing_wallet_credit_rate_minor
-            wallet_balance = int(
-                session.scalar(
-                    select(BillingAccount.wallet_balance_minor).where(
-                        BillingAccount.company_id == company_id
-                    )
-                )
-                or 0
-            )
-            if wallet_balance >= wallet_needed and wallet_needed > 0:
-                return
+            # Only HYBRID mode spills over onto wallet; SUBSCRIPTION never raids wallet.
+            if billing_mode == BillingMode.HYBRID:
+                shortfall = estimated_credits - max(0, projected)
+                wallet_needed = shortfall * wallet_rate
+                if wallet_balance >= wallet_needed and wallet_needed > 0:
+                    return
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail="AI credit balance is insufficient for this action.",
@@ -1902,6 +2402,7 @@ def debit_ai_credits(
     credits: int,
     source_object_type: str | None = None,
     source_object_id: str | None = None,
+    client_platform: str | None = "web",
 ) -> None:
     from caseops_api.services.saas_wallet_and_invoicing import (
         build_usage_narration,
@@ -1913,9 +2414,10 @@ def debit_ai_credits(
     company = session.get(Company, company_id)
     if company is None:
         return
+    account = session.scalar(select(BillingAccount).where(BillingAccount.company_id == company_id))
+    billing_mode = account.billing_mode if account is not None else BillingMode.SUBSCRIPTION
     subscription = _subscription_for_gate(session, company)
-    if subscription is None:
-        return
+    wallet_rate = get_settings().billing_wallet_credit_rate_minor
     narration = build_usage_narration(
         session,
         purpose_or_feature=purpose,
@@ -1923,6 +2425,55 @@ def debit_ai_credits(
         matter_id=matter_id,
         actor_membership_id=actor_membership_id,
     )
+
+    # Prepaid Wallet mode ALWAYS debits wallet (even if subscription has unlimited credits).
+    if billing_mode == BillingMode.PREPAID_WALLET:
+        debit_wallet_for_usage(
+            session,
+            company_id=company_id,
+            amount_minor=credits * wallet_rate,
+            narration=narration,
+            category="ai_generation",
+            feature_key=purpose,
+            provider_key=get_settings().llm_provider or "llm",
+            quantity=credits,
+            unit="credit",
+            actor_membership_id=actor_membership_id,
+            matter_id=matter_id,
+            subscription_id=subscription.id if subscription else None,
+            reference_code=source_object_id,
+            client_platform=client_platform,
+        )
+        llm_cost_minor, _ = effective_cost_minor(
+            session,
+            category="llm",
+            provider=get_settings().llm_provider or "llm",
+        )
+        record_usage(
+            session,
+            company_id=company_id,
+            subscription_id=subscription.id if subscription else None,
+            usage_type="ai_credit",
+            feature_key="ai_generation",
+            quantity=credits,
+            unit="credit",
+            actor_membership_id=actor_membership_id,
+            matter_id=matter_id,
+            credits_debited=credits,
+            estimated_cost_minor=credits * llm_cost_minor,
+            purpose=purpose,
+            display_label=narration[:255],
+            source_type=source_object_type,
+            source_id=source_object_id,
+            metadata={
+                "billed_from": "prepaid_wallet",
+                "wallet_charge_minor": credits * wallet_rate,
+            },
+        )
+        return
+
+    if subscription is None:
+        return
     entitlements = resolve_entitlements(session, subscription)
     if entitlements.get("ai_credits_monthly") is None:
         llm_cost_minor, _ = effective_cost_minor(
@@ -1930,30 +2481,6 @@ def debit_ai_credits(
             category="llm",
             provider=get_settings().llm_provider or "llm",
         )
-        account = session.scalar(
-            select(BillingAccount).where(BillingAccount.company_id == company_id)
-        )
-        if (
-            account is not None
-            and account.billing_mode == BillingMode.PREPAID_WALLET
-            and int(account.wallet_balance_minor or 0)
-            >= credits * get_settings().billing_wallet_credit_rate_minor
-        ):
-            debit_wallet_for_usage(
-                session,
-                company_id=company_id,
-                amount_minor=credits * get_settings().billing_wallet_credit_rate_minor,
-                narration=narration,
-                category="ai_generation",
-                feature_key=purpose,
-                provider_key=get_settings().llm_provider or "llm",
-                quantity=credits,
-                unit="credit",
-                actor_membership_id=actor_membership_id,
-                matter_id=matter_id,
-                subscription_id=subscription.id,
-                reference_code=source_object_id,
-            )
         record_usage(
             session,
             company_id=company_id,
@@ -1972,6 +2499,7 @@ def debit_ai_credits(
             source_id=source_object_id,
         )
         return
+
     # Preflight projects these mutations without writing so an external
     # provider is never called while the SQLite writer lock is retained.
     # Materialize them only after a successful, schema-valid completion and
@@ -1983,32 +2511,12 @@ def debit_ai_credits(
     )
     expire_due_ai_credits(session, company_id=company_id)
 
-    account = session.scalar(select(BillingAccount).where(BillingAccount.company_id == company_id))
     current_credits = _latest_credit_balance(session, company_id)
-    wallet_rate = get_settings().billing_wallet_credit_rate_minor
+    wallet_billed_minor = 0
 
     if (
-        account is not None
-        and account.billing_mode == BillingMode.PREPAID_WALLET
-        and int(account.wallet_balance_minor or 0) >= credits * wallet_rate
-    ):
-        debit_wallet_for_usage(
-            session,
-            company_id=company_id,
-            amount_minor=credits * wallet_rate,
-            narration=narration,
-            category="ai_generation",
-            feature_key=purpose,
-            provider_key=get_settings().llm_provider or "llm",
-            quantity=credits,
-            unit="credit",
-            actor_membership_id=actor_membership_id,
-            matter_id=matter_id,
-            subscription_id=subscription.id,
-            reference_code=source_object_id,
-        )
-    elif (
-        current_credits < credits
+        billing_mode == BillingMode.HYBRID
+        and current_credits < credits
         and account is not None
         and int(account.wallet_balance_minor or 0) > 0
     ):
@@ -2016,6 +2524,13 @@ def debit_ai_credits(
         wallet_credits = credits - from_credits
         wallet_charge_minor = wallet_credits * wallet_rate
         if from_credits > 0:
+            credit_narration = build_usage_narration(
+                session,
+                purpose_or_feature=purpose,
+                credits=from_credits,
+                matter_id=matter_id,
+                actor_membership_id=actor_membership_id,
+            )
             _append_credit_ledger(
                 session,
                 company_id=company_id,
@@ -2023,17 +2538,29 @@ def debit_ai_credits(
                 credit_bucket="pooled",
                 event_type=BillingCreditLedgerEventType.USAGE_DEBIT,
                 delta=-from_credits,
-                reason=narration,
+                reason=credit_narration,
                 source_object_type=source_object_type,
                 source_object_id=source_object_id,
                 actor_membership_id=actor_membership_id,
             )
         if int(account.wallet_balance_minor or 0) >= wallet_charge_minor:
+            wallet_narration = build_usage_narration(
+                session,
+                purpose_or_feature=purpose,
+                credits=wallet_credits,
+                matter_id=matter_id,
+                actor_membership_id=actor_membership_id,
+                extra=(
+                    f"wallet overflow ({wallet_credits} of {credits} credits)"
+                    if from_credits > 0
+                    else None
+                ),
+            )
             debit_wallet_for_usage(
                 session,
                 company_id=company_id,
                 amount_minor=wallet_charge_minor,
-                narration=narration,
+                narration=wallet_narration,
                 category="ai_generation",
                 feature_key=purpose,
                 provider_key=get_settings().llm_provider or "llm",
@@ -2043,7 +2570,9 @@ def debit_ai_credits(
                 matter_id=matter_id,
                 subscription_id=subscription.id,
                 reference_code=source_object_id,
+                client_platform=client_platform,
             )
+            wallet_billed_minor = wallet_charge_minor
         else:
             _append_credit_ledger(
                 session,
@@ -2092,6 +2621,7 @@ def debit_ai_credits(
         display_label=narration[:255],
         source_type=source_object_type,
         source_id=source_object_id,
+        metadata={"wallet_charge_minor": wallet_billed_minor} if wallet_billed_minor else None,
     )
 
 
@@ -2103,9 +2633,19 @@ def estimate_ai_credits_for_call(
 ) -> int:
     token_total = max(prompt_tokens + completion_tokens, 1)
     base = max(1, round(token_total / 4_000))
-    if purpose in {"matter_file_qa", "hearing_pack", "draft_generation"}:
+    normalized_purpose = (purpose or "").strip().lower()
+    if normalized_purpose in {
+        "matter_file_qa",
+        "hearing_pack",
+        "draft",
+        "draft_generation",
+        "draft_revision",
+        "drafting_preview",
+        "contract_review",
+        "notice_generation",
+    }:
         return max(base, 2)
-    if purpose.startswith("legal_update"):
+    if normalized_purpose.startswith("legal_update"):
         return 0
     return base
 
@@ -2361,6 +2901,8 @@ def usage_report(
     period_end: datetime | None = None,
     commit_writes: bool = False,
 ) -> BillingUsageReportResponse:
+    from caseops_api.services.saas_wallet_and_invoicing import _PURPOSE_LABELS
+
     subscription = ensure_grandfathered_subscription(session, context.company)
     entitlements = resolve_entitlements(session, subscription)
     if period_start is None or period_end is None:
@@ -2372,21 +2914,30 @@ def usage_report(
         BillingUsageAttribution.created_at >= period_start,
         BillingUsageAttribution.created_at < period_end,
     ]
-    by_feature = session.execute(
+    raw_by_feature = session.execute(
         select(
             BillingUsageAttribution.feature_key,
-            BillingUsageAttribution.display_label,
             func.coalesce(func.sum(BillingUsageAttribution.provider_units), 0),
             func.coalesce(func.sum(BillingUsageAttribution.credits_debited), 0),
         )
         .where(*base_filters)
-        .group_by(BillingUsageAttribution.feature_key, BillingUsageAttribution.display_label)
+        .group_by(BillingUsageAttribution.feature_key)
         .order_by(func.sum(BillingUsageAttribution.provider_units).desc())
     )
+    by_feature_rows = [
+        BillingUsageBreakdownRow(
+            key=str(key or "unknown"),
+            label=_PURPOSE_LABELS.get(str(key or "").strip().lower())
+            or str(key or "Unknown").replace("_", " ").replace(":", " — ").title(),
+            quantity=int(quantity or 0),
+            credits=int(credits or 0),
+        )
+        for key, quantity, credits in raw_by_feature
+    ]
     by_user = session.execute(
         select(
             BillingUsageAttribution.actor_membership_id,
-            CompanyMembership.user_id,
+            func.coalesce(User.full_name, User.email, "System / Automated"),
             func.coalesce(func.sum(BillingUsageAttribution.provider_units), 0),
             func.coalesce(func.sum(BillingUsageAttribution.credits_debited), 0),
         )
@@ -2395,8 +2946,13 @@ def usage_report(
             CompanyMembership.id == BillingUsageAttribution.actor_membership_id,
             isouter=True,
         )
+        .join(User, User.id == CompanyMembership.user_id, isouter=True)
         .where(*base_filters)
-        .group_by(BillingUsageAttribution.actor_membership_id, CompanyMembership.user_id)
+        .group_by(
+            BillingUsageAttribution.actor_membership_id,
+            User.full_name,
+            User.email,
+        )
     )
     by_matter = session.execute(
         select(
@@ -2440,7 +2996,7 @@ def usage_report(
             subscription=subscription,
             entitlements=entitlements,
         ),
-        by_feature=_breakdown_rows(by_feature),
+        by_feature=by_feature_rows,
         by_user=_breakdown_rows(by_user),
         by_matter=_breakdown_rows(by_matter),
         by_tracked_case=_breakdown_rows(by_case),
@@ -2494,8 +3050,21 @@ def credit_ledger(
 
 
 def list_invoices(session: Session, *, context: SessionContext) -> BillingInvoiceListResponse:
-    from caseops_api.services.saas_wallet_and_invoicing import financial_year_for_date
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        DEFAULT_GST_RATE_BPS,
+        compute_gst_split,
+        financial_year_for_date,
+        get_active_seller_profile,
+        resolve_buyer_state,
+    )
 
+    seller = get_active_seller_profile(session)
+    account = ensure_billing_account(session, context.company)
+    default_buyer_code, default_buyer_state = resolve_buyer_state(
+        account,
+        fallback_state_code=seller.state_code,
+        fallback_state_name=seller.state_name,
+    )
     invoices = list(
         session.scalars(
             select(BillingManualInvoice)
@@ -2503,8 +3072,20 @@ def list_invoices(session: Session, *, context: SessionContext) -> BillingInvoic
             .order_by(BillingManualInvoice.issued_on.desc(), BillingManualInvoice.created_at.desc())
         )
     )
-    return BillingInvoiceListResponse(
-        invoices=[
+    records: list[BillingInvoiceRecord] = []
+    for invoice in invoices:
+        cgst = int(invoice.cgst_amount_minor or 0)
+        sgst = int(invoice.sgst_amount_minor or 0)
+        igst = int(invoice.igst_amount_minor or 0)
+        if invoice.tax_amount_minor > 0 and cgst == 0 and sgst == 0 and igst == 0:
+            _, cgst, sgst, igst = compute_gst_split(
+                invoice.amount_minor,
+                tax_rate_bps=invoice.tax_rate_bps or DEFAULT_GST_RATE_BPS,
+                seller_state_code=seller.state_code,
+                buyer_state_code=invoice.place_of_supply_code or default_buyer_code,
+                explicit_tax_minor=invoice.tax_amount_minor,
+            )
+        records.append(
             BillingInvoiceRecord(
                 id=invoice.id,
                 invoice_number=invoice.invoice_number,
@@ -2512,14 +3093,14 @@ def list_invoices(session: Session, *, context: SessionContext) -> BillingInvoic
                 financial_year=invoice.financial_year
                 or (financial_year_for_date(invoice.issued_on) if invoice.issued_on else None),
                 receipt_number=invoice.receipt_number,
-                sac_code=invoice.sac_code or "998314",
-                place_of_supply=invoice.place_of_supply,
-                place_of_supply_code=invoice.place_of_supply_code,
+                sac_code=invoice.sac_code or seller.sac_code or "998314",
+                place_of_supply=invoice.place_of_supply or default_buyer_state,
+                place_of_supply_code=invoice.place_of_supply_code or default_buyer_code,
                 amount_minor=invoice.amount_minor,
                 tax_amount_minor=invoice.tax_amount_minor,
-                cgst_amount_minor=int(invoice.cgst_amount_minor or 0),
-                sgst_amount_minor=int(invoice.sgst_amount_minor or 0),
-                igst_amount_minor=int(invoice.igst_amount_minor or 0),
+                cgst_amount_minor=cgst,
+                sgst_amount_minor=sgst,
+                igst_amount_minor=igst,
                 total_amount_minor=invoice.amount_minor + invoice.tax_amount_minor,
                 amount_received_minor=invoice.amount_received_minor,
                 tds_deducted_minor=int(invoice.tds_deducted_minor or 0),
@@ -2536,19 +3117,21 @@ def list_invoices(session: Session, *, context: SessionContext) -> BillingInvoic
                 invoice_emailed_at=invoice.invoice_emailed_at,
                 receipt_emailed_at=invoice.receipt_emailed_at,
             )
-            for invoice in invoices
-        ]
-    )
+        )
+    return BillingInvoiceListResponse(invoices=records)
 
 
 def credit_ledger_csv(session: Session, *, context: SessionContext) -> bytes:
+    """Export AI credit ledger with unsigned credits_added/credits_used columns (Excel safe)."""
+
     rows = credit_ledger(session, context=context, commit_writes=False).rows
     return csv_bytes(
         [
             "created_at",
             "bucket",
             "event_type",
-            "delta",
+            "credits_added",
+            "credits_used",
             "balance_after",
             "reason",
             "source_type",
@@ -2560,7 +3143,8 @@ def credit_ledger_csv(session: Session, *, context: SessionContext) -> bytes:
                 row.created_at,
                 row.credit_bucket,
                 row.event_type,
-                row.delta,
+                row.delta if row.delta > 0 else 0,
+                abs(row.delta) if row.delta < 0 else 0,
                 row.balance_after,
                 row.reason,
                 row.source_object_type,
@@ -2573,23 +3157,24 @@ def credit_ledger_csv(session: Session, *, context: SessionContext) -> bytes:
 
 
 def payments_csv(session: Session, *, context: SessionContext) -> bytes:
-    rows = list(
-        session.scalars(
-            select(BillingPaymentOrder)
-            .where(BillingPaymentOrder.company_id == context.company.id)
-            .order_by(BillingPaymentOrder.created_at.desc())
-        )
-    )
+    from caseops_api.services.saas_wallet_and_invoicing import list_tenant_payments
+
+    rows = list_tenant_payments(session, company_id=context.company.id, limit=500)
     return csv_bytes(
         [
-            "created_at",
+            "created_at_utc",
+            "created_at_ist",
+            "paid_at_ist",
+            "checkout_type",
             "merchant_reference",
+            "invoice_number",
+            "receipt_number",
             "status",
-            "amount_minor",
-            "tax_amount_minor",
-            "amount_paid_minor",
+            "taxable_inr",
+            "gst_inr",
+            "total_inr",
+            "amount_paid_inr",
             "currency",
-            "paid_at",
             "payment_mode",
             "payment_method_summary",
             "acquirer_rrn",
@@ -2597,18 +3182,25 @@ def payments_csv(session: Session, *, context: SessionContext) -> bytes:
         ],
         (
             (
-                row.created_at,
-                row.merchant_reference,
-                row.status,
-                row.amount_minor,
-                row.tax_amount_minor,
-                row.amount_paid_minor,
-                row.currency,
-                row.paid_at,
-                row.payment_mode,
-                row.payment_method_summary,
-                row.acquirer_rrn,
-                row.client_platform or "web",
+                row["created_at"].isoformat()
+                if isinstance(row["created_at"], datetime)
+                else row["created_at"],
+                row["created_at_ist"] or "",
+                row["paid_at_ist"] or "",
+                row["checkout_type"],
+                row["merchant_reference"],
+                row["invoice_number"] or "",
+                row["receipt_number"] or "",
+                row["status"],
+                f"{int(row['amount_minor']) / 100:.2f}",
+                f"{int(row['tax_amount_minor']) / 100:.2f}",
+                f"{int(row['total_amount_minor']) / 100:.2f}",
+                f"{int(row['amount_paid_minor']) / 100:.2f}",
+                row["currency"],
+                row["payment_mode"] or "",
+                row["payment_method_summary"] or "",
+                row["acquirer_rrn"] or "",
+                row["client_platform"] or "web",
             )
             for row in rows
         ),
@@ -2617,26 +3209,107 @@ def payments_csv(session: Session, *, context: SessionContext) -> bytes:
 
 def spend_csv(session: Session, *, context: SessionContext) -> bytes:
     report = usage_report(session, context=context, commit_writes=False)
+    rows: list[tuple[Any, ...]] = []
+    for row in report.by_feature:
+        rows.append(("feature", row.key, row.label, row.quantity, row.credits))
+    for row in report.by_provider:
+        rows.append(
+            (
+                "provider",
+                row.provider_key,
+                row.label,
+                f"{row.spent_minor / 100:.2f}",
+                f"{row.budget_spent_minor / 100:.2f}",
+            )
+        )
+    for row in report.by_user:
+        rows.append(("user", row.key, row.label, row.quantity, row.credits))
+    for row in report.by_matter:
+        rows.append(("matter", row.key, row.label, row.quantity, row.credits))
     return csv_bytes(
-        ["key", "label", "quantity", "credits"],
-        ((row.key, row.label, row.quantity, row.credits) for row in report.by_feature),
+        ["section", "key", "label", "quantity_or_spent_inr", "credits_or_budget_inr"],
+        rows,
     )
 
 
 def statement_csv(session: Session, *, context: SessionContext) -> bytes:
-    current = current_billing_state(session, context, commit_writes=False)
-    invoices = list_invoices(session, context=context).invoices
-    ledger = credit_ledger(session, context=context, commit_writes=False).rows
-    rows = [
-        ("subscription", current["subscription"].plan_code if current["subscription"] else "", ""),
-        ("status", current["subscription"].status if current["subscription"] else "", ""),
-        ("ai_credit_balance", current["usage"].ai_credits_remaining, ""),
-    ]
-    rows.extend(
-        ("invoice", invoice.invoice_number, invoice.total_amount_minor) for invoice in invoices
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        get_active_seller_profile,
+        list_wallet_ledger,
     )
-    rows.extend(("credit", row.event_type, row.delta) for row in ledger[:50])
-    return csv_bytes(["kind", "reference", "amount_or_delta"], rows)
+
+    current = current_billing_state(session, context, commit_writes=False)
+    seller = get_active_seller_profile(session)
+    invoices = list_invoices(session, context=context).invoices
+    wallet_data = list_wallet_ledger(session, company=context.company, limit=200)
+    sub = current["subscription"]
+    acct = current.get("billing_account")
+    rows: list[tuple[Any, ...]] = [
+        ("seller", seller.legal_name, f"GSTIN {seller.gstin}", "0.00", "0.00", ""),
+        (
+            "workspace",
+            context.company.name,
+            sub.plan_code if sub else "",
+            "0.00",
+            "0.00",
+            _status_label(sub.status if sub else ""),
+        ),
+        (
+            "wallet_balance",
+            "Prepaid INR Wallet",
+            acct.billing_mode if acct else "",
+            f"{wallet_data['wallet_balance_minor'] / 100:.2f}",
+            "0.00",
+            "INR",
+        ),
+        (
+            "ai_credit_balance",
+            "Remaining AI Credits",
+            str(current["usage"].ai_credits_remaining),
+            "0.00",
+            "0.00",
+            "credits",
+        ),
+    ]
+    for invoice in invoices:
+        rows.append(
+            (
+                "invoice",
+                invoice.invoice_number,
+                invoice.receipt_number or invoice.payment_utr or invoice.payment_reference or "",
+                f"{invoice.amount_received_minor / 100:.2f}",
+                f"{invoice.total_amount_minor / 100:.2f}",
+                _status_label(invoice.status),
+            )
+        )
+    for entry in wallet_data["entries"][:100]:
+        credit_inr = (
+            f"{abs(entry['amount_minor']) / 100:.2f}" if entry["direction"] == "credit" else "0.00"
+        )
+        debit_inr = (
+            f"{abs(entry['amount_minor']) / 100:.2f}" if entry["direction"] == "debit" else "0.00"
+        )
+        rows.append(
+            (
+                f"wallet_{entry['direction']}",
+                entry["reference_code"] or entry["category"],
+                f"{entry['timestamp_ist']} | {entry['narration']}",
+                credit_inr,
+                debit_inr,
+                f"Bal INR {entry['balance_after_minor'] / 100:.2f}",
+            )
+        )
+    return csv_bytes(
+        [
+            "kind",
+            "reference",
+            "description",
+            "credit_or_paid_inr",
+            "debit_or_billed_inr",
+            "status_or_balance",
+        ],
+        rows,
+    )
 
 
 def _ascii_pdf_text(value: object) -> str:
@@ -2662,6 +3335,8 @@ def _render_saas_pdf(
     recipient: str | None = None,
     watermark_text: str | None = "CaseOps",
     verification_url: str | None = None,
+    issuer_name: str = "Orchestrum Technologies LLP",
+    issuer_lines: tuple[str, ...] | None = None,
 ) -> RenderedBillingDocument:
     """ENH-001: CaseOps's own billing PDFs use the shared branded layout.
 
@@ -2675,24 +3350,31 @@ def _render_saas_pdf(
     def body(pdf) -> None:
         if recipient:
             pdf.set_font("Helvetica", "B", 9)
-            pdf.multi_cell(0, 5, f"Bill to: {recipient}", new_x="LMARGIN", new_y="NEXT")
+            pdf.multi_cell(
+                0,
+                5,
+                _ascii_pdf_text(f"Bill to: {recipient}"),
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
             pdf.ln(2)
         write_wrapped_table(
             pdf,
             headings=("Item", "Detail"),
             rows=[(_ascii_pdf_text(label), _ascii_pdf_text(value)) for label, value in entries],
             weights=(32, 68),
-            font_size=9,
+            font_size=8.5,
         )
 
+    resolved_lines = issuer_lines or (f"GSTIN: {get_settings().billing_company_gstin}",)
     document = BillingDocument(
         title=title,
         document_number=document_number,
         issuer=DocumentIssuer(
-            name="CaseOps",
-            detail_lines=(f"GSTIN: {get_settings().billing_company_gstin}",),
+            name=issuer_name,
+            detail_lines=resolved_lines,
         ),
-        author="CaseOps",
+        author=issuer_name,
         watermark_text=watermark_text,
         verification_url=verification_url,
     )
@@ -2804,24 +3486,62 @@ def invoice_download_pdf(
 
 
 def statement_pdf(session: Session, *, context: SessionContext) -> bytes:
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        buyer_snapshot_dict,
+        get_active_seller_profile,
+        list_wallet_ledger,
+    )
+
     current = current_billing_state(session, context, commit_writes=False)
+    seller = get_active_seller_profile(session)
+    account = ensure_billing_account(session, context.company)
+    buyer = buyer_snapshot_dict(context.company, account, seller=seller)
     invoices = list_invoices(session, context=context).invoices
-    ledger = credit_ledger(session, context=context, commit_writes=False).rows[:20]
+    wallet_data = list_wallet_ledger(session, company=context.company, limit=25)
+    ledger = credit_ledger(session, context=context, commit_writes=False).rows[:15]
     statement_day = company_today(context.company, at=_now())
+    sub = current["subscription"]
     rows: list[tuple[str, object]] = [
-        ("Workspace", context.company.name),
+        ("Workspace", str(buyer.get("legal_name") or context.company.name)),
+        ("Customer GSTIN", str(buyer.get("gstin") or "Unregistered / B2C")),
+        ("Place of supply", f"{buyer.get('state_name') or ''} ({buyer.get('state_code') or ''})"),
         ("Statement date", format_display_date(statement_day)),
-        ("Subscription", current["subscription"].plan_name if current["subscription"] else ""),
-        ("Status", current["subscription"].status if current["subscription"] else ""),
+        ("Subscription", sub.plan_name if sub else ""),
+        ("Status", _status_label(sub.status if sub else "")),
+        ("Billing mode", _status_label(account.billing_mode)),
+        ("Prepaid wallet balance", format_money_minor(wallet_data["wallet_balance_minor"], "INR")),
+        ("Total wallet loaded", format_money_minor(wallet_data["total_credited_minor"], "INR")),
+        ("Total wallet debited", format_money_minor(wallet_data["total_debited_minor"], "INR")),
         ("AI credit balance", current["usage"].ai_credits_remaining),
-        ("Invoices", len(invoices)),
+        ("Invoices count", len(invoices)),
     ]
     for invoice in invoices[:20]:
+        gst_info = (
+            f"CGST {format_money_minor(invoice.cgst_amount_minor, invoice.currency)} + "
+            f"SGST {format_money_minor(invoice.sgst_amount_minor, invoice.currency)}"
+            if (invoice.cgst_amount_minor or invoice.sgst_amount_minor)
+            else f"IGST {format_money_minor(invoice.igst_amount_minor, invoice.currency)}"
+        )
+        rcp_part = f" | Receipt {invoice.receipt_number}" if invoice.receipt_number else ""
+        ref_val = invoice.payment_utr or invoice.payment_reference
+        utr_part = f" | Ref {ref_val}" if ref_val else ""
         rows.append(
             (
                 f"Invoice {invoice.invoice_number}",
                 f"{_status_label(invoice.status)} | total "
-                f"{format_money_minor(invoice.total_amount_minor, invoice.currency)}",
+                f"{format_money_minor(invoice.total_amount_minor, invoice.currency)} "
+                f"({gst_info}){rcp_part}{utr_part}",
+            )
+        )
+    for entry in wallet_data["entries"][:15]:
+        sign = "+" if entry["direction"] == "credit" else "-"
+        amt_str = format_money_minor(abs(entry["amount_minor"]), "INR")
+        bal_str = format_money_minor(entry["balance_after_minor"], "INR")
+        rows.append(
+            (
+                f"Wallet {entry['direction']}",
+                f"{entry['timestamp_ist']} | {sign}{amt_str} "
+                f"| Bal {bal_str} | {entry['narration']}",
             )
         )
     for row in ledger:
@@ -2831,20 +3551,74 @@ def statement_pdf(session: Session, *, context: SessionContext) -> bytes:
                 f"{row.event_type} | delta {row.delta} | balance {row.balance_after}",
             )
         )
-    # A statement is a point-in-time account summary, not an issued document,
-    # so it carries the letterhead and watermark but no verification code.
+    issuer_lines = (
+        f"Trade name: {seller.trade_name} | GSTIN: {seller.gstin} | PAN: {seller.pan}",
+        f"State: {seller.state_name} ({seller.state_code}) | SAC: {seller.sac_code}",
+        f"{seller.registered_address} | {seller.billing_email}",
+    )
     return _pdf_bytes(
         "CaseOps Billing Statement",
         rows,
         document_number=(
-            f"Statement {format_display_date(company_today(context.company, at=_now()))}"
+            f"Statement {format_display_date(statement_day)}"
         ),
-        recipient=context.company.name,
+        recipient=str(buyer.get("legal_name") or context.company.name),
+        issuer_name=seller.legal_name,
+        issuer_lines=issuer_lines,
     )
 
 
-def cancel_subscription(session: Session, *, context: SessionContext) -> BillingSubscriptionRecord:
+def cancel_subscription(
+    session: Session,
+    *,
+    context: SessionContext,
+    client_platform: str | None = "web",
+) -> BillingSubscriptionRecord:
+    from caseops_api.services.saas_wallet_and_invoicing import assert_checkout_platform_allowed
+
+    assert_checkout_platform_allowed(client_platform)
     subscription = ensure_grandfathered_subscription(session, context.company)
+    readiness = provider_readiness()
+    live_sub_id = (
+        subscription.provider_subscription_id
+        if subscription.provider_subscription_id
+        and not str(subscription.provider_subscription_id).startswith("mock-")
+        and not readiness["provider_disabled"]
+        and not readiness["mock"]
+        and subscription.mandate_status
+        in {
+            BillingMandateStatus.ACTIVE,
+            BillingMandateStatus.PAUSED,
+            BillingMandateStatus.PENDING,
+        }
+        else None
+    )
+    if live_sub_id:
+        sub_id = subscription.id
+        session.commit()
+        try:
+            PineLabsGatewayClient().cancel_subscription(subscription_id=live_sub_id)
+        except Exception as exc:
+            logger.warning(
+                "Pine Labs cancel_subscription failed for %s: %s", live_sub_id, type(exc).__name__
+            )
+            if isinstance(exc, HTTPException):
+                raise
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    "Pine Labs could not cancel the recurring UPI AutoPay mandate. "
+                    "Please try again."
+                ),
+            ) from exc
+        subscription = session.scalar(
+            select(BillingSubscription)
+            .options(selectinload(BillingSubscription.plan_version))
+            .where(BillingSubscription.id == sub_id)
+            .with_for_update()
+        )
+        assert subscription is not None
+
     subscription.cancel_at_period_end = True
     subscription.cancelled_at = _now()
     if subscription.mandate_status in {
@@ -2868,7 +3642,11 @@ def reactivate_subscription(
     session: Session,
     *,
     context: SessionContext,
+    client_platform: str | None = "web",
 ) -> BillingSubscriptionRecord:
+    from caseops_api.services.saas_wallet_and_invoicing import assert_checkout_platform_allowed
+
+    assert_checkout_platform_allowed(client_platform)
     subscription = ensure_grandfathered_subscription(session, context.company)
     subscription.cancel_at_period_end = False
     if subscription.status == BillingSubscriptionStatus.CANCELLED:
@@ -2903,14 +3681,16 @@ def download_invoice_audited(
     invoice_id: str,
     fmt: Literal["pdf", "json"],
 ) -> tuple[bytes, str, str]:
+    invoice = _invoice_for_tenant(session, context=context, invoice_id=invoice_id)
+    safe_number = (invoice.invoice_number or invoice.id).replace("/", "-").replace(" ", "_")
     if fmt == "json":
         content = invoice_download_json(session, context=context, invoice_id=invoice_id)
         media_type = "application/json"
-        filename = f"caseops-invoice-{invoice_id}.json"
+        filename = f"caseops-invoice-{safe_number}.json"
     else:
         content = invoice_download_pdf(session, context=context, invoice_id=invoice_id)
         media_type = "application/pdf"
-        filename = f"caseops-invoice-{invoice_id}.pdf"
+        filename = f"caseops-invoice-{safe_number}.pdf"
     record_from_context(
         session,
         context,
@@ -3124,6 +3904,22 @@ def complete_trial_signup(
     return subscription
 
 
+_SUBSCRIPTION_LIFECYCLE_EVENTS = frozenset(
+    {
+        "subscription_activated",
+        "subscription_charged",
+        "subscription_paused",
+        "subscription_resumed",
+        "subscription_cancelled",
+        "subscription_canceled",
+        "subscription_halted",
+        "subscription_completed",
+        "subscription_expired",
+        "presentation_failed",
+    }
+)
+
+
 def handle_billing_provider_event(
     session: Session,
     *,
@@ -3136,7 +3932,7 @@ def handle_billing_provider_event(
     from caseops_api.services.saas_wallet_and_invoicing import handle_subscription_webhook_event
 
     result = PineLabsGatewayClient().parse_webhook_payload(payload)
-    event_id = _extract_provider_event_id(payload)
+    event_id = _extract_provider_event_id(payload, raw_body=raw_body, webhook_id=webhook_id)
     provider_sub_id = result.provider_subscription_id or _extract_first(
         payload, "subscription_id", "mandate_id"
     )
@@ -3161,13 +3957,18 @@ def handle_billing_provider_event(
         session.commit()
         return True, result.provider_order_id or provider_sub_id, True
 
-    order = _load_billing_order(
-        session,
-        provider_order_id=result.provider_order_id,
-        provider_reference=result.provider_reference,
+    normalized_event_type = (
+        str(result.event_type or payload.get("event_type") or payload.get("type") or "")
+        .strip()
+        .lower()
+        .replace(".", "_")
     )
+    is_subscription_lifecycle = (
+        bool(provider_sub_id) and normalized_event_type in _SUBSCRIPTION_LIFECYCLE_EVENTS
+    )
+
     has_matching_subscription = False
-    if order is None and provider_sub_id:
+    if provider_sub_id:
         has_matching_subscription = bool(
             session.scalar(
                 select(BillingSubscription.id)
@@ -3179,6 +3980,14 @@ def handle_billing_provider_event(
                 .where(BillingCheckoutSession.provider_subscription_id == provider_sub_id)
                 .limit(1)
             )
+        )
+
+    order = None
+    if not (is_subscription_lifecycle and has_matching_subscription):
+        order = _load_billing_order(
+            session,
+            provider_order_id=result.provider_order_id,
+            provider_reference=result.provider_reference,
         )
 
     if order is None and not has_matching_subscription:
@@ -3206,17 +4015,40 @@ def handle_billing_provider_event(
     )
     session.add(event)
 
+    post_commit_emails: list[tuple[str, str]] = []
+    if is_subscription_lifecycle and has_matching_subscription:
+        handled = handle_subscription_webhook_event(
+            session,
+            event=event,
+            payload=payload,
+            result=result,
+            post_commit_emails=post_commit_emails,
+        )
+        if not handled:
+            event.processing_status = "ignored"
+        session.commit()
+        _dispatch_post_commit_emails(session, post_commit_emails)
+        return handled, result.provider_order_id or provider_sub_id, False
+
     if order is not None:
         previous_status = order.status
-        apply_billing_payment_result(session, order=order, result=result, event_source="webhook")
+        apply_billing_payment_result(
+            session,
+            order=order,
+            result=result,
+            event_source="webhook",
+            post_commit_emails=post_commit_emails,
+        )
         if previous_status == BillingPaymentOrderStatus.PAID and result.status not in {
             "paid",
             "refunded",
-        }:
+            "partially_refunded",
+        } and normalized_event_type not in {"refund_failed", "payment_refund_failed"}:
             event.processing_status = "ignored_out_of_order"
         else:
             event.processing_status = "processed"
         session.commit()
+        _dispatch_post_commit_emails(session, post_commit_emails)
         return True, result.provider_order_id, False
 
     handled = handle_subscription_webhook_event(
@@ -3224,10 +4056,12 @@ def handle_billing_provider_event(
         event=event,
         payload=payload,
         result=result,
+        post_commit_emails=post_commit_emails,
     )
     if not handled:
         event.processing_status = "ignored"
     session.commit()
+    _dispatch_post_commit_emails(session, post_commit_emails)
     return handled, result.provider_order_id or provider_sub_id, False
 
 
@@ -3254,8 +4088,26 @@ def _load_billing_order(
     )
 
 
-def _extract_provider_event_id(payload: dict[str, object]) -> str | None:
-    return _extract_first(payload, "event_id", "webhook_event_id", "id", "notification_id")
+def _extract_provider_event_id(
+    payload: dict[str, object],
+    *,
+    raw_body: bytes | None = None,
+    webhook_id: str | None = None,
+) -> str | None:
+    """Extract a top-level provider event ID; NEVER fall back to nested data.id (order/sub ID)."""
+
+    for key in ("event_id", "webhook_event_id", "notification_id", "id"):
+        value = payload.get(key)
+        if value is None or isinstance(value, (dict, list)):
+            continue
+        text = str(value).strip()
+        if text:
+            return text
+    if webhook_id and webhook_id.strip():
+        return webhook_id.strip()
+    if raw_body is not None:
+        return f"sha256:{hashlib.sha256(raw_body).hexdigest()[:32]}"
+    return None
 
 
 def _webhook_signature_digest(signature: str | None) -> str | None:
@@ -3840,6 +4692,7 @@ def platform_create_manual_invoice(
     context: SessionContext,
 ) -> dict[str, Any]:
     from caseops_api.services.saas_wallet_and_invoicing import (
+        DEFAULT_GST_RATE_BPS,
         buyer_snapshot_dict,
         compute_gst_split,
         financial_year_for_date,
@@ -3867,6 +4720,7 @@ def platform_create_manual_invoice(
     )
     total_tax, cgst, sgst, igst = compute_gst_split(
         payload.amount_minor,
+        tax_rate_bps=DEFAULT_GST_RATE_BPS,
         seller_state_code=seller.state_code,
         buyer_state_code=str(buyer.get("state_code") or seller.state_code),
         explicit_tax_minor=payload.tax_amount_minor,
@@ -3883,6 +4737,7 @@ def platform_create_manual_invoice(
         sac_code=seller.sac_code,
         place_of_supply=str(buyer.get("state_name") or seller.state_name),
         place_of_supply_code=str(buyer.get("state_code") or seller.state_code),
+        tax_rate_bps=DEFAULT_GST_RATE_BPS if total_tax > 0 else 0,
         amount_minor=payload.amount_minor,
         tax_amount_minor=total_tax,
         cgst_amount_minor=cgst,
@@ -3897,6 +4752,7 @@ def platform_create_manual_invoice(
                 "description": payload.reason[:200],
                 "sac_code": seller.sac_code,
                 "quantity": 1,
+                "unit_price_minor": payload.amount_minor,
                 "taxable_minor": payload.amount_minor,
                 "tax_minor": total_tax,
                 "total_minor": payload.amount_minor + total_tax,
@@ -3918,7 +4774,70 @@ def platform_create_manual_invoice(
         metadata={"reason": payload.reason},
     )
     session.commit()
-    return {"id": row.id, "invoice_number": row.invoice_number, "status": row.status}
+    return {
+        "id": row.id,
+        "invoice_number": row.invoice_number,
+        "status": row.status,
+        "amount_minor": row.amount_minor,
+        "tax_amount_minor": row.tax_amount_minor,
+        "total_amount_minor": row.amount_minor + row.tax_amount_minor,
+    }
+
+
+def platform_list_manual_invoices(
+    session: Session,
+    *,
+    company_id: str | None = None,
+    status_filter: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    filters = []
+    if company_id:
+        filters.append(BillingManualInvoice.company_id == company_id.strip())
+    if status_filter:
+        filters.append(BillingManualInvoice.status == status_filter.strip().lower())
+    rows = list(
+        session.execute(
+            select(BillingManualInvoice, Company.name, Company.slug)
+            .join(Company, Company.id == BillingManualInvoice.company_id, isouter=True)
+            .where(*filters)
+            .order_by(
+                BillingManualInvoice.issued_on.desc(),
+                BillingManualInvoice.created_at.desc(),
+            )
+            .limit(min(max(1, limit), 500))
+        )
+    )
+    return [
+        {
+            "id": inv.id,
+            "company_id": inv.company_id,
+            "company_name": comp_name or "",
+            "company_slug": comp_slug or "",
+            "invoice_number": inv.invoice_number,
+            "receipt_number": inv.receipt_number,
+            "invoice_type": inv.invoice_type or "manual",
+            "financial_year": inv.financial_year,
+            "status": inv.status,
+            "amount_minor": inv.amount_minor,
+            "tax_amount_minor": inv.tax_amount_minor,
+            "total_amount_minor": inv.amount_minor + inv.tax_amount_minor,
+            "amount_received_minor": inv.amount_received_minor,
+            "tds_deducted_minor": int(inv.tds_deducted_minor or 0),
+            "currency": inv.currency,
+            "issued_on": inv.issued_on.isoformat() if inv.issued_on else None,
+            "due_on": inv.due_on.isoformat() if inv.due_on else None,
+            "paid_on": inv.paid_on.isoformat() if inv.paid_on else None,
+            "payment_mode": inv.payment_mode,
+            "payment_reference": inv.payment_reference,
+            "payment_utr": inv.payment_utr,
+            "payment_link_url": inv.payment_link_url,
+            "payment_link_expires_at": inv.payment_link_expires_at,
+            "invoice_emailed_at": inv.invoice_emailed_at,
+            "receipt_emailed_at": inv.receipt_emailed_at,
+        }
+        for inv, comp_name, comp_slug in rows
+    ]
 
 
 def platform_mark_manual_invoice_paid(
@@ -3930,7 +4849,6 @@ def platform_mark_manual_invoice_paid(
     context: SessionContext,
 ) -> dict[str, Any]:
     from caseops_api.services.saas_wallet_and_invoicing import (
-        dispatch_billing_email_best_effort,
         next_billing_document_number,
     )
 
@@ -3950,11 +4868,6 @@ def platform_mark_manual_invoice_paid(
             session, doc_kind="receipt", issued_on=row.paid_on
         )
         row.receipt_number = receipt_no
-    company = session.get(Company, row.company_id)
-    if company is not None and row.status == "paid":
-        dispatch_billing_email_best_effort(
-            session, invoice=row, company=company, kind="payment_receipt"
-        )
     record_platform_audit(
         session,
         context=context,
@@ -3969,7 +4882,12 @@ def platform_mark_manual_invoice_paid(
             "receipt_number": row.receipt_number,
         },
     )
+    target_invoice_id = row.id
+    target_company_id = row.company_id
+    should_email = row.status == "paid"
     session.commit()
+    if should_email:
+        _dispatch_post_commit_emails(session, [(target_invoice_id, target_company_id)])
     return {
         "id": row.id,
         "status": row.status,
@@ -3982,6 +4900,8 @@ def platform_provider_events(
     session: Session,
     *,
     q: str | None = None,
+    processing_status: str | None = None,
+    event_type: str | None = None,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     filters = []
@@ -3991,15 +4911,20 @@ def platform_provider_events(
             or_(
                 BillingProviderEvent.provider_event_id.ilike(needle),
                 BillingProviderEvent.provider_order_id.ilike(needle),
+                BillingProviderEvent.provider_subscription_id.ilike(needle),
                 BillingProviderEvent.webhook_id.ilike(needle),
             )
         )
+    if processing_status:
+        filters.append(BillingProviderEvent.processing_status == processing_status.strip().lower())
+    if event_type:
+        filters.append(BillingProviderEvent.event_type.ilike(f"%{event_type.strip()}%"))
     rows = list(
         session.scalars(
             select(BillingProviderEvent)
             .where(*filters)
             .order_by(BillingProviderEvent.first_seen_at.desc())
-            .limit(limit)
+            .limit(min(max(1, limit), 500))
         )
     )
     return [
@@ -4010,6 +4935,7 @@ def platform_provider_events(
             "webhook_id": row.webhook_id,
             "event_type": row.event_type,
             "provider_order_id": row.provider_order_id,
+            "provider_subscription_id": row.provider_subscription_id,
             "processing_status": row.processing_status,
             "first_seen_at": row.first_seen_at,
             "received_at": row.first_seen_at,

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { addOnAvailability, addOnAvailableOn, formatMoneyMinor } from "./billing-format";
+import {
+  addOnAvailability,
+  addOnAvailableOn,
+  formatMoneyExactMinor,
+  formatMoneyMinor,
+} from "./billing-format";
 
 describe("formatMoneyMinor", () => {
   it("preserves the existing whole-unit default", () => {
@@ -14,6 +19,18 @@ describe("formatMoneyMinor", () => {
     expect(formatMoneyMinor(2500, "INR", 2)).toBe("₹25");
     expect(formatMoneyMinor(99978, "INR", 2)).toBe("₹999.78");
     expect(formatMoneyMinor(0, "INR", 2)).toBe("₹0");
+  });
+});
+
+describe("formatMoneyExactMinor", () => {
+  it("keeps whole rupees clean while retaining fractional paise accurately", () => {
+    expect(formatMoneyExactMinor(100000)).toBe("₹1,000");
+    expect(formatMoneyExactMinor(15, "INR")).toBe("₹0.15");
+    expect(formatMoneyExactMinor(-15, "INR")).toBe("-₹0.15");
+    expect(formatMoneyExactMinor(1855, "INR")).toBe("₹18.55");
+    expect(formatMoneyExactMinor(0, "INR")).toBe("₹0");
+    expect(formatMoneyExactMinor(null, "INR")).toBe("Custom");
+    expect(formatMoneyExactMinor(undefined, "INR")).toBe("Custom");
   });
 });
 

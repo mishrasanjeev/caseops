@@ -5,12 +5,14 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  completeMfaStepUpMock,
   createWalletTopupCheckoutMock,
   downloadApiFileMock,
   fetchBillingWalletLedgerMock,
   toastSuccessMock,
   toastErrorMock,
 } = vi.hoisted(() => ({
+  completeMfaStepUpMock: vi.fn(),
   createWalletTopupCheckoutMock: vi.fn(),
   downloadApiFileMock: vi.fn(),
   fetchBillingWalletLedgerMock: vi.fn(),
@@ -19,6 +21,7 @@ const {
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
+  completeMfaStepUp: completeMfaStepUpMock,
   createWalletTopupCheckout: createWalletTopupCheckoutMock,
   downloadApiFile: downloadApiFileMock,
   fetchBillingWalletLedger: fetchBillingWalletLedgerMock,
@@ -28,6 +31,7 @@ vi.mock("sonner", () => ({
   toast: { success: toastSuccessMock, error: toastErrorMock },
 }));
 
+import { ApiError } from "@/lib/api/config";
 import { WalletAndPassbookPanel } from "./WalletAndPassbookPanel";
 
 function withClient(node: ReactNode) {
@@ -38,13 +42,13 @@ function withClient(node: ReactNode) {
 }
 
 const sampleLedger = {
-  wallet_balance_minor: 15000,
+  wallet_balance_minor: 15075,
   billing_mode: "prepaid_wallet",
   low_balance_alert_minor: 25000,
   currency: "INR",
   credit_rate_minor: 100,
   total_credited_minor: 100000,
-  total_debited_minor: 85000,
+  total_debited_minor: 84925,
   entries: [
     {
       id: "wl-1",
@@ -69,8 +73,8 @@ const sampleLedger = {
     {
       id: "wl-2",
       direction: "debit",
-      amount_minor: 85000,
-      balance_after_minor: 15000,
+      amount_minor: 84925,
+      balance_after_minor: 15075,
       currency: "INR",
       narration: "AI Legal Draft generation — Writ Petition",
       category: "ai_usage",
@@ -95,6 +99,10 @@ describe("WalletAndPassbookPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     originalLocation = window.location;
+    completeMfaStepUpMock.mockResolvedValue({
+      status: "verified",
+      expires_at: "2026-12-29T06:00:00Z",
+    });
     fetchBillingWalletLedgerMock.mockResolvedValue(sampleLedger);
     downloadApiFileMock.mockResolvedValue(undefined);
     createWalletTopupCheckoutMock.mockResolvedValue({
@@ -122,7 +130,7 @@ describe("WalletAndPassbookPanel", () => {
     });
   });
 
-  it("renders low-balance alert, GST breakdown for presets & custom amount, and redirects on safe checkout URL", async () => {
+  it("renders exact paise formatting, low-balance alert, GST breakdown, and redirects on safe checkout URL", async () => {
     const assignMock = vi.fn();
     Object.defineProperty(window, "location", {
       configurable: true,
@@ -150,7 +158,8 @@ describe("WalletAndPassbookPanel", () => {
     render(withClient(<WalletAndPassbookPanel canAdmin onCheckoutCreated={onCheckoutCreated} />));
 
     expect(await screen.findByText("Below alert threshold")).toBeInTheDocument();
-    expect(screen.getByTestId("wallet-balance-value")).toHaveTextContent("₹150");
+    expect(screen.getByTestId("wallet-balance-value")).toHaveTextContent("₹150.75");
+    expect(screen.getByText("-₹849.25")).toBeInTheDocument();
     expect(screen.getByText("Wallet top-up via Pine Labs UPI")).toBeInTheDocument();
     expect(screen.getByText("MAT-2026-042 · JOB-88")).toBeInTheDocument();
     expect(screen.getByText("27 Dec 2026, 04:45:00 PM IST")).toBeInTheDocument();
@@ -171,11 +180,20 @@ describe("WalletAndPassbookPanel", () => {
     expect(assignMock).toHaveBeenCalledWith("https://checkout.pluralonline.com/order/live-1");
   });
 
-  it("filters passbook by narration & direction, shows empty state, and handles top-up & CSV export errors", async () => {
+  it("exports filtered CSV with direction and search params, and retries after MFA step-up", async () => {
     const user = userEvent.setup();
     render(withClient(<WalletAndPassbookPanel canAdmin onCheckoutCreated={vi.fn()} />));
 
     await screen.findByText("Wallet top-up via Pine Labs UPI");
+
+    // Unfiltered export
+    await user.click(screen.getByRole("button", { name: /Passbook CSV/i }));
+    await waitFor(() =>
+      expect(downloadApiFileMock).toHaveBeenCalledWith(
+        "/api/billing/wallet/ledger/export",
+        "caseops-wallet-passbook.csv",
+      ),
+    );
 
     fetchBillingWalletLedgerMock.mockResolvedValue({
       ...sampleLedger,
@@ -195,21 +213,56 @@ describe("WalletAndPassbookPanel", () => {
     );
     expect(await screen.findByText(/No wallet entries yet/i)).toBeInTheDocument();
 
+    // Filtered CSV triggers MFA step-up modal and retries after TOTP verification
+    downloadApiFileMock
+      .mockRejectedValueOnce(
+        new ApiError(
+          403,
+          "Complete MFA step-up to continue. Purpose: billing_export.",
+          null,
+          "mfa_step_up_required",
+        ),
+      )
+      .mockResolvedValueOnce(undefined);
+
     await user.click(screen.getByRole("button", { name: /Passbook CSV/i }));
+    await screen.findByTestId("billing-step-up-modal");
+    expect(toastErrorMock).not.toHaveBeenCalled();
+
+    await user.type(screen.getByTestId("billing-step-up-code-input"), "123456");
+    await user.click(screen.getByTestId("billing-step-up-submit"));
+
     await waitFor(() =>
-      expect(downloadApiFileMock).toHaveBeenCalledWith(
-        "/api/billing/wallet/ledger/export",
+      expect(completeMfaStepUpMock).toHaveBeenCalledWith({
+        code: "123456",
+        purpose: "billing_export",
+        method: "totp",
+      }),
+    );
+    await waitFor(() =>
+      expect(downloadApiFileMock).toHaveBeenLastCalledWith(
+        "/api/billing/wallet/ledger/export?direction=debit&q=Draft",
         "caseops-wallet-passbook.csv",
       ),
     );
 
+    // Non-step-up CSV error and top-up error report toasts
     downloadApiFileMock.mockRejectedValueOnce(new Error("CSV failed"));
     await user.click(screen.getByRole("button", { name: /Passbook CSV/i }));
-    await waitFor(() => expect(toastErrorMock).toHaveBeenCalled());
+    await waitFor(() => expect(toastErrorMock).toHaveBeenCalledTimes(1));
 
     createWalletTopupCheckoutMock.mockRejectedValueOnce(new Error("Gateway error"));
     await user.click(screen.getByTestId("wallet-load-submit"));
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("disables Passbook CSV when non-admin and renders QueryErrorState on ledger failure", async () => {
+    fetchBillingWalletLedgerMock.mockRejectedValueOnce(new Error("Wallet ledger unavailable"));
+    render(withClient(<WalletAndPassbookPanel canAdmin={false} onCheckoutCreated={vi.fn()} />));
+
+    expect(await screen.findByText("Could not load wallet passbook")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Passbook CSV/i })).toBeDisabled();
+    expect(screen.getByTestId("wallet-load-submit")).toBeDisabled();
   });
 
   it("displays sub-rupee alert deductions and running balances with paise precision", async () => {

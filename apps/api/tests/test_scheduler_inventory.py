@@ -1908,3 +1908,152 @@ def test_apply_whatsapp_delivery_overlay_targets_only_four_alert_jobs() -> None:
             assert wa_job == base_job
             assert otp_job == base_job
 
+
+def test_billing_reconcile_job_pins_production_public_urls() -> None:
+    inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    billing_job = next(
+        job for job in inventory["jobs"] if job["run_job_name"] == "caseops-billing-reconcile"
+    )
+    assert billing_job["scheduler_name"] == "caseops-billing-reconcile-4h"
+    env = billing_job["bootstrap"]["environment"]
+    assert env["CASEOPS_PUBLIC_APP_URL"] == "https://caseops.ai"
+    assert env["CASEOPS_PUBLIC_API_URL"] == "https://api.caseops.ai"
+
+
+def test_apply_pine_labs_billing_overlay_targets_only_billing_reconcile_job() -> None:
+    base = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    overlaid = scheduler_inventory.apply_pine_labs_billing_overlay(base)
+
+    assert scheduler_inventory.validate_inventory(overlaid) == []
+
+    for base_job, pl_job in zip(base["jobs"], overlaid["jobs"], strict=True):
+        name = base_job["run_job_name"]
+        if name == "caseops-billing-reconcile":
+            for key in scheduler_inventory.PINE_LABS_BILLING_SECRETS:
+                assert key not in base_job["bootstrap"]["secrets"]
+            for key in scheduler_inventory.PINE_LABS_BILLING_ENV:
+                assert key not in base_job["bootstrap"]["environment"]
+
+            secrets = pl_job["bootstrap"]["secrets"]
+            assert secrets["CASEOPS_DATABASE_URL"] == "caseops-database-url:latest"
+            assert secrets["CASEOPS_AUTH_SECRET"] == "caseops-auth-secret:latest"
+            assert secrets["CASEOPS_SENDGRID_API_KEY"] == "caseops-sendgrid-api-key:latest"
+            assert secrets["CASEOPS_PINE_LABS_MERCHANT_ID"] == (
+                "caseops-pine-labs-merchant-id:latest"
+            )
+            assert secrets["CASEOPS_PINE_LABS_CLIENT_ID"] == (
+                "caseops-pine-labs-client-id:latest"
+            )
+            assert secrets["CASEOPS_PINE_LABS_CLIENT_SECRET"] == (
+                "caseops-pine-labs-client-secret:latest"
+            )
+            assert secrets["CASEOPS_PINE_LABS_WEBHOOK_SECRET"] == (
+                "caseops-pine-labs-webhook-secret:latest"
+            )
+
+            env = pl_job["bootstrap"]["environment"]
+            assert env["CASEOPS_PUBLIC_APP_URL"] == "https://caseops.ai"
+            assert env["CASEOPS_PUBLIC_API_URL"] == "https://api.caseops.ai"
+            assert env["CASEOPS_PINE_LABS_ENV"] == "production"
+            assert env["CASEOPS_PINE_LABS_API_BASE_URL"] == "https://api.pluralpay.in"
+            assert env["CASEOPS_PINE_LABS_LIVE_CHECKOUT_ENABLED"] == "true"
+            assert env["CASEOPS_PINE_LABS_SUBSCRIPTIONS_ENABLED"] == "true"
+            assert env["CASEOPS_PINE_LABS_PAYMENT_LINKS_ENABLED"] == "true"
+            assert env["CASEOPS_PINE_LABS_PAYMENT_ORDER_PATH"] == "/api/checkout/v1/orders"
+            assert env["CASEOPS_PINE_LABS_PAYMENT_LINK_PATH"] == "/api/pay/v1/paymentlink"
+            assert env["CASEOPS_PINE_LABS_SETTLEMENT_PATH"] == "/api/settlements/v1/list"
+        else:
+            assert pl_job == base_job
+
+
+@pytest.mark.parametrize("command", ["validate", "quiesce", "resume"])
+def test_enable_pine_labs_billing_flag_rejected_for_non_reconcile_commands(
+    command: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rc = scheduler_inventory.main(
+        [
+            command,
+            "--inventory",
+            str(INVENTORY_PATH),
+            "--enable-pine-labs-billing",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert (
+        "--enable-pine-labs-billing is valid only for reconcile, verify, or audit"
+        in captured.err
+    )
+
+
+@pytest.mark.parametrize("command", ["reconcile", "verify", "audit"])
+def test_enable_pine_labs_billing_flag_applies_overlay_for_reconcile_verify_audit(
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    image = (
+        "asia-south1-docker.pkg.dev/perfect-period-305406/caseops-images/"
+        "caseops-api@sha256:" + ("a" * 64)
+    )
+    seen_reconcile: list[dict] = []
+    seen_inspect: list[dict] = []
+
+    def fake_reconcile(
+        inventory: dict, *, project: str, region: str, image: str
+    ) -> None:
+        seen_reconcile.append(inventory)
+
+    def fake_inspect_live(
+        inventory: dict,
+        *,
+        project: str,
+        region: str,
+        expected_image: str,
+        audit_attempts: bool = False,
+    ) -> tuple[list[str], dict]:
+        seen_inspect.append(inventory)
+        return [], {"command": command, "audit_attempts": audit_attempts}
+
+    monkeypatch.setattr(scheduler_inventory, "reconcile", fake_reconcile)
+    monkeypatch.setattr(scheduler_inventory, "inspect_live", fake_inspect_live)
+
+    rc = scheduler_inventory.main(
+        [
+            command,
+            "--inventory",
+            str(INVENTORY_PATH),
+            "--image",
+            image,
+            "--enable-pine-labs-billing",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert rc == 0, captured.err
+
+    assert len(seen_inspect) == 1
+    if command == "reconcile":
+        assert len(seen_reconcile) == 1
+        inventories = [seen_reconcile[0], seen_inspect[0]]
+    else:
+        assert seen_reconcile == []
+        inventories = [seen_inspect[0]]
+
+    for inv in inventories:
+        billing_job = next(
+            job for job in inv["jobs"] if job["run_job_name"] == "caseops-billing-reconcile"
+        )
+        for key, value in scheduler_inventory.PINE_LABS_BILLING_SECRETS.items():
+            assert billing_job["bootstrap"]["secrets"][key] == value
+        for key, value in scheduler_inventory.PINE_LABS_BILLING_ENV.items():
+            assert billing_job["bootstrap"]["environment"][key] == value
+        other_jobs = [
+            job for job in inv["jobs"] if job["run_job_name"] != "caseops-billing-reconcile"
+        ]
+        assert all(
+            "CASEOPS_PINE_LABS_MERCHANT_ID" not in job["bootstrap"]["secrets"]
+            for job in other_jobs
+        )
+
+

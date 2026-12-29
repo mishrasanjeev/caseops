@@ -596,6 +596,26 @@ def _record_case_tracking_provider_usage(
         source_id=source_id,
         metadata={"provider": provider_key},
     )
+    if cost_minor > 0:
+        from caseops_api.services.saas_wallet_and_invoicing import (
+            debit_wallet_for_metered_provider_usage,
+        )
+
+        debit_wallet_for_metered_provider_usage(
+            session,
+            company_id=context.company.id,
+            amount_minor=cost_minor,
+            purpose_or_feature=feature_key,
+            category="case_tracking",
+            provider_key=provider_key,
+            quantity=1,
+            unit="provider_call",
+            actor_membership_id=context.membership.id,
+            tracked_case_id=tracked_case_id,
+            reference_code=source_id[:80] if source_id else None,
+            extra=display_label,
+            enforce_if_prepaid=False,
+        )
 
 
 def _new_operation(

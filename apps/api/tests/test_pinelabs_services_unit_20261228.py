@@ -522,10 +522,12 @@ def test_pine_labs_gateway_client_v2_rest_methods(monkeypatch: pytest.MonkeyPatc
                             "utr_number": "UTR-BATCH-1",
                             "settled_date": "2026-12-27",
                             "bank_name": "HDFC",
-                            "total_amount": {"value": 115000},
-                            "actual_transaction_amount": {"value": 118000},
-                            "total_deduction_amount": {"value": 3000},
-                            "total_transactions_count": 1,
+                            "total_settled_amount": 1150.00,
+                            "actual_transaction_amount": 1180.00,
+                            "total_mdr_amount": 25.42,
+                            "total_gst_amount": 4.58,
+                            "total_deduction_amount": 30.00,
+                            "total_transaction_count": 1,
                         },
                     ]
                 },
@@ -538,14 +540,31 @@ def test_pine_labs_gateway_client_v2_rest_methods(monkeypatch: pytest.MonkeyPatc
                         "utr_number": "UTR-BATCH-1",
                         "settled_date": "2026-12-27",
                         "bank_name": "HDFC",
-                        "total_settled_amount": 115000,
-                        "transactions": [{"order_id": "v2-ord-1", "amount": 118000}],
+                        "total_settled_amount": 1150.00,
+                        "total_transaction_count": 1,
+                        "transactions": [
+                            {
+                                "order_id": "v2-ord-1",
+                                "transaction_amount": 1180.00,
+                                "mdr_amount": 25.42,
+                                "gst_amount": 4.58,
+                                "settled_amount": 1150.00,
+                            }
+                        ],
                     }
                 },
             )
         return _fake_response(200, {"status": "ok"})
 
+    def fake_httpx_request(method: str, url: str, **kwargs):
+        assert method.upper() in {"POST", "PATCH", "PUT"}
+        if "/paymentlink/" in url and (url.endswith("/notify") or url.endswith("/cancel")):
+            return _fake_response(200, {"status": "ok"})
+        body_json = kwargs.pop("json", {})
+        return fake_post(url, json=body_json, **kwargs)
+
     monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(httpx, "request", fake_httpx_request)
     monkeypatch.setattr(pine_labs_mod, "request_with_retries", fake_request_with_retries)
 
     with pytest.raises(HTTPException) as exc_bad_tok:
@@ -1465,3 +1484,491 @@ def test_reconciliation_settlements_exceptions_and_reprocess(
         )["status"]
         == "ignored"
     )
+
+
+def test_pine_labs_canonical_urls_non_local_mock_guard_rest_and_settlement_retry(
+    in_memory_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session: Session = in_memory_db.session
+
+    # 1. Canonical official Plural V2 URLs for production & UAT (never api.pluralonline.com).
+    monkeypatch.delenv("CASEOPS_PINE_LABS_API_BASE_URL", raising=False)
+    monkeypatch.setenv("CASEOPS_PINE_LABS_ENV", "production")
+    get_settings.cache_clear()
+    assert pine_labs_mod.resolve_pine_labs_api_base_url(get_settings()) == "https://api.pluralpay.in"
+
+    monkeypatch.setenv("CASEOPS_PINE_LABS_ENV", "uat")
+    get_settings.cache_clear()
+    assert (
+        pine_labs_mod.resolve_pine_labs_api_base_url(get_settings())
+        == "https://pluraluat.v2.pinepg.in"
+    )
+
+    # 2. Non-local CASEOPS_ENV refuses mock Pine Labs mode (fail-closed startup fence).
+    monkeypatch.setenv("CASEOPS_ENV", "cloud")
+    monkeypatch.setenv("CASEOPS_AUTH_SECRET", "unit-test-" + ("a" * 36))
+    monkeypatch.setenv("CASEOPS_AUTO_MIGRATE", "false")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_ENV", "mock")
+    get_settings.cache_clear()
+    with pytest.raises(ValueError, match="CASEOPS_PINE_LABS_ENV=mock is rejected"):
+        get_settings()
+    monkeypatch.delenv("CASEOPS_AUTH_SECRET", raising=False)
+    monkeypatch.delenv("CASEOPS_AUTO_MIGRATE", raising=False)
+    monkeypatch.setenv("CASEOPS_ENV", "local")
+    get_settings.cache_clear()
+
+    # 3. Verify REST contracts: empty body on subscription pause/resume/cancel, pre_auth="false",
+    # merchant_metadata on refunds, and explicit resource_type routing on fetch_payment_status.
+    _configure_live_pinelabs(monkeypatch)
+    captured_calls: list[tuple[str, str, dict[str, object]]] = []
+
+    def fake_post(url: str, *, json: dict[str, object], headers: dict[str, str], timeout: int):
+        _ = headers, timeout
+        if url.endswith("/api/auth/v1/token"):
+            return _fake_response(
+                200,
+                {
+                    "access_token": "tok-live-unit",
+                    "expires_at": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
+                },
+            )
+        captured_calls.append(("POST", url, {"json": json}))
+        return _fake_response(200, {"ok": True})
+
+    def fake_request(method: str, url: str, **kwargs):
+        captured_calls.append((method.upper(), url, dict(kwargs)))
+        if "/paymentlink" in url:
+            return _fake_response(
+                200,
+                {
+                    "data": {
+                        "payment_link_id": "pl-v2-1",
+                        "payment_link": "https://pay.pluralpay.in/pl-v2-1",
+                        "status": "CREATED",
+                    }
+                },
+            )
+        if "/subscriptions/sub-empty/" in url:
+            return _fake_response(
+                200, {"data": {"subscription_id": "sub-empty", "status": "PAUSED"}}
+            )
+        if "/refunds/" in url:
+            return _fake_response(
+                200,
+                {
+                    "data": {
+                        "refund_id": "rfnd-v2-1",
+                        "status": "PROCESSED",
+                        "order_amount": {"value": 11800},
+                    }
+                },
+            )
+        return _fake_response(200, {"data": {}})
+
+    get_calls: list[str] = []
+
+    def fake_get(method: str, url: str, **kwargs):
+        _ = method
+        get_calls.append(url)
+        if "/ps/api/v1/public/subscriptions/" in url:
+            return _fake_response(
+                200, {"data": {"subscription_id": "sub-route-1", "status": "ACTIVE"}}
+            )
+        if "/api/pay/v1/paymentlink/" in url:
+            return _fake_response(
+                200, {"data": {"payment_link_id": "link-route-1", "status": "PROCESSED"}}
+            )
+        if "/settlements/v1/list" in url:
+            page = (kwargs.get("params") or {}).get("page", 1)
+            if page == 1:
+                return _fake_response(
+                    200,
+                    {
+                        "data": [
+                            {
+                                "utr_number": f"UTR-P1-{idx}",
+                                "settled_date": "2026-12-27",
+                                "bank_name": "HDFC",
+                                "total_settled_amount": 100.0,
+                                "actual_transaction_amount": 102.36,
+                                "total_mdr_amount": 2.0,
+                                "total_gst_amount": 0.36,
+                                "total_transaction_count": 1,
+                            }
+                            for idx in range(10)
+                        ]
+                    },
+                )
+            return _fake_response(
+                200,
+                {
+                    "data": [
+                        {
+                            "utr_number": "UTR-P2-0",
+                            "settled_date": "2026-12-27",
+                            "bank_name": "HDFC",
+                            "total_settled_amount": 50.0,
+                            "actual_transaction_amount": 51.18,
+                            "total_mdr_amount": 1.0,
+                            "total_gst_amount": 0.18,
+                            "total_transaction_count": 1,
+                        }
+                    ]
+                },
+            )
+        if "/settlements/v1/detail/UTR-PAGED" in url:
+            page = (kwargs.get("params") or {}).get("page", 1)
+            return _fake_response(
+                200,
+                {
+                    "pagination": {"total_pages": 2, "page": page},
+                    "data": {
+                        "utr_number": "UTR-PAGED",
+                        "settled_date": "2026-12-27",
+                        "bank_name": "ICICI",
+                        "total_settled_amount": 230.00,
+                        "total_transaction_count": 2,
+                        "transactions": [
+                            {
+                                "order_id": f"ord-pg-{page}",
+                                "transaction_amount": 118.00,
+                                "mdr_amount": 2.54,
+                                "gst_amount": 0.46,
+                                "settled_amount": 115.00,
+                            }
+                        ],
+                    },
+                },
+            )
+        return _fake_response(200, {"data": {"order_id": "ord-route-1", "status": "PROCESSED"}})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(httpx, "request", fake_request)
+    monkeypatch.setattr(pine_labs_mod, "request_with_retries", fake_get)
+
+    client = PineLabsGatewayClient()
+    client.create_payment_link(
+        merchant_order_id="co-preauth-check",
+        amount_minor=118000,
+        currency="INR",
+        customer_name="Asha Partner",
+        customer_email="partner@acme-legal.in",
+        customer_phone="9876543210",
+        description="Invoice",
+        return_url="https://api.caseops.ai/api/payments/pine-labs/return",
+        webhook_url="https://api.caseops.ai/api/payments/pine-labs/webhook",
+    )
+    link_call = next(c for c in captured_calls if "/paymentlink" in c[1])
+    assert link_call[2]["json"]["pre_auth"] == "false"
+
+    client.pause_subscription(subscription_id="sub-empty")
+    client.resume_subscription(subscription_id="sub-empty")
+    client.cancel_subscription(subscription_id="sub-empty")
+    sub_mut_calls = [c for c in captured_calls if "/subscriptions/sub-empty/" in c[1]]
+    assert len(sub_mut_calls) == 3
+    assert all("json" not in c[2] for c in sub_mut_calls)
+
+    client.create_refund(
+        order_id="ord-1",
+        merchant_refund_reference="rfnd-ref-1",
+        amount_minor=11800,
+        reason="Duplicate payment",
+    )
+    rfnd_call = next(c for c in captured_calls if "/refunds/" in c[1])
+    assert rfnd_call[2]["json"]["merchant_metadata"]["reason"] == "Duplicate payment"
+
+    client.fetch_payment_status(provider_order_id="sub-route-1", resource_type="subscription")
+    client.fetch_payment_status(provider_order_id="link-route-1", resource_type="payment_link")
+    client.fetch_payment_status(provider_order_id="ord-route-1", resource_type="order")
+    assert any("/ps/api/v1/public/subscriptions/sub-route-1" in u for u in get_calls)
+    assert any("/api/pay/v1/paymentlink/link-route-1" in u for u in get_calls)
+    assert any("/api/pay/v1/orders/ord-route-1" in u for u in get_calls)
+
+    # 4. Paginated settlements + rupee-to-paise normalization on detail pages.
+    all_batches = client.list_all_settlements(start_date="2026-12-27", end_date="2026-12-27")
+    assert len(all_batches) == 11
+    paged_detail = client.get_settlement_by_utr(utr="UTR-PAGED")
+    assert len(paged_detail.transactions) == 2
+    assert paged_detail.transactions[0]["transaction_amount_minor"] == 11800
+    assert paged_detail.transactions[0]["platform_fee_minor"] == 254
+    assert paged_detail.transactions[0]["gst_on_fee_minor"] == 46
+    assert paged_detail.transactions[0]["settled_amount_minor"] == 11500
+
+    # 5. event_type takes precedence over order status on REFUND_FAILED payloads.
+    parsed_failed_refund = client._parse_status_response(
+        {
+            "event_type": "REFUND_FAILED",
+            "data": {"order_id": "ord-1", "status": "PROCESSED"},
+        }
+    )
+    assert parsed_failed_refund.status == "failed"
+    assert parsed_failed_refund.event_type == "REFUND_FAILED"
+
+    # 6. Settlement UTR detail failure does NOT poison BillingSettlementImport (retriable next run).
+    monkeypatch.setattr(
+        PineLabsGatewayClient,
+        "list_all_settlements",
+        lambda self, **kwargs: [
+            PineLabsSettlementBatch(
+                utr_number="UTR-RETRY-ME",
+                settled_date="2026-12-27",
+                bank_name="HDFC",
+                total_amount_minor=10000,
+                actual_transaction_amount_minor=10200,
+                total_deduction_amount_minor=200,
+                total_transactions_count=1,
+                transactions=[],
+                raw_payload={"utr": "UTR-RETRY-ME"},
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        PineLabsGatewayClient,
+        "get_settlement_by_utr",
+        lambda self, *, utr: (_ for _ in ()).throw(RuntimeError("temporary 503")),
+    )
+    err_summary = recon_mod.sync_pine_labs_settlements(session)
+    assert err_summary["errors"] == 1
+    assert err_summary["rows_imported"] == 0
+
+    # Next cycle succeeds, matches paid order, and flags missing GST on non-zero MDR fee.
+    no_gst_order = BillingPaymentOrder(
+        id=str(uuid4()),
+        company_id=in_memory_db.company.id,
+        provider="pine_labs_plural",
+        merchant_reference="M-NO-GST",
+        provider_order_id="ord-no-gst",
+        amount_minor=100000,
+        tax_amount_minor=18000,
+        amount_paid_minor=118000,
+        currency="INR",
+        status=BillingPaymentOrderStatus.PAID,
+    )
+    session.add(no_gst_order)
+    session.commit()
+    monkeypatch.setattr(
+        PineLabsGatewayClient,
+        "get_settlement_by_utr",
+        lambda self, *, utr: PineLabsSettlementBatch(
+            utr_number=utr,
+            settled_date="2026-12-27",
+            bank_name="HDFC",
+            total_amount_minor=116000,
+            actual_transaction_amount_minor=118000,
+            total_deduction_amount_minor=2000,
+            total_transactions_count=1,
+            transactions=[
+                {
+                    "order_id": "ord-no-gst",
+                    "transaction_amount_minor": 118000,
+                    "platform_fee_minor": 2000,
+                    "gst_on_fee_minor": 0,
+                    "settled_amount_minor": 116000,
+                }
+            ],
+            raw_payload={"utr": utr},
+        ),
+    )
+    retry_summary = recon_mod.sync_pine_labs_settlements(session)
+    assert retry_summary["errors"] == 0
+    assert retry_summary["rows_imported"] == 1
+    assert retry_summary["matched"] == 1
+    excs = session.query(BillingReconciliationException).all()
+    assert any(e.exception_type == "tax_mismatch" for e in excs)
+
+
+def test_mandate_npci_pre_debit_positive_charge_guard_and_metered_wallet_modes(
+    in_memory_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from caseops_api.db.models import AuditEvent, BillingAccount, BillingMode
+    from caseops_api.services.pine_labs import PineLabsPresentationResult
+
+    session: Session = in_memory_db.session
+    company = in_memory_db.company
+    sub = in_memory_db.subscription
+
+    _configure_live_pinelabs(monkeypatch)
+    now = datetime.now(UTC)
+
+    # 1. SUBSCRIPTION_CHARGED with 0 amount & no checkout MUST NOT fabricate 2x mandate_max_amount.
+    sub.provider = "pine_labs_plural"
+    sub.provider_subscription_id = "sub-zero-guard"
+    sub.mandate_status = BillingMandateStatus.ACTIVE
+    sub.mandate_max_amount_minor = 500_000
+    session.add(sub)
+    session.commit()
+
+    ev_zero = BillingProviderEvent(
+        id=str(uuid4()),
+        provider="pine_labs_plural",
+        provider_event_id="ev-zero-charge",
+        event_type="SUBSCRIPTION_CHARGED",
+        provider_subscription_id="sub-zero-guard",
+        payload_json={"event_type": "SUBSCRIPTION_CHARGED"},
+    )
+    session.add(ev_zero)
+    session.commit()
+    orders_before = session.query(BillingPaymentOrder).count()
+    handled = wallet_mod.handle_subscription_webhook_event(
+        session,
+        event=ev_zero,
+        payload={"event_type": "SUBSCRIPTION_CHARGED"},
+        result=PineLabsPaymentStatusResult(
+            provider_order_id=None,
+            provider_reference=None,
+            status="paid",
+            amount_received_minor=0,
+            raw_payload={},
+            provider_subscription_id="sub-zero-guard",
+            event_type="SUBSCRIPTION_CHARGED",
+        ),
+    )
+    assert handled is True
+    assert session.query(BillingPaymentOrder).count() == orders_before
+
+    # 2. NPCI 24h Pre-Debit Notification -> Debit Execution & sync_mandates=False flag.
+    sub.mandate_next_debit_at = now + timedelta(hours=36)
+    sub.metadata_json = {}
+    session.add(sub)
+    session.commit()
+
+    pdn_calls: list[dict[str, object]] = []
+    exec_calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(
+        PineLabsGatewayClient,
+        "fetch_subscription",
+        lambda self, *, subscription_id: PineLabsSubscriptionResult(
+            subscription_id=subscription_id,
+            order_id=None,
+            redirect_url=None,
+            status="ACTIVE",
+            mandate_status="active",
+            raw_payload={},
+        ),
+    )
+    monkeypatch.setattr(
+        PineLabsGatewayClient,
+        "send_subscription_pre_debit_notification",
+        lambda self, **kwargs: (
+            pdn_calls.append(kwargs)
+            or PineLabsPresentationResult(
+                presentation_id="pres-npci-1",
+                status="notified",
+                raw_payload={},
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        PineLabsGatewayClient,
+        "execute_subscription_debit",
+        lambda self, **kwargs: (
+            exec_calls.append(kwargs)
+            or PineLabsPresentationResult(
+                presentation_id=str(kwargs["presentation_id"]),
+                status="executed",
+                raw_payload={},
+            )
+        ),
+    )
+
+    # sync_mandates=False skips mandate API polling completely.
+    skipped = recon_mod.reconcile_mandates_and_pending_invoices(
+        session, sync_mandates=False, send_pending_invoice_links=False
+    )
+    assert skipped["mandates_synced"] == 0
+    assert len(pdn_calls) == 0
+
+    # Within 24-48h window -> sends NPCI Pre-Debit Notification once.
+    pdn_summary = recon_mod.reconcile_mandates_and_pending_invoices(
+        session, sync_mandates=True, send_pending_invoice_links=False
+    )
+    assert pdn_summary["pre_debit_notified"] == 1
+    assert pdn_summary["debits_executed"] == 0
+    assert len(pdn_calls) == 1
+
+    # Advance past due date & >24h after notification -> executes debit once.
+    refreshed_sub = session.get(BillingSubscription, sub.id)
+    assert refreshed_sub is not None
+    cycle_key = (refreshed_sub.metadata_json or {})["pre_debit_notified_cycle"]
+    refreshed_sub.mandate_next_debit_at = now - timedelta(hours=1)
+    refreshed_sub.metadata_json = {
+        **dict(refreshed_sub.metadata_json or {}),
+        "pre_debit_notified_cycle": (now - timedelta(hours=1)).date().isoformat(),
+        "pre_debit_notified_at": (now - timedelta(hours=25)).isoformat(),
+    }
+    assert cycle_key
+    session.add(refreshed_sub)
+    session.commit()
+
+    exec_summary = recon_mod.reconcile_mandates_and_pending_invoices(
+        session, sync_mandates=True, send_pending_invoice_links=False
+    )
+    assert exec_summary["debits_executed"] == 1
+    assert len(exec_calls) == 1
+
+    # 3. Metered provider wallet modes: subscription (no raid) vs hybrid vs prepaid_wallet (+ 24h
+    # debounced low-balance AuditEvent).
+    acct = BillingAccount(
+        id=str(uuid4()),
+        company_id=company.id,
+        billing_mode=BillingMode.SUBSCRIPTION,
+        wallet_balance_minor=5000,
+        low_balance_alert_minor=4500,
+    )
+    session.add(acct)
+    session.commit()
+
+    assert (
+        wallet_mod.debit_wallet_for_metered_provider_usage(
+            session,
+            company_id=company.id,
+            amount_minor=1000,
+            purpose_or_feature="ecourts_case_refresh",
+            category="case_tracking",
+            provider_key="ecourts",
+        )
+        is None
+    )
+    assert session.get(BillingAccount, acct.id).wallet_balance_minor == 5000
+
+    acct.billing_mode = BillingMode.PREPAID_WALLET
+    session.add(acct)
+    session.commit()
+    entry1 = wallet_mod.debit_wallet_for_metered_provider_usage(
+        session,
+        company_id=company.id,
+        amount_minor=1000,
+        purpose_or_feature="ecourts_case_refresh",
+        category="case_tracking",
+        provider_key="ecourts",
+    )
+    assert entry1 is not None
+    assert entry1.balance_after_minor == 4000
+    # Second debit while still below threshold must NOT duplicate 24h-debounced low-balance alert.
+    entry2 = wallet_mod.debit_wallet_for_metered_provider_usage(
+        session,
+        company_id=company.id,
+        amount_minor=500,
+        purpose_or_feature="indian_kanoon_search",
+        category="legal_research",
+        provider_key="indian_kanoon",
+    )
+    assert entry2 is not None and entry2.balance_after_minor == 3500
+    alerts = (
+        session.query(AuditEvent)
+        .filter(
+            AuditEvent.company_id == company.id,
+            AuditEvent.action == "billing.wallet.low_balance_alert",
+        )
+        .count()
+    )
+    assert alerts == 1
+
+    # Insufficient balance in prepaid_wallet enforces HTTP 402 even with unlimited plan credits.
+    with pytest.raises(HTTPException) as exc_402:
+        saas_billing_mod.assert_ai_credits_available(
+            session, company_id=company.id, estimated_credits=999
+        )
+    assert exc_402.value.status_code == 402
+

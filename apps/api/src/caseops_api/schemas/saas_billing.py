@@ -168,6 +168,7 @@ class WalletTopupRequest(BaseModel):
 class UpiMandateCheckoutRequest(BaseModel):
     plan_code: str = Field(min_length=2, max_length=80)
     interval: Literal["month", "year"] = "month"
+    coupon_code: str | None = Field(default=None, max_length=80)
     success_url: str | None = Field(default=None, max_length=1000)
     cancel_url: str | None = Field(default=None, max_length=1000)
 
@@ -334,6 +335,18 @@ class InvoiceResendResponse(BaseModel):
     kind: str
 
 
+class InvoiceWalletPaymentResponse(BaseModel):
+    invoice_id: str
+    invoice_number: str
+    receipt_number: str | None = None
+    status: str
+    amount_paid_minor: int
+    wallet_balance_minor: int
+    ledger_entry_id: str
+    emailed: bool = False
+    email_error: str | None = None
+
+
 class BillingPaymentOrderRecord(BaseModel):
     id: str
     checkout_session_id: str | None = None
@@ -366,6 +379,7 @@ class BillingPaymentListResponse(BaseModel):
 
 class TaxFilingTotalsRecord(BaseModel):
     invoice_count: int
+    credit_note_count: int = 0
     paid_count: int
     pending_count: int
     taxable_total_minor: int
@@ -374,6 +388,14 @@ class TaxFilingTotalsRecord(BaseModel):
     igst_total_minor: int
     tax_total_minor: int
     grand_total_minor: int
+    credit_note_taxable_minor: int = 0
+    credit_note_tax_minor: int = 0
+    credit_note_total_minor: int = 0
+    net_taxable_total_minor: int = 0
+    net_cgst_total_minor: int = 0
+    net_sgst_total_minor: int = 0
+    net_igst_total_minor: int = 0
+    net_tax_total_minor: int = 0
     amount_paid_minor: int
     tds_total_minor: int
     outstanding_minor: int
@@ -389,6 +411,7 @@ class TaxFilingInvoiceRow(BaseModel):
     paid_on: str | None = None
     status: str
     sac_code: str
+    reverse_charge: str = "No"
     seller_legal_name: str
     seller_gstin: str
     buyer_legal_name: str
@@ -408,6 +431,23 @@ class TaxFilingInvoiceRow(BaseModel):
     currency: str = "INR"
 
 
+class TaxFilingCreditNoteRow(BaseModel):
+    id: str
+    credit_note_number: str
+    financial_year: str
+    issued_on: str
+    status: str
+    reason: str | None = None
+    sac_code: str
+    taxable_amount_minor: int
+    cgst_amount_minor: int
+    sgst_amount_minor: int
+    igst_amount_minor: int
+    tax_amount_minor: int
+    total_amount_minor: int
+    currency: str = "INR"
+
+
 class BillingTaxSummaryResponse(BaseModel):
     financial_year: str
     available_financial_years: list[str]
@@ -415,6 +455,7 @@ class BillingTaxSummaryResponse(BaseModel):
     buyer: dict[str, Any]
     totals: TaxFilingTotalsRecord
     invoices: list[TaxFilingInvoiceRow]
+    credit_notes: list[TaxFilingCreditNoteRow] = Field(default_factory=list)
 
 
 class TrialStartRequest(BaseModel):
@@ -557,13 +598,26 @@ class PlatformGrantCreditsRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
 
 
+class PlatformWalletAdjustRequest(BaseModel):
+    amount_minor: int = Field(ge=-50_000_000, le=50_000_000)
+    narration: str = Field(min_length=3, max_length=500)
+    reason: str = Field(min_length=3, max_length=1000)
+
+    @field_validator("amount_minor")
+    @classmethod
+    def _non_zero_amount(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("amount_minor must be non-zero.")
+        return value
+
+
 class PlatformManualInvoiceCreateRequest(BaseModel):
     company_id: str
     subscription_id: str | None = None
     invoice_number: str = Field(min_length=2, max_length=80)
     po_number: str | None = Field(default=None, max_length=120)
     amount_minor: int = Field(ge=0)
-    tax_amount_minor: int = Field(default=0, ge=0)
+    tax_amount_minor: int | None = Field(default=None, ge=0)
     due_on: date | None = None
     reason: str = Field(min_length=3, max_length=1000)
 

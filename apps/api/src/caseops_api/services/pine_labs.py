@@ -9,17 +9,56 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from threading import Lock
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import HTTPException, status
 
-from caseops_api.core.settings import get_settings
+from caseops_api.core.settings import Settings, get_settings
 from caseops_api.services.http_retries import request_with_retries
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_PRODUCTION_API_BASE_URL = "https://api.pluralpay.in"
+DEFAULT_SANDBOX_API_BASE_URL = "https://pluraluat.v2.pinepg.in"
+_SAFE_GATEWAY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_SAFE_GATEWAY_PATH_RE = re.compile(r"^/[A-Za-z0-9/_-]+$")
+
+
+def _safe_gateway_id(value: str, *, field_name: str = "identifier") -> str:
+    """Reject path traversal, query injection, or non-token chars in Pine Labs path IDs."""
+
+    cleaned = str(value or "").strip()
+    if not _SAFE_GATEWAY_ID_RE.fullmatch(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid Pine Labs {field_name}.",
+        )
+    return quote(cleaned, safe="")
+
+
+def resolve_pine_labs_api_base_url(settings: Settings | None = None) -> str | None:
+    """Resolve the active Pine Labs Plural V2 API base URL.
+
+    Explicit `CASEOPS_PINE_LABS_API_BASE_URL` wins; otherwise infer the canonical
+    Pine Labs Online V2 base URL from `CASEOPS_PINE_LABS_ENV` (`production` ->
+    `https://api.pluralpay.in`, `uat`/`sandbox` -> `https://pluraluat.v2.pinepg.in`).
+    """
+
+    active = settings or get_settings()
+    explicit = (getattr(active, "pine_labs_api_base_url", None) or "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    env_value = (getattr(active, "pine_labs_env", None) or "").strip().lower()
+    if env_value in {"production", "prod", "live"}:
+        return DEFAULT_PRODUCTION_API_BASE_URL
+    if env_value in {"uat", "sandbox", "staging"}:
+        return DEFAULT_SANDBOX_API_BASE_URL
+    return None
 
 
 @dataclass
@@ -97,6 +136,8 @@ class PineLabsSettlementBatch:
     actual_transaction_amount_minor: int
     total_deduction_amount_minor: int
     total_transactions_count: int
+    total_mdr_minor: int = 0
+    total_gst_minor: int = 0
     transactions: list[dict[str, Any]] = field(default_factory=list)
     raw_payload: dict[str, object] = field(default_factory=dict)
 
@@ -107,16 +148,20 @@ def _normalize_status(status_value: str | None) -> str:
     normalized_event = normalized
     if normalized in {"created", "initiated"}:
         return "created"
+    if normalized_event in {"order_authorized", "authorized"}:
+        return "authorized"
     if normalized_event in {
-        "order_authorized",
         "order_processed",
         "payment_captured",
         "payment_link_paid",
         "subscription_activated",
         "subscription_charged",
+        "subscription_resumed",
         "subscription_completed",
     }:
         return "paid"
+    if normalized_event in {"subscription_paused", "paused"}:
+        return "paused"
     if normalized in {"pending", "processing", "in_progress", "attempted", "active_pending"}:
         return "pending"
     if normalized_event in {
@@ -128,13 +173,15 @@ def _normalize_status(status_value: str | None) -> str:
         return "pending"
     if normalized in {"partial", "partially_paid"}:
         return "partially_paid"
-    if normalized in {"paid", "success", "captured", "completed", "authorized", "processed"}:
+    if normalized in {"paid", "success", "captured", "completed", "processed", "active", "resumed"}:
         return "paid"
+    if normalized_event in {"partially_refunded"}:
+        return "partially_refunded"
     if normalized_event in {
         "refund_processed",
         "payment_refund_success",
         "fully_refunded",
-        "partially_refunded",
+        "refunded",
     }:
         return "refunded"
     if normalized in {"failed", "declined"}:
@@ -154,32 +201,66 @@ def _normalize_status(status_value: str | None) -> str:
         return "failed"
     if normalized in {"cancelled", "canceled"}:
         return "cancelled"
-    if normalized_event in {"order_cancelled", "payment_cancelled", "subscription_cancelled"}:
+    if normalized_event in {
+        "order_cancelled",
+        "order_canceled",
+        "payment_cancelled",
+        "payment_canceled",
+        "payment_link_cancelled",
+        "payment_link_canceled",
+        "subscription_cancelled",
+        "subscription_canceled",
+    }:
         return "cancelled"
-    if normalized in {"expired"}:
+    if normalized_event in {
+        "expired",
+        "order_expired",
+        "payment_link_expired",
+        "subscription_expired",
+    }:
         return "expired"
     return "unknown"
 
 
 def normalize_mandate_status(status_value: str | None) -> str:
     normalized = (status_value or "").strip().lower().replace(".", "_")
-    if normalized in {"active", "subscription_activated", "subscription_resumed", "trial"}:
+    if normalized in {
+        "active",
+        "resumed",
+        "subscription_activated",
+        "subscription_resumed",
+        "trial",
+    }:
         return "active"
     if normalized in {
         "created",
         "pending",
         "initiated",
+        "resuming",
+        "updating",
         "subscription_created",
         "subscription_pending",
     }:
         return "pending"
     if normalized in {"paused", "subscription_paused"}:
         return "paused"
-    if normalized in {"halted", "subscription_halted", "failed", "debit_failed"}:
+    if normalized in {
+        "halted",
+        "subscription_halted",
+        "failed",
+        "debit_failed",
+        "presentation_failed",
+    }:
         return "halted"
-    if normalized in {"cancelled", "canceled", "revoked", "subscription_cancelled"}:
+    if normalized in {"cancelled", "canceled", "cancelling", "revoked", "subscription_cancelled"}:
         return "cancelled"
-    if normalized in {"expired", "completed", "subscription_completed", "subscription_expired"}:
+    if normalized in {
+        "expired",
+        "completed",
+        "inactive",
+        "subscription_completed",
+        "subscription_expired",
+    }:
         return "expired"
     return "pending"
 
@@ -198,6 +279,8 @@ def _extract_first(payload: dict[str, object], *keys: str) -> str | None:
 
 
 def _coerce_minor_value(value: object) -> int | None:
+    """Parse monetary fields on Pine Labs Orders/Checkout/Links (minor paise units)."""
+
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, dict):
@@ -214,10 +297,36 @@ def _coerce_minor_value(value: object) -> int | None:
         return None
     try:
         if "." in text_value:
-            return round(float(text_value) * 100)
+            paise = (Decimal(text_value) * Decimal("100")).quantize(
+                Decimal("1"),
+                rounding=ROUND_HALF_UP,
+            )
+            return int(paise)
         return int(text_value)
-    except ValueError:
+    except (InvalidOperation, ValueError):
         return None
+
+
+def _coerce_rupees_to_minor(value: object) -> int | None:
+    """Convert Pine Labs Settlements V1 amounts (reported in rupees) to integer paise.
+
+    Official Plural Settlements V1 (`/api/settlements/v1/list` and `/detail/{utr}`)
+    reports monetary fields in INR rupees as JSON numbers (e.g. `2`, `0.96`, `0.04`).
+    If a nested `{value, currency}` object is encountered, delegate to `_coerce_minor_value`.
+    """
+
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, dict):
+        return _coerce_minor_value(value)
+    text_value = str(value).strip()
+    if not text_value:
+        return None
+    try:
+        dec = Decimal(text_value)
+    except InvalidOperation:
+        return None
+    return int((dec * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def _extract_amount_minor(payload: dict[str, object]) -> int:
@@ -258,12 +367,20 @@ def _extract_payment_details(
                 if _normalize_status(_extract_first(candidate, "status")) == "paid":
                     break
     source = payment_obj or payload
-    provider_payment_id = _extract_first(
-        source,
-        "id",
-        "payment_id",
-        "transaction_id",
-    )
+    if payment_obj is not None:
+        provider_payment_id = _extract_first(
+            payment_obj,
+            "id",
+            "payment_id",
+            "transaction_id",
+        )
+    else:
+        # Never confuse outer order/event `id` with a payment ID when `payments` is empty.
+        provider_payment_id = _extract_first(
+            payload,
+            "payment_id",
+            "transaction_id",
+        )
     raw_mode = _extract_first(source, "payment_method", "payment_mode", "method")
     mode = raw_mode.upper() if raw_mode else None
 
@@ -271,16 +388,16 @@ def _extract_payment_details(
     option = source.get("payment_option")
     if isinstance(option, dict):
         card_data = option.get("card_data")
-        upi_data = option.get("upi_details")
-        nb_data = option.get("netbanking_details")
-        wallet_data = option.get("wallet_details")
+        upi_data = option.get("upi_details") or option.get("upi_data")
+        nb_data = option.get("netbanking_details") or option.get("netbanking_data")
+        wallet_data = option.get("wallet_details") or option.get("wallet_data")
         if isinstance(card_data, dict):
             network = _extract_first(card_data, "network_name", "card_type") or "Card"
             last4 = _extract_first(card_data, "last4_digit", "last4")
             summary = f"{network.title()} •••• {last4}" if last4 else network.title()
             mode = mode or "CARD"
         elif isinstance(upi_data, dict):
-            txn_mode = _extract_first(upi_data, "txn_mode")
+            txn_mode = _extract_first(upi_data, "txn_mode", "upi_option")
             summary = f"UPI ({txn_mode.title()})" if txn_mode else "UPI"
             mode = mode or "UPI"
         elif isinstance(nb_data, dict):
@@ -338,8 +455,8 @@ def verify_pine_labs_signature(*, raw_body: bytes, signature: str | None) -> boo
         )
     if not signature:
         return False
-    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature.strip())
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest().lower()
+    return hmac.compare_digest(expected, signature.strip().lower())
 
 
 def verify_pine_labs_return_signature(
@@ -376,22 +493,31 @@ def verify_pine_labs_return_signature(
 
 
 def _signature_values(signature: str | None) -> list[str]:
+    """Extract candidate signature values from Standard Webhooks v1 headers.
+
+    Supports rotated space-delimited headers (`v1,<sig1> v1,<sig2>`), comma/semicolon
+    lists, and `v1=`/`sha256=` prefixes without stripping trailing Base64 `=` padding.
+    """
+
     if not signature:
         return []
     values: list[str] = []
-    for token in signature.replace(";", ",").split(","):
-        cleaned = token.strip()
-        if not cleaned or cleaned.lower() == "v1":
-            continue
-        if "=" in cleaned:
-            prefix, remainder = cleaned.split("=", 1)
-            if (
-                prefix.strip().lower() in {"v1", "sig", "signature", "sha256", "hmac"}
-                and remainder.strip()
-            ):
-                cleaned = remainder.strip()
-        if cleaned and cleaned not in values:
-            values.append(cleaned)
+    # Split on whitespace first (Standard Webhooks v1 rotation format: `v1,sig1 v1,sig2`),
+    # then split each chunk on comma/semicolon.
+    for chunk in signature.strip().split():
+        for token in chunk.replace(";", ",").split(","):
+            cleaned = token.strip()
+            if not cleaned or cleaned.lower() == "v1":
+                continue
+            if "=" in cleaned:
+                prefix, remainder = cleaned.split("=", 1)
+                if (
+                    prefix.strip().lower() in {"v1", "sig", "signature", "sha256", "hmac"}
+                    and remainder.strip()
+                ):
+                    cleaned = remainder.strip()
+            if cleaned and cleaned not in values:
+                values.append(cleaned)
     stripped = signature.strip()
     if stripped and stripped not in values:
         values.append(stripped)
@@ -399,9 +525,15 @@ def _signature_values(signature: str | None) -> list[str]:
 
 
 def _webhook_secret_candidates(secret: str) -> list[bytes]:
-    candidates = [secret.encode("utf-8")]
+    raw = secret.strip()
+    candidates: list[bytes] = [raw.encode("utf-8")]
+    b64_source = raw[6:] if raw.startswith("whsec_") else raw
+    if b64_source != raw:
+        b64_raw_bytes = b64_source.encode("utf-8")
+        if b64_raw_bytes not in candidates:
+            candidates.append(b64_raw_bytes)
     try:
-        decoded = base64.b64decode(secret, validate=True)
+        decoded = base64.b64decode(b64_source, validate=True)
     except (binascii.Error, ValueError):
         decoded = b""
     if decoded and decoded not in candidates:
@@ -427,17 +559,25 @@ def verify_pine_labs_plural_signature(
         )
     if not webhook_id or not webhook_timestamp or not signature:
         return False
+    ts_text = str(webhook_timestamp).strip()
+    id_text = str(webhook_id).strip()
+    if not ts_text or not id_text:
+        return False
     try:
-        timestamp_seconds = int(str(webhook_timestamp).strip())
-    except ValueError:
+        timestamp_seconds = int(ts_text)
+        event_time = datetime.fromtimestamp(timestamp_seconds, tz=UTC)
+    except (ValueError, OverflowError, OSError):
         return False
     current = now or datetime.now(UTC)
-    event_time = datetime.fromtimestamp(timestamp_seconds, tz=UTC)
-    tolerance = tolerance_seconds or settings.pine_labs_webhook_tolerance_seconds
+    tolerance = (
+        settings.pine_labs_webhook_tolerance_seconds
+        if tolerance_seconds is None
+        else tolerance_seconds
+    )
     if abs((current - event_time).total_seconds()) > tolerance:
         return False
 
-    signed_content = f"{webhook_id}.{webhook_timestamp}.".encode() + raw_body
+    signed_content = f"{id_text}.{ts_text}.".encode() + raw_body
     supplied_values = _signature_values(signature)
     for candidate_secret in _webhook_secret_candidates(resolved_secret):
         expected = base64.b64encode(
@@ -509,28 +649,41 @@ def redact_provider_payload(payload: dict[str, object]) -> dict[str, object]:
 
 
 class _BearerTokenCache:
-    """Thread-safe OAuth bearer token cache for Pine Labs Online v2."""
+    """Thread-safe OAuth bearer token cache keyed by (base_url, client_id, merchant_id).
+
+    Never holds the mutex across network I/O so concurrent workers are not stalled.
+    """
 
     _lock = Lock()
+    _entries: dict[tuple[str, str, str], tuple[str, datetime]] = {}
     _token: str | None = None
     _expires_at: datetime | None = None
 
     @classmethod
-    def get(cls, fetcher) -> str:
+    def get(cls, fetcher, *, cache_key: tuple[str, str, str] = ("", "", "")) -> str:
+        now = datetime.now(UTC)
         with cls._lock:
-            now = datetime.now(UTC)
+            cached = cls._entries.get(cache_key)
+            if cached and cached[1] - now > timedelta(seconds=60):
+                return cached[0]
             if cls._token and cls._expires_at and cls._expires_at - now > timedelta(seconds=60):
                 return cls._token
-            token, expires_at = fetcher()
-            cls._token = token
-            cls._expires_at = expires_at
-            return token
+        token, expires_at = fetcher()
+        with cls._lock:
+            cls._entries[cache_key] = (token, expires_at)
+        return token
 
     @classmethod
-    def clear(cls) -> None:
+    def clear(cls, *, cache_key: tuple[str, str, str] | None = None) -> None:
         with cls._lock:
-            cls._token = None
-            cls._expires_at = None
+            if cache_key is None:
+                cls._entries.clear()
+                cls._token = None
+                cls._expires_at = None
+            else:
+                cls._entries.pop(cache_key, None)
+                cls._token = None
+                cls._expires_at = None
 
 
 class PineLabsGatewayClient:
@@ -558,8 +711,63 @@ class PineLabsGatewayClient:
     _DEFAULT_REFUND_PATH = "/api/pay/v1/refunds/{order_id}"
     _DEFAULT_SETTLEMENT_LIST_PATH = "/api/settlements/v1/list"
 
+    _DEFAULT_RETRY_DEBIT_PATH = "/api/v1/mandate/merchant-retry"
+
     def __init__(self) -> None:
         self.settings = get_settings()
+
+    def _resolve_base_url(self) -> str | None:
+        return resolve_pine_labs_api_base_url(self.settings)
+
+    def _token_cache_key(self) -> tuple[str, str, str]:
+        return (
+            self._resolve_base_url() or "",
+            (self.settings.pine_labs_client_id or self.settings.pine_labs_api_key or "").strip(),
+            (self.settings.pine_labs_merchant_id or "").strip(),
+        )
+
+    @staticmethod
+    def _wrap_gateway_http_error(exc: httpx.HTTPError, *, action: str) -> HTTPException:
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+            status_code = exc.response.status_code
+            provider_msg = ""
+            try:
+                body = exc.response.json()
+                if isinstance(body, dict):
+                    provider_msg = (
+                        _extract_first(
+                            body,
+                            "error_message",
+                            "message",
+                            "error_description",
+                            "error_code",
+                        )
+                        or ""
+                    )
+            except Exception:  # noqa: BLE001
+                provider_msg = ""
+            logger.warning(
+                "Pine Labs %s returned HTTP %s (code=%s)",
+                action,
+                status_code,
+                provider_msg[:120] if provider_msg else "none",
+            )
+            suffix = f" ({provider_msg[:140]})" if provider_msg else ""
+            return HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    f"Pine Labs gateway error during {action} "
+                    f"(HTTP {status_code}){suffix}. Please try again shortly."
+                ),
+            )
+        logger.warning("Pine Labs %s transport failure: %s", action, type(exc).__name__)
+        return HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                f"Pine Labs payment gateway could not be reached during {action}. "
+                "Please try again shortly."
+            ),
+        )
 
     def _build_url(
         self,
@@ -568,7 +776,8 @@ class PineLabsGatewayClient:
         provider_order_id: str | None = None,
         replacements: dict[str, str] | None = None,
     ) -> str:
-        if not self.settings.pine_labs_api_base_url or not path:
+        base_url = self._resolve_base_url()
+        if not base_url or not path:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=(
@@ -578,22 +787,55 @@ class PineLabsGatewayClient:
             )
         resolved_path = path
         if provider_order_id:
+            encoded_id = _safe_gateway_id(provider_order_id, field_name="order_id")
             resolved_path = (
-                resolved_path.replace("{payment_link_id}", provider_order_id)
-                .replace("{provider_order_id}", provider_order_id)
-                .replace("{order_id}", provider_order_id)
+                resolved_path.replace("{payment_link_id}", encoded_id)
+                .replace("{provider_order_id}", encoded_id)
+                .replace("{order_id}", encoded_id)
             )
         if replacements:
             for placeholder, value in replacements.items():
-                resolved_path = resolved_path.replace(f"{{{placeholder}}}", value)
-        return f"{self.settings.pine_labs_api_base_url.rstrip('/')}/{resolved_path.lstrip('/')}"
+                encoded_val = _safe_gateway_id(str(value), field_name=str(placeholder))
+                resolved_path = resolved_path.replace(f"{{{placeholder}}}", encoded_val)
+        normalized_path = "/" + resolved_path.lstrip("/")
+        if not _SAFE_GATEWAY_PATH_RE.fullmatch(normalized_path):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid Pine Labs endpoint path.",
+            )
+        return f"{base_url.rstrip('/')}{normalized_path}"
+
+    def _validated_gateway_url(self, url: str) -> str:
+        """Verify request URL stays strictly on the configured Pine Labs API origin and path."""
+
+        base_url = self._resolve_base_url()
+        if not base_url:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Pine Labs API base URL is not configured.",
+            )
+        base_parts = urlsplit(base_url)
+        target_parts = urlsplit(url)
+        if (
+            target_parts.scheme != base_parts.scheme
+            or target_parts.netloc != base_parts.netloc
+            or target_parts.query
+            or target_parts.fragment
+            or not _SAFE_GATEWAY_PATH_RE.fullmatch(target_parts.path)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Rejected unsafe Pine Labs request URL.",
+            )
+        return f"{base_parts.scheme}://{base_parts.netloc}{target_parts.path}"
 
     def _fetch_bearer_token(self) -> tuple[str, datetime]:
         """POST /api/auth/v1/token -> bearer access_token."""
 
         client_id = self.settings.pine_labs_client_id or self.settings.pine_labs_api_key
         client_secret = self.settings.pine_labs_client_secret or self.settings.pine_labs_api_secret
-        if not client_id or not client_secret or not self.settings.pine_labs_api_base_url:
+        base_url = self._resolve_base_url()
+        if not client_id or not client_secret or not base_url:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=(
@@ -601,7 +843,7 @@ class PineLabsGatewayClient:
                     "are incomplete on this environment."
                 ),
             )
-        token_url = self.settings.pine_labs_api_base_url.rstrip("/") + self._TOKEN_PATH
+        token_url = base_url.rstrip("/") + self._TOKEN_PATH
         body: dict[str, object] = {
             "grant_type": "client_credentials",
             "client_id": client_id,
@@ -609,30 +851,60 @@ class PineLabsGatewayClient:
         }
         if self.settings.pine_labs_merchant_id:
             body["merchant_id"] = self.settings.pine_labs_merchant_id
-        response = httpx.post(
-            token_url,
-            json=body,
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Request-ID": str(uuid.uuid4()),
-                "Request-Timestamp": (
-                    datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-                ),
-            },
-            timeout=self.settings.pine_labs_request_timeout_seconds,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        token = payload.get("access_token")
-        expires_at_raw = payload.get("expires_at") or ""
         try:
-            expires_at = datetime.fromisoformat(expires_at_raw.replace("Z", "+00:00"))
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=UTC)
-        except ValueError:
-            expires_at = datetime.now(UTC) + timedelta(minutes=30)
-        if not token:
+            response = httpx.post(
+                token_url,
+                json=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Request-ID": str(uuid.uuid4()),
+                    "Request-Timestamp": (
+                        datetime.now(UTC)
+                        .isoformat(timespec="milliseconds")
+                        .replace("+00:00", "Z")
+                    ),
+                },
+                timeout=self.settings.pine_labs_request_timeout_seconds,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.HTTPError as exc:
+            raise self._wrap_gateway_http_error(exc, action="token_auth") from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Pine Labs returned a non-JSON response during token authentication.",
+            ) from exc
+        if not isinstance(payload, dict):
+            payload = {}
+        token = payload.get("access_token")
+        expires_at: datetime | None = None
+        expires_at_raw = payload.get("expires_at")
+        if isinstance(expires_at_raw, (int, float)) and not isinstance(expires_at_raw, bool):
+            try:
+                expires_at = datetime.fromtimestamp(float(expires_at_raw), tz=UTC)
+            except (ValueError, OverflowError, OSError):
+                expires_at = None
+        elif isinstance(expires_at_raw, str) and expires_at_raw.strip():
+            raw_text = expires_at_raw.strip()
+            try:
+                if raw_text.isdigit():
+                    expires_at = datetime.fromtimestamp(int(raw_text), tz=UTC)
+                else:
+                    expires_at = datetime.fromisoformat(raw_text.replace("Z", "+00:00"))
+                    if expires_at.tzinfo is None:
+                        expires_at = expires_at.replace(tzinfo=UTC)
+            except (ValueError, OverflowError, OSError):
+                expires_at = None
+        if expires_at is None:
+            expires_in = payload.get("expires_in")
+            try:
+                seconds = int(expires_in) if expires_in is not None else 1800
+            except (TypeError, ValueError):
+                seconds = 1800
+            expires_at = datetime.now(UTC) + timedelta(seconds=max(120, min(seconds, 86400)))
+        if not token or not isinstance(token, str):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=(
@@ -643,7 +915,10 @@ class PineLabsGatewayClient:
         return token, expires_at
 
     def _build_headers(self) -> dict[str, str]:
-        token = _BearerTokenCache.get(self._fetch_bearer_token)
+        token = _BearerTokenCache.get(
+            self._fetch_bearer_token,
+            cache_key=self._token_cache_key(),
+        )
         return {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
@@ -654,24 +929,58 @@ class PineLabsGatewayClient:
             ),
         }
 
-    def _post_json(self, url: str, payload: dict[str, object]) -> dict[str, object]:
-        response = httpx.post(
-            url,
-            json=payload,
-            headers=self._build_headers(),
-            timeout=self.settings.pine_labs_request_timeout_seconds,
-        )
-        if response.status_code == 401:
-            _BearerTokenCache.clear()
-            response = httpx.post(
-                url,
-                json=payload,
-                headers=self._build_headers(),
-                timeout=self.settings.pine_labs_request_timeout_seconds,
-            )
-        response.raise_for_status()
-        data = response.json()
+    def _send_mutation_json(
+        self,
+        method: str,
+        url: str,
+        *,
+        payload: dict[str, object] | None = None,
+        action: str = "gateway_request",
+    ) -> dict[str, object]:
+        """Send non-idempotent POST/PATCH/PUT mutations directly without unsafe retries.
+
+        Refreshes OAuth bearer token once on HTTP 401 and safely decodes empty responses.
+        """
+
+        safe_url = self._validated_gateway_url(url)
+        req_kwargs: dict[str, Any] = {
+            "headers": self._build_headers(),
+            "timeout": self.settings.pine_labs_request_timeout_seconds,
+        }
+        if payload is not None:
+            req_kwargs["json"] = payload
+        try:
+            if method == "POST" and payload is not None:
+                response = httpx.post(safe_url, **req_kwargs)
+            else:
+                response = httpx.request(method, safe_url, **req_kwargs)
+            if response.status_code == 401:
+                _BearerTokenCache.clear(cache_key=self._token_cache_key())
+                req_kwargs["headers"] = self._build_headers()
+                if method == "POST" and payload is not None:
+                    response = httpx.post(safe_url, **req_kwargs)
+                else:
+                    response = httpx.request(method, safe_url, **req_kwargs)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise self._wrap_gateway_http_error(exc, action=action) from exc
+        raw_content = getattr(response, "content", None)
+        if raw_content == b"":
+            return {}
+        try:
+            data = response.json()
+        except ValueError:
+            return {}
         return data if isinstance(data, dict) else {"data": data}
+
+    def _post_json(
+        self,
+        url: str,
+        payload: dict[str, object],
+        *,
+        action: str = "post",
+    ) -> dict[str, object]:
+        return self._send_mutation_json("POST", url, payload=payload, action=action)
 
     def _request_json(
         self,
@@ -680,23 +989,35 @@ class PineLabsGatewayClient:
         *,
         payload: dict[str, object] | None = None,
         params: dict[str, object] | None = None,
+        action: str = "query",
     ) -> dict[str, object]:
+        upper_method = method.upper()
+        if upper_method not in {"GET", "HEAD", "OPTIONS"}:
+            return self._send_mutation_json(upper_method, url, payload=payload, action=action)
+        safe_url = self._validated_gateway_url(url)
         kwargs: dict[str, Any] = {
             "headers": self._build_headers(),
             "timeout": self.settings.pine_labs_request_timeout_seconds,
             "raise_for_status": False,
         }
-        if payload is not None:
-            kwargs["json"] = payload
         if params is not None:
             kwargs["params"] = params
-        response = request_with_retries(method, url, **kwargs)
-        if response.status_code == 401:
-            _BearerTokenCache.clear()
-            kwargs["headers"] = self._build_headers()
-            response = request_with_retries(method, url, **kwargs)
-        response.raise_for_status()
-        data = response.json() if response.content else {}
+        try:
+            response = request_with_retries(upper_method, safe_url, **kwargs)
+            if response.status_code == 401:
+                _BearerTokenCache.clear(cache_key=self._token_cache_key())
+                kwargs["headers"] = self._build_headers()
+                response = request_with_retries(upper_method, safe_url, **kwargs)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise self._wrap_gateway_http_error(exc, action=action) from exc
+        raw_content = getattr(response, "content", None)
+        if raw_content == b"":
+            return {}
+        try:
+            data = response.json()
+        except ValueError:
+            return {}
         return data if isinstance(data, dict) else {"data": data}
 
     def _customer_block(
@@ -776,7 +1097,7 @@ class PineLabsGatewayClient:
             "purchase_details": purchase_details,
         }
         path = self.settings.pine_labs_payment_order_path or self._DEFAULT_CHECKOUT_ORDER_PATH
-        data = self._post_json(self._build_url(path), payload)
+        data = self._post_json(self._build_url(path), payload, action="create_checkout_order")
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
             inner = data
@@ -806,7 +1127,7 @@ class PineLabsGatewayClient:
         """GET /api/pay/v1/orders/{order_id}."""
 
         url = self._build_url(self._DEFAULT_ORDER_STATUS_PATH, provider_order_id=order_id)
-        data = self._request_json("GET", url)
+        data = self._request_json("GET", url, action="fetch_order_status")
         return self._parse_status_response(data)
 
     # --------------------------------------------------------- Payment Links
@@ -844,6 +1165,7 @@ class PineLabsGatewayClient:
             "amount": {"value": int(amount_minor), "currency": currency},
             "description": (description or "")[:250],
             "merchant_payment_link_reference": merchant_order_id[:50],
+            "pre_auth": "false",
             "allowed_payment_methods": (
                 allowed_payment_methods or list(self.settings.pine_labs_allowed_payment_methods)
             ),
@@ -859,7 +1181,7 @@ class PineLabsGatewayClient:
             }
         _ = webhook_url  # Configured via Pine Labs dashboard out-of-band.
         path = self.settings.pine_labs_payment_link_path or self._DEFAULT_PAYMENT_LINK_PATH
-        data = self._post_json(self._build_url(path), payload)
+        data = self._post_json(self._build_url(path), payload, action="create_payment_link")
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
             inner = data
@@ -901,7 +1223,12 @@ class PineLabsGatewayClient:
             "/api/pay/v1/paymentlink/{payment_link_id}/notify",
             provider_order_id=payment_link_id,
         )
-        return self._request_json("PATCH", url, payload={})
+        return self._send_mutation_json(
+            "PATCH",
+            url,
+            payload=None,
+            action="resend_payment_link_notification",
+        )
 
     def cancel_payment_link(self, *, payment_link_id: str) -> dict[str, object]:
         """PUT /api/pay/v1/paymentlink/{payment_link_id}/cancel."""
@@ -910,18 +1237,48 @@ class PineLabsGatewayClient:
             "/api/pay/v1/paymentlink/{payment_link_id}/cancel",
             provider_order_id=payment_link_id,
         )
-        return self._request_json("PUT", url, payload={})
+        return self._send_mutation_json(
+            "PUT",
+            url,
+            payload=None,
+            action="cancel_payment_link",
+        )
 
-    def fetch_payment_status(self, *, provider_order_id: str) -> PineLabsPaymentStatusResult:
-        if provider_order_id.startswith("pl-"):
-            path = (
-                self.settings.pine_labs_payment_status_path
-                or self._DEFAULT_PAYMENT_LINK_STATUS_PATH
+    def fetch_payment_status(
+        self,
+        *,
+        provider_order_id: str,
+        resource_type: str | None = None,
+    ) -> PineLabsPaymentStatusResult:
+        """Fetch live status for a Pine Labs Order, Payment Link, or Subscription."""
+
+        if resource_type == "subscription":
+            sub = self.fetch_subscription(subscription_id=provider_order_id)
+            mapped_status = _normalize_status(sub.status)
+            return PineLabsPaymentStatusResult(
+                provider_order_id=sub.order_id or sub.subscription_id,
+                provider_reference=None,
+                status=mapped_status,
+                amount_received_minor=_extract_amount_minor(sub.raw_payload),
+                raw_payload=sub.raw_payload,
+                provider_subscription_id=sub.subscription_id,
+                event_type=f"SUBSCRIPTION_{sub.status.upper()}",
             )
+
+        configured_status_path = (self.settings.pine_labs_payment_status_path or "").strip()
+        is_payment_link = resource_type == "payment_link" or provider_order_id.startswith("pl-")
+        if is_payment_link:
+            if (
+                configured_status_path
+                and configured_status_path != self._DEFAULT_ORDER_STATUS_PATH
+            ):
+                path = configured_status_path
+            else:
+                path = self._DEFAULT_PAYMENT_LINK_STATUS_PATH
         else:
-            path = self.settings.pine_labs_payment_status_path or self._DEFAULT_ORDER_STATUS_PATH
+            path = configured_status_path or self._DEFAULT_ORDER_STATUS_PATH
         url = self._build_url(path, provider_order_id=provider_order_id)
-        data = self._request_json("GET", url)
+        data = self._request_json("GET", url, action="fetch_payment_status")
         return self._parse_status_response(data)
 
     # ------------------------------------------ Customers & UPI AutoPay Plans
@@ -946,8 +1303,8 @@ class PineLabsGatewayClient:
             merchant_customer_reference=merchant_customer_reference,
             billing_address=billing_address,
         )
-        url = self._build_url(self.settings.pine_labs_customer_path)
-        data = self._post_json(url, payload)
+        url = self._build_url(self.settings.pine_labs_customer_path or "/api/v1/customer")
+        data = self._post_json(url, payload, action="create_customer")
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
             inner = data
@@ -1006,7 +1363,7 @@ class PineLabsGatewayClient:
         path = (
             self.settings.pine_labs_subscription_plan_path or self._DEFAULT_SUBSCRIPTION_PLAN_PATH
         )
-        data = self._post_json(self._build_url(path), payload)
+        data = self._post_json(self._build_url(path), payload, action="create_subscription_plan")
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
             inner = data
@@ -1058,7 +1415,7 @@ class PineLabsGatewayClient:
                 str(k)[:50]: str(v)[:256] for k, v in list(merchant_metadata.items())[:10]
             }
         path = self.settings.pine_labs_subscription_path or self._DEFAULT_SUBSCRIPTION_PATH
-        data = self._post_json(self._build_url(path), payload)
+        data = self._post_json(self._build_url(path), payload, action="create_subscription")
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
             inner = data
@@ -1086,7 +1443,7 @@ class PineLabsGatewayClient:
             or self._DEFAULT_SUBSCRIPTION_STATUS_PATH
         )
         url = self._build_url(path, replacements={"subscription_id": subscription_id})
-        data = self._request_json("GET", url)
+        data = self._request_json("GET", url, action="fetch_subscription")
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
             inner = data
@@ -1106,11 +1463,26 @@ class PineLabsGatewayClient:
         subscription_id: str,
         action: str,
     ) -> PineLabsSubscriptionResult:
+        allowed_actions = {"pause": "pause", "resume": "resume", "cancel": "cancel"}
+        safe_action = allowed_actions.get(action)
+        if safe_action is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unsupported subscription action.",
+            )
         base_path = (
             self.settings.pine_labs_subscription_path or self._DEFAULT_SUBSCRIPTION_PATH
         ).rstrip("/")
-        url = self._build_url(f"{base_path}/{subscription_id}/{action}")
-        data = self._post_json(url, {})
+        url = self._build_url(
+            f"{base_path}/{{subscription_id}}/{safe_action}",
+            replacements={"subscription_id": subscription_id},
+        )
+        data = self._send_mutation_json(
+            "POST",
+            url,
+            payload=None,
+            action=f"{safe_action}_subscription",
+        )
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
             inner = data
@@ -1145,7 +1517,8 @@ class PineLabsGatewayClient:
         """POST /ps/api/v1/public/subscriptions/{subscription_id}/presentations."""
 
         url = self._build_url(
-            self.settings.pine_labs_subscription_presentation_path,
+            self.settings.pine_labs_subscription_presentation_path
+            or "/ps/api/v1/public/subscriptions/{subscription_id}/presentations",
             replacements={"subscription_id": subscription_id},
         )
         data = self._post_json(
@@ -1156,6 +1529,7 @@ class PineLabsGatewayClient:
                 "amount": {"value": int(amount_minor), "currency": currency},
                 "merchant_presentation_reference": merchant_presentation_reference[:50],
             },
+            action="create_subscription_presentation",
         )
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
@@ -1178,7 +1552,10 @@ class PineLabsGatewayClient:
     ) -> PineLabsPresentationResult:
         """POST /ps/api/v1/public/subscriptions/notify (NPCI 24h Pre-Debit Notification)."""
 
-        url = self._build_url(self.settings.pine_labs_subscription_notify_path)
+        url = self._build_url(
+            self.settings.pine_labs_subscription_notify_path
+            or "/ps/api/v1/public/subscriptions/notify"
+        )
         data = self._post_json(
             url,
             {
@@ -1188,6 +1565,7 @@ class PineLabsGatewayClient:
                 "merchant_presentation_reference": merchant_presentation_reference[:50],
                 "is_merchant_retry": is_merchant_retry,
             },
+            action="send_subscription_pre_debit_notification",
         )
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
@@ -1207,7 +1585,10 @@ class PineLabsGatewayClient:
     ) -> PineLabsPresentationResult:
         """POST /ps/api/v1/public/subscriptions/execute."""
 
-        url = self._build_url(self.settings.pine_labs_subscription_execute_path)
+        url = self._build_url(
+            self.settings.pine_labs_subscription_execute_path
+            or "/ps/api/v1/public/subscriptions/execute"
+        )
         data = self._post_json(
             url,
             {
@@ -1215,6 +1596,35 @@ class PineLabsGatewayClient:
                 "merchant_presentation_reference": merchant_presentation_reference[:50],
                 "is_merchant_retry": is_merchant_retry,
             },
+            action="execute_subscription_debit",
+        )
+        inner = data.get("data") if isinstance(data.get("data"), dict) else data
+        if not isinstance(inner, dict):
+            inner = data
+        return PineLabsPresentationResult(
+            presentation_id=_extract_first(inner, "presentation_id", "id") or presentation_id,
+            status=_extract_first(inner, "status") or "PENDING",
+            raw_payload=data,
+        )
+
+    def retry_subscription_debit(
+        self,
+        *,
+        subscription_id: str,
+        presentation_id: str,
+        merchant_presentation_reference: str,
+    ) -> PineLabsPresentationResult:
+        """POST /api/v1/mandate/merchant-retry for failed mandate debit presentations."""
+
+        url = self._build_url(self._DEFAULT_RETRY_DEBIT_PATH)
+        data = self._post_json(
+            url,
+            {
+                "subscription_id": subscription_id,
+                "presentation_id": presentation_id,
+                "merchant_presentation_reference": merchant_presentation_reference[:50],
+            },
+            action="retry_subscription_debit",
         )
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
@@ -1245,8 +1655,8 @@ class PineLabsGatewayClient:
             "order_amount": {"value": int(amount_minor), "currency": currency},
         }
         if reason:
-            payload["notes"] = reason[:200]
-        data = self._post_json(url, payload)
+            payload["merchant_metadata"] = {"reason": reason.strip()[:200]}
+        data = self._post_json(url, payload, action="create_refund")
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):
             inner = data
@@ -1258,29 +1668,50 @@ class PineLabsGatewayClient:
             raw_payload=data,
         )
 
+    @staticmethod
+    def _format_settlement_date(value: str | date | datetime) -> str:
+        if isinstance(value, datetime):
+            return value.astimezone(UTC).strftime("%Y-%m-%d")
+        if isinstance(value, date):
+            return value.strftime("%Y-%m-%d")
+        text = value.strip()
+        if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+            return text[:10]
+        return text
+
+    @staticmethod
+    def _parse_settlement_date_obj(value: str | date | datetime) -> date:
+        if isinstance(value, datetime):
+            return value.astimezone(UTC).date()
+        if isinstance(value, date):
+            return value
+        return date.fromisoformat(PineLabsGatewayClient._format_settlement_date(value))
+
     def list_settlements(
         self,
         *,
-        start_date: str | datetime,
-        end_date: str | datetime,
+        start_date: str | date | datetime,
+        end_date: str | date | datetime,
         page: int = 1,
         per_page: int = 10,
     ) -> list[PineLabsSettlementBatch]:
-        """GET /api/settlements/v1/list."""
+        """GET /api/settlements/v1/list (official max per_page=10, rupee amounts)."""
 
         path = self.settings.pine_labs_settlement_path or self._DEFAULT_SETTLEMENT_LIST_PATH
         url = self._build_url(path)
-        start_str = start_date if isinstance(start_date, str) else start_date.isoformat()
-        end_str = end_date if isinstance(end_date, str) else end_date.isoformat()
+        start_str = self._format_settlement_date(start_date)
+        end_str = self._format_settlement_date(end_date)
+        clamped_per_page = max(1, min(int(per_page), 10))
         data = self._request_json(
             "GET",
             url,
             params={
                 "start_date": start_str,
                 "end_date": end_str,
-                "page": page,
-                "per_page": max(1, min(per_page, 50)),
+                "page": max(1, int(page)),
+                "per_page": clamped_per_page,
             },
+            action="list_settlements",
         )
         raw_items = data.get("data") if isinstance(data.get("data"), list) else []
         batches: list[PineLabsSettlementBatch] = []
@@ -1290,23 +1721,87 @@ class PineLabsGatewayClient:
             utr = _extract_first(item, "utr_number", "utr")
             if not utr:
                 continue
+            mdr_minor = _coerce_rupees_to_minor(item.get("total_mdr_amount")) or 0
+            gst_minor = _coerce_rupees_to_minor(item.get("total_gst_amount")) or 0
+            deduction_minor = _coerce_rupees_to_minor(item.get("total_deduction_amount"))
+            if deduction_minor is None:
+                deduction_minor = mdr_minor + gst_minor
+            tx_count_raw = item.get("total_transaction_count")
+            if tx_count_raw is None:
+                tx_count_raw = item.get("total_transactions_count")
             batches.append(
                 PineLabsSettlementBatch(
                     utr_number=utr,
                     settled_date=_extract_first(item, "settled_date", "last_processed_date"),
                     bank_name=_extract_first(item, "bank_name"),
-                    total_amount_minor=_coerce_minor_value(item.get("total_amount")) or 0,
+                    total_amount_minor=(
+                        _coerce_rupees_to_minor(
+                            item.get("total_settled_amount")
+                            if item.get("total_settled_amount") is not None
+                            else item.get("total_amount")
+                        )
+                        or 0
+                    ),
                     actual_transaction_amount_minor=(
-                        _coerce_minor_value(item.get("actual_transaction_amount")) or 0
+                        _coerce_rupees_to_minor(item.get("actual_transaction_amount")) or 0
                     ),
-                    total_deduction_amount_minor=(
-                        _coerce_minor_value(item.get("total_deduction_amount")) or 0
-                    ),
-                    total_transactions_count=int(item.get("total_transactions_count") or 0),
+                    total_deduction_amount_minor=deduction_minor,
+                    total_transactions_count=int(tx_count_raw or 0),
+                    total_mdr_minor=mdr_minor,
+                    total_gst_minor=gst_minor,
                     raw_payload=item,
                 )
             )
         return batches
+
+    def list_all_settlements(
+        self,
+        *,
+        start_date: str | date | datetime,
+        end_date: str | date | datetime,
+        per_page: int = 10,
+        max_pages_per_window: int = 100,
+    ) -> list[PineLabsSettlementBatch]:
+        """Paginate across all pages and <= 60-day windows for Pine Labs Settlements V1."""
+
+        clamped_per_page = max(1, min(int(per_page), 10))
+        start_d = self._parse_settlement_date_obj(start_date)
+        end_d = self._parse_settlement_date_obj(end_date)
+        if end_d < start_d:
+            return []
+
+        collected: list[PineLabsSettlementBatch] = []
+        seen_utrs: set[str] = set()
+        cursor = start_d
+        while cursor <= end_d:
+            window_end = min(cursor + timedelta(days=59), end_d)
+            for page_num in range(1, max_pages_per_window + 1):
+                try:
+                    page_batches = self.list_settlements(
+                        start_date=cursor,
+                        end_date=window_end,
+                        page=page_num,
+                        per_page=clamped_per_page,
+                    )
+                except TypeError:
+                    # Compatibility for unit tests mocking list_settlements(start_date, end_date).
+                    page_batches = self.list_settlements(
+                        start_date=cursor.isoformat(),
+                        end_date=window_end.isoformat(),
+                    )
+                    for batch in page_batches:
+                        if batch.utr_number not in seen_utrs:
+                            seen_utrs.add(batch.utr_number)
+                            collected.append(batch)
+                    break
+                for batch in page_batches:
+                    if batch.utr_number not in seen_utrs:
+                        seen_utrs.add(batch.utr_number)
+                        collected.append(batch)
+                if len(page_batches) < clamped_per_page:
+                    break
+            cursor = window_end + timedelta(days=1)
+        return collected
 
     def get_settlement_by_utr(
         self,
@@ -1314,47 +1809,153 @@ class PineLabsGatewayClient:
         utr: str,
         page: int = 1,
         per_page: int = 10,
+        fetch_all_pages: bool = True,
+        max_pages: int = 200,
     ) -> PineLabsSettlementBatch:
-        """GET /api/settlements/v1/detail/{utr}."""
+        """GET /api/settlements/v1/detail/{utr} (rupee amounts, full pagination by default)."""
 
-        url = self._build_url(
-            self.settings.pine_labs_settlement_detail_path,
-            replacements={"utr": utr},
+        detail_path = (
+            self.settings.pine_labs_settlement_detail_path
+            or "/api/settlements/v1/detail/{utr}"
         )
-        data = self._request_json("GET", url, params={"page": page, "per_page": per_page})
-        inner = data.get("data") if isinstance(data.get("data"), dict) else data
-        if not isinstance(inner, dict):
-            inner = data
-        raw_txns = (
-            inner.get("transactions")
-            or inner.get("transaction_details")
-            or inner.get("settlement_details")
-            or []
-        )
-        txns = (
-            [item for item in raw_txns if isinstance(item, dict)]
-            if isinstance(raw_txns, list)
-            else []
-        )
+        url = self._build_url(detail_path, replacements={"utr": utr})
+        clamped_per_page = max(1, min(int(per_page), 10))
+        first_page = max(1, int(page))
+
+        def _normalize_settlement_txn(item: dict[str, Any]) -> dict[str, Any]:
+            normalized = dict(item)
+            raw_amt = (
+                item.get("transaction_amount")
+                if item.get("transaction_amount") is not None
+                else item.get("order_amount")
+                if item.get("order_amount") is not None
+                else item.get("amount")
+            )
+            raw_fee = (
+                item.get("mdr_amount")
+                if item.get("mdr_amount") is not None
+                else item.get("platform_fee")
+                if item.get("platform_fee") is not None
+                else item.get("fee")
+            )
+            raw_tax = (
+                item.get("gst_amount")
+                if item.get("gst_amount") is not None
+                else item.get("gst_on_fee")
+                if item.get("gst_on_fee") is not None
+                else item.get("tax_on_fee")
+                if item.get("tax_on_fee") is not None
+                else item.get("tax")
+            )
+            raw_net = (
+                item.get("settled_amount")
+                if item.get("settled_amount") is not None
+                else item.get("net_amount")
+            )
+            amt_minor = _coerce_rupees_to_minor(raw_amt)
+            fee_minor = _coerce_rupees_to_minor(raw_fee)
+            tax_minor = _coerce_rupees_to_minor(raw_tax)
+            net_minor = _coerce_rupees_to_minor(raw_net)
+            if amt_minor is not None:
+                normalized["transaction_amount_minor"] = amt_minor
+            if fee_minor is not None:
+                normalized["platform_fee_minor"] = fee_minor
+            if tax_minor is not None:
+                normalized["gst_on_fee_minor"] = tax_minor
+            if net_minor is not None:
+                normalized["settled_amount_minor"] = net_minor
+            return normalized
+
+        def _fetch_page(
+            page_num: int,
+        ) -> tuple[dict[str, object], dict[str, object], list[dict[str, Any]], int | None]:
+            data = self._request_json(
+                "GET",
+                url,
+                params={"page": page_num, "per_page": clamped_per_page},
+                action="get_settlement_by_utr",
+            )
+            inner = data.get("data") if isinstance(data.get("data"), dict) else data
+            if not isinstance(inner, dict):
+                inner = data
+            raw_txns = (
+                inner.get("transactions")
+                or inner.get("transaction_details")
+                or inner.get("settlement_details")
+                or []
+            )
+            txns = (
+                [_normalize_settlement_txn(item) for item in raw_txns if isinstance(item, dict)]
+                if isinstance(raw_txns, list)
+                else []
+            )
+            pagination = (
+                data.get("pagination")
+                if isinstance(data.get("pagination"), dict)
+                else inner.get("pagination")
+            )
+            total_pages_val: int | None = None
+            if isinstance(pagination, dict) and pagination.get("total_pages") is not None:
+                try:
+                    total_pages_val = max(1, int(pagination["total_pages"]))
+                except (TypeError, ValueError):
+                    total_pages_val = None
+            return data, inner, txns, total_pages_val
+
+        data, inner, all_txns, total_pages = _fetch_page(first_page)
+        if fetch_all_pages:
+            expected_total = inner.get("total_transaction_count")
+            if expected_total is None:
+                expected_total = inner.get("total_transactions_count")
+            expected_count = int(expected_total or 0)
+            current_page = first_page
+            while current_page < first_page + max_pages - 1:
+                if total_pages is not None and current_page >= total_pages:
+                    break
+                if total_pages is None and (
+                    len(all_txns) >= expected_count and expected_count > 0
+                ):
+                    break
+                if total_pages is None and len(all_txns) < current_page * clamped_per_page:
+                    break
+                current_page += 1
+                _, _, next_txns, next_total_pages = _fetch_page(current_page)
+                if not next_txns:
+                    break
+                all_txns.extend(next_txns)
+                if next_total_pages is not None:
+                    total_pages = next_total_pages
+                if total_pages is None and len(next_txns) < clamped_per_page:
+                    break
+
+        mdr_minor = _coerce_rupees_to_minor(inner.get("total_mdr_amount")) or 0
+        gst_minor = _coerce_rupees_to_minor(inner.get("total_gst_amount")) or 0
+        deduction_minor = _coerce_rupees_to_minor(inner.get("total_deduction_amount"))
+        if deduction_minor is None:
+            deduction_minor = mdr_minor + gst_minor
+        tx_count_raw = inner.get("total_transaction_count")
+        if tx_count_raw is None:
+            tx_count_raw = inner.get("total_transactions_count")
         return PineLabsSettlementBatch(
             utr_number=_extract_first(inner, "utr_number", "utr") or utr,
             settled_date=_extract_first(inner, "settled_date", "last_processed_date"),
             bank_name=_extract_first(inner, "bank_name"),
             total_amount_minor=(
-                _coerce_minor_value(inner.get("total_settled_amount") or inner.get("total_amount"))
-                or 0
-            ),
-            actual_transaction_amount_minor=(
-                _coerce_minor_value(inner.get("actual_transaction_amount")) or 0
-            ),
-            total_deduction_amount_minor=(
-                _coerce_minor_value(
-                    inner.get("total_deduction_amount") or inner.get("total_mdr_amount")
+                _coerce_rupees_to_minor(
+                    inner.get("total_settled_amount")
+                    if inner.get("total_settled_amount") is not None
+                    else inner.get("total_amount")
                 )
                 or 0
             ),
-            total_transactions_count=int(inner.get("total_transactions_count") or len(txns)),
-            transactions=txns,
+            actual_transaction_amount_minor=(
+                _coerce_rupees_to_minor(inner.get("actual_transaction_amount")) or 0
+            ),
+            total_deduction_amount_minor=deduction_minor,
+            total_transactions_count=int(tx_count_raw or len(all_txns)),
+            total_mdr_minor=mdr_minor,
+            total_gst_minor=gst_minor,
+            transactions=all_txns,
             raw_payload=data,
         )
 
@@ -1368,18 +1969,40 @@ class PineLabsGatewayClient:
             inner, "event_type", "type"
         )
         mode, summary, rrn, provider_payment_id = _extract_payment_details(inner)
-        raw_status = (
-            _extract_first(
-                inner,
-                "payment_link_status",
-                "status",
-                "order_status",
-                "payment_status",
-                "event_type",
-                "type",
-            )
-            or event_type
+        inner_status_raw = _extract_first(
+            inner,
+            "payment_link_status",
+            "status",
+            "order_status",
+            "payment_status",
         )
+        normalized_event = _normalize_status(event_type) if event_type else "unknown"
+        normalized_inner = _normalize_status(inner_status_raw) if inner_status_raw else "unknown"
+
+        # Explicit lifecycle event_type takes precedence over generic inner data.status
+        # (e.g. REFUND_PROCESSED with data.status="PROCESSED" MUST resolve to "refunded",
+        # not "paid"; SUBSCRIPTION_PAUSED/CANCELLED/FAILED MUST NOT be masked by inner status).
+        event_key = (event_type or "").strip().lower().replace(".", "_")
+        if event_key in {"refund_processed", "payment_refund_success"}:
+            resolved_status = (
+                "partially_refunded"
+                if normalized_inner == "partially_refunded"
+                else "refunded"
+            )
+        elif normalized_event in {
+            "refunded",
+            "partially_refunded",
+            "paused",
+            "cancelled",
+            "expired",
+            "failed",
+        }:
+            resolved_status = normalized_event
+        elif normalized_inner != "unknown":
+            resolved_status = normalized_inner
+        else:
+            resolved_status = normalized_event
+
         return PineLabsPaymentStatusResult(
             provider_order_id=_extract_first(
                 inner,
@@ -1401,7 +2024,7 @@ class PineLabsGatewayClient:
                 "reference_id",
                 "provider_reference",
             ),
-            status=_normalize_status(raw_status),
+            status=resolved_status,
             amount_received_minor=_extract_amount_minor(inner),
             raw_payload=payload,
             payment_mode=mode,

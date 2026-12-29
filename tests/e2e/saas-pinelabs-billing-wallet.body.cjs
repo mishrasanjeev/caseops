@@ -79,6 +79,28 @@ async function pineLabsWalletGstAndIosFence({ page }) {
   expect(iosMandateResp.status()).toBe(403);
   expect(await iosMandateResp.text()).toContain("ios_checkout_disabled");
 
+  // iOS Product Guide excludes billing sections & suggested queries (App Store 3.1.1).
+  const iosGuideResp = await api.get(`${apiBaseUrl}/api/product-guide/catalog`, {
+    headers: iosHeaders,
+  });
+  expect(iosGuideResp.status()).toBe(200);
+  const iosGuideBody = await iosGuideResp.json();
+  expect(
+    (iosGuideBody.sections || []).some((/** @type {{ id?: string }} */ s) =>
+      String(s.id || "").toLowerCase().includes("billing"),
+    ),
+  ).toBe(false);
+
+  // Pine Labs return callback refuses open redirects and returns 303 back to CaseOps billing.
+  const returnResp = await api.get(
+    `${apiBaseUrl}/api/payments/pine-labs/return?checkout_session=nonexistent&next=https://evil.example`,
+    { maxRedirects: 0 },
+  );
+  expect(returnResp.status()).toBe(303);
+  const redirectLocation = returnResp.headers()["location"] || "";
+  expect(redirectLocation).not.toContain("evil.example");
+  expect(redirectLocation).toContain("/app/admin/billing");
+
   // 2. Web UI renders full billing, wallet + 18% GST, UPI AutoPay, and GSTR-2B summary.
   await signIn(page, slug, email);
   await page.goto("/app/admin/billing");
@@ -99,11 +121,16 @@ async function pineLabsWalletGstAndIosFence({ page }) {
   await expect(taxCard).toContainText("Orchestrum Technologies LLP");
   await expect(taxCard).toContainText("09AANCM5923C1ZD");
 
-  // Save buyer GSTIN & state for B2B tax invoices.
+  // Save buyer GSTIN & state for B2B tax invoices and confirm persistence on reload.
   await page.locator("#billing-gstin-input").fill("09ABCDE1234F1Z5");
   await page.locator("#billing-state-input").fill("Uttar Pradesh");
   await page.getByTestId("save-billing-profile-button").click();
   await expect(page.getByText(/Billing & GSTIN profile saved/i)).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await page.reload();
+  await expect(page.locator("#billing-gstin-input")).toHaveValue("09ABCDE1234F1Z5", {
     timeout: 15_000,
   });
 }
