@@ -524,6 +524,25 @@ def _record_provider_usage(
         source_id=source_id[:120],
         metadata={"provider": PROVIDER_KEY, "cost_category": category},
     )
+    if cost_minor > 0:
+        from caseops_api.services.saas_wallet_and_invoicing import (
+            debit_wallet_for_metered_provider_usage,
+        )
+
+        debit_wallet_for_metered_provider_usage(
+            session,
+            company_id=context.company.id,
+            amount_minor=cost_minor,
+            purpose_or_feature="licensed_legal_research",
+            category="legal_research",
+            provider_key=PROVIDER_KEY,
+            quantity=1,
+            unit="request",
+            actor_membership_id=context.membership.id,
+            reference_code=source_id[:80],
+            extra=f"Indian Kanoon ({category})",
+            enforce_if_prepaid=False,
+        )
 
 
 def _response_payload(response: httpx.Response) -> dict[str, Any]:

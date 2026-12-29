@@ -5,6 +5,7 @@ import { Download, Search, Wallet } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { BillingStepUpModal, useBillingStepUp } from "@/components/billing/BillingStepUpModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   createWalletTopupCheckout,
@@ -23,7 +25,7 @@ import {
   fetchBillingWalletLedger,
 } from "@/lib/api/endpoints";
 import type { BillingCheckoutResponse } from "@/lib/api/schemas";
-import { formatMoneyMinor } from "@/lib/billing-format";
+import { formatMoneyExactMinor } from "@/lib/billing-format";
 import { enumLabel } from "@/lib/display-labels";
 import { safeExternalHttpsUrl } from "@/lib/safe-href";
 
@@ -37,9 +39,11 @@ export function WalletAndPassbookPanel({
   onCheckoutCreated: (checkout: BillingCheckoutResponse) => void;
 }) {
   const queryClient = useQueryClient();
+  const stepUp = useBillingStepUp("billing_export");
   const [amountRupees, setAmountRupees] = useState("1000");
   const [direction, setDirection] = useState<"" | "credit" | "debit">("");
   const [searchText, setSearchText] = useState("");
+  const [exportingCsv, setExportingCsv] = useState(false);
 
   const walletQuery = useQuery({
     queryKey: ["billing", "wallet-ledger", direction, searchText],
@@ -81,6 +85,27 @@ export function WalletAndPassbookPanel({
     onError: (err) => toast.error(apiErrorMessage(err, "Could not start wallet top-up.")),
   });
 
+  async function handleExportPassbookCsv() {
+    const params = new URLSearchParams();
+    if (direction) params.set("direction", direction);
+    if (searchText.trim()) params.set("q", searchText.trim());
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    const path = `/api/billing/wallet/ledger/export${suffix}`;
+    setExportingCsv(true);
+    try {
+      await stepUp.runWithStepUp(
+        async () => {
+          await downloadApiFile(path, "caseops-wallet-passbook.csv");
+        },
+        (retryErr) => toast.error(apiErrorMessage(retryErr, "Export failed.")),
+      );
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Export failed."));
+    } finally {
+      setExportingCsv(false);
+    }
+  }
+
   const wallet = walletQuery.data;
   const isLowBalance =
     wallet !== undefined && wallet.wallet_balance_minor < wallet.low_balance_alert_minor;
@@ -107,7 +132,7 @@ export function WalletAndPassbookPanel({
                 className="mt-1 text-xl font-semibold text-[var(--color-ink)]"
                 data-testid="wallet-balance-value"
               >
-                {formatMoneyMinor(wallet?.wallet_balance_minor ?? 0, "INR", 2)}
+                {formatMoneyExactMinor(wallet?.wallet_balance_minor ?? 0, "INR")}
               </div>
               <div className="mt-1 flex items-center gap-2 text-xs text-[var(--color-mute)]">
                 <Badge tone={isLowBalance ? "warning" : "success"}>
@@ -119,13 +144,13 @@ export function WalletAndPassbookPanel({
             <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
               <div className="text-xs text-[var(--color-mute)]">Total loaded</div>
               <div className="mt-1 text-lg font-semibold text-[var(--color-ink)]">
-                {formatMoneyMinor(wallet?.total_credited_minor ?? 0, "INR", 2)}
+                {formatMoneyExactMinor(wallet?.total_credited_minor ?? 0, "INR")}
               </div>
             </div>
             <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
               <div className="text-xs text-[var(--color-mute)]">Total usage deducted</div>
               <div className="mt-1 text-lg font-semibold text-[var(--color-ink)]">
-                {formatMoneyMinor(wallet?.total_debited_minor ?? 0, "INR", 2)}
+                {formatMoneyExactMinor(wallet?.total_debited_minor ?? 0, "INR")}
               </div>
             </div>
           </div>
@@ -173,9 +198,9 @@ export function WalletAndPassbookPanel({
               data-testid="wallet-gst-breakdown"
             >
               Wallet Credit:{" "}
-              <strong>{formatMoneyMinor(walletCreditMinor, "INR")}</strong> + GST (18%):{" "}
-              <strong>{formatMoneyMinor(gstMinor, "INR")}</strong> = Total Payable via Pine Labs:{" "}
-              <strong>{formatMoneyMinor(totalPayableMinor, "INR")}</strong>
+              <strong>{formatMoneyExactMinor(walletCreditMinor, "INR")}</strong> + GST (18%):{" "}
+              <strong>{formatMoneyExactMinor(gstMinor, "INR")}</strong> = Total Payable via Pine Labs:{" "}
+              <strong>{formatMoneyExactMinor(totalPayableMinor, "INR")}</strong>
             </div>
           </div>
         </CardContent>
@@ -184,7 +209,7 @@ export function WalletAndPassbookPanel({
       <Card>
         <CardHeader className="flex-row flex-wrap items-start justify-between gap-4">
           <div>
-            <CardTitle as="h2">Usage & Wallet Deduction Passbook</CardTitle>
+            <CardTitle as="h2">Usage &amp; Wallet Deduction Passbook</CardTitle>
             <CardDescription>
               Every wallet credit and usage deduction with clear narration, IST date &amp; time
               stamp, actor, and running balance.
@@ -218,12 +243,8 @@ export function WalletAndPassbookPanel({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() =>
-                downloadApiFile(
-                  "/api/billing/wallet/ledger/export",
-                  "caseops-wallet-passbook.csv",
-                ).catch((err) => toast.error(apiErrorMessage(err, "Export failed.")))
-              }
+              disabled={!canAdmin || exportingCsv}
+              onClick={() => void handleExportPassbookCsv()}
             >
               <Download className="h-4 w-4" aria-hidden />
               Passbook CSV
@@ -231,61 +252,71 @@ export function WalletAndPassbookPanel({
           </div>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto @container" data-testid="wallet-passbook-table">
-            <table className="min-w-full text-left text-sm @max-[40rem]:stacked-table">
-              <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
-                <tr>
-                  <th className="py-2 pr-4">Date &amp; Time (IST)</th>
-                  <th className="py-2 pr-4">Usage Narration / Description</th>
-                  <th className="py-2 pr-4">Category</th>
-                  <th className="py-2 pr-4">Amount</th>
-                  <th className="py-2 pr-4">Balance After</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(wallet?.entries ?? []).map((entry) => (
-                  <tr key={entry.id} className="border-b border-[var(--color-line-2)]">
-                    <td
-                      data-label="Date & Time (IST)"
-                      className="py-3 pr-4 whitespace-nowrap text-xs text-[var(--color-ink-2)]"
-                    >
-                      {entry.timestamp_ist}
-                    </td>
-                    <td data-label="Usage Narration / Description" className="py-3 pr-4">
-                      <div className="font-medium text-[var(--color-ink)]">{entry.narration}</div>
-                      {entry.matter_reference || entry.reference_code ? (
-                        <div className="mt-0.5 text-xs text-[var(--color-mute)]">
-                          {[entry.matter_reference, entry.reference_code].filter(Boolean).join(" · ")}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td data-label="Category" className="py-3 pr-4">
-                      <Badge tone={entry.direction === "credit" ? "success" : "neutral"}>
-                        {enumLabel(entry.category)}
-                      </Badge>
-                    </td>
-                    <td data-label="Amount" className="py-3 pr-4 whitespace-nowrap font-medium">
-                      {entry.direction === "credit" ? "+" : "-"}
-                      {formatMoneyMinor(Math.abs(entry.amount_minor), entry.currency, 2)}
-                    </td>
-                    <td data-label="Balance After" className="py-3 pr-4 whitespace-nowrap">
-                      {formatMoneyMinor(entry.balance_after_minor, entry.currency, 2)}
-                    </td>
-                  </tr>
-                ))}
-                {walletQuery.isSuccess && (wallet?.entries ?? []).length === 0 ? (
+          {walletQuery.isError ? (
+            <QueryErrorState
+              error={walletQuery.error}
+              title="Could not load wallet passbook"
+              onRetry={() => walletQuery.refetch()}
+            />
+          ) : (
+            <div className="overflow-x-auto @container" data-testid="wallet-passbook-table">
+              <table className="min-w-full text-left text-sm @max-[40rem]:stacked-table">
+                <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                   <tr>
-                    <td className="py-4 text-[var(--color-mute)]" colSpan={5}>
-                      No wallet entries yet. Load money into your prepaid wallet to see every
-                      timestamped credit and usage deduction here.
-                    </td>
+                    <th className="py-2 pr-4">Date &amp; Time (IST)</th>
+                    <th className="py-2 pr-4">Usage Narration / Description</th>
+                    <th className="py-2 pr-4">Category</th>
+                    <th className="py-2 pr-4">Amount</th>
+                    <th className="py-2 pr-4">Balance After</th>
                   </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {(wallet?.entries ?? []).map((entry) => (
+                    <tr key={entry.id} className="border-b border-[var(--color-line-2)]">
+                      <td
+                        data-label="Date & Time (IST)"
+                        className="py-3 pr-4 whitespace-nowrap text-xs text-[var(--color-ink-2)]"
+                      >
+                        {entry.timestamp_ist}
+                      </td>
+                      <td data-label="Usage Narration / Description" className="py-3 pr-4">
+                        <div className="font-medium text-[var(--color-ink)]">{entry.narration}</div>
+                        {entry.matter_reference || entry.reference_code ? (
+                          <div className="mt-0.5 text-xs text-[var(--color-mute)]">
+                            {[entry.matter_reference, entry.reference_code].filter(Boolean).join(" · ")}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td data-label="Category" className="py-3 pr-4">
+                        <Badge tone={entry.direction === "credit" ? "success" : "neutral"}>
+                          {enumLabel(entry.category)}
+                        </Badge>
+                      </td>
+                      <td data-label="Amount" className="py-3 pr-4 whitespace-nowrap font-medium">
+                        {entry.direction === "credit" ? "+" : "-"}
+                        {formatMoneyExactMinor(Math.abs(entry.amount_minor), entry.currency)}
+                      </td>
+                      <td data-label="Balance After" className="py-3 pr-4 whitespace-nowrap">
+                        {formatMoneyExactMinor(entry.balance_after_minor, entry.currency)}
+                      </td>
+                    </tr>
+                  ))}
+                  {walletQuery.isSuccess && (wallet?.entries ?? []).length === 0 ? (
+                    <tr>
+                      <td className="py-4 text-[var(--color-mute)]" colSpan={5}>
+                        No wallet entries yet. Load money into your prepaid wallet to see every
+                        timestamped credit and usage deduction here.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          )}
         </CardContent>
       </Card>
+
+      <BillingStepUpModal {...stepUp.modalProps} />
     </div>
   );
 }

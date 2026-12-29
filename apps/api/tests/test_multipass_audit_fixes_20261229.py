@@ -583,7 +583,7 @@ def test_ios_billing_403_copy_is_apple_311_neutral(client: TestClient) -> None:
     )
     assert resp.status_code == 403, resp.text
     detail = resp.json().get("detail", "")
-    assert detail == "Billing changes are not supported in this app."
+    assert detail == "This billing action is not available in the iOS app."
     for forbidden in ("web", "android", "browser", "caseops.ai", "http"):
         assert forbidden not in detail.lower()
 

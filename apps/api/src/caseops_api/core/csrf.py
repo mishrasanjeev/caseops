@@ -95,6 +95,12 @@ _EXEMPT_PATHS = frozenset(
         # provider signature at all. A new webhook is exempted by adding its
         # exact path here, next to a note of what authenticates it.
         "/api/payments/pine-labs/webhook",
+        # Pine Labs Hosted Checkout / Payment Link / Subscription browser return
+        # callback can arrive as a cross-origin POST form redirect. It never uses
+        # session cookie authority and never marks payment settled from request
+        # parameters — it verifies optional return signature, triggers server-side
+        # provider sync, and redirects strictly to public_app_url.
+        "/api/payments/pine-labs/return",
         "/api/mailbox/gmail/webhook",
         "/api/mailbox/inbound/webhook",
     }

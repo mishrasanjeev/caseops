@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -19,9 +20,11 @@ from caseops_api.schemas.billing import (
 )
 from caseops_api.services.payments import (
     create_invoice_payment_link,
+    handle_pine_labs_return_callback,
     handle_pine_labs_webhook,
     sync_invoice_payment_link,
 )
+from caseops_api.services.pine_labs import resolve_pine_labs_api_base_url
 from caseops_api.services.session_context import SessionContext
 
 
@@ -122,7 +125,8 @@ async def get_payment_config(
     _ = context  # authenticated tenants only; body is environment-global
     settings = get_settings()
     configured = bool(
-        settings.pine_labs_api_base_url
+        settings.pine_labs_payment_links_enabled
+        and resolve_pine_labs_api_base_url(settings)
         and settings.pine_labs_payment_link_path
         and (settings.pine_labs_client_id or settings.pine_labs_api_key)
         and (settings.pine_labs_client_secret or settings.pine_labs_api_secret)
@@ -144,3 +148,58 @@ async def pine_labs_webhook(
     return await run_in_threadpool(
         handle_pine_labs_webhook, session, raw_body=raw_body, headers=request.headers,
     )
+
+
+async def _collect_return_params(request: Request) -> dict[str, str]:
+    params: dict[str, str] = {str(k): str(v) for k, v in request.query_params.items()}
+    if request.method.upper() == "POST":
+        raw_body = await _read_bounded_webhook_body(request, max_bytes=65_536)
+        content_type = (request.headers.get("content-type") or "").lower()
+        if "application/json" in content_type and raw_body:
+            import json
+
+            try:
+                parsed = json.loads(raw_body.decode("utf-8"))
+                if isinstance(parsed, dict):
+                    for k, v in parsed.items():
+                        if v is not None and not isinstance(v, (dict, list)):
+                            params[str(k)] = str(v)
+            except (ValueError, UnicodeDecodeError):
+                # Malformed JSON callback body is ignored; redirect uses query params.
+                pass
+        elif raw_body:
+            from urllib.parse import parse_qsl
+
+            try:
+                decoded_body = raw_body.decode("utf-8", errors="ignore")
+                for k, v in parse_qsl(decoded_body, keep_blank_values=False):
+                    params[str(k)] = str(v)
+            except Exception:  # noqa: BLE001
+                # Unparseable form callback body is ignored; redirect uses query params.
+                pass
+    return params
+
+
+@router.get(
+    "/pine-labs/return",
+    response_class=RedirectResponse,
+    status_code=status.HTTP_303_SEE_OTHER,
+    summary="Handle Pine Labs GET browser return redirect",
+)
+@router.post(
+    "/pine-labs/return",
+    response_class=RedirectResponse,
+    status_code=status.HTTP_303_SEE_OTHER,
+    summary="Handle Pine Labs POST form browser return redirect",
+)
+async def pine_labs_return_callback(
+    request: Request,
+    session: DbSession,
+) -> RedirectResponse:
+    params = await _collect_return_params(request)
+    destination = await run_in_threadpool(
+        handle_pine_labs_return_callback,
+        session,
+        params=params,
+    )
+    return RedirectResponse(url=destination, status_code=status.HTTP_303_SEE_OTHER)

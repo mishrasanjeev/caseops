@@ -117,14 +117,39 @@ def _score(
     return score
 
 
+def _is_ios_billing_excluded(
+    *,
+    item_id: str = "",
+    title: str = "",
+    href: str = "",
+) -> bool:
+    combined = f"{item_id} {title} {href}".casefold()
+    return (
+        "/billing" in combined
+        or "billing" in combined
+        or "checkout" in combined
+        or "subscription" in combined
+        or "wallet" in combined
+        or "payment" in combined
+        or "pricing" in combined
+    )
+
+
 def search_product_guide(
     query: str,
     *,
     capabilities: set[str],
     limit: int = 8,
     client_version: str | None = None,
+    client_platform: str | None = None,
 ) -> dict[str, Any]:
     catalog = load_product_guide_catalog()
+    is_ios = (client_platform or "").strip().lower() == "ios"
+    suggested_defaults = (
+        ["matters", "trademark deadlines", "research"]
+        if is_ios
+        else ["matters", "trademark deadlines", "research", "billing"]
+    )
     bounded_limit = max(1, min(limit, MAX_RESULTS))
     query = query.strip()[:MAX_QUERY_CHARS]
     normalized_query = _normalize(query)
@@ -141,7 +166,7 @@ def search_product_guide(
             "query": query,
             "results": [],
             "permission": None,
-            "suggested_queries": ["matters", "trademark deadlines", "research", "billing"],
+            "suggested_queries": suggested_defaults,
         }
     matches: list[tuple[int, int, dict[str, Any]]] = []
     denied: list[tuple[int, tuple[str, ...]]] = []
@@ -152,6 +177,12 @@ def search_product_guide(
     )
 
     for section in catalog["sections"]:
+        if is_ios and _is_ios_billing_excluded(
+            item_id=str(section.get("id") or ""),
+            title=str(section.get("title") or ""),
+            href=f"/guide#{section.get('id', '')}",
+        ):
+            continue
         score = _score(
             normalized_query,
             tokens,
@@ -177,6 +208,12 @@ def search_product_guide(
             )
 
     for command in catalog["commands"]:
+        if is_ios and _is_ios_billing_excluded(
+            item_id=str(command.get("id") or ""),
+            title=str(command.get("label") or ""),
+            href=str(command.get("href") or ""),
+        ):
+            continue
         score = _score(
             normalized_query,
             tokens,
@@ -246,11 +283,7 @@ def search_product_guide(
         "query": query,
         "results": results,
         "permission": permission,
-        "suggested_queries": (
-            []
-            if status != "no_match"
-            else ["matters", "trademark deadlines", "research", "billing"]
-        ),
+        "suggested_queries": [] if status != "no_match" else suggested_defaults,
     }
 
 
@@ -307,10 +340,12 @@ def ask_product_guide(
     *,
     capabilities: set[str],
     client_version: str | None = None,
+    client_platform: str | None = None,
 ) -> dict[str, Any]:
     """Answer 'how to use CaseOps' questions strictly from the compiled User Guide."""
     catalog = load_product_guide_catalog()
     body_doc = load_product_guide_body()
+    is_ios = (client_platform or "").strip().lower() == "ios"
     body_by_id = {
         str(section["id"]): section
         for section in body_doc.get("sections", [])
@@ -327,8 +362,9 @@ def ask_product_guide(
         "How do I upload documents to a matter?",
         "How do I create and finalize a draft?",
         "How do I manage hearings and reminders?",
-        "How do I generate billing invoices and receipts?",
     ]
+    if not is_ios:
+        suggested_questions.append("How do I generate billing invoices and receipts?")
 
     if _looks_like_legal_advice_question(clean_question):
         return {
@@ -361,11 +397,18 @@ def ask_product_guide(
         capabilities=capabilities,
         limit=6,
         client_version=client_version,
+        client_platform=client_platform,
     )
 
     section_scores: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
     for idx, section in enumerate(catalog["sections"]):
         sec_id = str(section["id"])
+        if is_ios and _is_ios_billing_excluded(
+            item_id=sec_id,
+            title=str(section.get("title") or ""),
+            href=f"/guide#{sec_id}",
+        ):
+            continue
         body_sec = body_by_id.get(sec_id, {})
         base = _score(
             normalized_query,
@@ -410,6 +453,13 @@ def ask_product_guide(
         }
 
     if not section_scores:
+        no_match_topics = (
+            "creating matters, uploading documents, drafting, hearings, notices, contracts, "
+            "or research"
+            if is_ios
+            else "creating matters, uploading documents, drafting, hearings, notices, contracts, "
+            "research, or billing"
+        )
         return {
             "status": "no_match",
             "version_status": version_status,
@@ -418,8 +468,7 @@ def ask_product_guide(
             "question": clean_question,
             "answer": (
                 "I could not find a matching CaseOps User Guide section for that question. "
-                "Try asking about creating matters, uploading documents, drafting, hearings, "
-                "notices, contracts, research, or billing, or open the full User Guide."
+                f"Try asking about {no_match_topics}, or open the full User Guide."
             ),
             "steps": [],
             "sources": [

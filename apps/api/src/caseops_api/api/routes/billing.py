@@ -30,6 +30,7 @@ from caseops_api.schemas.saas_billing import (
     InvoicePaymentLinkRequest,
     InvoicePaymentLinkResponse,
     InvoiceResendResponse,
+    InvoiceWalletPaymentResponse,
     MandateActionLiteral,
     SubscriptionActionResponse,
     TrialStartRequest,
@@ -71,6 +72,8 @@ from caseops_api.services.saas_wallet_and_invoicing import (
     list_tenant_payments,
     list_wallet_ledger,
     manage_upi_mandate,
+    normalize_financial_year,
+    pay_invoice_with_wallet,
     resend_billing_invoice_audited,
     update_billing_account,
 )
@@ -178,10 +181,16 @@ def get_billing_checkout(
 @router.post("/checkout/{session_id}/sync", response_model=BillingCheckoutResponse)
 def sync_billing_checkout(
     session_id: str,
+    request: Request,
     context: BillingAdmin,
     session: DbSession,
 ) -> BillingCheckoutResponse:
-    return sync_checkout(session, context=context, session_id=session_id)
+    return sync_checkout(
+        session,
+        context=context,
+        session_id=session_id,
+        client_platform=_client_platform(request),
+    )
 
 
 @router.post("/wallet/topup", response_model=BillingCheckoutResponse)
@@ -224,9 +233,21 @@ def get_billing_wallet_ledger(
 
 
 @router.get("/wallet/ledger/export")
-def export_billing_wallet_ledger(context: BillingAdmin, session: DbSession) -> StreamingResponse:
+def export_billing_wallet_ledger(
+    context: BillingAdmin,
+    session: DbSession,
+    direction: Literal["credit", "debit"] | None = Query(default=None),
+    category: str | None = Query(default=None, max_length=64),
+    q: str | None = Query(default=None, max_length=120),
+) -> StreamingResponse:
     require_recent_step_up(session, context=context, purpose="billing_export")
-    content = export_wallet_ledger_csv_audited(session, context=context)
+    content = export_wallet_ledger_csv_audited(
+        session,
+        context=context,
+        direction=direction,
+        category=category,
+        search=q,
+    )
     return _download_response(
         content,
         filename="caseops-wallet-passbook.csv",
@@ -246,6 +267,7 @@ def create_billing_upi_mandate(
         context=context,
         plan_code=payload.plan_code,
         interval=payload.interval,
+        coupon_code=payload.coupon_code,
         client_platform=_client_platform(request),
         success_url=payload.success_url,
         cancel_url=payload.cancel_url,
@@ -270,19 +292,29 @@ def mutate_billing_upi_mandate(
 
 @router.post("/subscription/cancel", response_model=SubscriptionActionResponse)
 def cancel_current_subscription(
+    request: Request,
     context: BillingAdmin,
     session: DbSession,
 ) -> SubscriptionActionResponse:
-    subscription = cancel_subscription(session, context=context)
+    subscription = cancel_subscription(
+        session,
+        context=context,
+        client_platform=_client_platform(request),
+    )
     return SubscriptionActionResponse(subscription=subscription)
 
 
 @router.post("/subscription/reactivate", response_model=SubscriptionActionResponse)
 def reactivate_current_subscription(
+    request: Request,
     context: BillingAdmin,
     session: DbSession,
 ) -> SubscriptionActionResponse:
-    subscription = reactivate_subscription(session, context=context)
+    subscription = reactivate_subscription(
+        session,
+        context=context,
+        client_platform=_client_platform(request),
+    )
     return SubscriptionActionResponse(subscription=subscription)
 
 
@@ -343,13 +375,38 @@ def create_billing_invoice_payment_link(
     return InvoicePaymentLinkResponse(**result)
 
 
+@router.post(
+    "/invoices/{invoice_id}/pay-with-wallet",
+    response_model=InvoiceWalletPaymentResponse,
+)
+def pay_billing_invoice_with_wallet(
+    invoice_id: str,
+    request: Request,
+    context: BillingAdmin,
+    session: DbSession,
+) -> InvoiceWalletPaymentResponse:
+    result = pay_invoice_with_wallet(
+        session,
+        context=context,
+        invoice_id=invoice_id,
+        client_platform=_client_platform(request),
+    )
+    return InvoiceWalletPaymentResponse(**result)
+
+
 @router.post("/invoices/{invoice_id}/resend", response_model=InvoiceResendResponse)
 def resend_billing_invoice_email(
     invoice_id: str,
+    request: Request,
     context: BillingAdmin,
     session: DbSession,
 ) -> InvoiceResendResponse:
-    result = resend_billing_invoice_audited(session, context=context, invoice_id=invoice_id)
+    result = resend_billing_invoice_audited(
+        session,
+        context=context,
+        invoice_id=invoice_id,
+        client_platform=_client_platform(request),
+    )
     return InvoiceResendResponse(**result)
 
 
@@ -436,12 +493,13 @@ def export_billing_tax_summary(
     financial_year: str | None = Query(default=None, max_length=16),
 ) -> StreamingResponse:
     require_recent_step_up(session, context=context, purpose="billing_export")
+    normalized_fy = normalize_financial_year(financial_year)
     content = export_tax_summary_csv_audited(
         session,
         context=context,
-        financial_year=financial_year,
+        financial_year=normalized_fy,
     )
-    fy_suffix = (financial_year or "all").lower()
+    fy_suffix = (normalized_fy or "all").lower()
     return _download_response(
         content,
         filename=f"caseops-gstr2b-tax-summary-{fy_suffix}.csv",

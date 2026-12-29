@@ -356,7 +356,7 @@ export class NativeSession {
     path: string,
     options: BytesRequestOptions,
   ): Promise<BytesResponse> {
-    checkedBytesRequest(path, options);
+    checkedBytesRequest(path, options, this.transport.clientPlatform);
     this.admit(path, "GET", "business");
     options = {
       maxBytes: options.maxBytes,

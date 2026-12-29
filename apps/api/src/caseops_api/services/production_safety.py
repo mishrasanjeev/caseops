@@ -855,6 +855,9 @@ def pine_labs_uat_readiness(
         activation_blockers.append(
             f"Pine Labs runtime mode {pine_env!r} is not an approved production mode."
         )
+    from caseops_api.services.saas_billing import provider_readiness
+
+    gateway_readiness = provider_readiness()
     return PineLabsUATReadinessResponse(
         run_id=run.id,
         run_status=run.status,
@@ -876,6 +879,13 @@ def pine_labs_uat_readiness(
                 "missing_scenarios": list(decision.missing_scenarios_json or []),
             }
             if decision
+            else None
+        ),
+        webhook_secret_configured=bool(gateway_readiness.get("webhook_secret_configured")),
+        live_checkout_enabled=bool(gateway_readiness.get("live_checkout_enabled")),
+        resolved_api_base_url=(
+            str(gateway_readiness["api_base_url"])
+            if gateway_readiness.get("api_base_url")
             else None
         ),
     )
@@ -1558,25 +1568,254 @@ def create_refund_record(
             else (order.subscription_id if order else None)
         ),
     )
+    if not payload.execute_via_provider:
+        row = BillingRefundRecord(
+            provider=payload.provider,
+            provider_refund_id=payload.provider_reference_id,
+            provider_order_id=payload.provider_order_id,
+            payment_order_id=references.payment_order_id,
+            company_id=references.company_id,
+            subscription_id=references.subscription_id,
+            status=payload.status,
+            reason=payload.reason,
+            amount_minor=payload.amount_minor,
+            provider_fee_minor=payload.provider_fee_minor,
+            tax_reversal_minor=payload.tax_minor,
+            currency=payload.currency,
+            processed_at=payload.occurred_at,
+            payload_json=redact_provider_payload(payload.payload) if payload.payload else None,
+            created_by_platform_admin_id=platform_admin.id,
+        )
+        session.add(row)
+        session.flush()
+        record_platform_audit(
+            session,
+            context=context,
+            platform_admin=platform_admin,
+            action="platform.refund_record.created",
+            target_type="billing_refund_record",
+            target_id=row.id,
+        )
+        session.commit()
+        return _row_dict(row)
+
+    from decimal import ROUND_HALF_UP, Decimal
+    from uuid import uuid4
+
+    from caseops_api.db.models import (
+        BillingCheckoutSession,
+        BillingManualInvoice,
+        BillingPaymentOrderStatus,
+        BillingProfitRollup,
+    )
+    from caseops_api.services.pine_labs import PineLabsGatewayClient
+    from caseops_api.services.saas_billing import _month_window, provider_readiness
+    from caseops_api.services.saas_wallet_and_invoicing import reverse_wallet_credit_for_refund
+
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Matching paid payment order not found for provider refund.",
+        )
+    if order.status != BillingPaymentOrderStatus.PAID:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Order cannot be refunded from status {order.status!r}.",
+        )
+    gross_paid = int(order.amount_paid_minor or (order.amount_minor + order.tax_amount_minor))
+    existing_refunded = sum(
+        int(r.amount_minor or 0)
+        for r in session.scalars(
+            select(BillingRefundRecord).where(
+                BillingRefundRecord.payment_order_id == order.id,
+                BillingRefundRecord.status.in_(("pending", "processed", "recorded")),
+            )
+        )
+    )
+    remaining_refundable = max(0, gross_paid - existing_refunded)
+    refund_amount = int(payload.amount_minor or remaining_refundable)
+    if refund_amount <= 0 or refund_amount > remaining_refundable:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Refund amount ({refund_amount} minor) must be > 0 and <= remaining "
+                f"refundable amount ({remaining_refundable} minor)."
+            ),
+        )
+
+    readiness = provider_readiness()
+    if readiness.get("provider_disabled"):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Pine Labs Online gateway is disabled on this environment.",
+        )
+
+    provider_order_id = order.provider_order_id or payload.provider_order_id
+    if not provider_order_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Order has no Pine Labs provider_order_id to refund.",
+        )
+
+    merchant_refund_ref = f"CO-RFND-{order.id[:12]}-{uuid4().hex[:8].upper()}"
+    order_id = order.id
+    company_id = order.company_id
+    currency = payload.currency or order.currency or "INR"
+    reason_text = (payload.reason or "Platform admin refund").strip()
+
+    if readiness.get("mock"):
+        provider_refund_id = f"mock-rfnd-{uuid4().hex[:12]}"
+        refund_status = "processed"
+        raw_gateway_payload: dict[str, object] = {
+            "mock": True,
+            "merchant_refund_reference": merchant_refund_ref,
+            "provider_order_id": provider_order_id,
+            "amount_minor": refund_amount,
+        }
+    else:
+        # Release any open DB transaction before external Pine Labs HTTP I/O.
+        session.commit()
+        gw_result = PineLabsGatewayClient().create_refund(
+            order_id=provider_order_id,
+            merchant_refund_reference=merchant_refund_ref,
+            amount_minor=refund_amount,
+            currency=currency,
+            reason=reason_text,
+        )
+        provider_refund_id = gw_result.refund_id or merchant_refund_ref
+        refund_status = (
+            "processed"
+            if gw_result.status in {"paid", "refunded", "partially_refunded"}
+            else "pending"
+        )
+        raw_gateway_payload = redact_provider_payload(gw_result.raw_payload)
+
+    refreshed_order = session.get(BillingPaymentOrder, order_id)
+    if refreshed_order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Payment order disappeared during refund processing.",
+        )
+
+    if gross_paid > 0 and refund_amount < gross_paid:
+        cn_tax = int(
+            (
+                Decimal(refund_amount)
+                * Decimal(int(refreshed_order.tax_amount_minor))
+                / Decimal(gross_paid)
+            ).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        )
+        cn_taxable = max(0, refund_amount - cn_tax)
+    else:
+        cn_taxable = int(refreshed_order.amount_minor)
+        cn_tax = int(refreshed_order.tax_amount_minor)
+
+    now = _now()
+    refund_references = resolve_finance_references(
+        session,
+        company_id=refreshed_order.company_id,
+        payment_order_id=refreshed_order.id,
+        subscription_id=refreshed_order.subscription_id,
+    )
     row = BillingRefundRecord(
-        provider=payload.provider,
-        provider_refund_id=payload.provider_reference_id,
-        provider_order_id=payload.provider_order_id,
-        payment_order_id=references.payment_order_id,
-        company_id=references.company_id,
-        subscription_id=references.subscription_id,
-        status=payload.status,
-        reason=payload.reason,
-        amount_minor=payload.amount_minor,
+        provider=payload.provider or refreshed_order.provider,
+        provider_refund_id=provider_refund_id,
+        provider_order_id=provider_order_id,
+        payment_order_id=refund_references.payment_order_id,
+        company_id=refund_references.company_id,
+        subscription_id=refund_references.subscription_id,
+        status=refund_status,
+        reason=reason_text,
+        amount_minor=refund_amount,
         provider_fee_minor=payload.provider_fee_minor,
-        tax_reversal_minor=payload.tax_minor,
-        currency=payload.currency,
-        processed_at=payload.occurred_at,
-        payload_json=redact_provider_payload(payload.payload) if payload.payload else None,
+        tax_reversal_minor=cn_tax,
+        currency=currency,
+        requested_at=now,
+        processed_at=now if refund_status == "processed" else None,
+        payload_json=raw_gateway_payload,
         created_by_platform_admin_id=platform_admin.id,
     )
     session.add(row)
     session.flush()
+
+    credit_note_number: str | None = None
+    if refund_status == "processed":
+        total_refunded = existing_refunded + refund_amount
+        is_full_refund = total_refunded >= gross_paid
+        if is_full_refund:
+            refreshed_order.status = BillingPaymentOrderStatus.REFUNDED
+            session.add(refreshed_order)
+
+        today = company_id_today(session, company_id)
+        credit_note_number = f"CO-CN-{today.strftime('%Y%m%d')}-{row.id[:8].upper()}"
+        credit_note_references = resolve_finance_references(
+            session,
+            company_id=refreshed_order.company_id,
+            subscription_id=refreshed_order.subscription_id,
+            payment_order_id=refreshed_order.id,
+            refund_record_id=row.id,
+        )
+        session.add(
+            BillingCreditNote(
+                company_id=credit_note_references.company_id,
+                subscription_id=credit_note_references.subscription_id,
+                payment_order_id=credit_note_references.payment_order_id,
+                refund_record_id=credit_note_references.refund_record_id,
+                credit_note_number=credit_note_number,
+                status="issued",
+                reason=reason_text,
+                amount_minor=cn_taxable,
+                tax_amount_minor=cn_tax,
+                currency=currency,
+                issued_on=today,
+                metadata_json={"provider_refund_id": provider_refund_id},
+                created_by_platform_admin_id=platform_admin.id,
+            )
+        )
+        checkout = (
+            session.get(BillingCheckoutSession, refreshed_order.checkout_session_id)
+            if refreshed_order.checkout_session_id
+            else None
+        )
+        if checkout is not None and checkout.checkout_type == "wallet_topup":
+            reverse_wallet_credit_for_refund(
+                session,
+                order=refreshed_order,
+                refund_gross_minor=refund_amount,
+                refund_reference=provider_refund_id,
+            )
+        if refreshed_order.invoice_id:
+            inv = session.get(BillingManualInvoice, refreshed_order.invoice_id)
+            if inv is not None:
+                if is_full_refund:
+                    inv.status = "refunded"
+                inv.amount_received_minor = max(
+                    0, int(inv.amount_received_minor or 0) - refund_amount
+                )
+                session.add(inv)
+
+        period_start, period_end = _month_window(refreshed_order.paid_at or now)
+        rollup = session.scalar(
+            select(BillingProfitRollup).where(
+                BillingProfitRollup.company_id == company_id,
+                BillingProfitRollup.period_start == period_start,
+                BillingProfitRollup.period_end == period_end,
+            )
+        )
+        if rollup is not None:
+            rollup.recognized_revenue_minor = max(
+                0, (rollup.recognized_revenue_minor or 0) - cn_taxable
+            )
+            rollup.tax_collected_minor = max(0, (rollup.tax_collected_minor or 0) - cn_tax)
+            rollup.gross_profit_minor = rollup.recognized_revenue_minor - (
+                rollup.total_variable_cost_minor or 0
+            )
+            if rollup.recognized_revenue_minor > 0:
+                rollup.gross_margin_bps = round(
+                    rollup.gross_profit_minor * 10_000 / rollup.recognized_revenue_minor
+                )
+            session.add(rollup)
+
     record_platform_audit(
         session,
         context=context,
@@ -1584,9 +1823,21 @@ def create_refund_record(
         action="platform.refund_record.created",
         target_type="billing_refund_record",
         target_id=row.id,
+        company_id=company_id,
+        reason=reason_text,
+        metadata={
+            "execute_via_provider": True,
+            "provider_refund_id": provider_refund_id,
+            "status": refund_status,
+            "amount_minor": refund_amount,
+            "credit_note_number": credit_note_number,
+        },
     )
     session.commit()
-    return _row_dict(row)
+    out = _row_dict(row)
+    if credit_note_number:
+        out["credit_note_number"] = credit_note_number
+    return out
 
 
 def create_chargeback_record(

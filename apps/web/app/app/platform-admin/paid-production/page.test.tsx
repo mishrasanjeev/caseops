@@ -148,4 +148,49 @@ describe("PaidProductionReadinessPage", () => {
     expect(await screen.findByText("Pine Labs UAT evidence")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /record go/i })).toBeDisabled();
   });
+
+  it("displays Pine Labs runtime config badges and exception order ID plus amount delta", async () => {
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/platform-admin/pine-labs/uat-readiness")) {
+        return new Response(
+          JSON.stringify({
+            ...pineLabsUatReadiness,
+            webhook_secret_configured: true,
+            live_checkout_enabled: true,
+            resolved_api_base_url: "https://api.pluralpay.in",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/platform-admin/finance/reconciliation-exceptions")) {
+        return new Response(
+          JSON.stringify({
+            rows: [
+              {
+                id: "exc-delta-1",
+                exception_type: "amount_mismatch",
+                severity: "high",
+                status: "open",
+                payment_order_id: "pay-ord-77",
+                amount_delta_minor: 1255,
+                currency: "INR",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return fallback(input, init);
+    });
+
+    renderWithQuery(<PaidProductionReadinessPage />);
+
+    expect(await screen.findByText("Webhook secret: Configured")).toBeInTheDocument();
+    expect(screen.getByText("Live checkout: Enabled")).toBeInTheDocument();
+    expect(screen.getByText("API: https://api.pluralpay.in")).toBeInTheDocument();
+    expect(screen.getByText("pay-ord-77")).toBeInTheDocument();
+    expect(screen.getByText("Delta: ₹12.55")).toBeInTheDocument();
+  });
 });

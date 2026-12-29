@@ -551,6 +551,26 @@ def _settle(
             source_id=usage.rendition_id,
             metadata={"provider": provider},
         )
+        if cost > 0:
+            from caseops_api.services.saas_wallet_and_invoicing import (
+                debit_wallet_for_metered_provider_usage,
+            )
+
+            debit_wallet_for_metered_provider_usage(
+                budget_session,
+                company_id=usage.company_id,
+                amount_minor=cost,
+                purpose_or_feature="document_ocr" if ocr else "document_translation",
+                category="ocr_translation",
+                provider_key=provider,
+                quantity=max(quantity, 1),
+                unit=unit,
+                actor_membership_id=usage.actor_membership_id,
+                matter_id=usage.matter_id,
+                reference_code=usage.rendition_id[:80],
+                extra="Document OCR" if ocr else "Document translation",
+                enforce_if_prepaid=False,
+            )
         settle_provider_spend(budget_session, reservation_id=reservation_id, amount_minor=cost)
 
     _budget_session_call(act)

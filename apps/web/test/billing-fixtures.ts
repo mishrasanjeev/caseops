@@ -1064,6 +1064,22 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
     if (url.includes("/api/billing/subscriptions/mandate") && init?.method === "POST") {
       return jsonResponse({ ...checkoutResponse, checkout_type: "subscription_mandate" });
     }
+    if (url.includes("/api/auth/mfa/step-up") && init?.method === "POST") {
+      return jsonResponse({ status: "verified", expires_at: "2026-12-29T06:00:00Z" });
+    }
+    if (url.includes("/api/billing/invoices") && url.includes("/pay-with-wallet") && init?.method === "POST") {
+      return jsonResponse({
+        invoice_id: "inv-1",
+        invoice_number: "SAAS-001",
+        receipt_number: "RCPT-2627-0001",
+        status: "paid",
+        amount_paid_minor: 118000,
+        wallet_balance_minor: 50000,
+        ledger_entry_id: "wl-pay-1",
+        emailed: true,
+        email_error: null,
+      });
+    }
     if (url.includes("/api/billing/invoices") && url.includes("/receipt")) {
       return downloadResponse("caseops-receipt-inv-1.pdf", "%PDF-1.4");
     }
@@ -1118,6 +1134,7 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
           outstanding_minor: 118000,
         },
         invoices: [],
+        credit_notes: [],
       });
     }
     if (url.includes("/api/billing/credit-ledger/export")) {
@@ -1163,6 +1180,32 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
         registered_address: "Noida, Uttar Pradesh, India",
         billing_email: "billing@caseops.ai",
       });
+    }
+    if (url.includes("/api/platform-admin/manual-invoices") && url.includes("/mark-paid")) {
+      return jsonResponse({ id: "minv-1", status: "paid", amount_received_minor: 118000, receipt_number: "RCPT-1" });
+    }
+    if (url.includes("/api/platform-admin/manual-invoices") && url.includes("/send-payment-link")) {
+      return jsonResponse({
+        invoice_id: "minv-1",
+        invoice_number: "CASEOPS/26-27/MAN-001",
+        payment_link_url: "https://pay.pluralonline.com/l/1",
+        amount_due_minor: 118000,
+        provider_disabled: false,
+        emailed: true,
+      });
+    }
+    if (url.includes("/api/platform-admin/manual-invoices") && init?.method === "POST") {
+      return jsonResponse({
+        id: "minv-new",
+        invoice_number: "CASEOPS/26-27/MAN-001",
+        status: "issued",
+        amount_minor: 100000,
+        tax_amount_minor: 18000,
+        total_amount_minor: 118000,
+      });
+    }
+    if (url.includes("/api/platform-admin/manual-invoices")) {
+      return jsonResponse({ invoices: [] });
     }
     if (url.includes("/api/platform-admin/overview")) return jsonResponse(platformOverview);
     if (url.includes("/api/platform-admin/enrollments")) return jsonResponse(enrollments);
@@ -1221,7 +1264,7 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
       return jsonResponse(companyProfitability);
     }
     if (url.includes("/api/platform-admin/provider-events") && url.includes("/reprocess")) {
-      return jsonResponse({ status: "queued_for_manual_reprocess" });
+      return jsonResponse({ id: "evt-1", status: "processed", retry_count: 1, error: null });
     }
     if (url.includes("/api/platform-admin/provider-events")) return jsonResponse(providerEvents);
     if (
@@ -1321,8 +1364,17 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
     if (url.includes("/api/platform-admin/secret-rotation-readiness")) {
       return jsonResponse(secretRotationReadiness);
     }
+    if (url.includes("/api/platform-admin/finance/") && url.includes("/export")) {
+      return downloadResponse("caseops-finance-export.csv");
+    }
+    if (url.includes("/api/platform-admin/finance/refunds") && init?.method === "POST") {
+      return jsonResponse({ id: "ref-1", status: "processed" });
+    }
     if (url.includes("/api/platform-admin/finance/reconciliation-exceptions")) {
       return jsonResponse(financeExceptions);
+    }
+    if (url.includes("/api/platform-admin/finance/")) {
+      return jsonResponse({ rows: [] });
     }
     if (url.includes("/api/platform-admin/case-tracking/support-matrix")) {
       return jsonResponse(platformSupportMatrix);

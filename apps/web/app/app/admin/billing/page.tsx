@@ -15,13 +15,15 @@ import {
   Repeat,
   RotateCcw,
   ShoppingCart,
+  Wallet,
   XCircle,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { BillingPaymentsAndTaxPanel } from "@/components/billing/BillingPaymentsAndTaxPanel";
+import { BillingStepUpModal, useBillingStepUp } from "@/components/billing/BillingStepUpModal";
 import { WalletAndPassbookPanel } from "@/components/billing/WalletAndPassbookPanel";
 import { PdfPreviewDialog } from "@/components/document/PdfPreviewDialog";
 import { Badge } from "@/components/ui/Badge";
@@ -55,6 +57,7 @@ import {
   fetchBillingPlans,
   fetchCurrentBilling,
   manageBillingUpiMandate,
+  paySaasInvoiceWithWallet,
   reactivateBillingSubscription,
   resendSaasInvoiceEmail,
   syncBillingCheckout,
@@ -68,12 +71,21 @@ import {
   RETIRED_IP_WORKSPACE_ADD_ON,
   formatBytes,
   formatLimit,
+  formatMoneyExactMinor,
   formatMoneyMinor,
   ratioPercent,
 } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel, enumLabel, INVOICE_STATUS_LABELS } from "@/lib/display-labels";
 import { safeExternalHttpsUrl } from "@/lib/safe-href";
+
+const TERMINAL_CHECKOUT_STATUSES = new Set([
+  "paid",
+  "completed",
+  "failed",
+  "cancelled",
+  "provider_disabled",
+]);
 
 function statusTone(status: string): "neutral" | "brand" | "success" | "warning" {
   if (["active", "paid", "manual_active", "completed", "succeeded"].includes(status)) {
@@ -232,11 +244,13 @@ function checkoutMessage(checkout: BillingCheckoutResponse) {
 export default function TenantBillingPage() {
   const canAdmin = useCapability("workspace:admin");
   const queryClient = useQueryClient();
+  const stepUp = useBillingStepUp("billing_export");
   const searchParams = useSearchParams();
   const checkoutId =
     searchParams.get("checkout_session") ??
     searchParams.get("session_id") ??
     searchParams.get("checkout");
+  const autoSyncedCheckoutIdsRef = useRef<Set<string>>(new Set());
   const [lastCheckout, setLastCheckout] = useState<BillingCheckoutResponse | null>(null);
   const [selectedPlan, setSelectedPlan] = useState("solo_pro");
   const [interval, setInterval] = useState<"month" | "year">("month");
@@ -277,6 +291,35 @@ export default function TenantBillingPage() {
     if (checkoutQuery.data) setLastCheckout(checkoutQuery.data);
   }, [checkoutQuery.data]);
 
+  useEffect(() => {
+    if (!checkoutId || !canAdmin) return;
+    const session = checkoutQuery.data;
+    if (!session || TERMINAL_CHECKOUT_STATUSES.has(session.status)) return;
+    if (autoSyncedCheckoutIdsRef.current.has(checkoutId)) return;
+    autoSyncedCheckoutIdsRef.current.add(checkoutId);
+    let active = true;
+    syncBillingCheckout(checkoutId)
+      .then((synced) => {
+        if (!active) return;
+        setLastCheckout(synced);
+        queryClient.invalidateQueries({ queryKey: ["billing"] });
+        if (synced.status === "paid" || synced.status === "completed") {
+          toast.success("Payment verified by backend.");
+        } else if (synced.status === "failed" || synced.status === "cancelled") {
+          toast.error("Checkout ended without verified payment.");
+        } else {
+          toast.info("Checkout status synced; awaiting final Pine Labs confirmation.");
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        toast.error(apiErrorMessage(err, "Could not sync checkout status."));
+      });
+    return () => {
+      active = false;
+    };
+  }, [checkoutId, canAdmin, checkoutQuery.data, queryClient]);
+
   const visiblePlans = useMemo(
     () => (plansQuery.data?.plans ?? []).filter((plan) => !plan.plan_code.includes("enterprise")),
     [plansQuery.data],
@@ -289,6 +332,7 @@ export default function TenantBillingPage() {
   const current = currentQuery.data;
   const currentPlan = current?.subscription?.plan_code ?? "none";
   const mandateStatus = current?.subscription?.mandate_status ?? "none";
+  const walletBalanceMinor = current?.billing_account?.wallet_balance_minor ?? 0;
 
   const planCheckoutMutation = useMutation({
     mutationFn: () =>
@@ -321,6 +365,7 @@ export default function TenantBillingPage() {
       createBillingUpiMandate({
         planCode: selectedPlan,
         interval,
+        couponCode: couponCode.trim() || null,
         successUrl:
           typeof window === "undefined"
             ? null
@@ -399,6 +444,19 @@ export default function TenantBillingPage() {
     onError: (err) => toast.error(apiErrorMessage(err, "Could not create invoice payment link.")),
   });
 
+  const payInvoiceWithWalletMutation = useMutation({
+    mutationFn: (invoiceId: string) => paySaasInvoiceWithWallet(invoiceId),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["billing"] });
+      toast.success(
+        res.receipt_number
+          ? `Invoice ${res.invoice_number} paid from wallet (Receipt ${res.receipt_number}).`
+          : `Invoice ${res.invoice_number} paid from wallet.`,
+      );
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Could not pay invoice with wallet.")),
+  });
+
   const resendInvoiceMutation = useMutation({
     mutationFn: (invoiceId: string) => resendSaasInvoiceEmail(invoiceId),
     onSuccess: (res) => {
@@ -443,8 +501,13 @@ export default function TenantBillingPage() {
   async function runDownload(path: string, fallback: string) {
     setDownloading(path);
     try {
-      await downloadApiFile(path, fallback);
-      toast.success("Download started.");
+      await stepUp.runWithStepUp(
+        async () => {
+          await downloadApiFile(path, fallback);
+          toast.success("Download started.");
+        },
+        (retryErr) => toast.error(apiErrorMessage(retryErr, "Download failed.")),
+      );
     } catch (err) {
       toast.error(apiErrorMessage(err, "Download failed."));
     } finally {
@@ -623,7 +686,7 @@ export default function TenantBillingPage() {
                 <span>
                   Prepaid wallet:{" "}
                   <span className="font-semibold">
-                    {formatMoneyMinor(current.billing_account?.wallet_balance_minor ?? 0, "INR")}
+                    {formatMoneyExactMinor(walletBalanceMinor, "INR")}
                   </span>
                 </span>
               </div>
@@ -648,13 +711,13 @@ export default function TenantBillingPage() {
           <CardContent className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-[var(--color-ink-2)]">
               <span className="font-medium">{lastCheckout.id}</span> -{" "}
-              {formatMoneyMinor(lastCheckout.total_amount_minor, lastCheckout.currency)} -{" "}
+              {formatMoneyExactMinor(lastCheckout.total_amount_minor, lastCheckout.currency)} -{" "}
               {enumLabel(lastCheckout.status)}
             </div>
             <Button
               type="button"
               variant="outline"
-              disabled={syncMutation.isPending}
+              disabled={!canAdmin || syncMutation.isPending}
               onClick={() => syncMutation.mutate(lastCheckout.id)}
             >
               <RefreshCw className="h-4 w-4" aria-hidden />
@@ -806,15 +869,15 @@ export default function TenantBillingPage() {
           <div>
             <CardTitle as="h2">Invoices, Receipts and downloads</CardTitle>
             <CardDescription>
-              Pay pending invoices online via Pine Labs Payment Link, download GST Tax Invoices and
-              official Payment Receipts, and export reports for tax filings.
+              Pay pending invoices online via Pine Labs Payment Link or prepaid wallet, download GST
+              Tax Invoices and official Payment Receipts, and export reports for tax filings.
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="outline"
-              disabled={downloading === "/api/billing/statement"}
+              disabled={!canAdmin || downloading === "/api/billing/statement"}
               onClick={() => runDownload("/api/billing/statement", "caseops-billing-statement.csv")}
             >
               <Download className="h-4 w-4" aria-hidden />
@@ -823,7 +886,7 @@ export default function TenantBillingPage() {
             <Button
               type="button"
               variant="outline"
-              disabled={downloading === "/api/billing/statement?format=pdf"}
+              disabled={!canAdmin || downloading === "/api/billing/statement?format=pdf"}
               onClick={() =>
                 runDownload("/api/billing/statement?format=pdf", "caseops-billing-statement.pdf")
               }
@@ -834,6 +897,7 @@ export default function TenantBillingPage() {
             <Button
               type="button"
               variant="outline"
+              disabled={!canAdmin || downloading === "/api/billing/payments/export"}
               onClick={() => runDownload("/api/billing/payments/export", "caseops-payments.csv")}
             >
               <Download className="h-4 w-4" aria-hidden />
@@ -842,7 +906,10 @@ export default function TenantBillingPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => runDownload("/api/billing/credit-ledger/export", "caseops-credit-ledger.csv")}
+              disabled={!canAdmin || downloading === "/api/billing/credit-ledger/export"}
+              onClick={() =>
+                runDownload("/api/billing/credit-ledger/export", "caseops-credit-ledger.csv")
+              }
             >
               <Download className="h-4 w-4" aria-hidden />
               Credit ledger export
@@ -872,6 +939,16 @@ export default function TenantBillingPage() {
                 {(invoicesQuery.data?.invoices ?? []).map((invoice) => {
                   const isPaid = invoice.status === "paid";
                   const isPayable = invoice.status !== "paid" && invoice.status !== "void";
+                  const remainingDue = Math.max(
+                    0,
+                    invoice.total_amount_minor -
+                      invoice.amount_received_minor -
+                      (invoice.tds_deducted_minor ?? 0),
+                  );
+                  const insufficientWallet = walletBalanceMinor < remainingDue;
+                  const invoicePdfPath = `/api/billing/invoices/${encodeURIComponent(invoice.id)}/download`;
+                  const receiptPdfPath = `/api/billing/invoices/${encodeURIComponent(invoice.id)}/receipt`;
+                  const invoiceJsonPath = `/api/billing/invoices/${encodeURIComponent(invoice.id)}/download?format=json`;
                   return (
                   <tr key={invoice.id} className="border-b border-[var(--color-line-2)]">
                     <td data-label="Invoice" className="py-3 pr-4">
@@ -888,10 +965,10 @@ export default function TenantBillingPage() {
                       </Badge>
                     </td>
                     <td data-label="Total" className="py-3 pr-4">
-                      <div>{formatMoneyMinor(invoice.total_amount_minor, invoice.currency)}</div>
+                      <div>{formatMoneyExactMinor(invoice.total_amount_minor, invoice.currency)}</div>
                       {invoice.tax_amount_minor > 0 ? (
                         <div className="text-xs text-[var(--color-mute)]">
-                          incl. {formatMoneyMinor(invoice.tax_amount_minor, invoice.currency)} GST
+                          incl. {formatMoneyExactMinor(invoice.tax_amount_minor, invoice.currency)} GST
                         </div>
                       ) : null}
                     </td>
@@ -910,6 +987,28 @@ export default function TenantBillingPage() {
                           Pay Now
                         </Button>
                       ) : null}
+                      {isPayable && canAdmin ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={
+                            payInvoiceWithWalletMutation.isPending ||
+                            remainingDue <= 0 ||
+                            insufficientWallet
+                          }
+                          title={
+                            insufficientWallet
+                              ? `Wallet balance (${formatMoneyExactMinor(walletBalanceMinor, invoice.currency)}) is lower than remaining due (${formatMoneyExactMinor(remainingDue, invoice.currency)}). Load wallet first.`
+                              : "Pay this invoice using your prepaid INR wallet"
+                          }
+                          onClick={() => payInvoiceWithWalletMutation.mutate(invoice.id)}
+                          data-testid={`saas-invoice-pay-wallet-${invoice.id}`}
+                        >
+                          <Wallet className="h-4 w-4" aria-hidden />
+                          Pay with Wallet
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         size="sm"
@@ -925,11 +1024,9 @@ export default function TenantBillingPage() {
                         type="button"
                         size="sm"
                         variant="outline"
+                        disabled={!canAdmin || downloading === invoicePdfPath}
                         onClick={() =>
-                          runDownload(
-                            `/api/billing/invoices/${encodeURIComponent(invoice.id)}/download`,
-                            `caseops-invoice-${invoice.id}.pdf`,
-                          )
+                          runDownload(invoicePdfPath, `caseops-invoice-${invoice.id}.pdf`)
                         }
                       >
                         <Download className="h-4 w-4" aria-hidden />
@@ -940,9 +1037,10 @@ export default function TenantBillingPage() {
                           type="button"
                           size="sm"
                           variant="outline"
+                          disabled={!canAdmin || downloading === receiptPdfPath}
                           onClick={() =>
                             runDownload(
-                              `/api/billing/invoices/${encodeURIComponent(invoice.id)}/receipt`,
+                              receiptPdfPath,
                               `caseops-receipt-${invoice.receipt_number || invoice.id}.pdf`,
                             )
                           }
@@ -956,11 +1054,9 @@ export default function TenantBillingPage() {
                         type="button"
                         size="sm"
                         variant="outline"
+                        disabled={!canAdmin || downloading === invoiceJsonPath}
                         onClick={() =>
-                          runDownload(
-                            `/api/billing/invoices/${encodeURIComponent(invoice.id)}/download?format=json`,
-                            `caseops-invoice-${invoice.id}.json`,
-                          )
+                          runDownload(invoiceJsonPath, `caseops-invoice-${invoice.id}.json`)
                         }
                       >
                         <Download className="h-4 w-4" aria-hidden />
@@ -1080,6 +1176,8 @@ export default function TenantBillingPage() {
       </Card>
         </>
       )}
+
+      <BillingStepUpModal {...stepUp.modalProps} />
     </div>
   );
 }

@@ -622,7 +622,10 @@ def _prepare_ai_items(
             session=session,
             schema=_AICompliancePayload,
             messages=messages,
-            context=LLMCallContext(purpose="metadata_extract"),
+            context=LLMCallContext(
+                purpose="metadata_extract",
+                tenant_id=matter.company_id,
+            ),
             temperature=settings.llm_temperature,
             max_tokens=min(settings.llm_max_output_tokens, 1600),
             release_session_before_provider=detached,

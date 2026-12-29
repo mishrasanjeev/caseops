@@ -77,6 +77,11 @@ PUBLIC_MUTATING_ROUTES: set[tuple[str, str]] = {
     # Pine Labs payment notifications — their own signature is the
     # auth layer; the handler enforces cross-tenant + idempotency.
     ("POST", "/api/payments/pine-labs/webhook"),
+    # Pine Labs browser return callback — accepts cross-origin form POSTs from
+    # Hosted Checkout / Payment Link / Subscription redirect flows, verifies
+    # optional return signature, triggers server-to-server provider status sync,
+    # and issues a strict same-origin 303 redirect to public_app_url.
+    ("POST", "/api/payments/pine-labs/return"),
     # Demo-request form on the marketing site; rate-limited, emails out.
     ("POST", "/api/demo-request"),
     # SendGrid event webhook (BUG-013) — signed by SendGrid's own
