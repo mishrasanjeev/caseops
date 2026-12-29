@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from threading import Lock
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import HTTPException, status
@@ -25,6 +25,20 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_PRODUCTION_API_BASE_URL = "https://api.pluralpay.in"
 DEFAULT_SANDBOX_API_BASE_URL = "https://pluraluat.v2.pinepg.in"
+_SAFE_GATEWAY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_SAFE_GATEWAY_PATH_RE = re.compile(r"^/[A-Za-z0-9/_-]+$")
+
+
+def _safe_gateway_id(value: str, *, field_name: str = "identifier") -> str:
+    """Reject path traversal, query injection, or non-token chars in Pine Labs path IDs."""
+
+    cleaned = str(value or "").strip()
+    if not _SAFE_GATEWAY_ID_RE.fullmatch(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid Pine Labs {field_name}.",
+        )
+    return quote(cleaned, safe="")
 
 
 def resolve_pine_labs_api_base_url(settings: Settings | None = None) -> str | None:
@@ -773,7 +787,7 @@ class PineLabsGatewayClient:
             )
         resolved_path = path
         if provider_order_id:
-            encoded_id = quote(provider_order_id.strip(), safe="")
+            encoded_id = _safe_gateway_id(provider_order_id, field_name="order_id")
             resolved_path = (
                 resolved_path.replace("{payment_link_id}", encoded_id)
                 .replace("{provider_order_id}", encoded_id)
@@ -781,9 +795,39 @@ class PineLabsGatewayClient:
             )
         if replacements:
             for placeholder, value in replacements.items():
-                encoded_val = quote(str(value).strip(), safe="")
+                encoded_val = _safe_gateway_id(str(value), field_name=str(placeholder))
                 resolved_path = resolved_path.replace(f"{{{placeholder}}}", encoded_val)
-        return f"{base_url.rstrip('/')}/{resolved_path.lstrip('/')}"
+        normalized_path = "/" + resolved_path.lstrip("/")
+        if not _SAFE_GATEWAY_PATH_RE.fullmatch(normalized_path):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid Pine Labs endpoint path.",
+            )
+        return f"{base_url.rstrip('/')}{normalized_path}"
+
+    def _validated_gateway_url(self, url: str) -> str:
+        """Verify request URL stays strictly on the configured Pine Labs API origin and path."""
+
+        base_url = self._resolve_base_url()
+        if not base_url:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Pine Labs API base URL is not configured.",
+            )
+        base_parts = urlsplit(base_url)
+        target_parts = urlsplit(url)
+        if (
+            target_parts.scheme != base_parts.scheme
+            or target_parts.netloc != base_parts.netloc
+            or target_parts.query
+            or target_parts.fragment
+            or not _SAFE_GATEWAY_PATH_RE.fullmatch(target_parts.path)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Rejected unsafe Pine Labs request URL.",
+            )
+        return f"{base_parts.scheme}://{base_parts.netloc}{target_parts.path}"
 
     def _fetch_bearer_token(self) -> tuple[str, datetime]:
         """POST /api/auth/v1/token -> bearer access_token."""
@@ -898,6 +942,7 @@ class PineLabsGatewayClient:
         Refreshes OAuth bearer token once on HTTP 401 and safely decodes empty responses.
         """
 
+        safe_url = self._validated_gateway_url(url)
         req_kwargs: dict[str, Any] = {
             "headers": self._build_headers(),
             "timeout": self.settings.pine_labs_request_timeout_seconds,
@@ -906,16 +951,16 @@ class PineLabsGatewayClient:
             req_kwargs["json"] = payload
         try:
             if method == "POST" and payload is not None:
-                response = httpx.post(url, **req_kwargs)
+                response = httpx.post(safe_url, **req_kwargs)
             else:
-                response = httpx.request(method, url, **req_kwargs)
+                response = httpx.request(method, safe_url, **req_kwargs)
             if response.status_code == 401:
                 _BearerTokenCache.clear(cache_key=self._token_cache_key())
                 req_kwargs["headers"] = self._build_headers()
                 if method == "POST" and payload is not None:
-                    response = httpx.post(url, **req_kwargs)
+                    response = httpx.post(safe_url, **req_kwargs)
                 else:
-                    response = httpx.request(method, url, **req_kwargs)
+                    response = httpx.request(method, safe_url, **req_kwargs)
             response.raise_for_status()
         except httpx.HTTPError as exc:
             raise self._wrap_gateway_http_error(exc, action=action) from exc
@@ -949,6 +994,7 @@ class PineLabsGatewayClient:
         upper_method = method.upper()
         if upper_method not in {"GET", "HEAD", "OPTIONS"}:
             return self._send_mutation_json(upper_method, url, payload=payload, action=action)
+        safe_url = self._validated_gateway_url(url)
         kwargs: dict[str, Any] = {
             "headers": self._build_headers(),
             "timeout": self.settings.pine_labs_request_timeout_seconds,
@@ -957,11 +1003,11 @@ class PineLabsGatewayClient:
         if params is not None:
             kwargs["params"] = params
         try:
-            response = request_with_retries(upper_method, url, **kwargs)
+            response = request_with_retries(upper_method, safe_url, **kwargs)
             if response.status_code == 401:
                 _BearerTokenCache.clear(cache_key=self._token_cache_key())
                 kwargs["headers"] = self._build_headers()
-                response = request_with_retries(upper_method, url, **kwargs)
+                response = request_with_retries(upper_method, safe_url, **kwargs)
             response.raise_for_status()
         except httpx.HTTPError as exc:
             raise self._wrap_gateway_http_error(exc, action=action) from exc
@@ -1417,18 +1463,25 @@ class PineLabsGatewayClient:
         subscription_id: str,
         action: str,
     ) -> PineLabsSubscriptionResult:
+        allowed_actions = {"pause": "pause", "resume": "resume", "cancel": "cancel"}
+        safe_action = allowed_actions.get(action)
+        if safe_action is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unsupported subscription action.",
+            )
         base_path = (
             self.settings.pine_labs_subscription_path or self._DEFAULT_SUBSCRIPTION_PATH
         ).rstrip("/")
         url = self._build_url(
-            f"{base_path}/{{subscription_id}}/{action}",
+            f"{base_path}/{{subscription_id}}/{safe_action}",
             replacements={"subscription_id": subscription_id},
         )
         data = self._send_mutation_json(
             "POST",
             url,
             payload=None,
-            action=f"{action}_subscription",
+            action=f"{safe_action}_subscription",
         )
         inner = data.get("data") if isinstance(data.get("data"), dict) else data
         if not isinstance(inner, dict):

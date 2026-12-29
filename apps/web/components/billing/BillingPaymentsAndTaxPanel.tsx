@@ -283,8 +283,8 @@ export function BillingPaymentsAndTaxPanel({
                       </div>
                     </div>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full text-left text-xs">
+                  <div className="overflow-x-auto @container">
+                    <table className="min-w-full text-left text-xs @max-[40rem]:stacked-table">
                       <thead className="border-b border-[var(--color-line)] text-[var(--color-mute)]">
                         <tr>
                           <th className="py-1.5 pr-4">Credit Note #</th>
@@ -298,18 +298,28 @@ export function BillingPaymentsAndTaxPanel({
                       <tbody>
                         {creditNotes.map((cn) => (
                           <tr key={cn.id} className="border-b border-[var(--color-line-2)]">
-                            <td className="py-2 pr-4 font-medium text-[var(--color-ink)]">
+                            <td
+                              data-label="Credit Note #"
+                              className="py-2 pr-4 font-medium text-[var(--color-ink)]"
+                            >
                               {cn.credit_note_number}
                             </td>
-                            <td className="py-2 pr-4 whitespace-nowrap">{cn.issued_on}</td>
-                            <td className="py-2 pr-4">{cn.reason || "Adjustment"}</td>
-                            <td className="py-2 pr-4 whitespace-nowrap">
+                            <td data-label="Issued" className="py-2 pr-4 whitespace-nowrap">
+                              {cn.issued_on}
+                            </td>
+                            <td data-label="Reason" className="py-2 pr-4">
+                              {cn.reason || "Adjustment"}
+                            </td>
+                            <td data-label="Taxable" className="py-2 pr-4 whitespace-nowrap">
                               {formatMoneyExactMinor(cn.taxable_amount_minor, cn.currency)}
                             </td>
-                            <td className="py-2 pr-4 whitespace-nowrap">
+                            <td data-label="GST" className="py-2 pr-4 whitespace-nowrap">
                               {formatMoneyExactMinor(cn.tax_amount_minor, cn.currency)}
                             </td>
-                            <td className="py-2 pr-4 whitespace-nowrap font-medium">
+                            <td
+                              data-label="Total Reduction"
+                              className="py-2 pr-4 whitespace-nowrap font-medium"
+                            >
                               -{formatMoneyExactMinor(cn.total_amount_minor, cn.currency)}
                             </td>
                           </tr>

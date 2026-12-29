@@ -165,6 +165,7 @@ async def _collect_return_params(request: Request) -> dict[str, str]:
                         if v is not None and not isinstance(v, (dict, list)):
                             params[str(k)] = str(v)
             except (ValueError, UnicodeDecodeError):
+                # Malformed JSON callback body is ignored; redirect uses query params.
                 pass
         elif raw_body:
             from urllib.parse import parse_qsl
@@ -174,6 +175,7 @@ async def _collect_return_params(request: Request) -> dict[str, str]:
                 for k, v in parse_qsl(decoded_body, keep_blank_values=False):
                     params[str(k)] = str(v)
             except Exception:  # noqa: BLE001
+                # Unparseable form callback body is ignored; redirect uses query params.
                 pass
     return params
 

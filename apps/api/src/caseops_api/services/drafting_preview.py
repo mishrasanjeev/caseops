@@ -188,7 +188,11 @@ def generate_step_preview(
         assert_ai_credits_available(
             session,
             company_id=context.company.id,
-            estimated_credits=estimate_ai_credits_for_call(PURPOSE, 1200, _PREVIEW_MAX_TOKENS),
+            estimated_credits=estimate_ai_credits_for_call(
+                purpose=PURPOSE,
+                prompt_tokens=1200,
+                completion_tokens=_PREVIEW_MAX_TOKENS,
+            ),
         )
 
     checker = (
@@ -238,13 +242,14 @@ def generate_step_preview(
         debit_ai_credits(
             session,
             company_id=context.company.id,
-            credits=estimate_ai_credits_for_call(
-                PURPOSE,
-                completion.prompt_tokens,
-                completion.completion_tokens,
-            ),
-            purpose=PURPOSE,
             actor_membership_id=context.membership.id,
+            matter_id=None,
+            purpose=PURPOSE,
+            credits=estimate_ai_credits_for_call(
+                purpose=PURPOSE,
+                prompt_tokens=completion.prompt_tokens,
+                completion_tokens=completion.completion_tokens,
+            ),
             source_object_type="drafting_preview",
             source_object_id=template_type.value,
         )

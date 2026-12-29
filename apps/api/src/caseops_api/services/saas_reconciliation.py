@@ -752,7 +752,7 @@ def reprocess_provider_event_now(
             "Admin reprocess failed for provider event %s: %s", event.id, type(exc).__name__
         )
         event.processing_status = "failed"
-        event.error = f"{type(exc).__name__}: {str(exc)[:300]}"
+        event.error = f"reprocess_failed:{type(exc).__name__}"
 
     session.add(event)
     record_platform_audit(

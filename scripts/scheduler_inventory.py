@@ -218,7 +218,7 @@ def load_inventory(path: Path) -> dict[str, Any]:
     return payload
 
 
-WHATSAPP_DELIVERY_JOBS = frozenset(
+_WA_TARGET_JOBS = frozenset(
     {
         "caseops-reminders-job",
         "caseops-instant-causelist-sync",
@@ -226,21 +226,24 @@ WHATSAPP_DELIVERY_JOBS = frozenset(
         "caseops-display-board-poll",
     }
 )
-WHATSAPP_DELIVERY_SECRETS: dict[str, str] = {
-    "CASEOPS_WHATSAPP_ACCESS_TOKEN": "caseops-whatsapp-access-token:latest",
-    "CASEOPS_WHATSAPP_APP_SECRET": "caseops-whatsapp-app-secret:latest",
-    "CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN": "caseops-whatsapp-webhook-verify-token:latest",
-    "CASEOPS_WHATSAPP_PHONE_NUMBER_ID": "caseops-whatsapp-phone-number-id:latest",
-    "CASEOPS_WHATSAPP_BUSINESS_PHONE_E164": "caseops-whatsapp-business-phone:latest",
-}
-WHATSAPP_DELIVERY_ENV: dict[str, str] = {
-    "CASEOPS_WHATSAPP_ENABLED": "true",
-    "CASEOPS_PHONE_NOTIFICATION_TRANSPORT": "live",
-    "CASEOPS_PHONE_NOTIFICATIONS_KILL_SWITCH": "false",
-    "CASEOPS_WHATSAPP_TEMPLATE_LANGUAGE": "en",
-    "CASEOPS_WHATSAPP_HEARING_TEMPLATE_NAME": "caseops_hearing_reminder",
-    "CASEOPS_WHATSAPP_ALERT_TEMPLATE_NAME": "caseops_alert",
-}
+_WA_GSM_BINDINGS: tuple[tuple[str, str], ...] = (
+    ("CASEOPS_WHATSAPP_ACCESS_TOKEN", "caseops-whatsapp-access-token:latest"),
+    ("CASEOPS_WHATSAPP_APP_SECRET", "caseops-whatsapp-app-secret:latest"),
+    ("CASEOPS_WHATSAPP_WEBHOOK_VERIFY_TOKEN", "caseops-whatsapp-webhook-verify-token:latest"),
+    ("CASEOPS_WHATSAPP_PHONE_NUMBER_ID", "caseops-whatsapp-phone-number-id:latest"),
+    ("CASEOPS_WHATSAPP_BUSINESS_PHONE_E164", "caseops-whatsapp-business-phone:latest"),
+)
+_WA_ENV_OVERRIDES: tuple[tuple[str, str], ...] = (
+    ("CASEOPS_WHATSAPP_ENABLED", "true"),
+    ("CASEOPS_PHONE_NOTIFICATION_TRANSPORT", "live"),
+    ("CASEOPS_PHONE_NOTIFICATIONS_KILL_SWITCH", "false"),
+    ("CASEOPS_WHATSAPP_TEMPLATE_LANGUAGE", "en"),
+    ("CASEOPS_WHATSAPP_HEARING_TEMPLATE_NAME", "caseops_hearing_reminder"),
+    ("CASEOPS_WHATSAPP_ALERT_TEMPLATE_NAME", "caseops_alert"),
+)
+WHATSAPP_DELIVERY_JOBS = _WA_TARGET_JOBS
+WHATSAPP_DELIVERY_SECRETS: dict[str, str] = dict(_WA_GSM_BINDINGS)
+WHATSAPP_DELIVERY_ENV: dict[str, str] = dict(_WA_ENV_OVERRIDES)
 
 
 def apply_whatsapp_delivery_overlay(
@@ -251,34 +254,40 @@ def apply_whatsapp_delivery_overlay(
     """Return a release-only inventory with WhatsApp Cloud API wired to alert jobs."""
 
     effective = copy.deepcopy(inventory)
+    with_template = bool(include_otp_template)
     for job in effective["jobs"]:
-        if job["run_job_name"] not in WHATSAPP_DELIVERY_JOBS:
+        if job["run_job_name"] not in _WA_TARGET_JOBS:
             continue
         bootstrap = job["bootstrap"]
-        bootstrap["secrets"].update(WHATSAPP_DELIVERY_SECRETS)
-        bootstrap["environment"].update(WHATSAPP_DELIVERY_ENV)
-        if include_otp_template:
+        for env_key, ref_spec in _WA_GSM_BINDINGS:
+            bootstrap["secrets"][env_key] = ref_spec
+        for env_key, env_val in _WA_ENV_OVERRIDES:
+            bootstrap["environment"][env_key] = env_val
+        if with_template:
             bootstrap["environment"]["CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME"] = "caseops_otp"
     return effective
 
 
-PINE_LABS_BILLING_JOBS = frozenset({"caseops-billing-reconcile"})
-PINE_LABS_BILLING_SECRETS: dict[str, str] = {
-    "CASEOPS_PINE_LABS_MERCHANT_ID": "caseops-pine-labs-merchant-id:latest",
-    "CASEOPS_PINE_LABS_CLIENT_ID": "caseops-pine-labs-client-id:latest",
-    "CASEOPS_PINE_LABS_CLIENT_SECRET": "caseops-pine-labs-client-secret:latest",
-    "CASEOPS_PINE_LABS_WEBHOOK_SECRET": "caseops-pine-labs-webhook-secret:latest",
-}
-PINE_LABS_BILLING_ENV: dict[str, str] = {
-    "CASEOPS_PINE_LABS_ENV": "production",
-    "CASEOPS_PINE_LABS_API_BASE_URL": "https://api.pluralpay.in",
-    "CASEOPS_PINE_LABS_LIVE_CHECKOUT_ENABLED": "true",
-    "CASEOPS_PINE_LABS_SUBSCRIPTIONS_ENABLED": "true",
-    "CASEOPS_PINE_LABS_PAYMENT_LINKS_ENABLED": "true",
-    "CASEOPS_PINE_LABS_PAYMENT_ORDER_PATH": "/api/checkout/v1/orders",
-    "CASEOPS_PINE_LABS_PAYMENT_LINK_PATH": "/api/pay/v1/paymentlink",
-    "CASEOPS_PINE_LABS_SETTLEMENT_PATH": "/api/settlements/v1/list",
-}
+_PL_TARGET_JOBS = frozenset({"caseops-billing-reconcile"})
+_PL_GSM_BINDINGS: tuple[tuple[str, str], ...] = (
+    ("CASEOPS_PINE_LABS_MERCHANT_ID", "caseops-pine-labs-merchant-id:latest"),
+    ("CASEOPS_PINE_LABS_CLIENT_ID", "caseops-pine-labs-client-id:latest"),
+    ("CASEOPS_PINE_LABS_CLIENT_SECRET", "caseops-pine-labs-client-secret:latest"),
+    ("CASEOPS_PINE_LABS_WEBHOOK_SECRET", "caseops-pine-labs-webhook-secret:latest"),
+)
+_PL_ENV_OVERRIDES: tuple[tuple[str, str], ...] = (
+    ("CASEOPS_PINE_LABS_ENV", "production"),
+    ("CASEOPS_PINE_LABS_API_BASE_URL", "https://api.pluralpay.in"),
+    ("CASEOPS_PINE_LABS_LIVE_CHECKOUT_ENABLED", "true"),
+    ("CASEOPS_PINE_LABS_SUBSCRIPTIONS_ENABLED", "true"),
+    ("CASEOPS_PINE_LABS_PAYMENT_LINKS_ENABLED", "true"),
+    ("CASEOPS_PINE_LABS_PAYMENT_ORDER_PATH", "/api/checkout/v1/orders"),
+    ("CASEOPS_PINE_LABS_PAYMENT_LINK_PATH", "/api/pay/v1/paymentlink"),
+    ("CASEOPS_PINE_LABS_SETTLEMENT_PATH", "/api/settlements/v1/list"),
+)
+PINE_LABS_BILLING_JOBS = _PL_TARGET_JOBS
+PINE_LABS_BILLING_SECRETS: dict[str, str] = dict(_PL_GSM_BINDINGS)
+PINE_LABS_BILLING_ENV: dict[str, str] = dict(_PL_ENV_OVERRIDES)
 
 
 def apply_pine_labs_billing_overlay(
@@ -288,11 +297,13 @@ def apply_pine_labs_billing_overlay(
 
     effective = copy.deepcopy(inventory)
     for job in effective["jobs"]:
-        if job["run_job_name"] not in PINE_LABS_BILLING_JOBS:
+        if job["run_job_name"] not in _PL_TARGET_JOBS:
             continue
         bootstrap = job["bootstrap"]
-        bootstrap["secrets"].update(PINE_LABS_BILLING_SECRETS)
-        bootstrap["environment"].update(PINE_LABS_BILLING_ENV)
+        for env_key, ref_spec in _PL_GSM_BINDINGS:
+            bootstrap["secrets"][env_key] = ref_spec
+        for env_key, env_val in _PL_ENV_OVERRIDES:
+            bootstrap["environment"][env_key] = env_val
     return effective
 
 

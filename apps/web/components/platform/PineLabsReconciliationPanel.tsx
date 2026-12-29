@@ -719,8 +719,8 @@ export function PineLabsReconciliationPanel({
             </div>
           </form>
 
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-left text-sm">
+          <div className="overflow-x-auto @container">
+            <table className="min-w-full text-left text-sm @max-[40rem]:stacked-table">
               <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                 <tr>
                   <th className="py-2 pr-4">Invoice</th>
@@ -736,7 +736,7 @@ export function PineLabsReconciliationPanel({
                   const isMarking = markingInvoice?.id === inv.id;
                   return (
                     <tr key={inv.id} className="border-b border-[var(--color-line-2)]">
-                      <td className="py-3 pr-4">
+                      <td data-label="Invoice" className="py-3 pr-4">
                         <div className="font-medium text-[var(--color-ink)]">
                           {inv.invoice_number}
                         </div>
@@ -744,20 +744,20 @@ export function PineLabsReconciliationPanel({
                           <div className="text-xs text-[var(--color-mute)]">{inv.company_name}</div>
                         ) : null}
                       </td>
-                      <td className="py-3 pr-4">
+                      <td data-label="Status" className="py-3 pr-4">
                         <Badge tone={inv.status === "paid" ? "success" : "warning"}>
                           {enumLabel(inv.status)}
                         </Badge>
                       </td>
-                      <td className="py-3 pr-4 whitespace-nowrap">
+                      <td data-label="Total (Incl. GST)" className="py-3 pr-4 whitespace-nowrap">
                         {formatMoneyExactMinor(inv.total_amount_minor, inv.currency)}
                       </td>
-                      <td className="py-3 pr-4">
+                      <td data-label="Payment Link" className="py-3 pr-4">
                         <Badge tone={inv.payment_link_url ? "success" : "neutral"}>
                           {inv.payment_link_url ? "Link active" : "Not sent"}
                         </Badge>
                       </td>
-                      <td className="py-3 pr-4">
+                      <td data-label="Actions" className="py-3 pr-4">
                         {!isSettled ? (
                           <div className="flex flex-col gap-2">
                             <div className="flex flex-wrap gap-2">
@@ -1004,53 +1004,70 @@ export function PineLabsReconciliationPanel({
               </Button>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-xs">
-                <thead className="border-b border-[var(--color-line)] text-[var(--color-mute)]">
-                  <tr>
-                    <th className="py-1.5 pr-3">Reference</th>
-                    <th className="py-1.5 pr-3">Status</th>
-                    <th className="py-1.5 pr-3">Amount</th>
-                    <th className="py-1.5 pr-3">Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {financeRows.slice(0, 10).map((row, idx) => (
-                    <tr
-                      key={`${String(row.id ?? idx)}-${idx}`}
-                      className="border-b border-[var(--color-line-2)]"
-                    >
-                      <td className="py-2 pr-3 font-medium text-[var(--color-ink)]">
-                        {financeRowReference(row)}
-                      </td>
-                      <td className="py-2 pr-3">
-                        <Badge tone="neutral">
-                          {enumLabel(String(row.status ?? row.exception_type ?? "recorded"))}
-                        </Badge>
-                      </td>
-                      <td className="py-2 pr-3 whitespace-nowrap">{financeRowAmount(row)}</td>
-                      <td className="py-2 pr-3 whitespace-nowrap text-[var(--color-mute)]">
-                        {String(
-                          row.settled_on ??
-                            row.issued_on ??
-                            row.occurred_at ??
-                            row.processed_at ??
-                            row.created_at ??
-                            "-",
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {financeReportQuery.isSuccess && financeRows.length === 0 ? (
-                    <tr>
-                      <td className="py-3 text-[var(--color-mute)]" colSpan={4}>
-                        No rows in {selectedReport}.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
+            <CappedList
+              items={financeRows}
+              cap={10}
+              noun="rows"
+              testId="platform-finance-report-cap"
+            >
+              {(visibleFinanceRows) => (
+                <div className="overflow-x-auto @container">
+                  <table className="min-w-full text-left text-xs @max-[40rem]:stacked-table">
+                    <thead className="border-b border-[var(--color-line)] text-[var(--color-mute)]">
+                      <tr>
+                        <th className="py-1.5 pr-3">Reference</th>
+                        <th className="py-1.5 pr-3">Status</th>
+                        <th className="py-1.5 pr-3">Amount</th>
+                        <th className="py-1.5 pr-3">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleFinanceRows.map((row, idx) => (
+                        <tr
+                          key={`${String(row.id ?? idx)}-${idx}`}
+                          className="border-b border-[var(--color-line-2)]"
+                        >
+                          <td
+                            data-label="Reference"
+                            className="py-2 pr-3 font-medium text-[var(--color-ink)]"
+                          >
+                            {financeRowReference(row)}
+                          </td>
+                          <td data-label="Status" className="py-2 pr-3">
+                            <Badge tone="neutral">
+                              {enumLabel(String(row.status ?? row.exception_type ?? "recorded"))}
+                            </Badge>
+                          </td>
+                          <td data-label="Amount" className="py-2 pr-3 whitespace-nowrap">
+                            {financeRowAmount(row)}
+                          </td>
+                          <td
+                            data-label="Date"
+                            className="py-2 pr-3 whitespace-nowrap text-[var(--color-mute)]"
+                          >
+                            {String(
+                              row.settled_on ??
+                                row.issued_on ??
+                                row.occurred_at ??
+                                row.processed_at ??
+                                row.created_at ??
+                                "-",
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {financeReportQuery.isSuccess && financeRows.length === 0 ? (
+                        <tr>
+                          <td className="py-3 text-[var(--color-mute)]" colSpan={4}>
+                            No rows in {selectedReport}.
+                          </td>
+                        </tr>
+                      ) : null}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CappedList>
           </CardContent>
         </Card>
       </div>
