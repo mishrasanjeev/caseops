@@ -347,6 +347,10 @@ def queue_task_assignment_notification(
             else f"Task assigned: {task_label}"
         )[:200]
         in_app_body = f"{matter.matter_code}: {task_label}{due_suffix}"[:480]
+        # Flush any caller-side ORM mutations (such as Matter reassignment during
+        # employee offboarding) before enqueue_notification_delivery_intent reloads
+        # Matter with populate_existing=True under assert_operational_matter.
+        session.flush()
         in_app_intent = enqueue_notification_delivery_intent(
             session,
             context=trigger_ctx,
