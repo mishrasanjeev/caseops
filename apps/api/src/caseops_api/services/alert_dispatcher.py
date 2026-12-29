@@ -222,6 +222,9 @@ def emit_workspace_alert(
     now_utc = scheduled_for or datetime.now(UTC)
     created: list[NotificationDeliveryIntent] = []
 
+    if matter is not None and matter in session.dirty:
+        session.flush()
+
     for membership in recipients:
         user_pref = prefs_by_member.get(membership.id)
         channels_to_send: list[str] = []

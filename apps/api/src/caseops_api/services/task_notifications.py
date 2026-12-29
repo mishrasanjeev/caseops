@@ -326,6 +326,52 @@ def queue_task_assignment_notification(
     if membership is None or membership.user is None or not membership.user.is_active:
         return None
 
+    company = session.get(Company, matter.company_id)
+    if company is not None:
+        from caseops_api.db.models import NotificationDeliveryChannel
+        from caseops_api.services.notification_delivery import (
+            enqueue_notification_delivery_intent,
+            process_notification_delivery_intent,
+        )
+
+        trigger_ctx = context or SessionContext(
+            company=company,
+            membership=membership,
+            user=membership.user,
+        )
+        task_label = (task.title or "").strip()[:140] or "Matter task"
+        due_suffix = f" (due {format_display_date(task.due_on)})" if task.due_on else ""
+        in_app_title = (
+            f"Task reassigned: {task_label}"
+            if event_type == "task_reassigned"
+            else f"Task assigned: {task_label}"
+        )[:200]
+        in_app_body = f"{matter.matter_code}: {task_label}{due_suffix}"[:480]
+        # Flush any caller-side ORM mutations (such as Matter reassignment during
+        # employee offboarding) before enqueue_notification_delivery_intent reloads
+        # Matter with populate_existing=True under assert_operational_matter.
+        session.flush()
+        in_app_intent = enqueue_notification_delivery_intent(
+            session,
+            context=trigger_ctx,
+            recipient_membership=membership,
+            channel=NotificationDeliveryChannel.IN_APP.value,
+            event_type=event_type,
+            source_type="matter_task",
+            source_id=f"{task.id}:{membership.id}:{event_type}",
+            matter=matter,
+            title=in_app_title,
+            body=in_app_body,
+            action_path=f"/app/matters/{matter.id}/tasks?task={task.id}",
+        )
+        if in_app_intent is not None:
+            process_notification_delivery_intent(
+                session,
+                intent_id=in_app_intent.id,
+                company_id=matter.company_id,
+                context=trigger_ctx,
+            )
+
     raw_email = (membership.user.email or "").strip()
     if not raw_email:
         return None
@@ -339,7 +385,6 @@ def queue_task_assignment_notification(
     if is_suppressed(session, company_id=matter.company_id, recipient_email=validated_email):
         return None
 
-    company = session.get(Company, matter.company_id)
     company_name = company.name if company is not None else "CaseOps"
     assignee_name = (membership.user.full_name or "").strip() or validated_email
 
@@ -407,44 +452,4 @@ def queue_task_assignment_notification(
             "event_type": event_type,
         }
     )
-    if company is not None:
-        from caseops_api.db.models import NotificationDeliveryChannel
-        from caseops_api.services.notification_delivery import (
-            enqueue_notification_delivery_intent,
-            process_notification_delivery_intent,
-        )
-
-        trigger_ctx = context or SessionContext(
-            company=company,
-            membership=membership,
-            user=membership.user,
-        )
-        task_label = (task.title or "").strip()[:140] or "Matter task"
-        due_suffix = f" (due {format_display_date(task.due_on)})" if task.due_on else ""
-        in_app_title = (
-            f"Task reassigned: {task_label}"
-            if event_type == "task_reassigned"
-            else f"Task assigned: {task_label}"
-        )[:200]
-        in_app_body = f"{matter.matter_code}: {task_label}{due_suffix}"[:480]
-        in_app_intent = enqueue_notification_delivery_intent(
-            session,
-            context=trigger_ctx,
-            recipient_membership=membership,
-            channel=NotificationDeliveryChannel.IN_APP.value,
-            event_type=event_type,
-            source_type="matter_task",
-            source_id=f"{task.id}:{membership.id}:{event_type}",
-            matter=matter,
-            title=in_app_title,
-            body=in_app_body,
-            action_path=f"/app/matters/{matter.id}/tasks?task={task.id}",
-        )
-        if in_app_intent is not None:
-            process_notification_delivery_intent(
-                session,
-                intent_id=in_app_intent.id,
-                company_id=matter.company_id,
-                context=trigger_ctx,
-            )
     return comm
