@@ -18,12 +18,14 @@ from caseops_api.db.models import (
     BillingManualInvoice,
     BillingPaymentOrder,
     BillingPaymentOrderStatus,
+    BillingPlanPrice,
     BillingProviderEvent,
     BillingProviderFeeReconciliation,
     BillingReconciliationException,
     BillingSettlementImport,
     BillingSettlementRow,
     BillingSubscription,
+    BillingSubscriptionStatus,
     Company,
     PlatformAdminMembership,
 )
@@ -48,7 +50,11 @@ def reconcile_pending_payment_orders(
 ) -> dict[str, int]:
     """Poll Pine Labs for pending SaaS payment orders and settle any completed payments."""
 
-    from caseops_api.services.saas_billing import apply_billing_payment_result, provider_readiness
+    from caseops_api.services.saas_billing import (
+        _dispatch_post_commit_emails,
+        apply_billing_payment_result,
+        provider_readiness,
+    )
 
     readiness = provider_readiness()
     now = _now()
@@ -81,7 +87,12 @@ def reconcile_pending_payment_orders(
             if order.created_at.tzinfo is None
             else order.created_at
         )
-        if not order.provider_order_id and not order.provider_link_id:
+        checkout_type = order.checkout_session.checkout_type if order.checkout_session else ""
+        if (
+            not order.provider_order_id
+            and not order.provider_link_id
+            and not order.provider_subscription_id
+        ):
             if created_at < cutoff_expire:
                 order.status = BillingPaymentOrderStatus.CANCELLED
                 if order.checkout_session and order.checkout_session.status in {
@@ -96,12 +107,31 @@ def reconcile_pending_payment_orders(
             # Do not auto-mark mock orders paid during background sweep.
             continue
 
-        provider_ref = order.provider_order_id or order.provider_link_id
+        resource_type = "order"
+        if checkout_type == "subscription_mandate" and order.provider_subscription_id:
+            provider_ref = order.provider_subscription_id
+            resource_type = "subscription"
+        elif order.provider_link_id and (
+            not order.provider_order_id or checkout_type == "manual_invoice"
+        ):
+            provider_ref = order.provider_link_id
+            resource_type = "payment_link"
+        else:
+            provider_ref = order.provider_order_id or order.provider_link_id
         assert provider_ref is not None
         order_id = order.id
         session.commit()
         try:
-            result = gateway.fetch_payment_status(provider_order_id=provider_ref)
+            if resource_type != "order":
+                try:
+                    result = gateway.fetch_payment_status(
+                        provider_order_id=provider_ref,
+                        resource_type=resource_type,
+                    )
+                except TypeError:
+                    result = gateway.fetch_payment_status(provider_order_id=provider_ref)
+            else:
+                result = gateway.fetch_payment_status(provider_order_id=provider_ref)
         except Exception as exc:  # pragma: no cover - network error resilience
             logger.warning("Reconcile poll failed for order %s: %s", order_id, type(exc).__name__)
             counts["errors"] += 1
@@ -116,11 +146,13 @@ def reconcile_pending_payment_orders(
         if refreshed is None:
             continue
         previous = refreshed.status
+        post_commit_emails: list[tuple[str, str]] = []
         apply_billing_payment_result(
             session,
             order=refreshed,
             result=result,
             event_source="scheduled_reconcile",
+            post_commit_emails=post_commit_emails,
         )
         if (
             refreshed.status == BillingPaymentOrderStatus.PAID
@@ -138,6 +170,7 @@ def reconcile_pending_payment_orders(
                 refreshed.checkout_session.status = BillingCheckoutStatus.EXPIRED
             counts["expired"] += 1
         session.commit()
+        _dispatch_post_commit_emails(session, post_commit_emails)
 
     session.commit()
     return counts
@@ -155,7 +188,7 @@ def sync_pine_labs_settlements(
     from caseops_api.services.saas_billing import provider_readiness
 
     readiness = provider_readiness()
-    counts = {"batches_fetched": 0, "rows_imported": 0, "matched": 0, "exceptions": 0}
+    counts = {"batches_fetched": 0, "rows_imported": 0, "matched": 0, "exceptions": 0, "errors": 0}
     if readiness["provider_disabled"] or readiness["mock"]:
         return counts
 
@@ -163,21 +196,19 @@ def sync_pine_labs_settlements(
     resolved_end = end_date or today
     resolved_start = start_date or (resolved_end - timedelta(days=7))
     gateway = PineLabsGatewayClient()
-    batches = gateway.list_settlements(
-        start_date=resolved_start.isoformat(),
-        end_date=resolved_end.isoformat(),
-    )
+    if hasattr(gateway, "list_all_settlements"):
+        batches = gateway.list_all_settlements(
+            start_date=resolved_start.isoformat(),
+            end_date=resolved_end.isoformat(),
+        )
+    else:
+        batches = gateway.list_settlements(
+            start_date=resolved_start.isoformat(),
+            end_date=resolved_end.isoformat(),
+        )
 
     for batch in batches:
         counts["batches_fetched"] += 1
-        if not batch.transactions and batch.utr_number:
-            try:
-                batch = gateway.get_settlement_by_utr(utr=batch.utr_number)
-            except Exception as exc:  # pragma: no cover - defensive
-                logger.warning(
-                    "Settlement UTR detail failed for %s: %s", batch.utr_number, type(exc).__name__
-                )
-
         source_key = f"pine-labs-utr-{batch.utr_number}"
         existing_import = session.scalar(
             select(BillingSettlementImport).where(
@@ -187,6 +218,18 @@ def sync_pine_labs_settlements(
         )
         if existing_import is not None:
             continue
+
+        if not batch.transactions and batch.utr_number:
+            try:
+                batch = gateway.get_settlement_by_utr(utr=batch.utr_number)
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.warning(
+                    "Settlement UTR detail failed for %s: %s (will retry next cycle)",
+                    batch.utr_number,
+                    type(exc).__name__,
+                )
+                counts["errors"] += 1
+                continue
 
         file_hash = hashlib.sha256(
             json.dumps(batch.raw_payload, sort_keys=True, default=str).encode("utf-8")
@@ -212,10 +255,10 @@ def sync_pine_labs_settlements(
                 "order_id": None,
                 "payment_id": None,
                 "utr_number": batch.utr_number,
-                "transaction_amount": batch.actual_transaction_amount_minor,
-                "platform_fee": batch.total_deduction_amount_minor,
-                "gst_on_fee": 0,
-                "settled_amount": batch.total_amount_minor,
+                "transaction_amount_minor": batch.actual_transaction_amount_minor,
+                "platform_fee_minor": batch.total_mdr_minor or batch.total_deduction_amount_minor,
+                "gst_on_fee_minor": batch.total_gst_minor,
+                "settled_amount_minor": batch.total_amount_minor,
             }
         ]
         matched = 0
@@ -227,17 +270,34 @@ def sync_pine_labs_settlements(
             provider_payment_id = (
                 str(txn.get("payment_id") or txn.get("transaction_id") or "").strip() or None
             )
-            txn_amount = _coerce_txn_minor(
-                txn.get("transaction_amount") or txn.get("order_amount") or txn.get("amount")
+            txn_amount = (
+                int(txn["transaction_amount_minor"])
+                if txn.get("transaction_amount_minor") is not None
+                else _coerce_txn_minor(
+                    txn.get("transaction_amount") or txn.get("order_amount") or txn.get("amount")
+                )
             )
-            fee_minor = _coerce_txn_minor(
-                txn.get("platform_fee") or txn.get("mdr_amount") or txn.get("fee")
+            fee_minor = (
+                int(txn["platform_fee_minor"])
+                if txn.get("platform_fee_minor") is not None
+                else _coerce_txn_minor(
+                    txn.get("platform_fee") or txn.get("mdr_amount") or txn.get("fee")
+                )
             )
-            tax_minor = _coerce_txn_minor(
-                txn.get("gst_on_fee") or txn.get("tax_on_fee") or txn.get("tax")
+            tax_minor = (
+                int(txn["gst_on_fee_minor"])
+                if txn.get("gst_on_fee_minor") is not None
+                else _coerce_txn_minor(
+                    txn.get("gst_on_fee")
+                    or txn.get("gst_amount")
+                    or txn.get("tax_on_fee")
+                    or txn.get("tax")
+                )
             )
-            net_minor = _coerce_txn_minor(
-                txn.get("settled_amount") or txn.get("net_amount")
+            net_minor = (
+                int(txn["settled_amount_minor"])
+                if txn.get("settled_amount_minor") is not None
+                else _coerce_txn_minor(txn.get("settled_amount") or txn.get("net_amount"))
             ) or max(0, txn_amount - fee_minor - tax_minor)
 
             order = _match_payment_order(
@@ -369,7 +429,11 @@ def sync_pine_labs_settlements(
                 )
 
             expected_mdr_gst = round(fee_minor * 18 / 100) if fee_minor > 0 else 0
-            if tax_minor > 0 and fee_minor > 0 and abs(tax_minor - expected_mdr_gst) > 100:
+            if (
+                fee_minor > 0
+                and (tax_minor > 0 or expected_mdr_gst > 100)
+                and abs(tax_minor - expected_mdr_gst) > 100
+            ):
                 exceptions += 1
                 session.add(
                     BillingReconciliationException(
@@ -398,21 +462,53 @@ def sync_pine_labs_settlements(
     return counts
 
 
+def _subscription_renewal_gross_minor(session: Session, sub: BillingSubscription) -> int:
+    if sub.plan_version_id:
+        price = session.scalar(
+            select(BillingPlanPrice)
+            .where(
+                BillingPlanPrice.plan_version_id == sub.plan_version_id,
+                BillingPlanPrice.interval == sub.billing_interval,
+                BillingPlanPrice.effective_until.is_(None),
+            )
+            .order_by(BillingPlanPrice.effective_from.desc())
+            .limit(1)
+        )
+        if price is not None and price.amount_minor:
+            from caseops_api.services.saas_billing import _calculate_amounts
+
+            _, _, total_minor = _calculate_amounts(price, quantity=1)
+            return total_minor
+    return 0
+
+
 def reconcile_mandates_and_pending_invoices(
     session: Session,
     *,
+    sync_mandates: bool = True,
     send_pending_invoice_links: bool = True,
 ) -> dict[str, int]:
-    """Sync active/pending UPI AutoPay mandates and ensure pending invoices have payment links."""
+    """Sync active/pending UPI AutoPay mandates, trigger NPCI 24h pre-debit
+    notifications/debits, and ensure pending invoices have payment links."""
 
-    from caseops_api.services.saas_billing import provider_readiness
-    from caseops_api.services.saas_wallet_and_invoicing import ensure_invoice_payment_link
+    from caseops_api.services.saas_billing import _dispatch_post_commit_emails, provider_readiness
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        _finalize_mandate_activation,
+        ensure_invoice_payment_link,
+    )
 
-    counts = {"mandates_synced": 0, "pending_invoices_notified": 0, "errors": 0}
+    counts = {
+        "mandates_synced": 0,
+        "pre_debit_notified": 0,
+        "debits_executed": 0,
+        "pending_invoices_notified": 0,
+        "errors": 0,
+    }
     readiness = provider_readiness()
 
-    if not readiness["provider_disabled"] and not readiness["mock"]:
+    if sync_mandates and not readiness["provider_disabled"] and not readiness["mock"]:
         gateway = PineLabsGatewayClient()
+        now = _now()
         subs = list(
             session.scalars(
                 select(BillingSubscription).where(
@@ -436,11 +532,107 @@ def reconcile_mandates_and_pending_invoices(
             try:
                 res = gateway.fetch_subscription(subscription_id=provider_sub_id)
                 refreshed = session.get(BillingSubscription, sub_id)
-                if refreshed is not None:
-                    refreshed.mandate_status = res.mandate_status
-                    session.add(refreshed)
-                    session.commit()
-                    counts["mandates_synced"] += 1
+                if refreshed is None:
+                    continue
+                prev_mandate = refreshed.mandate_status
+                post_commit_emails: list[tuple[str, str]] = []
+                refreshed.mandate_status = res.mandate_status
+                if (
+                    prev_mandate == BillingMandateStatus.PENDING
+                    and res.mandate_status == BillingMandateStatus.ACTIVE
+                ):
+                    inv = _finalize_mandate_activation(
+                        session,
+                        subscription=refreshed,
+                        provider_sub_id=provider_sub_id,
+                        checkout=None,
+                    )
+                    if inv is not None:
+                        post_commit_emails.append((inv.id, refreshed.company_id))
+                elif res.mandate_status == BillingMandateStatus.HALTED:
+                    refreshed.status = BillingSubscriptionStatus.PAST_DUE
+                elif res.mandate_status == BillingMandateStatus.CANCELLED:
+                    refreshed.cancel_at_period_end = True
+                session.add(refreshed)
+                session.commit()
+                _dispatch_post_commit_emails(session, post_commit_emails)
+                counts["mandates_synced"] += 1
+
+                # NPCI UPI AutoPay recurring cycle: 24h Pre-Debit Notification -> Debit Execution.
+                if (
+                    refreshed.mandate_status == BillingMandateStatus.ACTIVE
+                    and not refreshed.cancel_at_period_end
+                    and refreshed.mandate_next_debit_at is not None
+                ):
+                    next_debit = (
+                        refreshed.mandate_next_debit_at.replace(tzinfo=UTC)
+                        if refreshed.mandate_next_debit_at.tzinfo is None
+                        else refreshed.mandate_next_debit_at
+                    )
+                    cycle_key = next_debit.date().isoformat()
+                    meta = dict(refreshed.metadata_json or {})
+                    hours_until_due = (next_debit - now).total_seconds() / 3600.0
+                    if (
+                        24.0 <= hours_until_due <= 48.0
+                        and meta.get("pre_debit_notified_cycle") != cycle_key
+                    ):
+                        renewal_gross = _subscription_renewal_gross_minor(session, refreshed)
+                        if renewal_gross > 0:
+                            pres_ref = f"CO-PDN-{refreshed.id[:12]}-{cycle_key.replace('-', '')}"
+                            session.commit()
+                            pdn = gateway.send_subscription_pre_debit_notification(
+                                subscription_id=provider_sub_id,
+                                merchant_presentation_reference=pres_ref,
+                                amount_minor=renewal_gross,
+                                due_date=next_debit,
+                            )
+                            refreshed = session.get(BillingSubscription, sub_id)
+                            if refreshed is not None:
+                                meta = dict(refreshed.metadata_json or {})
+                                meta["pre_debit_notified_cycle"] = cycle_key
+                                meta["pre_debit_presentation_id"] = pdn.presentation_id
+                                meta["pre_debit_merchant_ref"] = pres_ref
+                                meta["pre_debit_notified_at"] = now.isoformat()
+                                refreshed.metadata_json = meta
+                                session.add(refreshed)
+                                session.commit()
+                                counts["pre_debit_notified"] += 1
+                    elif (
+                        next_debit <= now
+                        and meta.get("pre_debit_notified_cycle") == cycle_key
+                        and meta.get("pre_debit_executed_cycle") != cycle_key
+                        and meta.get("pre_debit_presentation_id")
+                    ):
+                        notified_at_raw = meta.get("pre_debit_notified_at")
+                        elapsed_ok = True
+                        if isinstance(notified_at_raw, str):
+                            try:
+                                notified_at = datetime.fromisoformat(notified_at_raw)
+                                if notified_at.tzinfo is None:
+                                    notified_at = notified_at.replace(tzinfo=UTC)
+                                elapsed_ok = (now - notified_at) >= timedelta(hours=24)
+                            except ValueError:
+                                elapsed_ok = True
+                        if elapsed_ok:
+                            pres_id = str(meta["pre_debit_presentation_id"])
+                            pres_ref = str(
+                                meta.get("pre_debit_merchant_ref")
+                                or f"CO-EXE-{refreshed.id[:12]}-{cycle_key.replace('-', '')}"
+                            )
+                            session.commit()
+                            gateway.execute_subscription_debit(
+                                presentation_id=pres_id,
+                                merchant_presentation_reference=pres_ref,
+                            )
+                            refreshed = session.get(BillingSubscription, sub_id)
+                            if refreshed is not None:
+                                meta = dict(refreshed.metadata_json or {})
+                                meta["pre_debit_executed_cycle"] = cycle_key
+                                meta["pre_debit_executed_at"] = now.isoformat()
+                                refreshed.metadata_json = meta
+                                session.add(refreshed)
+                                session.commit()
+                                counts["debits_executed"] += 1
             except Exception as exc:  # pragma: no cover - resilience
                 logger.warning("Mandate sync failed for %s: %s", sub_id, type(exc).__name__)
                 counts["errors"] += 1
@@ -490,7 +682,11 @@ def reprocess_provider_event_now(
 ) -> dict[str, object]:
     """Re-execute processing for a stored Pine Labs BillingProviderEvent idempotently."""
 
-    from caseops_api.services.saas_billing import _load_billing_order, apply_billing_payment_result
+    from caseops_api.services.saas_billing import (
+        _dispatch_post_commit_emails,
+        _load_billing_order,
+        apply_billing_payment_result,
+    )
     from caseops_api.services.saas_wallet_and_invoicing import handle_subscription_webhook_event
 
     event = session.get(BillingProviderEvent, event_id)
@@ -505,24 +701,58 @@ def reprocess_provider_event_now(
     order = _load_billing_order(
         session,
         provider_order_id=result.provider_order_id or event.provider_order_id,
+        provider_reference=result.provider_reference,
     )
     event.retry_count = int(event.retry_count or 0) + 1
     event.last_seen_at = _now()
 
-    if order is not None:
-        apply_billing_payment_result(
-            session,
-            order=order,
-            result=result,
-            event_source="admin_reprocess",
+    post_commit_emails: list[tuple[str, str]] = []
+    event_key = (result.event_type or event.event_type or "").strip().lower().replace(".", "_")
+    is_subscription_event = event_key.startswith("subscription_") or event_key.startswith(
+        "mandate_"
+    )
+    try:
+        handled = False
+        if is_subscription_event or (order is None and result.provider_subscription_id):
+            handled = handle_subscription_webhook_event(
+                session,
+                event=event,
+                payload=payload,
+                result=result,
+                post_commit_emails=post_commit_emails,
+            )
+            if handled:
+                event.error = None
+        if not handled and order is not None:
+            apply_billing_payment_result(
+                session,
+                order=order,
+                result=result,
+                event_source="admin_reprocess",
+                post_commit_emails=post_commit_emails,
+            )
+            event.processing_status = "processed"
+            event.error = None
+            handled = True
+        if not handled and not is_subscription_event:
+            handled = handle_subscription_webhook_event(
+                session,
+                event=event,
+                payload=payload,
+                result=result,
+                post_commit_emails=post_commit_emails,
+            )
+            if handled:
+                event.error = None
+        if not handled:
+            event.processing_status = "ignored"
+            event.error = "No matching SaaS payment order or subscription found."
+    except Exception as exc:
+        logger.warning(
+            "Admin reprocess failed for provider event %s: %s", event.id, type(exc).__name__
         )
-        event.processing_status = "processed"
-        event.error = None
-    elif handle_subscription_webhook_event(session, event=event, payload=payload, result=result):
-        event.error = None
-    else:
-        event.processing_status = "ignored"
-        event.error = "No matching SaaS payment order or subscription found."
+        event.processing_status = "failed"
+        event.error = f"{type(exc).__name__}: {str(exc)[:300]}"
 
     session.add(event)
     record_platform_audit(
@@ -536,6 +766,7 @@ def reprocess_provider_event_now(
         metadata={"processing_status": event.processing_status, "retry_count": event.retry_count},
     )
     session.commit()
+    _dispatch_post_commit_emails(session, post_commit_emails)
     return {
         "id": event.id,
         "status": event.processing_status,
@@ -598,6 +829,7 @@ def run_full_reconciliation(
     sync_mandates: bool = True,
     send_pending_invoice_links: bool = True,
     days_back: int = 7,
+    reason: str | None = None,
     context: SessionContext | None = None,
     platform_admin: PlatformAdminMembership | None = None,
 ) -> dict[str, Any]:
@@ -620,6 +852,7 @@ def run_full_reconciliation(
     if sync_mandates or send_pending_invoice_links:
         summary["mandates_and_invoices"] = reconcile_mandates_and_pending_invoices(
             session,
+            sync_mandates=sync_mandates,
             send_pending_invoice_links=send_pending_invoice_links,
         )
     if context is not None and platform_admin is not None:
@@ -629,6 +862,7 @@ def run_full_reconciliation(
             platform_admin=platform_admin,
             action="platform.finance.reconcile_pine_labs",
             target_type="billing_reconciliation",
+            reason=reason,
             metadata=summary,
             commit=True,
         )

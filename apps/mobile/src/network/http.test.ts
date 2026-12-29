@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   checkedApiPath,
+  checkedBytesRequest,
   checkedDocxPreviewRequest,
   checkedOrigin,
   JsonTransport,
@@ -1038,3 +1039,111 @@ test("requestDocxPreview enforces exact preview path, 1 MiB pre-parse byte cap, 
       err instanceof MobileApiError && err.code === "private_bytes_too_large",
   );
 });
+
+test("checkedBytesRequest and JsonTransport allow billing invoice/receipt PDFs on Android only and refuse iOS", async () => {
+  const invoicePdfPath =
+    "/api/billing/invoices/33333333-3333-4333-8333-333333333333/download";
+  const receiptPdfPath =
+    "/api/billing/invoices/33333333-3333-4333-8333-333333333333/receipt";
+
+  // Direct checkedBytesRequest enforcement
+  assert.doesNotThrow(() =>
+    checkedBytesRequest(invoicePdfPath, { maxBytes: 1024 }, "android"),
+  );
+  assert.doesNotThrow(() =>
+    checkedBytesRequest(receiptPdfPath, { maxBytes: 1024 }, "android"),
+  );
+  for (const deniedPlatform of ["ios", "iOS", "web", "", undefined, null]) {
+    assert.throws(
+      () =>
+        checkedBytesRequest(
+          invoicePdfPath,
+          { maxBytes: 1024 },
+          deniedPlatform,
+        ),
+      /only allowed on Android/i,
+    );
+    assert.throws(
+      () =>
+        checkedBytesRequest(
+          receiptPdfPath,
+          { maxBytes: 1024 },
+          deniedPlatform,
+        ),
+      /only allowed on Android/i,
+    );
+  }
+  for (const badBillingPath of [
+    `${invoicePdfPath}?format=json`,
+    `${invoicePdfPath}?inline=true`,
+    `${receiptPdfPath}/`,
+    "/api/billing/invoices/not-a-uuid/download",
+    "/api/billing/invoices/33333333-3333-4333-8333-333333333333/pay-link",
+    "/api/billing/statement?format=pdf",
+  ]) {
+    assert.throws(() =>
+      checkedBytesRequest(badBillingPath, { maxBytes: 1024 }, "android"),
+    );
+  }
+
+  // iOS JsonTransport refuses billing PDFs before issuing any network request
+  let iosCalls = 0;
+  const iosTransport = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "ios", version: "1.0.0" },
+    async () => {
+      iosCalls++;
+      return byteResponse();
+    },
+  );
+  assert.equal(iosTransport.clientPlatform, "ios");
+  await assert.rejects(
+    iosTransport.requestBytes(invoicePdfPath, { maxBytes: 1024 }, "tok-ios"),
+    /only allowed on Android/i,
+  );
+  await assert.rejects(
+    iosTransport.requestBytes(receiptPdfPath, { maxBytes: 1024 }, "tok-ios"),
+    /only allowed on Android/i,
+  );
+  assert.equal(iosCalls, 0);
+
+  // Android JsonTransport fetches both invoice PDF and receipt PDF with verified platform header
+  const seenUrls: string[] = [];
+  const pdfMagic = new Uint8Array([0x25, 0x50, 0x44, 0x46]); // %PDF
+  const androidTransport = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "android", version: "1.0.0" },
+    async (url, init) => {
+      seenUrls.push(url);
+      assert.equal(
+        new Headers(init.headers).get("X-CaseOps-Client-Platform"),
+        "android",
+      );
+      return byteResponse([new Uint8Array(pdfMagic)]);
+    },
+  );
+  assert.equal(androidTransport.clientPlatform, "android");
+  const invRes = await androidTransport.requestBytes(
+    invoicePdfPath,
+    { maxBytes: 1024 },
+    "tok-android",
+  );
+  assert.deepEqual(invRes.bytes, pdfMagic);
+  assert.equal(invRes.contentType, "application/pdf");
+
+  const rcpRes = await androidTransport.requestBytes(
+    receiptPdfPath,
+    { maxBytes: 1024 },
+    "tok-android",
+  );
+  assert.deepEqual(rcpRes.bytes, pdfMagic);
+  assert.deepEqual(seenUrls, [
+    `https://caseops.ai${invoicePdfPath}`,
+    `https://caseops.ai${receiptPdfPath}`,
+  ]);
+});
+

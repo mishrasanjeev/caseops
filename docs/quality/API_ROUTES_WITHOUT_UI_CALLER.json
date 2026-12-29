@@ -266,6 +266,10 @@
       "reason": "Writes data a user may need; no screen calls it yet.",
       "ledger": "EH-UI-PARITY-01"
     },
+    "POST /api/payments/pine-labs/return": {
+      "class": "provider-callback",
+      "reason": "Browser POST return callback invoked by Pine Labs Hosted Checkout, not by a screen."
+    },
     "POST /api/payments/pine-labs/webhook": {
       "class": "provider-callback",
       "reason": "Called by the provider, not by a screen."
@@ -319,14 +323,6 @@
       "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
     },
     "POST /api/platform-admin/enrollments/{enrollment_id}/retry-notification": {
-      "class": "platform-operator",
-      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
-    },
-    "POST /api/platform-admin/manual-invoices": {
-      "class": "platform-operator",
-      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
-    },
-    "POST /api/platform-admin/manual-invoices/{invoice_id}/mark-paid": {
       "class": "platform-operator",
       "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
     },

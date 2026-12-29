@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from caseops_api.api.dependencies import DbSession, get_current_context
@@ -10,6 +10,7 @@ from caseops_api.services.capabilities import resolve_membership_capabilities
 from caseops_api.services.product_guide import (
     MAX_QUERY_CHARS,
     MAX_RESULTS,
+    _is_ios_billing_excluded,
     load_product_guide_catalog,
     search_product_guide,
 )
@@ -70,8 +71,21 @@ class ProductGuideSearchResponse(BaseModel):
     response_model=ProductGuideCatalogResponse,
     summary="Read the approved, versioned Product Guide section index.",
 )
-async def get_product_guide_catalog() -> ProductGuideCatalogResponse:
+async def get_product_guide_catalog(request: Request) -> ProductGuideCatalogResponse:
     catalog = load_product_guide_catalog()
+    is_ios = (request.headers.get("X-CaseOps-Client-Platform") or "").strip().lower() == "ios"
+    sections = [
+        section
+        for section in catalog["sections"]
+        if not (
+            is_ios
+            and _is_ios_billing_excluded(
+                item_id=str(section.get("id") or ""),
+                title=str(section.get("title") or ""),
+                href=f"/guide#{section.get('id', '')}",
+            )
+        )
+    ]
     return ProductGuideCatalogResponse(
         schema_version=catalog["schema_version"],
         corpus_id=catalog["corpus_id"],
@@ -86,7 +100,7 @@ async def get_product_guide_catalog() -> ProductGuideCatalogResponse:
                 **section,
                 href=f"/guide#{section['id']}",
             )
-            for section in catalog["sections"]
+            for section in sections
         ],
     )
 
@@ -97,6 +111,7 @@ async def get_product_guide_catalog() -> ProductGuideCatalogResponse:
     summary="Search approved help topics and capability-filtered navigation commands.",
 )
 def search_product_guide_catalog(
+    request: Request,
     context: CurrentContext,
     session: DbSession,
     q: Annotated[str, Query(min_length=2, max_length=MAX_QUERY_CHARS)],
@@ -110,5 +125,6 @@ def search_product_guide_catalog(
             capabilities=capabilities,
             limit=limit,
             client_version=client_version,
+            client_platform=request.headers.get("X-CaseOps-Client-Platform"),
         )
     )

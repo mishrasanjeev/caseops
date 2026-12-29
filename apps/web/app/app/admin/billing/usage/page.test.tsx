@@ -4,6 +4,12 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const { capabilityMock } = vi.hoisted(() => ({ capabilityMock: vi.fn() }));
+
+vi.mock("@/lib/capabilities", () => ({
+  useCapability: (capability: string) => capabilityMock(capability),
+}));
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -32,6 +38,7 @@ describe("TenantBillingUsagePage", () => {
   let originalRevokeObjectURL: typeof URL.revokeObjectURL;
 
   beforeEach(() => {
+    capabilityMock.mockReturnValue(true);
     fetchMock.mockReset();
     mockBillingFetch(fetchMock);
     originalFetch = globalThis.fetch;
@@ -202,5 +209,67 @@ describe("TenantBillingUsagePage", () => {
     const featureSection = screen.getByTestId("usage-section-scroll-by-feature");
     expect(within(featureSection).getByText("Usage item 1")).toBeInTheDocument();
     expect(within(featureSection).getByText("Usage item 12")).toBeInTheDocument();
+  });
+
+  it("does not show exhausted warning for unlimited AI credits and guards Export spend with workspace:admin", async () => {
+    capabilityMock.mockReturnValue(false);
+    const delegate = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/billing/reports/spend") || url.includes("/api/billing/usage")) {
+        return Promise.resolve(
+          jsonResponse({
+            ...usageReport,
+            snapshot: {
+              ...usageReport.snapshot,
+              ai_credits_included: null,
+              ai_credits_used: 50,
+            },
+          }),
+        );
+      }
+      return delegate(input, init);
+    });
+
+    renderWithQuery(<TenantBillingUsagePage />);
+
+    expect(await screen.findByText("No active quota warnings.")).toBeInTheDocument();
+    expect(screen.queryByText(/Included credits are exhausted/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /export spend/i })).toBeDisabled();
+  });
+
+  it("prompts for MFA step-up on 403 Export spend and retries automatically after verification", async () => {
+    const user = userEvent.setup();
+    const delegate = fetchMock.getMockImplementation()!;
+    let exportAttempts = 0;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/billing/reports/spend/export")) {
+        exportAttempts += 1;
+        if (exportAttempts === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                detail: "Complete MFA step-up to continue. Purpose: billing_export.",
+                type: "mfa_step_up_required",
+              }),
+              { status: 403, headers: { "content-type": "application/problem+json" } },
+            ),
+          );
+        }
+      }
+      return delegate(input, init);
+    });
+
+    renderWithQuery(<TenantBillingUsagePage />);
+    await screen.findByText("Matter recommendation");
+
+    await user.click(screen.getByRole("button", { name: /export spend/i }));
+    await screen.findByTestId("billing-step-up-modal");
+
+    await user.type(screen.getByTestId("billing-step-up-code-input"), "123456");
+    await user.click(screen.getByTestId("billing-step-up-submit"));
+
+    await waitFor(() => expect(exportAttempts).toBe(2));
   });
 });

@@ -14,6 +14,13 @@ export function formatMoneyMinor(
   }).format(amountMinor / 100);
 }
 
+export function formatMoneyExactMinor(
+  amountMinor: number | null | undefined,
+  currency = "INR",
+): string {
+  return formatMoneyMinor(amountMinor, currency, 2);
+}
+
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return "Unlimited";
   if (bytes <= 0) return "0 B";

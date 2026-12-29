@@ -262,6 +262,40 @@ def apply_whatsapp_delivery_overlay(
     return effective
 
 
+PINE_LABS_BILLING_JOBS = frozenset({"caseops-billing-reconcile"})
+PINE_LABS_BILLING_SECRETS: dict[str, str] = {
+    "CASEOPS_PINE_LABS_MERCHANT_ID": "caseops-pine-labs-merchant-id:latest",
+    "CASEOPS_PINE_LABS_CLIENT_ID": "caseops-pine-labs-client-id:latest",
+    "CASEOPS_PINE_LABS_CLIENT_SECRET": "caseops-pine-labs-client-secret:latest",
+    "CASEOPS_PINE_LABS_WEBHOOK_SECRET": "caseops-pine-labs-webhook-secret:latest",
+}
+PINE_LABS_BILLING_ENV: dict[str, str] = {
+    "CASEOPS_PINE_LABS_ENV": "production",
+    "CASEOPS_PINE_LABS_API_BASE_URL": "https://api.pluralpay.in",
+    "CASEOPS_PINE_LABS_LIVE_CHECKOUT_ENABLED": "true",
+    "CASEOPS_PINE_LABS_SUBSCRIPTIONS_ENABLED": "true",
+    "CASEOPS_PINE_LABS_PAYMENT_LINKS_ENABLED": "true",
+    "CASEOPS_PINE_LABS_PAYMENT_ORDER_PATH": "/api/checkout/v1/orders",
+    "CASEOPS_PINE_LABS_PAYMENT_LINK_PATH": "/api/pay/v1/paymentlink",
+    "CASEOPS_PINE_LABS_SETTLEMENT_PATH": "/api/settlements/v1/list",
+}
+
+
+def apply_pine_labs_billing_overlay(
+    inventory: dict[str, Any],
+) -> dict[str, Any]:
+    """Return a release-only inventory with Pine Labs Online wired to billing jobs."""
+
+    effective = copy.deepcopy(inventory)
+    for job in effective["jobs"]:
+        if job["run_job_name"] not in PINE_LABS_BILLING_JOBS:
+            continue
+        bootstrap = job["bootstrap"]
+        bootstrap["secrets"].update(PINE_LABS_BILLING_SECRETS)
+        bootstrap["environment"].update(PINE_LABS_BILLING_ENV)
+    return effective
+
+
 def hold_schedulers_paused(
     inventory: dict[str, Any],
     scheduler_names: list[str],
@@ -2555,6 +2589,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Also set CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME=caseops_otp with WhatsApp delivery.",
     )
+    parser.add_argument(
+        "--enable-pine-labs-billing",
+        action="store_true",
+        help="Overlay live Pine Labs Online secrets/env onto the billing reconcile job.",
+    )
     args = parser.parse_args(argv)
     try:
         inventory = load_inventory(args.inventory)
@@ -2573,6 +2612,14 @@ def main(argv: list[str] | None = None) -> int:
         }:
             raise InventoryError(
                 "--enable-whatsapp-delivery is valid only for reconcile, verify, or audit"
+            )
+        if args.enable_pine_labs_billing and args.command not in {
+            "reconcile",
+            "verify",
+            "audit",
+        }:
+            raise InventoryError(
+                "--enable-pine-labs-billing is valid only for reconcile, verify, or audit"
             )
         if args.command == "validate":
             print(f"scheduler inventory valid: {len(inventory['jobs'])} recurring jobs")
@@ -2622,6 +2669,8 @@ def main(argv: list[str] | None = None) -> int:
                 inventory,
                 include_otp_template=args.whatsapp_otp_template,
             )
+        if args.enable_pine_labs_billing:
+            inventory = apply_pine_labs_billing_overlay(inventory)
         if args.hold_scheduler_paused:
             inventory = hold_schedulers_paused(
                 inventory,

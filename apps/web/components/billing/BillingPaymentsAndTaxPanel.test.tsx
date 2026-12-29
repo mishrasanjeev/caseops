@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  completeMfaStepUpMock,
   downloadApiFileMock,
   fetchBillingPaymentsMock,
   fetchBillingTaxSummaryMock,
@@ -12,6 +13,7 @@ const {
   toastSuccessMock,
   toastErrorMock,
 } = vi.hoisted(() => ({
+  completeMfaStepUpMock: vi.fn(),
   downloadApiFileMock: vi.fn(),
   fetchBillingPaymentsMock: vi.fn(),
   fetchBillingTaxSummaryMock: vi.fn(),
@@ -21,6 +23,7 @@ const {
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
+  completeMfaStepUp: completeMfaStepUpMock,
   downloadApiFile: downloadApiFileMock,
   fetchBillingPayments: fetchBillingPaymentsMock,
   fetchBillingTaxSummary: fetchBillingTaxSummaryMock,
@@ -31,6 +34,7 @@ vi.mock("sonner", () => ({
   toast: { success: toastSuccessMock, error: toastErrorMock },
 }));
 
+import { ApiError } from "@/lib/api/config";
 import type { BillingAccountRecord } from "@/lib/api/schemas";
 import { BillingPaymentsAndTaxPanel } from "./BillingPaymentsAndTaxPanel";
 
@@ -65,19 +69,46 @@ const sampleTaxSummary = {
   buyer: { legal_name: "Test Firm LLP", gstin: "07ABCDE1234F1Z5" },
   totals: {
     invoice_count: 2,
+    credit_note_count: 1,
     paid_count: 1,
     pending_count: 1,
     taxable_total_minor: 200000,
-    cgst_total_minor: 0,
-    sgst_total_minor: 0,
-    igst_total_minor: 36000,
+    cgst_total_minor: 9045,
+    sgst_total_minor: 9045,
+    igst_total_minor: 17910,
     tax_total_minor: 36000,
     grand_total_minor: 236000,
+    credit_note_taxable_minor: 20000,
+    credit_note_tax_minor: 3600,
+    credit_note_total_minor: 23600,
+    net_taxable_total_minor: 180000,
+    net_cgst_total_minor: 7245,
+    net_sgst_total_minor: 7245,
+    net_igst_total_minor: 17910,
+    net_tax_total_minor: 32400,
     amount_paid_minor: 118000,
     tds_total_minor: 0,
     outstanding_minor: 118000,
   },
   invoices: [],
+  credit_notes: [
+    {
+      id: "cn-1",
+      credit_note_number: "CASEOPS/CN/26-27/0001",
+      financial_year: "FY2627",
+      issued_on: "2026-12-27",
+      status: "issued",
+      reason: "Partial refund adjustment",
+      sac_code: "998314",
+      taxable_amount_minor: 20000,
+      cgst_amount_minor: 1800,
+      sgst_amount_minor: 1800,
+      igst_amount_minor: 0,
+      tax_amount_minor: 3600,
+      total_amount_minor: 23600,
+      currency: "INR",
+    },
+  ],
 };
 
 const samplePayments = {
@@ -91,9 +122,9 @@ const samplePayments = {
       provider_payment_id: "pl-pay-1",
       status: "paid",
       amount_minor: 100000,
-      tax_amount_minor: 18000,
-      total_amount_minor: 118000,
-      amount_paid_minor: 118000,
+      tax_amount_minor: 18050,
+      total_amount_minor: 118050,
+      amount_paid_minor: 118050,
       currency: "INR",
       payment_mode: "UPI",
       payment_method_summary: "UPI • ram@upi",
@@ -138,13 +169,17 @@ const samplePayments = {
 describe("BillingPaymentsAndTaxPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    completeMfaStepUpMock.mockResolvedValue({
+      status: "verified",
+      expires_at: "2026-12-29T06:00:00Z",
+    });
     fetchBillingPaymentsMock.mockResolvedValue(samplePayments);
     fetchBillingTaxSummaryMock.mockResolvedValue(sampleTaxSummary);
     downloadApiFileMock.mockResolvedValue(undefined);
     updateBillingAccountMock.mockResolvedValue(sampleAccount);
   });
 
-  it("renders tax summary, switches FY & exports GSTR-2B CSV, downloads payment receipt PDF, and saves GST profile", async () => {
+  it("renders credit notes, exact paise GST breakdown, MFA step-up downloads, and saves GST profile", async () => {
     const user = userEvent.setup();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -162,6 +197,16 @@ describe("BillingPaymentsAndTaxPanel", () => {
     expect(screen.getByText("RRN99887766")).toBeInTheDocument();
     expect(screen.getByText("MERCH-2")).toBeInTheDocument();
 
+    // Exact paise formatting and Credit Notes & Net GST ITC breakdown
+    expect(screen.getByTestId("tax-filing-summary-card")).toHaveTextContent("₹90.45");
+    expect(screen.getByTestId("payments-history-card")).toHaveTextContent("₹1,180.5");
+    const creditNotesSection = screen.getByTestId("tax-summary-credit-notes");
+    expect(creditNotesSection).toHaveTextContent("CASEOPS/CN/26-27/0001");
+    expect(creditNotesSection).toHaveTextContent("Partial refund adjustment");
+    expect(creditNotesSection).toHaveTextContent("-₹236");
+    expect(creditNotesSection).toHaveTextContent("₹1,800");
+    expect(creditNotesSection).toHaveTextContent("₹324");
+
     // Hydrate account prop via useEffect
     rerender(
       <QueryClientProvider client={client}>
@@ -170,17 +215,33 @@ describe("BillingPaymentsAndTaxPanel", () => {
     );
     expect(screen.getByLabelText(/Legal Name \/ Firm Name/i)).toHaveValue("Test Firm LLP");
 
-    // Select Financial Year and export GSTR-2B CSV
+    // Select Financial Year and export GSTR-2B CSV with MFA step-up retry
     await user.selectOptions(screen.getByLabelText("Financial year"), "FY2627");
     await waitFor(() => expect(fetchBillingTaxSummaryMock).toHaveBeenCalledWith("FY2627"));
 
+    downloadApiFileMock
+      .mockRejectedValueOnce(
+        new ApiError(
+          403,
+          "Complete MFA step-up to continue. Purpose: billing_export.",
+          null,
+          "mfa_step_up_required",
+        ),
+      )
+      .mockResolvedValueOnce(undefined);
+
     await user.click(screen.getByTestId("tax-summary-export-csv"));
+    await screen.findByTestId("billing-step-up-modal");
+    await user.type(screen.getByTestId("billing-step-up-code-input"), "123456");
+    await user.click(screen.getByTestId("billing-step-up-submit"));
+
     await waitFor(() =>
-      expect(downloadApiFileMock).toHaveBeenCalledWith(
+      expect(downloadApiFileMock).toHaveBeenLastCalledWith(
         "/api/billing/tax-summary/export?financial_year=FY2627",
         "caseops-gstr2b-tax-summary-fy2627.csv",
       ),
     );
+    expect(toastErrorMock).not.toHaveBeenCalled();
 
     // Download receipt PDF from payments history row
     await user.click(screen.getByRole("button", { name: /Receipt PDF/i }));
@@ -192,35 +253,20 @@ describe("BillingPaymentsAndTaxPanel", () => {
     );
 
     // Edit all GST profile fields and submit
-    const nameInput = screen.getByLabelText(/Legal Name \/ Firm Name/i);
-    await user.clear(nameInput);
-    await user.type(nameInput, "Sharma Chambers LLP");
+    const fillField = async (input: HTMLElement, value: string) => {
+      await user.clear(input);
+      await user.click(input);
+      await user.paste(value);
+    };
 
-    const emailInput = screen.getByLabelText(/Billing Email/i);
-    await user.clear(emailInput);
-    await user.type(emailInput, "finance@sharma.in");
-
-    const gstinInput = screen.getByLabelText(/Buyer GSTIN/i);
-    await user.clear(gstinInput);
-    await user.type(gstinInput, "09aancm5923c1zd");
-
-    const panInput = screen.getByLabelText(/^PAN$/i);
-    await user.clear(panInput);
-    await user.type(panInput, "aancm5923c");
-
-    const stateInput = screen.getByLabelText(/State \(Place of Supply\)/i);
-    await user.clear(stateInput);
-    await user.type(stateInput, "Uttar Pradesh");
-
-    const phoneInput = screen.getByLabelText(/Billing Phone/i);
-    await user.clear(phoneInput);
-    await user.type(phoneInput, "+919999000011");
-
+    await fillField(screen.getByLabelText(/Legal Name \/ Firm Name/i), "Sharma Chambers LLP");
+    await fillField(screen.getByLabelText(/Billing Email/i), "finance@sharma.in");
+    await fillField(screen.getByLabelText(/Buyer GSTIN/i), "09aancm5923c1zd");
+    await fillField(screen.getByLabelText(/^PAN$/i), "aancm5923c");
+    await fillField(screen.getByLabelText(/State \(Place of Supply\)/i), "Uttar Pradesh");
+    await fillField(screen.getByLabelText(/Billing Phone/i), "+919999000011");
     await user.selectOptions(screen.getByLabelText(/Billing Mode/i), "prepaid_wallet");
-
-    const lowBalanceInput = screen.getByLabelText(/Low-Balance Alert Threshold/i);
-    await user.clear(lowBalanceInput);
-    await user.type(lowBalanceInput, "500");
+    await fillField(screen.getByLabelText(/Low-Balance Alert Threshold/i), "500");
 
     await user.click(screen.getByTestId("save-billing-profile-button"));
     await waitFor(() =>
@@ -238,12 +284,17 @@ describe("BillingPaymentsAndTaxPanel", () => {
     expect(toastSuccessMock).toHaveBeenCalledWith("Billing & GSTIN profile saved.");
   });
 
-  it("renders empty payments state and reports export, receipt, and profile save errors", async () => {
+  it("renders empty payments state, error states, and disables downloads for non-admins", async () => {
     const user = userEvent.setup();
     fetchBillingPaymentsMock.mockResolvedValueOnce({ payments: [] });
+    fetchBillingTaxSummaryMock.mockResolvedValueOnce({
+      ...sampleTaxSummary,
+      credit_notes: [],
+    });
     render(withClient(<BillingPaymentsAndTaxPanel canAdmin account={sampleAccount} />));
 
     expect(await screen.findByText("No online payments recorded yet.")).toBeInTheDocument();
+    expect(screen.queryByTestId("tax-summary-credit-notes")).not.toBeInTheDocument();
 
     downloadApiFileMock.mockRejectedValueOnce(new Error("Tax export down"));
     await user.click(screen.getByTestId("tax-summary-export-csv"));
@@ -260,5 +311,17 @@ describe("BillingPaymentsAndTaxPanel", () => {
     const receiptBtn = await screen.findByRole("button", { name: /Receipt PDF/i });
     await user.click(receiptBtn);
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledTimes(3));
+  });
+
+  it("renders QueryErrorState on query failures and guards downloads when !canAdmin", async () => {
+    fetchBillingPaymentsMock.mockRejectedValueOnce(new Error("Payments API failed"));
+    fetchBillingTaxSummaryMock.mockRejectedValueOnce(new Error("Tax summary API failed"));
+
+    render(withClient(<BillingPaymentsAndTaxPanel canAdmin={false} account={sampleAccount} />));
+
+    expect(await screen.findByText("Could not load tax summary")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load payments history")).toBeInTheDocument();
+    expect(screen.getByTestId("tax-summary-export-csv")).toBeDisabled();
+    expect(screen.getByTestId("save-billing-profile-button")).toBeDisabled();
   });
 });

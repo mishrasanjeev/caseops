@@ -117,14 +117,39 @@ def _score(
     return score
 
 
+def _is_ios_billing_excluded(
+    *,
+    item_id: str = "",
+    title: str = "",
+    href: str = "",
+) -> bool:
+    combined = f"{item_id} {title} {href}".casefold()
+    return (
+        "/billing" in combined
+        or "billing" in combined
+        or "checkout" in combined
+        or "subscription" in combined
+        or "wallet" in combined
+        or "payment" in combined
+        or "pricing" in combined
+    )
+
+
 def search_product_guide(
     query: str,
     *,
     capabilities: set[str],
     limit: int = 8,
     client_version: str | None = None,
+    client_platform: str | None = None,
 ) -> dict[str, Any]:
     catalog = load_product_guide_catalog()
+    is_ios = (client_platform or "").strip().lower() == "ios"
+    suggested_defaults = (
+        ["matters", "trademark deadlines", "research"]
+        if is_ios
+        else ["matters", "trademark deadlines", "research", "billing"]
+    )
     bounded_limit = max(1, min(limit, MAX_RESULTS))
     query = query.strip()[:MAX_QUERY_CHARS]
     normalized_query = _normalize(query)
@@ -141,7 +166,7 @@ def search_product_guide(
             "query": query,
             "results": [],
             "permission": None,
-            "suggested_queries": ["matters", "trademark deadlines", "research", "billing"],
+            "suggested_queries": suggested_defaults,
         }
     matches: list[tuple[int, int, dict[str, Any]]] = []
     denied: list[tuple[int, tuple[str, ...]]] = []
@@ -152,6 +177,12 @@ def search_product_guide(
     )
 
     for section in catalog["sections"]:
+        if is_ios and _is_ios_billing_excluded(
+            item_id=str(section.get("id") or ""),
+            title=str(section.get("title") or ""),
+            href=f"/guide#{section.get('id', '')}",
+        ):
+            continue
         score = _score(
             normalized_query,
             tokens,
@@ -177,6 +208,12 @@ def search_product_guide(
             )
 
     for command in catalog["commands"]:
+        if is_ios and _is_ios_billing_excluded(
+            item_id=str(command.get("id") or ""),
+            title=str(command.get("label") or ""),
+            href=str(command.get("href") or ""),
+        ):
+            continue
         score = _score(
             normalized_query,
             tokens,
@@ -246,9 +283,5 @@ def search_product_guide(
         "query": query,
         "results": results,
         "permission": permission,
-        "suggested_queries": (
-            []
-            if status != "no_match"
-            else ["matters", "trademark deadlines", "research", "billing"]
-        ),
+        "suggested_queries": [] if status != "no_match" else suggested_defaults,
     }

@@ -651,6 +651,26 @@ def _record_phone_usage(
         source_id=source_id[:120],
         metadata={"provider": PROVIDER_KEY_BY_CHANNEL[channel], "channel": channel},
     )
+    if cost_minor > 0:
+        from caseops_api.services.saas_wallet_and_invoicing import (
+            debit_wallet_for_metered_provider_usage,
+        )
+
+        debit_wallet_for_metered_provider_usage(
+            session,
+            company_id=company_id,
+            amount_minor=cost_minor,
+            purpose_or_feature="sms_alert" if channel == "sms" else "whatsapp_alert",
+            category="messaging",
+            provider_key=PROVIDER_KEY_BY_CHANNEL[channel],
+            quantity=1,
+            unit="message",
+            actor_membership_id=membership_id,
+            matter_id=matter_id,
+            reference_code=source_id[:80],
+            extra="SMS reminder" if channel == "sms" else "WhatsApp reminder",
+            enforce_if_prepaid=False,
+        )
 
 
 # ------------------------------------------------------- verification flow

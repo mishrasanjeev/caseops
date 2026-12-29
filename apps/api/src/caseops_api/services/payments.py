@@ -1,17 +1,23 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import uuid
 from datetime import UTC, datetime
 from typing import Literal
+from urllib.parse import urlencode
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 from starlette.datastructures import Headers
 
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
+    BillingCheckoutSession,
+    BillingPaymentOrder,
     CompanyMembership,
     Matter,
     MatterInvoice,
@@ -38,6 +44,7 @@ from caseops_api.services.pine_labs import (
     dump_provider_payload,
     redact_provider_payload,
     verify_pine_labs_plural_signature,
+    verify_pine_labs_return_signature,
     verify_pine_labs_signature,
 )
 from caseops_api.services.saas_billing import handle_billing_provider_event
@@ -271,10 +278,23 @@ def create_invoice_payment_link(
             detail="This invoice has no balance due for collection.",
         )
 
+    settings = get_settings()
+    if not settings.pine_labs_payment_links_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Pine Labs payment links are disabled on this environment.",
+        )
+
     amount_minor = payload.amount_minor or invoice.balance_due_minor
-    merchant_order_id = (
-        f"{context.company.slug}-{invoice.invoice_number}-{len(invoice.payment_attempts) + 1}"
-    )
+    attempt_seq = len(invoice.payment_attempts) + 1
+    raw_merchant_order_id = f"{context.company.slug}-{invoice.invoice_number}-{attempt_seq}"
+    if len(raw_merchant_order_id) <= 48:
+        merchant_order_id = raw_merchant_order_id
+    else:
+        slug_prefix = f"{context.company.slug}-"
+        suffix = f"-{attempt_seq}-{uuid.uuid4().hex[:6]}"
+        inv_room = max(4, 48 - len(slug_prefix) - len(suffix))
+        merchant_order_id = f"{slug_prefix}{invoice.invoice_number[-inv_room:]}{suffix}"[:48]
     attempt = MatterInvoicePaymentAttempt(
         company_id=context.company.id,
         invoice_id=invoice.id,
@@ -290,7 +310,6 @@ def create_invoice_payment_link(
     session.add(attempt)
     session.flush()
 
-    settings = get_settings()
     gateway_client = _get_gateway_client()
     public_app_url = str(settings.public_app_url).rstrip("/")
     return_url = f"{public_app_url}/app/matters/{matter_id}/billing"
@@ -606,8 +625,10 @@ def _load_attempt_with_company(
     session: Session,
     *,
     provider_order_id: str | None,
+    provider_reference: str | None = None,
 ) -> MatterInvoicePaymentAttempt | None:
-    if not provider_order_id:
+    keys = [key for key in (provider_order_id, provider_reference) if key]
+    if not keys:
         return None
     return session.scalar(
         select(MatterInvoicePaymentAttempt)
@@ -617,10 +638,31 @@ def _load_attempt_with_company(
             .joinedload(Matter.company),
         )
         .where(
-            (MatterInvoicePaymentAttempt.provider_order_id == provider_order_id)
-            | (MatterInvoicePaymentAttempt.merchant_order_id == provider_order_id)
+            or_(
+                MatterInvoicePaymentAttempt.provider_order_id.in_(keys),
+                MatterInvoicePaymentAttempt.merchant_order_id.in_(keys),
+                MatterInvoicePaymentAttempt.provider_reference.in_(keys),
+            )
         )
     )
+
+
+def _hash_webhook_signature(signature: str | None) -> str | None:
+    if not signature:
+        return None
+    return hashlib.sha256(signature.encode("utf-8")).hexdigest()
+
+
+def _parse_webhook_timestamp(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    try:
+        return datetime.fromtimestamp(int(cleaned), tz=UTC)
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def handle_pine_labs_webhook(
@@ -630,10 +672,20 @@ def handle_pine_labs_webhook(
     headers: Headers,
 ) -> PaymentWebhookAckResponse:
     settings = get_settings()
-    signature = headers.get(settings.pine_labs_webhook_signature_header)
-    webhook_id = headers.get(settings.pine_labs_webhook_id_header)
-    webhook_timestamp_raw = headers.get(settings.pine_labs_webhook_timestamp_header)
-    plural_verified = False
+    signature = (
+        headers.get(settings.pine_labs_webhook_signature_header)
+        or headers.get("x-webhook-signature")
+    )
+    webhook_id = (
+        headers.get(settings.pine_labs_webhook_id_header)
+        or headers.get("x-webhook-id")
+    )
+    webhook_timestamp_raw = (
+        headers.get(settings.pine_labs_webhook_timestamp_header)
+        or headers.get("x-webhook-timestamp")
+    )
+    webhook_timestamp = _parse_webhook_timestamp(webhook_timestamp_raw)
+
     if signature and webhook_id and webhook_timestamp_raw:
         try:
             plural_verified = verify_pine_labs_plural_signature(
@@ -651,37 +703,6 @@ def handle_pine_labs_webhook(
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid Pine Labs webhook signature.",
-            )
-        try:
-            payload = json.loads(raw_body.decode("utf-8"))
-        except (json.JSONDecodeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Webhook payload must be valid JSON.",
-            ) from exc
-        if not isinstance(payload, dict):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Webhook payload must be a JSON object.",
-            )
-        try:
-            webhook_timestamp = datetime.fromtimestamp(int(webhook_timestamp_raw), tz=UTC)
-        except ValueError:
-            webhook_timestamp = None
-        processed, provider_order_id, already_processed = handle_billing_provider_event(
-            session,
-            payload=payload,
-            raw_body=raw_body,
-            signature=signature,
-            webhook_id=webhook_id,
-            webhook_timestamp=webhook_timestamp,
-        )
-        if processed:
-            return PaymentWebhookAckResponse(
-                accepted=True,
-                provider="pine_labs",
-                provider_order_id=provider_order_id,
-                already_processed=already_processed,
             )
     else:
         legacy_signature = (
@@ -705,28 +726,52 @@ def handle_pine_labs_webhook(
                 detail="Invalid Pine Labs webhook signature.",
             )
         signature = legacy_signature
-        try:
-            payload = json.loads(raw_body.decode("utf-8"))
-        except (json.JSONDecodeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Webhook payload must be valid JSON.",
-            ) from exc
-        if not isinstance(payload, dict):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Webhook payload must be a JSON object.",
-            )
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (json.JSONDecodeError, ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Webhook payload must be valid JSON.",
+        ) from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Webhook payload must be a JSON object.",
+        )
+
+    # Route BOTH Standard Webhooks v1 and legacy HMAC verified payloads to SaaS billing first.
+    # Unmatched payloads (e.g. tenant Matter AR invoices) return processed=False and fall through.
+    processed, saas_order_id, already_processed = handle_billing_provider_event(
+        session,
+        payload=payload,
+        raw_body=raw_body,
+        signature=signature,
+        webhook_id=webhook_id,
+        webhook_timestamp=webhook_timestamp,
+    )
+    if processed:
+        return PaymentWebhookAckResponse(
+            accepted=True,
+            provider="pine_labs",
+            provider_order_id=saas_order_id,
+            already_processed=already_processed,
+        )
 
     gateway_client = _get_gateway_client()
     result = gateway_client.parse_webhook_payload(payload)
-    provider_event_id = _extract_provider_event_id(payload)
+    provider_event_id = _extract_provider_event_id(payload) or webhook_id
 
+    dup_predicates = []
     if provider_event_id:
+        dup_predicates.append(PaymentWebhookEvent.provider_event_id == provider_event_id)
+    if webhook_id:
+        dup_predicates.append(PaymentWebhookEvent.webhook_id == webhook_id)
+    if dup_predicates:
         existing_event = session.scalar(
             select(PaymentWebhookEvent).where(
                 PaymentWebhookEvent.provider == "pine_labs",
-                PaymentWebhookEvent.provider_event_id == provider_event_id,
+                or_(*dup_predicates),
             )
         )
         if existing_event:
@@ -741,15 +786,16 @@ def handle_pine_labs_webhook(
         provider="pine_labs",
         provider_event_id=provider_event_id,
         webhook_id=webhook_id,
-        webhook_timestamp=(
-            datetime.fromtimestamp(int(webhook_timestamp_raw), tz=UTC)
-            if webhook_timestamp_raw and webhook_timestamp_raw.isdigit()
-            else None
-        ),
+        webhook_timestamp=webhook_timestamp,
         provider_order_id=result.provider_order_id,
         provider_payment_id=result.provider_reference,
-        event_type=str(payload.get("event_type", "payment_status")),
-        signature=signature,
+        event_type=str(
+            result.event_type
+            or payload.get("event_type")
+            or payload.get("type")
+            or "payment_status"
+        ),
+        signature=_hash_webhook_signature(signature),
         payload_json=dump_provider_payload(redact_provider_payload(payload)),
         processing_status="received",
     )
@@ -758,11 +804,21 @@ def handle_pine_labs_webhook(
     attempt = _load_attempt_with_company(
         session,
         provider_order_id=result.provider_order_id,
+        provider_reference=result.provider_reference,
     )
     if not attempt:
         event.processing_status = "ignored"
         session.add(event)
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return PaymentWebhookAckResponse(
+                accepted=True,
+                provider="pine_labs",
+                provider_order_id=result.provider_order_id,
+                already_processed=True,
+            )
         return PaymentWebhookAckResponse(
             accepted=True,
             provider="pine_labs",
@@ -800,9 +856,146 @@ def handle_pine_labs_webhook(
     )
     event.processing_status = "processed"
     session.add(event)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        return PaymentWebhookAckResponse(
+            accepted=True,
+            provider="pine_labs",
+            provider_order_id=result.provider_order_id,
+            already_processed=True,
+        )
     return PaymentWebhookAckResponse(
         accepted=True,
         provider="pine_labs",
         provider_order_id=result.provider_order_id,
     )
+
+
+def handle_pine_labs_return_callback(
+    session: Session,
+    *,
+    params: dict[str, str],
+) -> str:
+    """Process Pine Labs GET/POST browser return redirect safely and build the app destination URL.
+
+    Never trusts raw redirect query/form parameters alone to mark an invoice or checkout PAID:
+    verifies optional return signatures and triggers authoritative server-to-server status sync
+    when live mode is active, then returns a strict same-origin `public_app_url` redirect target.
+    """
+
+    from caseops_api.services.saas_billing import (
+        provider_readiness,
+        sync_checkout_session_by_id,
+    )
+
+    settings = get_settings()
+    public_app_url = str(settings.public_app_url).rstrip("/")
+
+    # Optional Matter invoice return route (strict UUID check prevents open redirect / traversal).
+    raw_matter_id = (params.get("matter_id") or "").strip()
+    if raw_matter_id:
+        try:
+            validated_matter = str(uuid.UUID(raw_matter_id))
+            return f"{public_app_url}/app/matters/{validated_matter}/billing?payment_return=1"
+        except ValueError:
+            pass
+
+    checkout_id = (params.get("checkout_session") or "").strip()
+    order_ref_keys = [
+        value.strip()
+        for value in (
+            params.get("order_id"),
+            params.get("payment_link_id"),
+            params.get("subscription_id"),
+            params.get("merchant_order_reference"),
+            params.get("merchant_payment_link_reference"),
+            params.get("merchant_subscription_reference"),
+        )
+        if value and value.strip()
+    ]
+
+    checkout: BillingCheckoutSession | None = None
+    order: BillingPaymentOrder | None = None
+    if checkout_id:
+        checkout = session.get(BillingCheckoutSession, checkout_id)
+        if checkout is not None:
+            order = session.scalar(
+                select(BillingPaymentOrder)
+                .where(BillingPaymentOrder.checkout_session_id == checkout.id)
+                .order_by(BillingPaymentOrder.created_at.desc())
+                .limit(1)
+            )
+    if order is None and order_ref_keys:
+        order = session.scalar(
+            select(BillingPaymentOrder)
+            .where(
+                or_(
+                    BillingPaymentOrder.provider_order_id.in_(order_ref_keys),
+                    BillingPaymentOrder.provider_link_id.in_(order_ref_keys),
+                    BillingPaymentOrder.merchant_reference.in_(order_ref_keys),
+                )
+            )
+            .order_by(BillingPaymentOrder.created_at.desc())
+            .limit(1)
+        )
+        if order is not None and order.checkout_session_id:
+            checkout = session.get(BillingCheckoutSession, order.checkout_session_id)
+    if checkout is None and order_ref_keys:
+        checkout = session.scalar(
+            select(BillingCheckoutSession)
+            .where(
+                or_(
+                    BillingCheckoutSession.provider_order_id.in_(order_ref_keys),
+                    BillingCheckoutSession.provider_subscription_id.in_(order_ref_keys),
+                    BillingCheckoutSession.merchant_reference.in_(order_ref_keys),
+                )
+            )
+            .order_by(BillingCheckoutSession.created_at.desc())
+            .limit(1)
+        )
+
+    supplied_sig = (
+        params.get("signature")
+        or params.get("digest")
+        or params.get("ppc_DIA_SECRET")
+        or ""
+    ).strip()
+    if supplied_sig and order is not None:
+        try:
+            sig_ok = verify_pine_labs_return_signature(params=params, signature=supplied_sig)
+        except WebhookSecretNotConfigured:
+            sig_ok = False
+        if sig_ok:
+            order.return_signature_verified = True
+            session.add(order)
+            session.commit()
+
+    return_status = "returned"
+    if checkout is not None:
+        readiness = provider_readiness()
+        if not readiness.get("provider_disabled") and not readiness.get("mock"):
+            try:
+                synced = sync_checkout_session_by_id(session, checkout_id=checkout.id)
+                return_status = synced.status
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Best-effort Pine Labs return sync deferred checkout_id=%s err=%s",
+                    checkout.id,
+                    type(exc).__name__,
+                )
+                return_status = "pending"
+        else:
+            return_status = checkout.status
+
+    safe_query: dict[str, str] = {"return_status": return_status}
+    if checkout is not None:
+        safe_query["checkout_session"] = checkout.id
+    elif checkout_id:
+        safe_query["checkout_session"] = checkout_id[:80]
+    for key in ("wallet_topup", "mandate", "paid_invoice"):
+        val = (params.get(key) or "").strip()
+        if val:
+            safe_query[key] = val[:80]
+    return f"{public_app_url}/app/admin/billing?{urlencode(safe_query)}"

@@ -4,10 +4,13 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { capabilityMock } = vi.hoisted(() => ({ capabilityMock: vi.fn() }));
+const { capabilityMock, searchParamsMock } = vi.hoisted(() => ({
+  capabilityMock: vi.fn(),
+  searchParamsMock: vi.fn(() => new URLSearchParams()),
+}));
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => searchParamsMock(),
 }));
 
 vi.mock("@/lib/capabilities", () => ({
@@ -43,6 +46,7 @@ describe("TenantBillingPage", () => {
 
   beforeEach(() => {
     capabilityMock.mockReturnValue(true);
+    searchParamsMock.mockReturnValue(new URLSearchParams());
     fetchMock.mockReset();
     mockBillingFetch(fetchMock);
     originalFetch = globalThis.fetch;
@@ -467,5 +471,201 @@ describe("TenantBillingPage", () => {
     expect(
       await screen.findByText(/Payment verified by backend/i),
     ).toBeInTheDocument();
+  });
+
+  it("auto-syncs a pending checkout from return URL once and passes coupon code to UPI AutoPay mandate", async () => {
+    const user = userEvent.setup();
+    searchParamsMock.mockReturnValue(new URLSearchParams("checkout_session=chk-return-1"));
+    const baseFetch = fetchMock.getMockImplementation()!;
+    let syncCalls = 0;
+
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/billing/checkout/chk-return-1/sync") && init?.method === "POST") {
+        syncCalls += 1;
+        return Promise.resolve(
+          jsonResponse({
+            id: "chk-return-1",
+            checkout_type: "new_subscription",
+            status: "paid",
+            amount_minor: 100000,
+            tax_amount_minor: 18050,
+            total_amount_minor: 118050,
+            currency: "INR",
+            provider: "pine_labs_plural",
+            provider_checkout_url: null,
+            provider_order_id: "pl-return-1",
+            provider_disabled: false,
+            next_action: "none",
+            created_at: "2026-12-27T00:00:00Z",
+            expires_at: "2026-12-27T01:00:00Z",
+          }),
+        );
+      }
+      if (url.includes("/api/billing/checkout/chk-return-1")) {
+        return Promise.resolve(
+          jsonResponse({
+            id: "chk-return-1",
+            checkout_type: "new_subscription",
+            status: "pending",
+            amount_minor: 100000,
+            tax_amount_minor: 18050,
+            total_amount_minor: 118050,
+            currency: "INR",
+            provider: "pine_labs_plural",
+            provider_checkout_url: null,
+            provider_order_id: "pl-return-1",
+            provider_disabled: false,
+            next_action: "redirect",
+            created_at: "2026-12-27T00:00:00Z",
+            expires_at: "2026-12-27T01:00:00Z",
+          }),
+        );
+      }
+      return baseFetch(input, init);
+    });
+
+    renderWithQuery(<TenantBillingPage />);
+
+    expect(await screen.findByText(/Payment verified by backend/i)).toBeInTheDocument();
+    expect(screen.getByText(/₹1,180\.5/)).toBeInTheDocument();
+    expect(syncCalls).toBe(1);
+
+    // Coupon code passes through to UPI AutoPay mandate
+    await user.type(screen.getByLabelText(/Coupon code/i), "upi15");
+    await user.click(screen.getByTestId("subscribe-upi-mandate-button"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/subscriptions/mandate") &&
+            init?.method === "POST" &&
+            String(init?.body ?? "").includes('"coupon_code":"UPI15"'),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("supports Pay with Wallet when balance covers remaining due, disables with tooltip when insufficient, guards non-admin exports, and retries downloads via MFA step-up", async () => {
+    const user = userEvent.setup();
+    const baseFetch = fetchMock.getMockImplementation()!;
+    let statementAttempts = 0;
+
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/billing/current")) {
+        return Promise.resolve(
+          jsonResponse({
+            ...currentBilling,
+            billing_account: {
+              ...currentBilling.billing_account,
+              wallet_balance_minor: 150000,
+            },
+          }),
+        );
+      }
+      if (
+        url.includes("/api/billing/invoices") &&
+        !url.includes("/download") &&
+        !url.includes("/receipt") &&
+        !url.includes("/pay-link") &&
+        !url.includes("/pay-with-wallet") &&
+        !url.includes("/resend")
+      ) {
+        return Promise.resolve(
+          jsonResponse({
+            invoices: [
+              {
+                id: "inv-payable-ok",
+                invoice_number: "CASEOPS/26-27/0010",
+                invoice_type: "manual",
+                receipt_number: null,
+                amount_minor: 100000,
+                tax_amount_minor: 18050,
+                total_amount_minor: 118050,
+                amount_received_minor: 0,
+                currency: "INR",
+                status: "issued",
+                issued_on: "2026-12-27",
+                due_on: "2027-01-03",
+                paid_on: null,
+              },
+              {
+                id: "inv-payable-high",
+                invoice_number: "CASEOPS/26-27/0011",
+                invoice_type: "manual",
+                receipt_number: null,
+                amount_minor: 500000,
+                tax_amount_minor: 90000,
+                total_amount_minor: 590000,
+                amount_received_minor: 0,
+                currency: "INR",
+                status: "issued",
+                issued_on: "2026-12-27",
+                due_on: "2027-01-03",
+                paid_on: null,
+              },
+            ],
+          }),
+        );
+      }
+      if (url.includes("/api/billing/statement") && !url.includes("format=pdf")) {
+        statementAttempts += 1;
+        if (statementAttempts === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                detail: "Complete MFA step-up to continue. Purpose: billing_export.",
+                type: "mfa_step_up_required",
+              }),
+              { status: 403, headers: { "content-type": "application/problem+json" } },
+            ),
+          );
+        }
+      }
+      return baseFetch(input, init);
+    });
+
+    renderWithQuery(<TenantBillingPage />);
+
+    const okBtn = await screen.findByTestId("saas-invoice-pay-wallet-inv-payable-ok");
+    const highBtn = screen.getByTestId("saas-invoice-pay-wallet-inv-payable-high");
+    expect(okBtn).toBeEnabled();
+    expect(highBtn).toBeDisabled();
+    expect(highBtn).toHaveAttribute("title", expect.stringMatching(/lower than remaining due/i));
+    expect(screen.getByText("₹1,180.5")).toBeInTheDocument();
+    expect(screen.getByText(/incl\. ₹180\.5 GST/)).toBeInTheDocument();
+
+    await user.click(okBtn);
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/invoices/inv-payable-ok/pay-with-wallet") &&
+            init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+
+    // MFA step-up retry on Statement CSV
+    await user.click(screen.getByRole("button", { name: /^Statement CSV$/i }));
+    await screen.findByTestId("billing-step-up-modal");
+    await user.type(screen.getByTestId("billing-step-up-code-input"), "123456");
+    await user.click(screen.getByTestId("billing-step-up-submit"));
+    await waitFor(() => expect(statementAttempts).toBe(2));
+  });
+
+  it("disables download, export, and cancellation actions when !canAdmin", async () => {
+    capabilityMock.mockReturnValue(false);
+    renderWithQuery(<TenantBillingPage />);
+
+    expect(await screen.findByText("Billing access required")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Cancel at period end/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Statement CSV$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Statement PDF$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Payment export/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Credit ledger export/i })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: /^Invoice$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^JSON$/i })).toBeDisabled();
   });
 });

@@ -1,4 +1,10 @@
-import { apiRequest, fetchBlobWithTimeout, getCsrfHeaders, type FetchedBlob } from "./client";
+import {
+  apiRequest,
+  fetchBlobWithTimeout,
+  getCsrfHeaders,
+  refreshAccessToken,
+  type FetchedBlob,
+} from "./client";
 import { API_BASE_URL, ApiError, NetworkError } from "./config";
 import { fileNameFromDisposition, nameWithExtension, saveBlob } from "@/lib/download";
 
@@ -19,38 +25,54 @@ export function apiGetRequest<TResponse>(
     : apiRequest<TResponse>(path);
 }
 
+async function throwDownloadApiError(response: FetchedBlob): Promise<never> {
+  let detail = `Download failed (${response.status}).`;
+  let parsed: unknown = null;
+  let problemType: string | null = null;
+  try {
+    parsed = JSON.parse(await response.blob.text());
+    if (parsed && typeof parsed === "object") {
+      const record = parsed as Record<string, unknown>;
+      if (typeof record.detail === "string") {
+        detail = record.detail;
+      }
+      if (typeof record.type === "string" && record.type.length > 0) {
+        problemType = record.type;
+      }
+    }
+  } catch {
+    /* ignore non-JSON download errors */
+  }
+  throw new ApiError(response.status, detail, parsed, problemType);
+}
+
 export async function downloadApiFileWithPost(
   path: string,
   body: unknown,
   fallbackName: string,
 ): Promise<void> {
   const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
-  const response = await fetchBlobWithTimeout(url, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      Accept: "*/*",
-      "Content-Type": "application/json",
-      ...getCsrfHeaders(),
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    let detail = `Download failed (${response.status}).`;
-    let parsed: unknown = null;
-    try {
-      parsed = JSON.parse(await response.blob.text());
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        typeof (parsed as Record<string, unknown>).detail === "string"
-      ) {
-        detail = (parsed as Record<string, string>).detail;
-      }
-    } catch {
-      /* ignore non-JSON download errors */
+  const serializedBody = JSON.stringify(body);
+  const send = () =>
+    fetchBlobWithTimeout(url, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "*/*",
+        "Content-Type": "application/json",
+        ...getCsrfHeaders(),
+      },
+      body: serializedBody,
+    });
+  let response = await send();
+  if (response.status === 401) {
+    const freshToken = await refreshAccessToken();
+    if (freshToken) {
+      response = await send();
     }
-    throw new ApiError(response.status, detail, parsed, null);
+  }
+  if (!response.ok) {
+    await throwDownloadApiError(response);
   }
   saveDownloadedBlob(response.blob, response.headers, fallbackName);
 }
@@ -69,44 +91,47 @@ export async function downloadApiFile(path: string, fallbackName: string): Promi
   const url = path.startsWith("http")
     ? path
     : `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
-  let response: FetchedBlob;
-  let receivedHeaders = false;
-  try {
-    response = await fetchBlobWithTimeout(url, {
-      credentials: "include",
-      headers: { Accept: "*/*" },
-    }, undefined, () => { receivedHeaders = true; });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw err;
+  const fetchOnce = async (): Promise<FetchedBlob | null> => {
+    let receivedHeaders = false;
+    try {
+      return await fetchBlobWithTimeout(
+        url,
+        {
+          credentials: "include",
+          headers: { Accept: "*/*" },
+        },
+        undefined,
+        () => {
+          receivedHeaders = true;
+        },
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
+      // Hand an unreachable request to the browser; a body that failed after
+      // headers is reported, not silently retried.
+      if (!receivedHeaders && startBrowserDownload(url, fallbackName)) {
+        return null;
+      }
+      if (err instanceof NetworkError) throw err;
+      throw new NetworkError(
+        "Could not reach the workspace API. Check your connection and try again.",
+        err,
+      );
     }
-    // Hand an unreachable request to the browser; a body that failed after
-    // headers is reported, not silently retried.
-    if (!receivedHeaders && startBrowserDownload(url, fallbackName)) {
-      return;
+  };
+  let response = await fetchOnce();
+  if (!response) return;
+  if (response.status === 401) {
+    const freshToken = await refreshAccessToken();
+    if (freshToken) {
+      response = await fetchOnce();
+      if (!response) return;
     }
-    if (err instanceof NetworkError) throw err;
-    throw new NetworkError(
-      "Could not reach the workspace API. Check your connection and try again.",
-      err,
-    );
   }
   if (!response.ok) {
-    let detail = `Download failed (${response.status}).`;
-    let parsed: unknown = null;
-    try {
-      parsed = JSON.parse(await response.blob.text());
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        typeof (parsed as Record<string, unknown>).detail === "string"
-      ) {
-        detail = (parsed as Record<string, string>).detail;
-      }
-    } catch {
-      /* ignore non-JSON download errors */
-    }
-    throw new ApiError(response.status, detail, parsed, null);
+    await throwDownloadApiError(response);
   }
   saveDownloadedBlob(response.blob, response.headers, fallbackName);
 }

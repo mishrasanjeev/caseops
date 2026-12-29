@@ -76,6 +76,7 @@ from caseops_api.schemas.saas_billing import (
     PlatformTrialExtendRequest,
     PlatformTrialRecord,
     PlatformTrialsResponse,
+    PlatformWalletAdjustRequest,
 )
 from caseops_api.services.billing_demo import (
     delete_platform_demo_enrollment,
@@ -133,6 +134,7 @@ from caseops_api.services.saas_billing import (
     platform_create_manual_invoice,
     platform_grant_credits,
     platform_list_coupons,
+    platform_list_manual_invoices,
     platform_mark_manual_invoice_paid,
     platform_mutate_subscription,
     platform_overview,
@@ -785,6 +787,59 @@ def grant_company_credits(
     )
 
 
+@router.post("/companies/{company_id}/wallet-adjust")
+def adjust_company_wallet(
+    company_id: str,
+    payload: PlatformWalletAdjustRequest,
+    route_context: PlatformManualOverride,
+    session: DbSession,
+) -> dict[str, object]:
+    from caseops_api.services.saas_wallet_and_invoicing import admin_adjust_wallet_balance
+
+    require_recent_step_up(
+        session,
+        context=route_context.context,
+        purpose="billing_export",
+        platform_admin=route_context.platform_admin,
+    )
+    return admin_adjust_wallet_balance(
+        session,
+        company_id=company_id,
+        amount_minor=payload.amount_minor,
+        narration=payload.narration,
+        reason=payload.reason,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
+    )
+
+
+@router.get("/manual-invoices")
+def list_manual_invoices(
+    route_context: PlatformBillingManager,
+    session: DbSession,
+    company_id: str | None = Query(default=None, max_length=36),
+    status_filter: str | None = Query(default=None, alias="status", max_length=32),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, object]:
+    rows = platform_list_manual_invoices(
+        session,
+        company_id=company_id,
+        status_filter=status_filter,
+        limit=limit,
+    )
+    record_platform_audit(
+        session,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
+        action="platform.manual_invoices.viewed",
+        target_type="billing_manual_invoice",
+        company_id=company_id,
+        metadata={"returned_count": len(rows), "status": status_filter},
+        commit=True,
+    )
+    return {"invoices": rows}
+
+
 @router.post("/manual-invoices")
 def create_manual_invoice(
     payload: PlatformManualInvoiceCreateRequest,
@@ -846,20 +901,31 @@ def search_provider_events(
     context: PlatformContext,
     session: DbSession,
     q: str | None = None,
+    processing_status: str | None = Query(default=None, max_length=32),
+    event_type: str | None = Query(default=None, max_length=80),
 ) -> dict[str, object]:
     platform_admin = require_platform_admin(
         session,
         context,
         capability="platform:payment_reconcile",
     )
-    rows = platform_provider_events(session, q=q)
+    rows = platform_provider_events(
+        session,
+        q=q,
+        processing_status=processing_status,
+        event_type=event_type,
+    )
     record_platform_audit(
         session,
         context=context,
         platform_admin=platform_admin,
         action="platform.provider_events.viewed",
         target_type="billing_provider_event",
-        metadata={"q": q},
+        metadata={
+            "q": q,
+            "processing_status": processing_status,
+            "event_type": event_type,
+        },
         commit=True,
     )
     return {"events": rows}
@@ -1310,6 +1376,7 @@ def post_reconcile_pine_labs(
         sync_mandates=req.sync_mandates,
         send_pending_invoice_links=req.send_pending_invoice_links,
         days_back=req.days_back,
+        reason=req.reason,
         context=route_context.context,
         platform_admin=route_context.platform_admin,
     )

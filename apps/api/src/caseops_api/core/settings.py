@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     # docs in prod by setting the env explicitly.
     api_docs_enabled: bool | None = Field(default=None)
     public_app_url: AnyHttpUrl = Field(default="http://localhost:3000")
+    public_api_url: AnyHttpUrl | None = Field(default=None)
     database_url: str = Field(default=LOCAL_POSTGRES_DATABASE_URL)
     # SQLAlchemy connection pool sizing for non-SQLite engines.
     # Defaults match SQLAlchemy's own defaults (pool_size=5,
@@ -909,6 +910,15 @@ class Settings(BaseSettings):
         # Pydantic-settings stores the list as immutable on the model;
         # reassign via object.__setattr__ to bypass the freeze.
         object.__setattr__(self, "cors_origins", augmented)
+        return self
+
+    @model_validator(mode="after")
+    def _reject_mock_pine_labs_in_non_local(self) -> "Settings":
+        if is_non_local_env(self.env) and self.pine_labs_env.strip().lower() == "mock":
+            raise ValueError(
+                "CASEOPS_PINE_LABS_ENV=mock is rejected when "
+                f"CASEOPS_ENV={self.env!r}; use 'disabled', 'uat', or 'production'.",
+            )
         return self
 
 

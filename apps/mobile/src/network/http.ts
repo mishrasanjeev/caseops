@@ -52,18 +52,28 @@ export const MAX_PRIVATE_BYTES = 50 * 1024 * 1024;
 export function checkedBytesRequest(
   path: string,
   options: BytesRequestOptions,
+  clientPlatform?: unknown,
 ): void {
   checkedApiPath(path);
   const uuid =
     "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-  if (
-    !new RegExp(
-      `^/api/matters/${uuid}/attachments/${uuid}/download(?:\\?inline=true)?$`,
-    ).test(path)
-  )
+  const isMatterAttachment = new RegExp(
+    `^/api/matters/${uuid}/attachments/${uuid}/download(?:\\?inline=true)?$`,
+  ).test(path);
+  const isBillingPdf = new RegExp(
+    `^/api/billing/invoices/${uuid}/(?:download|receipt)$`,
+  ).test(path);
+  if (isBillingPdf) {
+    if (clientPlatform !== "android") {
+      throw new Error(
+        "Billing invoice and receipt PDF downloads are only allowed on Android.",
+      );
+    }
+  } else if (!isMatterAttachment) {
     throw new Error(
       "Only an exact private Matter attachment download is allowed.",
     );
+  }
   if (
     !options ||
     typeof options !== "object" ||
@@ -281,13 +291,17 @@ export class JsonTransport {
     }
   }
 
+  get clientPlatform(): "android" | "ios" {
+    return checkedClientMetadata(this.client).platform;
+  }
+
   async requestBytes(
     path: string,
     options: BytesRequestOptions,
     accessToken: string,
   ): Promise<BytesResponse> {
-    checkedBytesRequest(path, options);
     const client = checkedClientMetadata(this.client);
+    checkedBytesRequest(path, options, client.platform);
     this.admit(path, "GET");
     if (!accessToken)
       throw new MobileApiError(

@@ -143,6 +143,9 @@ class PineLabsUATReadinessResponse(BaseModel):
     production_activation_blocked: bool
     activation_blockers: list[str] = Field(default_factory=list)
     latest_decision: dict[str, object] | None = None
+    webhook_secret_configured: bool = False
+    live_checkout_enabled: bool = False
+    resolved_api_base_url: str | None = None
 
 
 class PineLabsUATRunCreateRequest(BaseModel):
@@ -349,6 +352,7 @@ class FinanceRecordRequest(BaseModel):
     currency: Literal["INR"] = "INR"
     occurred_at: datetime | None = None
     payload: dict[str, object] | None = None
+    execute_via_provider: bool = False
 
 
 class CreditNoteCreateRequest(BaseModel):

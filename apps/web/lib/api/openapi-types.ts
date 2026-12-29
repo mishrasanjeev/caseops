@@ -2998,6 +2998,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/billing/invoices/{invoice_id}/pay-with-wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pay Billing Invoice With Wallet */
+        post: operations["pay_billing_invoice_with_wallet_api_billing_invoices__invoice_id__pay_with_wallet_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/billing/invoices/{invoice_id}/receipt": {
         parameters: {
             query?: never;
@@ -15933,6 +15950,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/payments/pine-labs/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Handle Pine Labs GET browser return redirect */
+        get: operations["pine_labs_return_callback_api_payments_pine_labs_return_get"];
+        put?: never;
+        /** Handle Pine Labs POST form browser return redirect */
+        post: operations["pine_labs_return_callback_api_payments_pine_labs_return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/payments/pine-labs/webhook": {
         parameters: {
             query?: never;
@@ -16132,6 +16167,23 @@ export interface paths {
         put?: never;
         /** Extend Platform Company Trial */
         post: operations["extend_platform_company_trial_api_platform_admin_companies__company_id__trial_extend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform-admin/companies/{company_id}/wallet-adjust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adjust Company Wallet */
+        post: operations["adjust_company_wallet_api_platform_admin_companies__company_id__wallet_adjust_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16522,7 +16574,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Manual Invoices */
+        get: operations["list_manual_invoices_api_platform_admin_manual_invoices_get"];
         put?: never;
         /** Create Manual Invoice */
         post: operations["create_manual_invoice_api_platform_admin_manual_invoices_post"];
@@ -23883,6 +23936,8 @@ export interface components {
             buyer: {
                 [key: string]: unknown;
             };
+            /** Credit Notes */
+            credit_notes?: components["schemas"]["TaxFilingCreditNoteRow"][];
             /** Financial Year */
             financial_year: string;
             /** Invoices */
@@ -33685,6 +33740,11 @@ export interface components {
              * @constant
              */
             currency: "INR";
+            /**
+             * Execute Via Provider
+             * @default false
+             */
+            execute_via_provider: boolean;
             /** Occurred At */
             occurred_at?: string | null;
             /** Payload */
@@ -36823,6 +36883,30 @@ export interface components {
         InvoiceVoidOcRequest: {
             /** Reason */
             reason?: string | null;
+        };
+        /** InvoiceWalletPaymentResponse */
+        InvoiceWalletPaymentResponse: {
+            /** Amount Paid Minor */
+            amount_paid_minor: number;
+            /** Email Error */
+            email_error?: string | null;
+            /**
+             * Emailed
+             * @default false
+             */
+            emailed: boolean;
+            /** Invoice Id */
+            invoice_id: string;
+            /** Invoice Number */
+            invoice_number: string;
+            /** Ledger Entry Id */
+            ledger_entry_id: string;
+            /** Receipt Number */
+            receipt_number?: string | null;
+            /** Status */
+            status: string;
+            /** Wallet Balance Minor */
+            wallet_balance_minor: number;
         };
         /** InvoiceWorkflowRecord */
         InvoiceWorkflowRecord: {
@@ -59063,18 +59147,30 @@ export interface components {
             latest_decision?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Live Checkout Enabled
+             * @default false
+             */
+            live_checkout_enabled: boolean;
             /** Missing Required Scenarios */
             missing_required_scenarios: ("plan_payment_success" | "top_up_success" | "failed_payment" | "pending_payment" | "cancelled_expired_payment" | "duplicate_webhook" | "tampered_webhook" | "stale_webhook" | "refund_processed" | "refund_failed" | "subscription_charged" | "subscription_cancelled" | "settlement_report_import")[];
             /** Production Activation Blocked */
             production_activation_blocked: boolean;
             /** Provider Mode */
             provider_mode: string;
+            /** Resolved Api Base Url */
+            resolved_api_base_url?: string | null;
             /** Run Id */
             run_id: string;
             /** Run Status */
             run_status: string;
             /** Scenarios */
             scenarios: components["schemas"]["PineLabsUATScenarioStatus"][];
+            /**
+             * Webhook Secret Configured
+             * @default false
+             */
+            webhook_secret_configured: boolean;
         };
         /** PineLabsUATRunCreateRequest */
         PineLabsUATRunCreateRequest: {
@@ -59218,11 +59314,8 @@ export interface components {
             reason: string;
             /** Subscription Id */
             subscription_id?: string | null;
-            /**
-             * Tax Amount Minor
-             * @default 0
-             */
-            tax_amount_minor: number;
+            /** Tax Amount Minor */
+            tax_amount_minor?: number | null;
         };
         /** PlatformManualInvoicePaidRequest */
         PlatformManualInvoicePaidRequest: {
@@ -59545,6 +59638,15 @@ export interface components {
             items: components["schemas"]["PlatformTrialRecord"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** PlatformWalletAdjustRequest */
+        PlatformWalletAdjustRequest: {
+            /** Amount Minor */
+            amount_minor: number;
+            /** Narration */
+            narration: string;
+            /** Reason */
+            reason: string;
         };
         /** PlaybookComparisonFindingRecord */
         PlaybookComparisonFindingRecord: {
@@ -65578,6 +65680,40 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** TaxFilingCreditNoteRow */
+        TaxFilingCreditNoteRow: {
+            /** Cgst Amount Minor */
+            cgst_amount_minor: number;
+            /** Credit Note Number */
+            credit_note_number: string;
+            /**
+             * Currency
+             * @default INR
+             */
+            currency: string;
+            /** Financial Year */
+            financial_year: string;
+            /** Id */
+            id: string;
+            /** Igst Amount Minor */
+            igst_amount_minor: number;
+            /** Issued On */
+            issued_on: string;
+            /** Reason */
+            reason?: string | null;
+            /** Sac Code */
+            sac_code: string;
+            /** Sgst Amount Minor */
+            sgst_amount_minor: number;
+            /** Status */
+            status: string;
+            /** Tax Amount Minor */
+            tax_amount_minor: number;
+            /** Taxable Amount Minor */
+            taxable_amount_minor: number;
+            /** Total Amount Minor */
+            total_amount_minor: number;
+        };
         /** TaxFilingInvoiceRow */
         TaxFilingInvoiceRow: {
             /** Amount Received Minor */
@@ -65617,6 +65753,11 @@ export interface components {
             place_of_supply_code?: string | null;
             /** Receipt Number */
             receipt_number?: string | null;
+            /**
+             * Reverse Charge
+             * @default No
+             */
+            reverse_charge: string;
             /** Sac Code */
             sac_code: string;
             /** Seller Gstin */
@@ -65642,12 +65783,57 @@ export interface components {
             amount_paid_minor: number;
             /** Cgst Total Minor */
             cgst_total_minor: number;
+            /**
+             * Credit Note Count
+             * @default 0
+             */
+            credit_note_count: number;
+            /**
+             * Credit Note Tax Minor
+             * @default 0
+             */
+            credit_note_tax_minor: number;
+            /**
+             * Credit Note Taxable Minor
+             * @default 0
+             */
+            credit_note_taxable_minor: number;
+            /**
+             * Credit Note Total Minor
+             * @default 0
+             */
+            credit_note_total_minor: number;
             /** Grand Total Minor */
             grand_total_minor: number;
             /** Igst Total Minor */
             igst_total_minor: number;
             /** Invoice Count */
             invoice_count: number;
+            /**
+             * Net Cgst Total Minor
+             * @default 0
+             */
+            net_cgst_total_minor: number;
+            /**
+             * Net Igst Total Minor
+             * @default 0
+             */
+            net_igst_total_minor: number;
+            /**
+             * Net Sgst Total Minor
+             * @default 0
+             */
+            net_sgst_total_minor: number;
+            /**
+             * Net Tax Total Minor
+             * @default 0
+             */
+            net_tax_total_minor: number;
+            /**
+             * Net Taxable Total Minor
+             * @default 0
+             */
+            net_taxable_total_minor: number;
             /** Outstanding Minor */
             outstanding_minor: number;
             /** Paid Count */
@@ -67692,6 +67878,8 @@ export interface components {
         UpiMandateCheckoutRequest: {
             /** Cancel Url */
             cancel_url?: string | null;
+            /** Coupon Code */
+            coupon_code?: string | null;
             /**
              * Interval
              * @default month
@@ -75010,6 +75198,37 @@ export interface operations {
             };
         };
     };
+    pay_billing_invoice_with_wallet_api_billing_invoices__invoice_id__pay_with_wallet_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceWalletPaymentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_billing_receipt_api_billing_invoices__invoice_id__receipt_get: {
         parameters: {
             query?: never;
@@ -75538,7 +75757,11 @@ export interface operations {
     };
     export_billing_wallet_ledger_api_billing_wallet_ledger_export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                category?: string | null;
+                direction?: ("credit" | "debit") | null;
+                q?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -75552,6 +75775,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -102505,6 +102737,42 @@ export interface operations {
             };
         };
     };
+    pine_labs_return_callback_api_payments_pine_labs_return_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pine_labs_return_callback_api_payments_pine_labs_return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     pine_labs_webhook_api_payments_pine_labs_webhook_post: {
         parameters: {
             query?: never;
@@ -102910,6 +103178,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformTrialRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adjust_company_wallet_api_platform_admin_companies__company_id__wallet_adjust_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformWalletAdjustRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -103697,6 +104002,41 @@ export interface operations {
             };
         };
     };
+    list_manual_invoices_api_platform_admin_manual_invoices_get: {
+        parameters: {
+            query?: {
+                company_id?: string | null;
+                limit?: number;
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_manual_invoice_api_platform_admin_manual_invoices_post: {
         parameters: {
             query?: never;
@@ -104112,6 +104452,8 @@ export interface operations {
     search_provider_events_api_platform_admin_provider_events_get: {
         parameters: {
             query?: {
+                event_type?: string | null;
+                processing_status?: string | null;
                 q?: string | null;
             };
             header?: never;

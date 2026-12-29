@@ -18,6 +18,7 @@ vi.mock("@/lib/api/client", () => ({
   apiDownloadRequest: apiDownloadRequestMock,
   fetchBlobWithTimeout: fetchBlobWithTimeoutMock,
   getCsrfHeaders: () => ({ "X-CSRF-Token": "tok" }),
+  refreshAccessToken: vi.fn(),
 }));
 
 vi.mock("./client", () => ({
@@ -25,6 +26,7 @@ vi.mock("./client", () => ({
   apiDownloadRequest: apiDownloadRequestMock,
   fetchBlobWithTimeout: fetchBlobWithTimeoutMock,
   getCsrfHeaders: () => ({ "X-CSRF-Token": "tok" }),
+  refreshAccessToken: vi.fn(),
 }));
 
 vi.mock("./endpoints-shared", async (importOriginal) => {
@@ -302,6 +304,7 @@ describe("matters-ext, endpoints-auth, endpoints-billing, endpoints-admin, and e
     await billingApi.createBillingUpiMandate({
       planCode: "firm_growth",
       interval: "year",
+      couponCode: "SAVE20",
       successUrl: "https://caseops.ai/app/admin/billing?mandate=ok",
       cancelUrl: "https://caseops.ai/app/admin/billing?mandate=cancel",
     });
@@ -317,6 +320,9 @@ describe("matters-ext, endpoints-auth, endpoints-billing, endpoints-admin, and e
     await billingApi.createSaasInvoicePaymentLink("inv-1");
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.invoicePaymentLinkResponse));
     await billingApi.createSaasInvoicePaymentLink("inv-1", { sendEmail: false, forceNew: true });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.invoiceWalletPaymentResponse));
+    await billingApi.paySaasInvoiceWithWallet("inv-1");
 
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.invoiceResendResponse));
     await billingApi.resendSaasInvoiceEmail("inv-1");
@@ -479,7 +485,11 @@ describe("matters-ext, endpoints-auth, endpoints-billing, endpoints-admin, and e
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformProviderEventsResponse));
     await platformApi.fetchPlatformProviderEvents();
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformProviderEventsResponse));
-    await platformApi.fetchPlatformProviderEvents({ q: "timeout" });
+    await platformApi.fetchPlatformProviderEvents({
+      q: "timeout",
+      processing_status: "failed",
+      event_type: "ORDER_PROCESSED",
+    });
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformMarginAlertsResponse));
     await platformApi.fetchPlatformMarginAlerts();
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.connectorRegistryResponse));
@@ -500,7 +510,7 @@ describe("matters-ext, endpoints-auth, endpoints-billing, endpoints-admin, and e
     await platformApi.fetchMarginReadiness();
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.marginSimulationRecord));
     await platformApi.runMarginSimulation({ name: "Sim" } as never);
-    apiRequestMock.mockResolvedValueOnce({ ok: true });
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformReprocessEventResponse));
     await platformApi.reprocessPlatformProviderEvent("ev-1");
     apiRequestMock.mockResolvedValueOnce(zodSample(schemas.pineLabsUatReadinessResponse));
     await platformApi.fetchPineLabsUatReadiness();
@@ -567,6 +577,51 @@ describe("matters-ext, endpoints-auth, endpoints-billing, endpoints-admin, and e
     await platformApi.sendPlatformManualInvoicePaymentLink("inv-1", {
       sendEmail: false,
       forceNew: true,
+    });
+
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformManualInvoiceListResponse));
+    await platformApi.fetchPlatformManualInvoices();
+    apiRequestMock.mockResolvedValueOnce(zodSample(schemas.platformManualInvoiceListResponse));
+    await platformApi.fetchPlatformManualInvoices({
+      company_id: "comp-1",
+      status: "issued",
+      limit: 25,
+    });
+
+    apiRequestMock.mockResolvedValueOnce({ id: "minv-1", status: "issued" });
+    await platformApi.createPlatformManualInvoice({
+      company_id: "comp-1",
+      invoice_number: "CASEOPS/26-27/MAN-1",
+      amount_minor: 100000,
+      reason: "Annual enterprise retainer",
+    });
+
+    apiRequestMock.mockResolvedValueOnce({ id: "minv-1", status: "paid" });
+    await platformApi.markPlatformManualInvoicePaid("minv-1", {
+      amount_received_minor: 118000,
+      payment_reference: "UTR123456",
+      reason: "NEFT verified",
+    });
+
+    apiRequestMock.mockResolvedValueOnce({ wallet_balance_minor: 150000 });
+    await platformApi.adjustPlatformCompanyWallet("comp-1", {
+      amount_minor: 50000,
+      narration: "Goodwill credit",
+      reason: "SLA credit",
+    });
+
+    apiRequestMock.mockResolvedValueOnce({ id: "ref-1", status: "processed" });
+    await platformApi.createPlatformRefundRecord({
+      payment_order_id: "ord-1",
+      reason: "Duplicate payment",
+    });
+    apiRequestMock.mockResolvedValueOnce({ id: "ref-2", status: "recorded" });
+    await platformApi.createPlatformRefundRecord({
+      provider_order_id: "pl-ord-1",
+      company_id: "comp-1",
+      amount_minor: 25000,
+      reason: "Partial adjustment",
+      execute_via_provider: false,
     });
   });
 

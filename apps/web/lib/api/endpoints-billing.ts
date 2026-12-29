@@ -430,6 +430,7 @@ export async function fetchBillingWalletLedger(
 export async function createBillingUpiMandate(input: {
   planCode: string;
   interval?: "month" | "year";
+  couponCode?: string | null;
   successUrl?: string | null;
   cancelUrl?: string | null;
 }): Promise<BillingCheckoutResponse> {
@@ -438,6 +439,7 @@ export async function createBillingUpiMandate(input: {
     body: {
       plan_code: input.planCode,
       interval: input.interval ?? "month",
+      coupon_code: input.couponCode ?? null,
       success_url: input.successUrl ?? null,
       cancel_url: input.cancelUrl ?? null,
     },
@@ -471,6 +473,15 @@ export async function createSaasInvoicePaymentLink(
     },
   );
   return invoicePaymentLinkResponse.parse(data);
+}
+
+export async function paySaasInvoiceWithWallet(invoiceId: string) {
+  const { invoiceWalletPaymentResponse } = await import("./schemas-billing");
+  const data = await apiRequest<unknown>(
+    `/api/billing/invoices/${encodeURIComponent(invoiceId)}/pay-with-wallet`,
+    { method: "POST", body: {} },
+  );
+  return invoiceWalletPaymentResponse.parse(data);
 }
 
 export async function resendSaasInvoiceEmail(invoiceId: string) {

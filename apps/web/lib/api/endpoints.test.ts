@@ -92,6 +92,140 @@ describe("downloadApiFile", () => {
     vi.advanceTimersByTime(30_000);
     expect(revoke).toHaveBeenCalledTimes(2);
   });
+
+  it("extracts RFC 7807 problemType into ApiError on failed GET and POST downloads", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              detail: "Complete MFA step-up to continue. Purpose: billing_export.",
+              type: "mfa_step_up_required",
+            }),
+            { status: 403, headers: { "content-type": "application/problem+json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              detail: "Complete MFA step-up to continue.",
+              type: "mfa_step_up_required",
+            }),
+            { status: 403, headers: { "content-type": "application/problem+json" } },
+          ),
+        ),
+    );
+
+    await expect(
+      downloadApiFile("/api/billing/statement", "statement.csv"),
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 403,
+      detail: "Complete MFA step-up to continue. Purpose: billing_export.",
+      problemType: "mfa_step_up_required",
+    });
+
+    await expect(downloadCauseListPdf({ date: "2026-07-10" })).rejects.toMatchObject({
+      name: "ApiError",
+      status: 403,
+      detail: "Complete MFA step-up to continue.",
+      problemType: "mfa_step_up_required",
+    });
+  });
+
+  it("retries GET and POST downloads once after single-flight 401 token refresh with fresh CSRF", async () => {
+    window.localStorage.setItem("caseops.session.context", "{}");
+    document.cookie = "caseops_csrf=stale-csrf";
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:refreshed");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    const fetchMock = vi
+      .fn()
+      // GET download: 401 -> refresh 200 -> retry 200
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Expired token", type: "expired_token" }), {
+          status: 401,
+          headers: { "content-type": "application/problem+json" },
+        }),
+      )
+      .mockImplementationOnce(async () => {
+        document.cookie = "caseops_csrf=fresh-csrf";
+        return new Response(
+          JSON.stringify({
+            access_token: "fresh-access-1",
+            token_type: "bearer",
+            company: {},
+            user: {},
+            membership: {},
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      })
+      .mockResolvedValueOnce(
+        new Response("csv-body", {
+          status: 200,
+          headers: {
+            "content-type": "text/csv",
+            "content-disposition": 'attachment; filename="statement.csv"',
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await downloadApiFile("/api/billing/statement", "statement.csv");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(String(fetchMock.mock.calls[1][0])).toContain("/api/auth/refresh");
+    expect(click).toHaveBeenCalledTimes(1);
+
+    // Wait a tick so inflightRefresh clears before testing POST download refresh
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    document.cookie = "caseops_csrf=old-post-csrf";
+    const postFetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Expired", type: "expired_token" }), {
+          status: 401,
+          headers: { "content-type": "application/problem+json" },
+        }),
+      )
+      .mockImplementationOnce(async () => {
+        document.cookie = "caseops_csrf=rotated-post-csrf";
+        return new Response(
+          JSON.stringify({
+            access_token: "fresh-access-2",
+            token_type: "bearer",
+            company: {},
+            user: {},
+            membership: {},
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      })
+      .mockResolvedValueOnce(
+        new Response("%PDF-1.7", {
+          status: 200,
+          headers: {
+            "content-type": "application/pdf",
+            "content-disposition": 'attachment; filename="cause-list.pdf"',
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", postFetchMock);
+
+    await downloadCauseListPdf({ date: "2026-07-10" });
+    expect(postFetchMock).toHaveBeenCalledTimes(3);
+    expect(postFetchMock.mock.calls[0][1]?.headers).toMatchObject({
+      "X-CSRF-Token": "old-post-csrf",
+    });
+    expect(postFetchMock.mock.calls[2][1]?.headers).toMatchObject({
+      "X-CSRF-Token": "rotated-post-csrf",
+    });
+    window.localStorage.clear();
+  });
 });
 
 describe("Wave 1 listClients and listMatters query params and AbortSignal", () => {
