@@ -249,12 +249,27 @@ async function notificationBellActionLinksAndDeepLinkSignIn({ page }) {
 
   // Clean up synthetic matter on live production tenant.
   if (tenant.isLiveProd) {
-    await page.request
-      .patch(`${apiBaseUrl}/api/matters/${matter.id}`, {
-        headers: tenant.headers,
-        data: { status: "closed" },
-      })
-      .catch(() => {});
+    const latestMatterResp = await page.request
+      .get(`${apiBaseUrl}/api/matters/${matter.id}`, { headers: tenant.headers })
+      .catch(() => null);
+    if (latestMatterResp && latestMatterResp.ok()) {
+      const latestMatter = /** @type {{ status?: string; updated_at?: string }} */ (
+        await latestMatterResp.json()
+      );
+      if (latestMatter.updated_at && latestMatter.status && latestMatter.status !== "disposed") {
+        await page.request
+          .patch(`${apiBaseUrl}/api/matters/${matter.id}/lifecycle/status`, {
+            headers: tenant.headers,
+            data: {
+              to_status: "disposed",
+              expected_from_status: latestMatter.status,
+              expected_updated_at: latestMatter.updated_at,
+              reason: "Automated Playwright QA matter cleanup.",
+            },
+          })
+          .catch(() => {});
+      }
+    }
   }
 }
 

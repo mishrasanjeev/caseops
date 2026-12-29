@@ -930,3 +930,83 @@ def test_cost_aware_tiering_missing_alerts_recipient_inbox_and_ethical_wall(
     assert all(
         item["target"]["id"] != matter_id for item in walled_inbox.json()["items"]
     )
+
+
+def test_suppressed_email_still_delivers_in_app_task_alert_with_action_link(
+    client: TestClient,
+) -> None:
+    """Email suppression must skip email without hiding the In-App task alert."""
+    from caseops_api.db.models import Communication, EmailSuppressionReason
+    from caseops_api.services.email_suppression import record_suppression
+
+    admin_token, company_id, membership_id = _bootstrap_firm(
+        client,
+        slug="alerts-suppressed-task-20261229",
+        email="suppressed-owner@example.com",
+    )
+    matter_resp = client.post(
+        "/api/matters/",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "matter_code": "MAT-SUP-01",
+            "title": "Suppressed Email Task Matter",
+            "client_name": "Meridian Infra Holdings Ltd",
+            "opposing_party": "Apex Counterparty Private Limited",
+            "practice_area": "Commercial Litigation",
+            "forum_level": "high_court",
+            "court_name": "High Court of Delhi at New Delhi",
+            "status": "active",
+        },
+    )
+    assert matter_resp.status_code == 200, matter_resp.text
+    matter_id = matter_resp.json()["id"]
+
+    with get_session_factory()() as session:
+        record_suppression(
+            session,
+            company_id=company_id,
+            recipient_email="suppressed-owner@example.com",
+            reason=EmailSuppressionReason.BOUNCE,
+            detail="Simulated hard bounce",
+        )
+        session.commit()
+
+    task_resp = client.post(
+        f"/api/matters/{matter_id}/tasks",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "title": "Prepare written synopsis despite bounced email",
+            "priority": "high",
+            "owner_membership_id": membership_id,
+        },
+    )
+    assert task_resp.status_code == 200, task_resp.text
+    task_id = task_resp.json()["id"]
+
+    with get_session_factory()() as session:
+        comms = list(
+            session.scalars(
+                select(Communication).where(
+                    Communication.company_id == company_id,
+                    Communication.matter_id == matter_id,
+                )
+            ).all()
+        )
+        assert comms == []
+
+    inbox_resp = client.get(
+        "/api/recipient-inbox?view=active&limit=25",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert inbox_resp.status_code == 200, inbox_resp.text
+    expected_path = f"/app/matters/{matter_id}/tasks?task={task_id}"
+    matches = [
+        item
+        for item in inbox_resp.json()["items"]
+        if item["event_type"] == "task_assigned" and item["action_path"] == expected_path
+    ]
+    assert len(matches) == 1
+    assert matches[0]["status"] == "unread"
+    assert matches[0]["action_url"].endswith(expected_path)
+
+
