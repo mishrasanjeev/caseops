@@ -572,7 +572,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                         </button>
                       </div>
                       {!attachedFile.textExcerpt ? (
-                        <p className="text-[11px] text-[var(--color-mute)]">
+                        <p className="text-xs text-[var(--color-mute)]">
                           Filename and size will be recorded on your request. Binary PDF/DOCX files are not uploaded through this form — share the file directly once legal opens the matter.
                         </p>
                       ) : null}

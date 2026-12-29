@@ -153,6 +153,7 @@ class PortalGrantInput(BaseModel):
 
 class PortalInviteTaskInput(BaseModel):
     title: str = Field(min_length=2, max_length=255)
+    matter_id: str | None = Field(default=None, max_length=36)
     instructions: str | None = Field(default=None, max_length=8000)
     expected_deliverables: list[str] = Field(default_factory=list, max_length=20)
     priority: OutsideCounselTaskPriorityLiteral = "normal"
@@ -1673,14 +1674,13 @@ def post_portal_invitation(
                 "can_submit_instructions": bool(payload.can_submit_instructions),
             }
         )
-    if payload.tasks and len(payload.matter_ids) != 1:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=(
-                "Assigning tasks during an outside-counsel invite requires selecting "
-                "a single matter."
-            ),
-        )
+    allowed_matter_ids = set(payload.matter_ids)
+    for task_item in payload.tasks:
+        if task_item.matter_id is not None and task_item.matter_id not in allowed_matter_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Each assigned task's matter_id must belong to the invitation's matter_ids.",
+            )
     portal_user, grants, token = invite_portal_user(
         session,
         context=context,
@@ -1695,14 +1695,22 @@ def post_portal_invitation(
     )
     created_tasks: list[OutsideCounselTaskRecord] = []
     if payload.tasks and payload.matter_ids:
-        created_tasks = create_oc_tasks_for_grant(
-            session,
-            context=context,
-            portal_user=portal_user,
-            matter_id=payload.matter_ids[0],
-            can_upload=bool(payload.can_upload),
-            tasks_input=[t.model_dump() for t in payload.tasks],
-        )
+        tasks_by_matter: dict[str, list[dict[str, object]]] = {}
+        for task_item in payload.tasks:
+            target_matter_id = task_item.matter_id or payload.matter_ids[0]
+            task_dict = task_item.model_dump(exclude={"matter_id"})
+            tasks_by_matter.setdefault(target_matter_id, []).append(task_dict)
+        for target_matter_id, group_tasks in tasks_by_matter.items():
+            created_tasks.extend(
+                create_oc_tasks_for_grant(
+                    session,
+                    context=context,
+                    portal_user=portal_user,
+                    matter_id=target_matter_id,
+                    can_upload=bool(payload.can_upload),
+                    tasks_input=group_tasks,
+                )
+            )
     delivered, error = send_portal_magic_link(
         to_email=portal_user.email,
         full_name=portal_user.full_name,

@@ -325,13 +325,16 @@ def get_mailbox_message_attachment_content(
         for ch in filename
     ).strip(" ._") or "attachment"
     encoded_utf8 = quote(filename, safe="")
+    content_disposition = (
+        f'{disposition}; filename="{ascii_fallback}"'
+        if filename == ascii_fallback
+        else f'{disposition}; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded_utf8}'
+    )
     return Response(
         content=content,
         media_type=media_type,
         headers={
-            "Content-Disposition": (
-                f'{disposition}; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded_utf8}'
-            ),
+            "Content-Disposition": content_disposition,
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store, max-age=0",
             "Pragma": "no-cache",

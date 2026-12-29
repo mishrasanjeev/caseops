@@ -60442,6 +60442,8 @@ export interface components {
             instructions?: string | null;
             /** Internal Contact Membership Id */
             internal_contact_membership_id?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
             /**
              * Priority
              * @default normal

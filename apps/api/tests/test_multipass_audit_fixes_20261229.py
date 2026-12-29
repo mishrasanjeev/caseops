@@ -777,13 +777,16 @@ def test_clients_list_supports_server_side_type_and_kyc_filters(
     assert names == ["Apex Industries Ltd"]
 
 
-def test_portal_oc_invite_rejects_ambiguous_multi_matter_tasks_with_422(
+def test_portal_oc_invite_validates_task_matter_id_and_routes_multi_matter_tasks(
     client: TestClient,
 ) -> None:
     token, _, _ = _bootstrap(client, slug="audit-oc-invite", email="owner@ocinvite.in")
     m1 = _create_matter(client, token, code="OC-2026-001", title="Matter One")
     m2 = _create_matter(client, token, code="OC-2026-002", title="Matter Two")
-    resp = client.post(
+    m3 = _create_matter(client, token, code="OC-2026-003", title="Uninvited Matter Three")
+
+    # Reject a task whose explicit matter_id is not included in matter_ids.
+    bad = client.post(
         "/api/admin/portal/invitations",
         headers={"Authorization": f"Bearer {token}"},
         json={
@@ -795,9 +798,34 @@ def test_portal_oc_invite_rejects_ambiguous_multi_matter_tasks_with_422(
             "tasks": [
                 {
                     "title": "Draft written submissions",
+                    "matter_id": m3["id"],
                     "requires_document": False,
                 }
             ],
         },
     )
-    assert resp.status_code == 422, resp.text
+    assert bad.status_code == 422, bad.text
+
+    # Explicit matter_id inside matter_ids routes the task cleanly to that exact matter.
+    good = client.post(
+        "/api/admin/portal/invitations",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "email": "counsel@external.in",
+            "full_name": "External Counsel",
+            "role": "outside_counsel",
+            "matter_ids": [m1["id"], m2["id"]],
+            "can_upload": True,
+            "tasks": [
+                {
+                    "title": "Draft Matter Two reply",
+                    "matter_id": m2["id"],
+                    "requires_document": False,
+                }
+            ],
+        },
+    )
+    assert good.status_code == 201, good.text
+    tasks = good.json()["tasks"]
+    assert len(tasks) == 1
+    assert tasks[0]["matter_id"] == m2["id"]
