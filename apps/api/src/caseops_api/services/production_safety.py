@@ -1660,7 +1660,6 @@ def create_refund_record(
     merchant_refund_ref = f"CO-RFND-{order.id[:12]}-{uuid4().hex[:8].upper()}"
     order_id = order.id
     company_id = order.company_id
-    subscription_id = order.subscription_id
     currency = payload.currency or order.currency or "INR"
     reason_text = (payload.reason or "Platform admin refund").strip()
 
@@ -1712,13 +1711,19 @@ def create_refund_record(
         cn_tax = int(refreshed_order.tax_amount_minor)
 
     now = _now()
+    refund_references = resolve_finance_references(
+        session,
+        company_id=refreshed_order.company_id,
+        payment_order_id=refreshed_order.id,
+        subscription_id=refreshed_order.subscription_id,
+    )
     row = BillingRefundRecord(
         provider=payload.provider or refreshed_order.provider,
         provider_refund_id=provider_refund_id,
         provider_order_id=provider_order_id,
-        payment_order_id=refreshed_order.id,
-        company_id=company_id,
-        subscription_id=subscription_id,
+        payment_order_id=refund_references.payment_order_id,
+        company_id=refund_references.company_id,
+        subscription_id=refund_references.subscription_id,
         status=refund_status,
         reason=reason_text,
         amount_minor=refund_amount,
@@ -1743,12 +1748,19 @@ def create_refund_record(
 
         today = company_id_today(session, company_id)
         credit_note_number = f"CO-CN-{today.strftime('%Y%m%d')}-{row.id[:8].upper()}"
+        credit_note_references = resolve_finance_references(
+            session,
+            company_id=refreshed_order.company_id,
+            subscription_id=refreshed_order.subscription_id,
+            payment_order_id=refreshed_order.id,
+            refund_record_id=row.id,
+        )
         session.add(
             BillingCreditNote(
-                company_id=company_id,
-                subscription_id=subscription_id,
-                payment_order_id=refreshed_order.id,
-                refund_record_id=row.id,
+                company_id=credit_note_references.company_id,
+                subscription_id=credit_note_references.subscription_id,
+                payment_order_id=credit_note_references.payment_order_id,
+                refund_record_id=credit_note_references.refund_record_id,
                 credit_note_number=credit_note_number,
                 status="issued",
                 reason=reason_text,

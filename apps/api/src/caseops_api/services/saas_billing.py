@@ -1955,6 +1955,7 @@ def _record_refund_accounting(
 ) -> None:
     """Idempotently record refund, credit note, wallet reversal, invoice & rollup updates."""
 
+    from caseops_api.services.production_safety import resolve_finance_references
     from caseops_api.services.saas_wallet_and_invoicing import reverse_wallet_credit_for_refund
 
     gross_paid = int(order.amount_paid_minor or (order.amount_minor + order.tax_amount_minor))
@@ -1989,10 +1990,16 @@ def _record_refund_accounting(
         )
     )
     if refund_row is None:
-        refund_row = BillingRefundRecord(
+        refund_references = resolve_finance_references(
+            session,
             company_id=order.company_id,
             subscription_id=order.subscription_id,
             payment_order_id=order.id,
+        )
+        refund_row = BillingRefundRecord(
+            company_id=refund_references.company_id,
+            subscription_id=refund_references.subscription_id,
+            payment_order_id=refund_references.payment_order_id,
             provider=order.provider,
             provider_order_id=order.provider_order_id,
             provider_refund_id=refund_ref,
@@ -2028,12 +2035,19 @@ def _record_refund_accounting(
     if existing_cn is None:
         today = company_id_today(session, order.company_id, at=_now())
         cn_number = f"CO-CN-{today.strftime('%Y%m%d')}-{refund_row.id[:8].upper()}"
+        credit_note_references = resolve_finance_references(
+            session,
+            company_id=order.company_id,
+            subscription_id=order.subscription_id,
+            payment_order_id=order.id,
+            refund_record_id=refund_row.id,
+        )
         session.add(
             BillingCreditNote(
-                company_id=order.company_id,
-                subscription_id=order.subscription_id,
-                payment_order_id=order.id,
-                refund_record_id=refund_row.id,
+                company_id=credit_note_references.company_id,
+                subscription_id=credit_note_references.subscription_id,
+                payment_order_id=credit_note_references.payment_order_id,
+                refund_record_id=credit_note_references.refund_record_id,
                 credit_note_number=cn_number,
                 status="issued",
                 reason=refund_row.reason or "Refund credit note",

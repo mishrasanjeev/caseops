@@ -867,7 +867,6 @@ def issue_saas_invoice_for_payment(
         meta["settled_orders_minor"] = settled_map
         target_invoice.metadata_json = meta
         target_invoice.amount_received_minor = received
-        target_invoice.payment_order_id = order.id
         target_invoice.paid_on = target_invoice.paid_on or today
         target_invoice.payment_reference = (
             order.acquirer_rrn

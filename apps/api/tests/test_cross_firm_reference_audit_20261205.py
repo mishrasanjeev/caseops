@@ -935,10 +935,16 @@ def test_every_finance_row_stores_only_resolved_ids() -> None:
         "services/production_safety.py": [
             "create_chargeback_record:BillingChargebackDispute",
             "create_credit_note:BillingCreditNote",
+            "create_refund_record:BillingCreditNote",
+            "create_refund_record:BillingRefundRecord",
             "create_refund_record:BillingRefundRecord",
             "create_tds_row:BillingTDSReconciliationRow",
         ],
-        "services/saas_billing.py": ["platform_create_manual_invoice:BillingManualInvoice"],
+        "services/saas_billing.py": [
+            "_record_refund_accounting:BillingCreditNote",
+            "_record_refund_accounting:BillingRefundRecord",
+            "platform_create_manual_invoice:BillingManualInvoice",
+        ],
         "services/saas_wallet_and_invoicing.py": [
             "issue_saas_invoice_for_payment:BillingManualInvoice",
         ],
