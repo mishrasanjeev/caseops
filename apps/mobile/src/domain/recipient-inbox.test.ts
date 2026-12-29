@@ -318,3 +318,19 @@ test("live leave and paging guards retain the original owned PATCH lease", async
   assert.equal(navigations, 0);
   assert.equal(lease.busy(), false);
 });
+
+test("workspace targets and action_path metadata decode cleanly", () => {
+  const decoded = decodeInboxRecord(
+    note({
+      target: { kind: "workspace", id: "company-1" },
+      target_label: "Aster Legal",
+      action_path: "/app/admin/billing",
+      action_url: "https://caseops.ai/app/admin/billing",
+      event_type: "wallet_low_balance",
+    }),
+  );
+  assert.deepEqual(decoded.target, { kind: "workspace", id: "company-1" });
+  assert.equal(decoded.actionPath, "/app/admin/billing");
+  assert.equal(decoded.actionUrl, "https://caseops.ai/app/admin/billing");
+  assert.equal(decoded.eventType, "wallet_low_balance");
+});

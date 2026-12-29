@@ -7,8 +7,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Bell, Check } from "lucide-react";
+import { Bell, Check, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -22,12 +23,12 @@ import { useSession } from "@/lib/use-session";
 
 export const NOTIFICATION_BELL_IDLE_MS = 1200;
 export const NOTIFICATION_BELL_POLL_INTERVAL_MS = 30_000;
-const NOTIFICATION_BELL_LIMIT = 10;
+const NOTIFICATION_BELL_LIMIT = 25;
 const LIVE_COURT_ALERT_RE =
-  /(cause list|supplementary|display board|approaching|on board|removed from cause list)/i;
+  /(cause list|supplementary|display board|approaching|on board|removed from cause list|stay status|hearing (?:cancelled|rescheduled))/i;
 
 const inboxTargetSchema = z.object({
-  kind: z.enum(["matter", "ip_docket"]),
+  kind: z.enum(["matter", "ip_docket", "workspace"]),
   id: z.string(),
 });
 
@@ -40,6 +41,9 @@ const inboxRecordSchema = z.object({
   read_at: z.string().nullable().optional(),
   target: inboxTargetSchema,
   target_label: z.string().nullable().optional(),
+  action_path: z.string().nullable().optional(),
+  action_url: z.string().nullable().optional(),
+  event_type: z.string().nullable().optional(),
 });
 
 const inboxPageSchema = z.object({
@@ -61,7 +65,20 @@ function recipientTargetHref(target: RecipientInboxItem["target"]): string | nul
   if (target.kind === "matter") {
     return internalAppHref(`/app/matters/${encodedId}`);
   }
-  return internalAppHref(`/app/ip?docket=${encodedId}`);
+  if (target.kind === "ip_docket") {
+    return internalAppHref(`/app/ip?docket=${encodedId}`);
+  }
+  return "/app";
+}
+
+function recipientDestinationHref(item: RecipientInboxItem): string | null {
+  if (item.action_path) {
+    const safeAction = internalAppHref(item.action_path);
+    if (safeAction) {
+      return safeAction;
+    }
+  }
+  return recipientTargetHref(item.target);
 }
 
 async function fetchRecipientInbox(signal?: AbortSignal): Promise<RecipientInboxFetchResult> {
@@ -85,12 +102,15 @@ async function fetchRecipientInbox(signal?: AbortSignal): Promise<RecipientInbox
   }
 }
 
-async function markInboxNotificationRead(item: RecipientInboxItem): Promise<RecipientInboxItem> {
+async function updateInboxNotificationStatus(
+  item: RecipientInboxItem,
+  nextStatus: "read" | "dismissed",
+): Promise<RecipientInboxItem> {
   const raw = await apiRequest<unknown>(
     `/api/recipient-inbox/${encodeURIComponent(item.id)}`,
     {
       method: "PATCH",
-      body: { expected_status: item.status, status: "read" },
+      body: { expected_status: item.status, status: nextStatus },
     },
   );
   return inboxRecordSchema.parse(raw);
@@ -114,6 +134,7 @@ function StaticNotificationBell() {
 }
 
 function LiveNotificationBell() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { context } = useSession();
   const isFetching = useIsFetching();
@@ -176,7 +197,34 @@ function LiveNotificationBell() {
     seenUnreadIdsRef.current = null;
   }, [companyId, scopeActorId]);
 
-  // Surface a live toast when a new cause-list or courtroom display-board alert
+  const statusMutation = useMutation({
+    mutationFn: ({
+      item,
+      nextStatus,
+    }: {
+      item: RecipientInboxItem;
+      nextStatus: "read" | "dismissed";
+    }) => updateInboxNotificationStatus(item, nextStatus),
+    onSuccess: async (updatedItem) => {
+      queryClient.setQueryData<RecipientInboxFetchResult>(queryKey, (current) => {
+        if (!current) return current;
+        const nextItems =
+          updatedItem.status === "dismissed"
+            ? current.items.filter((entry) => entry.id !== updatedItem.id)
+            : current.items.map((entry) =>
+                entry.id === updatedItem.id ? updatedItem : entry,
+              );
+        return { ...current, items: nextItems };
+      });
+      await queryClient.invalidateQueries({ queryKey });
+    },
+    onError: () => {
+      // Quietly refresh on stale-status conflicts or transient failures.
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  // Surface a live clickable toast when a critical court or cause-list alert
   // arrives during background polling (never noisy on initial mount).
   useEffect(() => {
     const data = inboxQuery.data;
@@ -190,23 +238,26 @@ function LiveNotificationBell() {
       if (seenUnreadIdsRef.current.has(item.id)) continue;
       seenUnreadIdsRef.current.add(item.id);
       if (LIVE_COURT_ALERT_RE.test(item.title)) {
+        const destination = recipientDestinationHref(item);
         toast.info(item.title, {
           description: item.body ?? item.target_label ?? undefined,
+          ...(destination
+            ? {
+                action: {
+                  label: "Open",
+                  onClick: () => {
+                    if (item.status === "unread") {
+                      statusMutation.mutate({ item, nextStatus: "read" });
+                    }
+                    router.push(destination);
+                  },
+                },
+              }
+            : {}),
         });
       }
     }
-  }, [inboxQuery.data]);
-
-  const markReadMutation = useMutation({
-    mutationFn: markInboxNotificationRead,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey });
-    },
-    onError: () => {
-      // Quietly refresh on stale-status conflicts or transient failures.
-      void queryClient.invalidateQueries({ queryKey });
-    },
-  });
+  }, [inboxQuery.data, router]);
 
   const items = inboxQuery.data?.items ?? [];
   const unreadCount = items.filter((item) => item.status === "unread").length;
@@ -275,7 +326,7 @@ function LiveNotificationBell() {
             ) : (
               <ul className="divide-y divide-[var(--color-line-2)]">
                 {items.map((item) => {
-                  const safeDestination = recipientTargetHref(item.target);
+                  const safeDestination = recipientDestinationHref(item);
                   const isUnread = item.status === "unread";
                   return (
                     <li
@@ -291,7 +342,12 @@ function LiveNotificationBell() {
                           {safeDestination ? (
                             <Link
                               href={internalAppHref(safeDestination) ?? "/app"}
-                              onClick={() => setOpen(false)}
+                              onClick={() => {
+                                setOpen(false);
+                                if (isUnread && !statusMutation.isPending) {
+                                  statusMutation.mutate({ item, nextStatus: "read" });
+                                }
+                              }}
                               className="block font-medium text-[var(--color-ink)] hover:text-[var(--color-brand-700)] hover:underline"
                             >
                               {item.title}
@@ -323,17 +379,33 @@ function LiveNotificationBell() {
                         <time dateTime={item.created_at}>
                           {formatLegalDateTime(item.created_at)}
                         </time>
-                        {isUnread ? (
+                        <div className="flex items-center gap-2.5">
+                          {isUnread ? (
+                            <button
+                              type="button"
+                              disabled={statusMutation.isPending}
+                              onClick={() =>
+                                statusMutation.mutate({ item, nextStatus: "read" })
+                              }
+                              className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)] hover:underline disabled:text-[var(--color-disabled-text)]"
+                            >
+                              <Check className="h-3 w-3" aria-hidden />
+                              Mark read
+                            </button>
+                          ) : null}
                           <button
                             type="button"
-                            disabled={markReadMutation.isPending}
-                            onClick={() => markReadMutation.mutate(item)}
-                            className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)] hover:underline disabled:text-[var(--color-disabled-text)]"
+                            disabled={statusMutation.isPending}
+                            onClick={() =>
+                              statusMutation.mutate({ item, nextStatus: "dismissed" })
+                            }
+                            aria-label={`Dismiss ${item.title}`}
+                            className="inline-flex items-center gap-0.5 text-[var(--color-mute)] hover:text-[var(--color-ink)] hover:underline disabled:text-[var(--color-disabled-text)]"
                           >
-                            <Check className="h-3 w-3" aria-hidden />
-                            Mark read
+                            <X className="h-3 w-3" aria-hidden />
+                            Dismiss
                           </button>
-                        ) : null}
+                        </div>
                       </div>
                     </li>
                   );

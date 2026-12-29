@@ -830,6 +830,15 @@ def test_full_lifecycle_create_hearing_through_delivered(
 
         factory = get_session_factory()
         with factory() as session:
+            from caseops_api.db.models import Company
+            from caseops_api.services.saas_billing import ensure_billing_account
+
+            company = session.query(Company).first()
+            if company is not None:
+                acct = ensure_billing_account(session, company)
+                acct.wallet_balance_minor = 100_000
+                session.add(acct)
+                session.commit()
             _force_due(session, hearing["id"])
             with patch.object(httpx, "post", side_effect=_fake_post) as mock:
                 report = run_reminder_worker(session, mode="auto")

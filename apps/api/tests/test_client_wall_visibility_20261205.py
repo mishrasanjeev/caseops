@@ -523,6 +523,7 @@ CLIENT_READERS: dict[str, str] = {
         "Builds and repairs the search index as the system. No member reads through it; "
         "private_retrieval applies the rule when a member retrieves."
     ),
+    "services/notice_email.py": "filtered",
 }
 
 
@@ -561,6 +562,7 @@ RULE_USES: dict[str, int] = {
     "services/ip_patent_families.py": 1,
     "services/ip_specialist.py": 1,
     "services/matter_tags.py": 1,
+    "services/notice_email.py": 1,
     "services/private_retrieval.py": 2,
     "services/shared_spaces.py": 2,
     "services/workspace_assistant.py": 3,

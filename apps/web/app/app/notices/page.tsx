@@ -14,6 +14,7 @@ import {
   Filter,
   Inbox,
   Loader2,
+  Mail,
   Paperclip,
   Pencil,
   Plus,
@@ -39,6 +40,10 @@ import type { FormEvent } from "react";
 import { toast } from "sonner";
 
 import { MatterPicker } from "@/components/app/MatterPicker";
+import {
+  SendNoticeEmailDialog,
+  type SendNoticeEmailTarget,
+} from "@/components/notices/SendNoticeEmailDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -943,25 +948,29 @@ function NoticeActionsCell({
   notice,
   canUpload,
   canManage,
+  canSendEmail,
   updating,
   downloading,
   onEdit,
+  onSendEmail,
   onUpload,
   onDownload,
 }: {
   notice: NoticeRecord;
   canUpload: boolean;
   canManage: boolean;
+  canSendEmail: boolean;
   updating: boolean;
   downloading: boolean;
   onEdit: (notice: NoticeRecord) => void;
+  onSendEmail: (notice: NoticeRecord) => void;
   onUpload: (noticeId: string, file: File, expectedUpdatedAt: string) => void;
   onDownload: (notice: NoticeRecord) => void;
 }) {
   const legacy = isLegacy(notice);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const canAttach = canUpload && !legacy && (!notice.has_file || canManage);
-  const hasAnyAction = (canManage && !legacy) || notice.has_file || canAttach;
+  const hasAnyAction = (canManage && !legacy) || notice.has_file || canAttach || canSendEmail;
 
   if (!hasAnyAction) {
     return <span className="text-xs text-[var(--color-mute)]">Read-only</span>;
@@ -969,6 +978,17 @@ function NoticeActionsCell({
 
   return (
     <div className="flex w-[13.5rem] max-w-[14rem] flex-wrap items-center gap-1.5" data-testid="notice-actions-cell">
+      {canSendEmail ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onSendEmail(notice)}
+          data-testid="notice-send-email-trigger"
+        >
+          <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden /> Send via email
+        </Button>
+      ) : null}
       {canManage && !legacy ? (
         <Button type="button" size="sm" variant="outline" onClick={() => onEdit(notice)}>
           <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden /> Manage details & links
@@ -1027,12 +1047,14 @@ function NoticeActionsCell({
 type NoticeTableRowContextValue = {
   canCreate: boolean;
   canManage: boolean;
+  canSendEmail: boolean;
   directoryOwners: OwnerOption[];
   downloadingId: string | null;
   focusedNoticeId: string | null;
   updatingNoticeId: string | null;
   onDownload: (notice: NoticeRecord) => void;
   onEdit: (notice: NoticeRecord) => void;
+  onSendEmail: (notice: NoticeRecord) => void;
   onUpdate: (noticeId: string, input: UpdateNoticeInput) => void;
   onUpload: (noticeId: string, file: File, expectedUpdatedAt: string) => void;
 };
@@ -1079,6 +1101,12 @@ function NoticeSubjectCell({ notice }: { notice: NoticeRecord }) {
         {notice.authority ? <span>Authority: {notice.authority}</span> : null}
         {notice.department ? <span>Department: {notice.department}</span> : null}
         <span>{notice.owner_name ? `Owner: ${notice.owner_name}` : "Unassigned"}</span>
+        {notice.last_emailed_to ? (
+          <span>
+            Emailed: {notice.last_emailed_to}
+            {notice.last_emailed_at ? ` (${formatDate(notice.last_emailed_at)})` : ""}
+          </span>
+        ) : null}
       </div>
       {notice.summary ? (
         <p className="line-clamp-2 whitespace-pre-wrap text-xs leading-relaxed text-[var(--color-ink-2)]">
@@ -1173,10 +1201,12 @@ function NoticeConnectedActionsCell({ notice }: { notice: NoticeRecord }) {
   const {
     canCreate,
     canManage,
+    canSendEmail,
     downloadingId,
     updatingNoticeId,
     onDownload,
     onEdit,
+    onSendEmail,
     onUpload,
   } = useNoticeTableRowContext();
   return (
@@ -1184,9 +1214,11 @@ function NoticeConnectedActionsCell({ notice }: { notice: NoticeRecord }) {
       notice={notice}
       canUpload={canCreate}
       canManage={canManage}
+      canSendEmail={canSendEmail}
       updating={updatingNoticeId === notice.id}
       downloading={downloadingId === notice.id}
       onEdit={onEdit}
+      onSendEmail={onSendEmail}
       onUpload={onUpload}
       onDownload={onDownload}
     />
@@ -1314,10 +1346,12 @@ export default function NoticesPage() {
   ].filter(Boolean).length;
   const [createOpen, setCreateOpen] = useState(false);
   const [editingNotice, setEditingNotice] = useState<NoticeRecord | null>(null);
+  const [emailTarget, setEmailTarget] = useState<SendNoticeEmailTarget | null>(null);
   const [matterSearch, setMatterSearch] = useState("");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const canCreate = useCapability("documents:upload");
   const canManage = useCapability("documents:manage");
+  const canSendEmail = useCapability("communications:write");
   // A link can ask for the form before the person's permissions are known,
   // so the request is kept and the form opens only for one who may create.
   const formOpen = (createOpen && canCreate) || Boolean(editingNotice);
@@ -1851,6 +1885,7 @@ export default function NoticesPage() {
     () => ({
       canCreate,
       canManage,
+      canSendEmail,
       directoryOwners,
       downloadingId,
       focusedNoticeId,
@@ -1860,6 +1895,15 @@ export default function NoticesPage() {
         setMatterSearch("");
         setEditingNotice(target);
       },
+      onSendEmail: (target) => {
+        setEmailTarget({
+          id: target.id,
+          subject: target.subject || target.filename || "Untitled notice",
+          matterId: target.matter_links[0]?.matter_id ?? null,
+          hasFile: target.has_file,
+          filename: target.filename,
+        });
+      },
       onUpdate: (noticeId, input) => mutateUpdate({ noticeId, input }),
       onUpload: (noticeId, file, expectedUpdatedAt) =>
         mutateFile({ noticeId, file, expectedUpdatedAt }),
@@ -1867,6 +1911,7 @@ export default function NoticesPage() {
     [
       canCreate,
       canManage,
+      canSendEmail,
       directoryOwners,
       download,
       downloadingId,
@@ -2206,6 +2251,18 @@ export default function NoticesPage() {
         />
       </NoticeTableRowContext.Provider>
       {(canCreate || canManage) ? <NoticeFormDialog open={formOpen} onOpenChange={(open) => { if (!open) { setCreateOpen(false); setEditingNotice(null); setMatterSearch(""); setFormError(null); } }} notice={editingNotice} matters={formMatterOptions} linkedMatters={linkedMatterOptions} mattersPending={mattersQuery.isPending && formOpen} mattersError={mattersQuery.isError && !mattersQuery.isFetchNextPageError} mattersHasMore={Boolean(mattersQuery.hasNextPage)} mattersLoadingMore={mattersQuery.isFetchingNextPage} onLoadMoreMatters={() => void mattersQuery.fetchNextPage()} matterSearch={matterSearch} onMatterSearchChange={setMatterSearch} owners={directoryOwners} canAssignOwner={canManage || Boolean(currentContext?.membership.id)} submitting={createMutation.isPending || updateMutation.isPending} filePolicy={uploadPolicyQuery.data ?? null} serverError={formError} onOpenExisting={(noticeId) => { setFormError(null); setCreateOpen(false); void getNotice(noticeId).then(setEditingNotice).catch((error) => toast.error(apiErrorMessage(error, "Could not open the existing notice."))); }} onSubmit={({ payload, file }) => { setFormError(null); if (editingNotice) { updateMutation.mutate({ noticeId: editingNotice.id, input: { ...payload, expected_updated_at: editingNotice.updated_at }, closeDialog: true }); } else { createMutation.mutate({ payload, file }); } }} /> : null}
+      <SendNoticeEmailDialog
+        target={emailTarget}
+        onOpenChange={(open) => {
+          if (!open) setEmailTarget(null);
+        }}
+        onSent={async (result) => {
+          await queryClient.invalidateQueries({ queryKey: ["notices"] });
+          if (result.matter_id) {
+            await queryClient.invalidateQueries({ queryKey: ["matters", result.matter_id] });
+          }
+        }}
+      />
     </div>
   );
 }

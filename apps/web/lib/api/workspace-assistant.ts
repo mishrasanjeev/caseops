@@ -35,6 +35,15 @@ export type AssistantScopeRecord = AssistantScopeInput & {
   ordinal: number;
 };
 
+export type AssistantSessionAttachmentRecord = {
+  id: string;
+  filename: string;
+  char_count: number;
+  page_count: number;
+  content_sha256: string;
+  created_at: string;
+};
+
 export type AssistantSessionRecord = {
   id: string;
   title: string;
@@ -43,6 +52,7 @@ export type AssistantSessionRecord = {
   policy_version: number;
   scope_state: "current" | "permission_changed";
   scopes: AssistantScopeRecord[];
+  attachments?: AssistantSessionAttachmentRecord[];
   retention_expires_at: string;
   archived_at: string | null;
   created_at: string;
@@ -95,6 +105,7 @@ export type AssistantProposedAction = {
   target_version: string | null;
   target_label: string | null;
   instruction: string | null;
+  suggested_title?: string | null;
   requires_confirmation: boolean;
   execution_available: boolean;
   unavailable_reason: string | null;
@@ -335,6 +346,32 @@ export function extractAssistantAttachment(file: File) {
       body: formData,
       timeoutMs: 60_000,
     },
+  );
+}
+
+export function listAssistantSessionAttachments(sessionId: string) {
+  return apiRequest<{ items: AssistantSessionAttachmentRecord[] }>(
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/attachments`,
+  );
+}
+
+export function uploadAssistantSessionAttachment(sessionId: string, file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiRequest<AssistantSessionAttachmentRecord>(
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/attachments`,
+    {
+      method: "POST",
+      body: formData,
+      timeoutMs: 60_000,
+    },
+  );
+}
+
+export function deleteAssistantSessionAttachment(sessionId: string, attachmentId: string) {
+  return apiRequest<{ items: AssistantSessionAttachmentRecord[] }>(
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    { method: "DELETE" },
   );
 }
 

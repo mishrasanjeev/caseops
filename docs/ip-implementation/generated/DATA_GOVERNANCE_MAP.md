@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `759b522225e14640df3ba1bf86f02f43f8844a5507c770821a74dd46b7a73b68`
-- SQL tables: `421`
-- SQL columns: `6843`
-- ORM indexes: `1746`
-- Alembic/raw index declarations: `2030`
+- Canonical map SHA-256: `be7c1ca5d0fab72e8214a70710ce3dc87765fcfedc534df933779f7369077257`
+- SQL tables: `422`
+- SQL columns: `6862`
+- ORM indexes: `1751`
+- Alembic/raw index declarations: `2035`
 - Non-SQL data classes: `20`
 
 ## Boundary
@@ -43,6 +43,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `api_idempotency_records` | `tenant_operational_record` | 20 | `registry_fail_closed` |
 | `assistant_action_previews` | `tenant_operational_record` | 23 | `registry_fail_closed` |
 | `assistant_citations` | `tenant_operational_record` | 14 | `registry_fail_closed` |
+| `assistant_session_attachments` | `tenant_restricted_legal_content` | 12 | `registry_fail_closed` |
 | `assistant_session_scopes` | `tenant_operational_record` | 9 | `registry_fail_closed` |
 | `assistant_sessions` | `tenant_operational_record` | 12 | `registry_fail_closed` |
 | `assistant_turns` | `tenant_operational_record` | 13 | `registry_fail_closed` |
@@ -110,7 +111,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `company_memberships` | `tenant_operational_record` | 8 | `registry_fail_closed` |
 | `company_notice_ip_links` | `tenant_restricted_legal_content` | 8 | `registry_fail_closed` |
 | `company_notice_matter_links` | `tenant_restricted_legal_content` | 5 | `registry_fail_closed` |
-| `company_notices` | `tenant_restricted_legal_content` | 35 | `registry_fail_closed` |
+| `company_notices` | `tenant_restricted_legal_content` | 40 | `registry_fail_closed` |
 | `company_provider_spend_policies` | `billing_provider_evidence` | 10 | `registry_fail_closed` |
 | `connector_health_records` | `tenant_operational_record` | 24 | `registry_fail_closed` |
 | `connector_secret_rotation_evidence` | `security_identity_control` | 15 | `registry_fail_closed` |
@@ -122,7 +123,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `contract_obligations` | `tenant_restricted_legal_content` | 11 | `registry_fail_closed` |
 | `contract_playbook_rules` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
 | `contract_term_suggestions` | `tenant_restricted_legal_content` | 15 | `registry_fail_closed` |
-| `contracts` | `tenant_restricted_legal_content` | 21 | `registry_fail_closed` |
+| `contracts` | `tenant_restricted_legal_content` | 23 | `registry_fail_closed` |
 | `corpus_pipeline_spend_months` | `billing_provider_evidence` | 7 | `registry_fail_closed` |
 | `counsel_read_page_dirty` | `tenant_restricted_legal_content` | 5 | `registry_fail_closed` |
 | `counsel_read_pages` | `tenant_restricted_legal_content` | 33 | `registry_fail_closed` |

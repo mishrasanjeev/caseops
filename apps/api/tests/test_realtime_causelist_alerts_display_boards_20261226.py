@@ -312,6 +312,14 @@ def test_watchlist_deleted_diff_email_privacy_inbox_bell_and_digest(
     tag = uuid4().hex[:6]
     boot = _bootstrap(client, tag)
     token = boot["access_token"]
+    with get_session_factory()() as session:
+        from caseops_api.services.saas_billing import ensure_billing_account
+
+        ctx_boot = _owner_context(session, f"rtcl-{tag}")
+        acct = ensure_billing_account(session, ctx_boot.company)
+        acct.wallet_balance_minor = 10_000
+        session.add(acct)
+        session.commit()
     matter = _create_matter(
         client,
         token,
@@ -402,7 +410,12 @@ def test_watchlist_deleted_diff_email_privacy_inbox_bell_and_digest(
             session.commit()
             assert len(sent_emails) == sent_before + 1
             assert sent_emails[-1]["subject"] == "CaseOps notification"
-            assert sent_emails[-1]["body"] == "Open CaseOps to review this notification securely."
+            assert sent_emails[-1]["body"].startswith(
+                "Open CaseOps to review this notification securely."
+            )
+            assert f"/app/matters/{matter['id']}/tasks" in sent_emails[-1]["body"]
+            assert "Secret confidential strategy note" not in sent_emails[-1]["body"]
+            assert "Do not leak privileged counsel memo" not in sent_emails[-1]["body"]
 
         # 4. Topbar NotificationBell (`/api/recipient-inbox`) surfaces the cause-list receipt!
         inbox_resp = client.get(

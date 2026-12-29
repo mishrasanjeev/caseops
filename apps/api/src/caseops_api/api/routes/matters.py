@@ -63,6 +63,7 @@ from caseops_api.schemas.drafts import (
     DraftListResponse,
     DraftRecord,
     DraftReviewRequest,
+    DraftTitleUpdateRequest,
 )
 from caseops_api.schemas.google_drive_imports import (
     GoogleDriveImportDryRunRequest,
@@ -253,6 +254,7 @@ from caseops_api.services.drafting import (
     load_draft_record,
     render_version_docx,
     transition_draft,
+    update_draft_title,
 )
 from caseops_api.services.drafting_data_extraction import (
     extract_drafting_data,
@@ -4125,6 +4127,28 @@ def patch_current_company_matter_draft(
     return DraftRecord.model_validate(load_draft_record(draft))
 
 
+@router.patch(
+    "/{matter_id}/drafts/{draft_id}/title",
+    response_model=DraftRecord,
+    summary="Update a draft's title without modifying content or citations",
+)
+def patch_current_company_matter_draft_title(
+    matter_id: str,
+    draft_id: str,
+    payload: DraftTitleUpdateRequest,
+    context: DraftEditor,
+    session: DbSession,
+) -> DraftRecord:
+    draft = update_draft_title(
+        session,
+        context=context,
+        matter_id=matter_id,
+        draft_id=draft_id,
+        title=payload.title,
+    )
+    return DraftRecord.model_validate(load_draft_record(draft))
+
+
 @router.post(
     "/{matter_id}/drafts/{draft_id}/generate",
     response_model=DraftRecord,
@@ -4250,6 +4274,7 @@ def post_current_company_matter_draft_finalize(
         draft_id=draft_id,
         action="finalize",
         notes=payload.notes,
+        court_rules_reviewed=payload.court_rules_reviewed,
     )
     return DraftRecord.model_validate(load_draft_record(draft))
 

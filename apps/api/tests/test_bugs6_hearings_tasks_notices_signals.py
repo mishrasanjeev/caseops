@@ -57,7 +57,18 @@ def _bootstrap(client: TestClient, slug: str) -> dict[str, object]:
         },
     )
     assert response.status_code == 200, response.text
-    return response.json()
+    payload = response.json()
+    with get_session_factory()() as session:
+        from caseops_api.db.models import Company
+        from caseops_api.services.saas_billing import ensure_billing_account
+
+        company = session.get(Company, payload["company"]["id"])
+        if company is not None:
+            acct = ensure_billing_account(session, company)
+            acct.wallet_balance_minor = 100_000
+            session.add(acct)
+            session.commit()
+    return payload
 
 
 def _invite_member(

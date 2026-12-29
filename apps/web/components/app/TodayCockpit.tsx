@@ -443,10 +443,16 @@ export function TodayCockpit() {
                                   className="flex items-start justify-between gap-3 py-2 transition-colors hover:bg-[var(--color-bg-2)]"
                                 >
                                   <div className="min-w-0">
-                                    <div className="line-clamp-2 text-sm font-semibold text-[var(--color-ink)]">
+                                    <div
+                                      title={matter.title}
+                                      className="line-clamp-2 text-sm font-semibold text-[var(--color-ink)]"
+                                    >
                                       {matter.title}
                                     </div>
-                                    <div className="truncate tabular-nums text-xs text-[var(--color-mute)]">
+                                    <div
+                                      title={matter.matter_code}
+                                      className="truncate tabular-nums text-xs text-[var(--color-mute)]"
+                                    >
                                       {matter.matter_code}
                                     </div>
                                   </div>

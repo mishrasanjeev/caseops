@@ -222,7 +222,25 @@ def test_task_and_deadline_manual_crud_is_scoped_audited_and_no_scheduler_side_e
     factory = get_session_factory()
     with factory() as session:
         assert session.scalar(select(func.count()).select_from(HearingReminder)) == 0
-        assert session.scalar(select(func.count()).select_from(InAppNotification)) == 0
+        # Assigned tasks now emit an immediate action-linked In-App notification;
+        # manual deadline CRUD still creates zero scheduler/deadline notifications.
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(InAppNotification)
+                .where(InAppNotification.source_type != "matter_task")
+            )
+            == 0
+        )
+        task_notifs = list(
+            session.scalars(
+                select(InAppNotification).where(
+                    InAppNotification.source_type == "matter_task"
+                )
+            ).all()
+        )
+        assert len(task_notifs) == 1
+        assert task_notifs[0].event_type == "task_assigned"
         audit_rows = list(
             session.scalars(
                 select(AuditEvent)

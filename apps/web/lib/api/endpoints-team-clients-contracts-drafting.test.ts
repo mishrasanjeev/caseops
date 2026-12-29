@@ -105,6 +105,7 @@ import {
   listContracts,
   listTenantContractPlaybooks,
   rejectContractTermSuggestion,
+  restoreContract,
   updateContractAttachmentMetadata,
   updateContractLegalReference,
   updateContractMetadata,
@@ -137,6 +138,7 @@ import {
   reviewDraftingDataField,
   saveDraftEdits,
   submitDraft,
+  updateDraftTitle,
 } from "./endpoints-drafting";
 import {
   addTeamMember,
@@ -513,7 +515,34 @@ describe("endpoints-drafting, drafting-enhancements, and document-branding API c
     apiRequestMock.mockResolvedValueOnce(sampleDraft);
     await approveDraft("m-1", "dr-1");
     apiRequestMock.mockResolvedValueOnce(sampleDraft);
-    await finalizeDraft("m-1", "dr-1");
+    await finalizeDraft("m-1", "dr-1", "Verified", { courtRulesReviewed: true });
+    apiRequestMock.mockResolvedValueOnce(sampleDraft);
+    await updateDraftTitle({ matterId: "m-1", draftId: "dr-1", title: "Amended Petition" });
+    apiRequestMock.mockResolvedValueOnce({
+      id: "ct-1",
+      company_id: "c-1",
+      linked_matter_id: null,
+      owner_membership_id: null,
+      title: "Restored MSA",
+      contract_code: "CT-1",
+      counterparty_name: null,
+      contract_type: "MSA",
+      status: "executed",
+      previous_status: null,
+      archived_at: null,
+      is_archived: false,
+      jurisdiction: null,
+      effective_on: null,
+      expires_on: null,
+      renewal_on: null,
+      auto_renewal: false,
+      currency: "INR",
+      total_value_minor: null,
+      summary: null,
+      created_at: "2026-12-01T00:00:00Z",
+      updated_at: "2026-12-28T00:00:00Z",
+    });
+    await restoreContract("ct/1", { restore_status: "executed" });
 
     expect(draftDocxUrl("m-1", "dr-1")).toBe("https://api.caseops.test/api/matters/m-1/drafts/dr-1/export.docx");
     expect(draftPdfUrl("m-1", "dr-1")).toBe("https://api.caseops.test/api/matters/m-1/drafts/dr-1/export.pdf");

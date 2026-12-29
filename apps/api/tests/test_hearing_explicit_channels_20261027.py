@@ -84,12 +84,13 @@ def offline_wire(monkeypatch, *, on_call=None, session=None):
                 assert not session.in_transaction()
             body = json.loads(request.content)
             assert body["subject"] == "CaseOps notification"
-            assert body["content"] == [
-                {
-                    "type": "text/plain",
-                    "value": "Open CaseOps to review this notification securely.",
-                }
-            ]
+            assert len(body["content"]) == 1
+            assert body["content"][0]["type"] == "text/plain"
+            assert body["content"][0]["value"].startswith(
+                "Open CaseOps to review this notification securely."
+            )
+            assert "Synthetic channel boundary" not in body["content"][0]["value"]
+            assert "Synthetic hearing" not in body["content"][0]["value"]
             calls.append(body)
             if on_call is not None:
                 on_call()
@@ -106,6 +107,16 @@ def offline_wire(monkeypatch, *, on_call=None, session=None):
 
 def seed_hearing(client):
     boot = bootstrap_company(client)
+    with get_session_factory()() as session:
+        from caseops_api.db.models import Company
+        from caseops_api.services.saas_billing import ensure_billing_account
+
+        company = session.get(Company, boot["company"]["id"])
+        if company is not None:
+            acct = ensure_billing_account(session, company)
+            acct.wallet_balance_minor = 100_000
+            session.add(acct)
+            session.commit()
     headers = {**auth_headers(boot["access_token"]), **MARKER}
     response = client.post(
         "/api/matters/",

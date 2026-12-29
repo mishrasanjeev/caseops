@@ -250,8 +250,13 @@ def test_notification_dispatch_uses_leaf_fake_with_no_open_transaction(client, m
     monkeypatch.setattr(sendgrid_transport, "_send_via_sendgrid", fake)
     monkeypatch.setattr(communications, "_send_via_sendgrid", forbidden_compatibility_sender)
     with get_session_factory()() as session:
+        from caseops_api.services.saas_billing import ensure_billing_account
+
         sessions.append(session)
         context = _context(session)
+        account = ensure_billing_account(session, context.company)
+        account.wallet_balance_minor = 10_000
+        session.add(account)
         intent = notification_delivery.enqueue_notification_delivery_intent(
             session, context=context, recipient_membership=context.membership,
             channel="email", event_type="hearing_upcoming", source_type="hearing_reminder",
@@ -267,5 +272,10 @@ def test_notification_dispatch_uses_leaf_fake_with_no_open_transaction(client, m
         assert intent.attempts == 1
         assert len(calls) == 1
         assert calls[0]["subject"] == "CaseOps notification"
-        assert calls[0]["body_text"] == "Open CaseOps to review this notification securely."
+        assert calls[0]["body_text"].startswith(
+            "Open CaseOps to review this notification securely."
+        )
+        assert "/app/hearings" in calls[0]["body_text"]
+        assert "Private title" not in calls[0]["body_text"]
+        assert "Private body" not in calls[0]["body_text"]
         assert calls[0]["custom_args"] == {"notification_intent_id": intent.id}

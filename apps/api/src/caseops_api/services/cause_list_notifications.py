@@ -431,25 +431,30 @@ def enqueue_instant_cause_list_notifications(
             matter=event.matter,
             fallback_membership_id=context.membership.id,
         )
+        listing_date_iso = event.snapshot.listing_date.isoformat()
+        is_critical_change = event.change_kind != "cause_list_listed"
+        internal_action_path = f"/app/cause-list?date={listing_date_iso}"
+        portal_action_path = f"/portal/matters/{event.matter.id}"
         for membership in recipients:
             candidate_channels: list[str] = []
             if NotificationDeliveryChannel.IN_APP.value in channels:
                 candidate_channels.append(NotificationDeliveryChannel.IN_APP.value)
             if NotificationDeliveryChannel.EMAIL.value in channels:
                 candidate_channels.append(NotificationDeliveryChannel.EMAIL.value)
-            for phone_ch in (
-                NotificationDeliveryChannel.WHATSAPP.value,
-                NotificationDeliveryChannel.SMS.value,
-            ):
-                if phone_ch in channels:
-                    admission = phone_admission(
-                        session,
-                        company_id=context.company.id,
-                        membership_id=membership.id,
-                        channel=phone_ch,
-                    )
-                    if admission.allowed:
-                        candidate_channels.append(phone_ch)
+            if is_critical_change:
+                for phone_ch in (
+                    NotificationDeliveryChannel.WHATSAPP.value,
+                    NotificationDeliveryChannel.SMS.value,
+                ):
+                    if phone_ch in channels:
+                        admission = phone_admission(
+                            session,
+                            company_id=context.company.id,
+                            membership_id=membership.id,
+                            channel=phone_ch,
+                        )
+                        if admission.allowed:
+                            candidate_channels.append(phone_ch)
 
             for channel in candidate_channels:
                 intent = enqueue_notification_delivery_intent(
@@ -464,8 +469,9 @@ def enqueue_instant_cause_list_notifications(
                     title=event.title,
                     body=event.body,
                     scheduled_for=now_utc,
-                    critical=(event.change_kind != "cause_list_listed"),
+                    critical=is_critical_change,
                     confidentiality_mode="minimal",
+                    action_path=internal_action_path,
                 )
                 if intent is not None:
                     summary.intents_enqueued += 1
@@ -513,6 +519,7 @@ def enqueue_instant_cause_list_notifications(
                         scheduled_for=now_utc,
                         critical=False,
                         confidentiality_mode="minimal",
+                        action_path=portal_action_path,
                     )
                     if portal_intent is not None:
                         summary.intents_enqueued += 1
@@ -611,31 +618,35 @@ def enqueue_watchlist_hit_notifications(
             f"{detail} — {entry.match_reason}"
         )[:480]
 
+        watchlist_action_path = f"/app/cause-list?date={date_str}"
         for membership in recipients:
-            if NotificationDeliveryChannel.EMAIL.value not in channels:
-                continue
-            intent = enqueue_notification_delivery_intent(
-                session,
-                context=context,
-                recipient_membership=membership,
-                channel=NotificationDeliveryChannel.EMAIL.value,
-                event_type="cause_list_watchlist_hit",
-                source_type="official_cause_list",
-                source_id=source_id,
-                matter=None,
-                title=title,
-                body=body,
-                scheduled_for=now_utc,
-                critical=False,
-                confidentiality_mode="minimal",
-            )
-            if intent is not None:
-                summary.intents_enqueued += 1
-                summary.channel_counts[NotificationDeliveryChannel.EMAIL.value] = (
-                    summary.channel_counts.get(NotificationDeliveryChannel.EMAIL.value, 0) + 1
+            candidate_channels: list[str] = []
+            if NotificationDeliveryChannel.IN_APP.value in channels:
+                candidate_channels.append(NotificationDeliveryChannel.IN_APP.value)
+            if NotificationDeliveryChannel.EMAIL.value in channels:
+                candidate_channels.append(NotificationDeliveryChannel.EMAIL.value)
+            for channel in candidate_channels:
+                intent = enqueue_notification_delivery_intent(
+                    session,
+                    context=context,
+                    recipient_membership=membership,
+                    channel=channel,
+                    event_type="cause_list_watchlist_hit",
+                    source_type="official_cause_list",
+                    source_id=source_id,
+                    matter=None,
+                    title=title,
+                    body=body,
+                    scheduled_for=now_utc,
+                    critical=False,
+                    confidentiality_mode="minimal",
+                    action_path=watchlist_action_path,
                 )
-                if intent.id not in summary.queued_intent_ids:
-                    summary.queued_intent_ids.append(intent.id)
+                if intent is not None:
+                    summary.intents_enqueued += 1
+                    summary.channel_counts[channel] = summary.channel_counts.get(channel, 0) + 1
+                    if intent.id not in summary.queued_intent_ids:
+                        summary.queued_intent_ids.append(intent.id)
     return summary
 
 
@@ -709,6 +720,7 @@ def enqueue_display_board_alert(
         fallback_membership_id=context.membership.id,
     )
     now_utc = datetime.now(UTC)
+    display_board_action_path = f"/app/cause-list?date={listing_date_iso}"
     for membership in recipients:
         candidate_channels: list[str] = []
         if NotificationDeliveryChannel.IN_APP.value in channels:
@@ -743,6 +755,7 @@ def enqueue_display_board_alert(
                 scheduled_for=now_utc,
                 critical=True,
                 confidentiality_mode="minimal",
+                action_path=display_board_action_path,
             )
             if intent is not None:
                 summary.intents_enqueued += 1

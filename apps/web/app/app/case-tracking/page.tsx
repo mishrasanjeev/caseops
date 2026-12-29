@@ -41,7 +41,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { apiErrorMessage } from "@/lib/api/config";
+import { ApiError, apiErrorMessage } from "@/lib/api/config";
 import {
   createCaseTrackingBookmark,
   fetchCaseTrackingStatus,
@@ -134,8 +134,27 @@ export default function CaseTrackingPage() {
   });
 
   const searchMutation = useMutation({
-    mutationFn: (input: CaseTrackingSearchInput): Promise<MatterAwareSearchResponse> =>
-      matterId ? searchMatterCases({ matterId, input }) : searchTrackedCases(input),
+    mutationFn: async (input: CaseTrackingSearchInput): Promise<MatterAwareSearchResponse> => {
+      if (!matterId) {
+        return searchTrackedCases(input);
+      }
+      try {
+        return await searchMatterCases({ matterId, input });
+      } catch (err) {
+        const problemCode =
+          err instanceof ApiError && err.data && typeof err.data === "object"
+            ? (err.data as { code?: unknown }).code
+            : null;
+        if (
+          err instanceof ApiError &&
+          err.status === 409 &&
+          problemCode !== "paid_provider_blocked_for_test"
+        ) {
+          return searchTrackedCases(input);
+        }
+        throw err;
+      }
+    },
   });
   const matterResolution = useMutation({
     mutationFn: resolveMatterCase,
@@ -194,7 +213,11 @@ export default function CaseTrackingPage() {
   });
 
   const configured = Boolean(status.data?.enabled && status.data.configured);
-  const hasSearchInput = Boolean(query.trim() || cnr.trim() || caseNumber.trim());
+  const trimmedCnr = cnr.trim();
+  const cnrFormatValid = /^[A-Za-z0-9]{16}$/.test(trimmedCnr.replace(/[\s-]/g, ""));
+  const hasNonCnrCriterion = Boolean(query.trim() || caseNumber.trim() || courtCode.trim());
+  const hasSearchInput = Boolean(trimmedCnr || hasNonCnrCriterion);
+  const showNonStandardCnrHint = Boolean(trimmedCnr && !cnrFormatValid && hasNonCnrCriterion);
   const canSearch = configured && hasSearchInput;
 
   if (status.isPending || bookmarks.isPending) {
@@ -317,7 +340,7 @@ export default function CaseTrackingPage() {
             Search case
           </CardTitle>
           <CardDescription>
-            eCourtsIndia is used only through a configured provider adapter.
+            Enter any one of case name/party, CNR number, case number, or court code. eCourtsIndia is used only through a configured provider adapter.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -373,6 +396,11 @@ export default function CaseTrackingPage() {
               Search
             </Button>
           </form>
+          {showNonStandardCnrHint ? (
+            <p className="text-xs text-[var(--color-mute)]" data-testid="case-tracking-cnr-hint">
+              This CNR is not a standard 16-character eCourts CNR; CaseOps will still run your search using the other criteria you entered.
+            </p>
+          ) : null}
 
           {searchMutation.isError ? (
             <p

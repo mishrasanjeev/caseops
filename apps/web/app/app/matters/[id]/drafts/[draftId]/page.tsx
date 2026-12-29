@@ -10,6 +10,7 @@ import {
   FolderArchive,
   Lock,
   Loader2,
+  Pencil,
   RefreshCcw,
   Save,
   Send,
@@ -36,6 +37,15 @@ import { DraftFindings, parseDraftSummary } from "@/components/app/DraftFindings
 import { AsyncJobStatusBanner } from "@/components/ui/AsyncJobStatusBanner";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/Dialog";
+import { Input } from "@/components/ui/Input";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -60,6 +70,7 @@ import {
   submitDraft,
   type CourtFormatProfile,
 } from "@/lib/api/endpoints";
+import { updateDraftTitle } from "@/lib/api/endpoints-drafting";
 import type { Draft, DraftStatus } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTime } from "@/lib/dates";
@@ -281,9 +292,15 @@ export default function MatterDraftDetailPage() {
     },
   });
   const finalize = useMutation({
-    mutationFn: () => finalizeDraft(matterId, draftId),
+    mutationFn: (options?: { courtRulesReviewed?: boolean }) =>
+      finalizeDraft(matterId, draftId, undefined, options),
     onSuccess: makeSuccess("Draft finalized"),
     onError: makeError("Could not finalize draft."),
+  });
+  const renameTitle = useMutation({
+    mutationFn: (title: string) => updateDraftTitle({ matterId, draftId, title }),
+    onSuccess: makeSuccess("Draft title updated"),
+    onError: makeError("Could not update draft title."),
   });
   const saveEdit = useMutation({
     mutationFn: (input: { body: string; syncNotice?: string | null }) =>
@@ -358,18 +375,23 @@ export default function MatterDraftDetailPage() {
           onSubmit={() => submit.mutate()}
           onRequestChanges={() => requestChanges.mutate()}
           onApprove={() => approve.mutate()}
-          onFinalize={() => finalize.mutate()}
+          onFinalize={(courtRulesReviewed) =>
+            finalize.mutateAsync({ courtRulesReviewed })
+          }
+          onRenameTitle={(title) => renameTitle.mutateAsync(title)}
           onSaveEdit={(body, syncNotice) =>
             saveEdit.mutateAsync({ body, syncNotice })
           }
           generating={isGenerating}
           savingEdit={saveEdit.isPending}
+          renamingTitle={renameTitle.isPending}
           transitioning={
             isGenerating ||
             submit.isPending ||
             requestChanges.isPending ||
             approve.isPending ||
             finalize.isPending ||
+            renameTitle.isPending ||
             saveEdit.isPending
           }
         />
@@ -459,9 +481,11 @@ function DraftBody({
   onRequestChanges,
   onApprove,
   onFinalize,
+  onRenameTitle,
   onSaveEdit,
   generating,
   savingEdit,
+  renamingTitle,
   transitioning,
 }: {
   draft: Draft;
@@ -491,10 +515,12 @@ function DraftBody({
   onSubmit: () => void;
   onRequestChanges: () => void;
   onApprove: () => void;
-  onFinalize: () => void;
+  onFinalize: (courtRulesReviewed: boolean) => Promise<Draft>;
+  onRenameTitle: (title: string) => Promise<Draft>;
   onSaveEdit: (body: string, syncNotice?: string | null) => Promise<Draft>;
   generating: boolean;
   savingEdit: boolean;
+  renamingTitle: boolean;
   transitioning: boolean;
 }) {
   const currentVersion = draft.versions.find(
@@ -525,6 +551,11 @@ function DraftBody({
   const canFinalizeDraft = useCapability("drafts:finalize");
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState(currentVersion?.body ?? "");
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [editTitleValue, setEditTitleValue] = useState(draft.title);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [finalizeDialogOpen, setFinalizeDialogOpen] = useState(false);
+  const [courtRulesConfirmed, setCourtRulesConfirmed] = useState(false);
   const [clientNameSyncNotice, setClientNameSyncNotice] = useState<string | null>(
     null,
   );
@@ -543,6 +574,11 @@ function DraftBody({
     setEditing(false);
     setFocusNote("");
   }, [currentVersion?.id, currentVersion?.body]);
+  useEffect(() => {
+    setEditingTitle(false);
+    setEditTitleValue(draft.title);
+    setTitleError(null);
+  }, [draft.id, draft.title]);
   useEffect(() => {
     setClientNameSyncNotice(null);
   }, [draft.id]);
@@ -784,11 +820,170 @@ function DraftBody({
           setPendingCourtProfileKey(null);
         }}
       />
+      <Dialog
+        open={finalizeDialogOpen}
+        onOpenChange={(nextOpen) => {
+          if (!busyTransitioning) setFinalizeDialogOpen(nextOpen);
+        }}
+      >
+        <DialogContent className="max-w-lg" data-testid="draft-finalize-dialog">
+          <DialogHeader>
+            <DialogTitle>Finalize draft</DialogTitle>
+            <DialogDescription>
+              Finalizing locks &ldquo;{draft.title}&rdquo; so no further edits can be made.
+              Confirm your lawyer review before exporting the filing-ready PDF without internal draft banners.
+            </DialogDescription>
+          </DialogHeader>
+          <label className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-sm text-[var(--color-ink)]">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={courtRulesConfirmed}
+              onChange={(event) => setCourtRulesConfirmed(event.target.checked)}
+              disabled={busyTransitioning}
+              data-testid="draft-finalize-court-rules-checkbox"
+            />
+            <span>
+              {isNonCourtDocument
+                ? "I confirm a lawyer has reviewed this document for signing, registration, or service, and authorize removing internal draft-review banners from the finalized PDF."
+                : "I confirm I have reviewed the court format preset and applicable local court filing rules for this matter, and authorize removing internal draft-review banners from the finalized PDF."}
+            </span>
+          </label>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setFinalizeDialogOpen(false)}
+              disabled={busyTransitioning}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!courtRulesConfirmed || busyTransitioning}
+              onClick={async () => {
+                try {
+                  await onFinalize(true);
+                  setFinalizeDialogOpen(false);
+                } catch {
+                  // Mutation onError already notifies the user.
+                }
+              }}
+              data-testid="draft-finalize-confirm"
+            >
+              {busyTransitioning ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  Finalizing…
+                </>
+              ) : (
+                <>
+                  <Lock className="h-4 w-4" aria-hidden />
+                  Confirm &amp; finalize
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="break-words text-2xl font-semibold text-[var(--color-ink)]">
-            {draft.title}
-          </h1>
+          {editingTitle ? (
+            <form
+              className="flex flex-wrap items-start gap-2"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                const err = meaningfulTextError(editTitleValue, "Draft title", {
+                  required: true,
+                  minLength: 3,
+                  maxLength: 300,
+                });
+                if (err) {
+                  setTitleError(err);
+                  return;
+                }
+                setTitleError(null);
+                try {
+                  await onRenameTitle(editTitleValue.trim());
+                  setEditingTitle(false);
+                } catch {
+                  // Mutation onError already notifies the user.
+                }
+              }}
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <Input
+                  aria-label="Draft title"
+                  value={editTitleValue}
+                  onChange={(event) => {
+                    setEditTitleValue(event.target.value);
+                    setTitleError(null);
+                  }}
+                  disabled={renamingTitle}
+                  className="min-w-[16rem] max-w-xl"
+                  data-testid="draft-title-input"
+                />
+                {titleError ? (
+                  <p role="alert" className="text-xs text-[var(--color-danger)]" data-testid="draft-title-error">
+                    {titleError}
+                  </p>
+                ) : null}
+              </div>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={renamingTitle || editTitleValue.trim() === draft.title}
+                data-testid="draft-title-save"
+              >
+                {renamingTitle ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Save className="h-3.5 w-3.5" aria-hidden />
+                )}
+                Save title
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={renamingTitle}
+                onClick={() => {
+                  setEditingTitle(false);
+                  setEditTitleValue(draft.title);
+                  setTitleError(null);
+                }}
+                data-testid="draft-title-cancel"
+              >
+                Cancel
+              </Button>
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <h1
+                className="break-words text-2xl font-semibold text-[var(--color-ink)]"
+                data-testid="draft-title-heading"
+              >
+                {draft.title}
+              </h1>
+              {canEdit ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busyTransitioning}
+                  onClick={() => {
+                    setEditTitleValue(draft.title);
+                    setTitleError(null);
+                    setEditingTitle(true);
+                  }}
+                  data-testid="draft-edit-title-trigger"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden />
+                  Edit title
+                </Button>
+              ) : null}
+            </div>
+          )}
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
             <span>{isConveyancingDeed ? "Conveyancing deed" : codeLabel(draft.draft_type, DRAFT_TYPE_LABELS)}</span>
             <span>·</span>
@@ -857,7 +1052,10 @@ function DraftBody({
           ) : null}
           {canFinalize ? (
             <Button
-              onClick={onFinalize}
+              onClick={() => {
+                setCourtRulesConfirmed(false);
+                setFinalizeDialogOpen(true);
+              }}
               disabled={busyTransitioning || editing}
               data-testid="draft-finalize"
             >
@@ -1171,9 +1369,13 @@ function DraftBody({
             ) : currentVersion ? (
               bodyView === "pdf" ? (
                 <div id="draft-pdf-panel" role="tabpanel" aria-labelledby="draft-pdf-tab" className="min-w-0">
-                  <p className="mb-3 text-xs text-[var(--color-mute)]">{isNonCourtDocument
-                    ? "Lawyer review is required before signing, registration or service."
-                    : "Court-profile rules are unverified for filing. Lawyer review is required."}</p>
+                  <p className="mb-3 text-xs text-[var(--color-mute)]" data-testid="draft-pdf-rules-notice">
+                    {isLocked && !draft.review_required
+                      ? "Lawyer review confirmed on finalization. Finalized PDF omits internal draft-review banners."
+                      : isNonCourtDocument
+                        ? "Lawyer review is required before signing, registration or service."
+                        : "Court-profile rules are unverified for filing. Lawyer review is required."}
+                  </p>
                   <DraftPdfPreview url={pdfArtifact.url} file={pdfArtifact.file} error={pdfArtifact.error} retry={pdfArtifact.retry} />
                 </div>
               ) : (

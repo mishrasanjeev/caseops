@@ -786,6 +786,12 @@ def test_send_hearing_reminders_isolates_stage_failures_and_configures_logging(
     )
     monkeypatch.setattr(
         send_hearing_reminders,
+        "sweep_critical_deadlines_and_notices",
+        lambda _session, *, limit: calls.append("critical_deadlines_and_notices")
+        or {"deadline_intents_enqueued": 1, "notice_intents_enqueued": 0},
+    )
+    monkeypatch.setattr(
+        send_hearing_reminders,
         "drain_notification_delivery_intents",
         lambda _session, *, limit: calls.append("durable_intents") or {"examined": 3},
     )
@@ -806,6 +812,7 @@ def test_send_hearing_reminders_isolates_stage_failures_and_configures_logging(
         "configure_logging",
         "reminders",
         "overdue_tasks",
+        "critical_deadlines_and_notices",
         "durable_intents",
         "demo_retention",
         "demo_notifications",
@@ -814,6 +821,10 @@ def test_send_hearing_reminders_isolates_stage_failures_and_configures_logging(
     assert output["stage_errors"] == ["portfolio_renewal_series"]
     assert output["portfolio_renewal_series"]["status"] == "failed"
     assert output["sent"] == 2
+    assert output["critical_deadlines_and_notices"] == {
+        "deadline_intents_enqueued": 1,
+        "notice_intents_enqueued": 0,
+    }
     assert output["durable_intents"] == {"examined": 3}
 
 

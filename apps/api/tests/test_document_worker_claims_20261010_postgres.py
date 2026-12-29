@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, func, select, text
+from sqlalchemy import event, func, insert, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from caseops_api.core.automated_test_context import (
@@ -95,11 +95,19 @@ def _activity_source(engine, target, *, active=True, historical_attachment=False
     if target == "contract":
         with Session(engine) as seed:
             seed.delete(seed.get(DocumentProcessingJob, fixture.job))
-            contract = Contract(company_id=fixture.company, title="Company activity worker",
-                contract_code=uuid4().hex, contract_type="commercial")
-            seed.add(contract)
-            seed.flush()
-            attachment = ContractAttachment(contract_id=contract.id,
+            # A table insert names only the columns it writes, so this fixture also
+            # seeds databases migrated to a revision before contract archive columns.
+            contract_id = str(uuid4())
+            seed.execute(
+                insert(Contract.__table__).values(
+                    id=contract_id,
+                    company_id=fixture.company,
+                    title="Company activity worker",
+                    contract_code=uuid4().hex,
+                    contract_type="commercial",
+                )
+            )
+            attachment = ContractAttachment(contract_id=contract_id,
                 uploaded_by_membership_id=fixture.actor, original_filename="activity.txt",
                 storage_key=uuid4().hex + ".txt", content_type="text/plain",
                 size_bytes=20, sha256_hex="a" * 64)

@@ -2,6 +2,7 @@ export type NativeLinkPolicy = { readonly mode: 'disabled' } | { readonly mode: 
 export type NativeLinkConfig = { schemaVersion: 1; kind: 'caseops-native-links'; syntheticDataOnly: boolean; redirectUri: string; ios?: { bundleIdentifier: string; applicationIdentifierPrefix: string }; android: { packageName: string; signingCertificateSha256: string[] } };
 export const CALLBACK_PATH: string;
 export const RECORD_PATH_PREFIX: string;
+export const APP_PATH_PREFIX: string;
 export const DISABLED_NATIVE_LINK_POLICY: NativeLinkPolicy;
 export const LOCAL_NATIVE_LINK_POLICY: NativeLinkPolicy;
 export function validateNativeLinkConfig(value: unknown): NativeLinkConfig;

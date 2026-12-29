@@ -4,7 +4,7 @@ export type DraftPdfProfile = {
   margin_left_mm: number; margin_right_mm: number; margin_top_mm: number; margin_bottom_mm: number;
   page_number_format: string;
 };
-export type DraftPdfSource = { title: string; body: string; citations: string[]; reviewRequired?: boolean; presentationFamily?: string; pdfTitle?: string };
+export type DraftPdfSource = { title: string; body: string; citations: string[]; reviewRequired?: boolean; isFinalized?: boolean; presentationFamily?: string; pdfTitle?: string };
 export type DraftPdfRun = { text: string; left: number; top: number; right: number; bottom: number; contrast: number; darkPixels: number };
 export type DraftPdfPageProbe = { width: number; height: number; runs: DraftPdfRun[] };
 
@@ -61,13 +61,25 @@ export function assessDraftPdf(probes: DraftPdfPageProbe[], profile: DraftPdfPro
     && ["notice", "correspondence_reply", "deed"].includes(source.presentationFamily)
     ? "Lawyer review required before signing, registration or service."
     : `Layout preset: ${profile.key}. Court rules unverified; lawyer review required.`);
-  const boundary = actual.indexOf(notice);
-  let renderedBody = boundary >= 0 ? actual.slice(boundary + notice.length) : "";
-  if (source.reviewRequired) {
-    const review = canonicalDraftText("REVIEW REQUIRED \u2014 this draft has not been approved by a partner.");
-    renderedBody = renderedBody.startsWith(review) ? renderedBody.slice(review.length) : "";
+  const finalizedClean = Boolean(source.isFinalized) && !source.reviewRequired;
+  let renderedBody = "";
+  let boundary = -1;
+  if (finalizedClean) {
+    const noticeAbsent = !actual.includes(notice);
+    const bodyPos = body.length > 0 ? actual.indexOf(body) : -1;
+    boundary = bodyPos;
+    renderedBody = noticeAbsent && bodyPos >= 0 ? actual.slice(bodyPos) : "";
+    result.sourceComplete = body.length > 0 && noticeAbsent
+      && (source.presentationFamily ? actual.startsWith(body) : bodyPos >= 0);
+  } else {
+    boundary = actual.indexOf(notice);
+    renderedBody = boundary >= 0 ? actual.slice(boundary + notice.length) : "";
+    if (source.reviewRequired) {
+      const review = canonicalDraftText("REVIEW REQUIRED \u2014 this draft has not been approved by a partner.");
+      renderedBody = renderedBody.startsWith(review) ? renderedBody.slice(review.length) : "";
+    }
+    result.sourceComplete = body.length > 0 && boundary >= 0 && renderedBody.startsWith(body);
   }
-  result.sourceComplete = body.length > 0 && boundary >= 0 && renderedBody.startsWith(body);
   result.titleComplete = Boolean(canonicalDraftText(source.title))
     && (source.presentationFamily ? source.pdfTitle === source.title
       : actual.slice(0, Math.max(0, boundary)).includes(canonicalDraftText(source.title)));

@@ -38,7 +38,22 @@ from caseops_api.services.notification_delivery import (
     process_notification_delivery_intent,
 )
 from caseops_api.services.session_context import SessionContext
-from tests.test_auth_company import auth_headers, bootstrap_company
+from tests.test_auth_company import auth_headers
+from tests.test_auth_company import bootstrap_company as _base_bootstrap_company
+
+
+def bootstrap_company(client: TestClient, *args, **kwargs) -> dict:
+    from caseops_api.services.saas_billing import ensure_billing_account
+
+    boot = _base_bootstrap_company(client, *args, **kwargs)
+    with get_session_factory()() as session:
+        company = session.get(Company, boot["company"]["id"])
+        if company is not None:
+            acct = ensure_billing_account(session, company)
+            acct.wallet_balance_minor = 100_000
+            session.add(acct)
+            session.commit()
+    return boot
 
 
 def _matter(client: TestClient, token: str, code: str) -> dict:
@@ -59,11 +74,18 @@ def _matter(client: TestClient, token: str, code: str) -> dict:
 
 
 def _context(session) -> SessionContext:
+    from caseops_api.services.saas_billing import ensure_billing_account
+
     membership = session.scalar(select(CompanyMembership))
     assert membership is not None
     company = session.get(Company, membership.company_id)
     user = session.get(User, membership.user_id)
     assert company is not None and user is not None
+    acct = ensure_billing_account(session, company)
+    if int(acct.wallet_balance_minor or 0) == 0:
+        acct.wallet_balance_minor = 100_000
+        session.add(acct)
+        session.flush()
     return SessionContext(company=company, membership=membership, user=user)
 
 
@@ -545,6 +567,8 @@ def test_ip_hearing_and_deadline_recovery_preserve_authority_and_deny_unrelated(
         "caseops_api.services.sendgrid_transport._send_via_sendgrid",
         communications._send_via_sendgrid,
     )
+    from caseops_api.services.saas_billing import ensure_billing_account
+
     with get_session_factory()() as session:
         company = session.get(Company, env["company_id"])
         actor = session.get(CompanyMembership, env["owner_id"])
@@ -552,6 +576,10 @@ def test_ip_hearing_and_deadline_recovery_preserve_authority_and_deny_unrelated(
         docket = session.get(IpDocketRecord, env["docket_id"])
         assert company is not None and actor is not None
         assert reviewer is not None and docket is not None
+        acct = ensure_billing_account(session, company)
+        acct.wallet_balance_minor = 100_000
+        session.add(acct)
+        session.flush()
         context = SessionContext(company=company, membership=actor, user=actor.user)
         provider_failure = enqueue_notification_delivery_intent(
             session,

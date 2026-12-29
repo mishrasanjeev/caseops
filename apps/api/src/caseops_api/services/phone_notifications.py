@@ -651,26 +651,6 @@ def _record_phone_usage(
         source_id=source_id[:120],
         metadata={"provider": PROVIDER_KEY_BY_CHANNEL[channel], "channel": channel},
     )
-    if cost_minor > 0:
-        from caseops_api.services.saas_wallet_and_invoicing import (
-            debit_wallet_for_metered_provider_usage,
-        )
-
-        debit_wallet_for_metered_provider_usage(
-            session,
-            company_id=company_id,
-            amount_minor=cost_minor,
-            purpose_or_feature="sms_alert" if channel == "sms" else "whatsapp_alert",
-            category="messaging",
-            provider_key=PROVIDER_KEY_BY_CHANNEL[channel],
-            quantity=1,
-            unit="message",
-            actor_membership_id=membership_id,
-            matter_id=matter_id,
-            reference_code=source_id[:80],
-            extra="SMS reminder" if channel == "sms" else "WhatsApp reminder",
-            enforce_if_prepaid=False,
-        )
 
 
 # ------------------------------------------------------- verification flow
@@ -1398,7 +1378,26 @@ def dispatch_phone_intent(
         return _block(session, intent=intent, reason=str(admission.reason), context=context)
     recipient_numbers = [adm.phone_number for adm in admitted if adm.phone_number is not None]
     readiness = phone_channel_readiness(channel)
-    reservations: list[tuple[str, str | None]] = []
+    from caseops_api.services.notification_links import (
+        build_public_action_url,
+        resolve_notification_action_path,
+    )
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        charge_wallet_for_alert,
+        maybe_notify_low_wallet_balance,
+        refund_wallet_for_failed_usage,
+    )
+
+    action_path = resolve_notification_action_path(
+        source_type=intent.source_type,
+        event_type=intent.event_type,
+        matter_id=intent.matter_id,
+        ip_docket_id=intent.ip_docket_id,
+        source_id=intent.source_id,
+        metadata=(intent.metadata_json if isinstance(intent.metadata_json, dict) else None),
+    )
+    action_url = build_public_action_url(action_path)
+    reservations: list[tuple[str, str | None, int]] = []
     cost_minor: int | None = None
     if readiness.live:
         company = session.get(Company, company_id)
@@ -1451,11 +1450,38 @@ def dispatch_phone_intent(
                         )
                     break
                 raise
+            _, wallet_allowed, wallet_charged_minor = charge_wallet_for_alert(
+                session,
+                company_id=company_id,
+                channel=channel,
+                provider_key=provider_key,
+                event_type=intent.event_type,
+                actor_membership_id=intent.recipient_membership_id,
+                matter_id=intent.matter_id,
+                reference_code=intent.id if idx == 0 else f"{intent.id}:{idx}",
+            )
+            if not wallet_allowed:
+                release_provider_spend_in_session(
+                    session, reservation_id=reservation_id, confirmed_no_charge=True
+                )
+                if not reservations:
+                    maybe_notify_low_wallet_balance(
+                        session,
+                        company_id=company_id,
+                        blocked_channel=channel,
+                    )
+                    return _block(
+                        session,
+                        intent=intent,
+                        reason="insufficient_wallet_balance",
+                        context=context,
+                    )
+                break
             # Hold the budget through worker loss: a lost response is not a refund.
             dispatch_provider_spend(session, reservation_id=reservation_id, company_id=company_id)
-            reservations.append((number, reservation_id))
+            reservations.append((number, reservation_id, wallet_charged_minor))
     else:
-        reservations = [(number, None) for number in recipient_numbers]
+        reservations = [(number, None, 0) for number in recipient_numbers]
 
     template, variables = template_for_intent(session, intent=intent)
     reference = template_reference(channel, template)
@@ -1481,11 +1507,12 @@ def dispatch_phone_intent(
             "dlt_template_id": reference.get("dlt_template_id"),
             "transport": readiness.transport,
             "recipient_numbers_count": len(reservations),
+            **({"action_path": action_path, "action_url": action_url} if action_path else {}),
         },
     )
     intent_id = intent.id
-    messages: list[tuple[str, str | None, PhoneTemplateMessage]] = []
-    for idx, (number, reservation_id) in enumerate(reservations):
+    messages: list[tuple[str, str | None, int, PhoneTemplateMessage]] = []
+    for idx, (number, reservation_id, wallet_charged_minor) in enumerate(reservations):
         idem_seed = (
             f"{intent.idempotency_key}|{attempt}"
             if idx == 0
@@ -1495,20 +1522,22 @@ def dispatch_phone_intent(
             (
                 number,
                 reservation_id,
+                wallet_charged_minor,
                 PhoneTemplateMessage(
                     channel=channel,  # type: ignore[arg-type]
                     to=number,
                     template=template,  # type: ignore[arg-type]
                     variables=variables,
                     idempotency_key=sha256(idem_seed.encode()).hexdigest(),
+                    action_path=action_path,
                 ),
             )
         )
     # The claim commit is the disclosure winner point; no SQL transaction
     # remains open over provider I/O.
     session.commit()
-    outcomes: list[tuple[str, str | None, PhoneSendResult]] = []
-    for number, reservation_id, message in messages:
+    outcomes: list[tuple[str, str | None, int, PhoneSendResult]] = []
+    for number, reservation_id, wallet_charged_minor, message in messages:
         try:
             send_result = send_phone_template(message)
         except Exception as exc:  # noqa: BLE001 - provider/network boundary
@@ -1518,16 +1547,16 @@ def dispatch_phone_intent(
                 error_code="adapter_exception",
                 detail=type(exc).__name__,
             )
-        outcomes.append((number, reservation_id, send_result))
+        outcomes.append((number, reservation_id, wallet_charged_minor, send_result))
 
-    accepted_outcomes = [item for item in outcomes if item[2].outcome == "accepted"]
-    unknown_outcomes = [item for item in outcomes if item[2].outcome == "outcome_unknown"]
+    accepted_outcomes = [item for item in outcomes if item[3].outcome == "accepted"]
+    unknown_outcomes = [item for item in outcomes if item[3].outcome == "outcome_unknown"]
     rejected_outcomes = [
         item
         for item in outcomes
-        if item[2].outcome in {"retryable_rejection", "permanent_rejection"}
+        if item[3].outcome in {"retryable_rejection", "permanent_rejection"}
     ]
-    primary_number, _, result = (
+    primary_number, _, _, result = (
         accepted_outcomes[0]
         if accepted_outcomes
         else (unknown_outcomes[0] if unknown_outcomes else outcomes[0])
@@ -1570,7 +1599,7 @@ def dispatch_phone_intent(
         )
         session.commit()
         return _delivery_result(intent)
-    for number, _, one_res in outcomes:
+    for number, _, _, one_res in outcomes:
         _system_audit(
             session,
             intent=intent,
@@ -1587,11 +1616,26 @@ def dispatch_phone_intent(
             dlt_template_id=reference.get("dlt_template_id"),
             transport_provider=one_res.provider,
         )
-    # Release reservations confirmed not charged on any rejected number.
-    for _, reservation_id, _ in rejected_outcomes:
+    # Release reservations and refund wallet charges confirmed not accepted.
+    for idx, (_, reservation_id, wallet_charged_minor, _) in enumerate(rejected_outcomes):
         if reservation_id is not None:
             release_provider_spend_in_session(
                 session, reservation_id=reservation_id, confirmed_no_charge=True
+            )
+        if wallet_charged_minor > 0:
+            channel_label = "SMS" if channel == "sms" else "WhatsApp"
+            refund_wallet_for_failed_usage(
+                session,
+                company_id=company_id,
+                amount_minor=wallet_charged_minor,
+                narration=f"{channel_label} Alert Delivery Refund (not accepted)",
+                category=f"{channel}_alert",
+                feature_key="alert_notifications",
+                provider_key=provider_key,
+                actor_membership_id=intent.recipient_membership_id,
+                matter_id=intent.matter_id,
+                reference_code=intent.id if idx == 0 else f"{intent.id}:refund:{idx}",
+                metadata={"channel": channel, "event_type": intent.event_type},
             )
     if accepted_outcomes:
         intent.provider_event_id = result.provider_message_id
@@ -1609,7 +1653,7 @@ def dispatch_phone_intent(
             ),
             metadata=attempt_metadata,
         )
-        for idx, (_, reservation_id, _) in enumerate(accepted_outcomes):
+        for idx, (_, reservation_id, _, _) in enumerate(accepted_outcomes):
             if reservation_id is not None and cost_minor is not None:
                 _record_phone_usage(
                     session,
@@ -1622,6 +1666,8 @@ def dispatch_phone_intent(
                     matter_id=intent.matter_id,
                 )
                 settle_provider_spend(session, reservation_id=reservation_id)
+        if any(item[2] > 0 for item in accepted_outcomes):
+            maybe_notify_low_wallet_balance(session, company_id=company_id)
         session.add(intent)
         session.commit()
         return _delivery_result(intent)
@@ -1650,7 +1696,7 @@ def dispatch_phone_intent(
         session.commit()
         return _delivery_result(intent)
     intent.attempts -= 1
-    retryable = any(item[2].outcome == "retryable_rejection" for item in rejected_outcomes)
+    retryable = any(item[3].outcome == "retryable_rejection" for item in rejected_outcomes)
     outcome = record_notification_delivery_failure(
         session,
         intent=intent,
@@ -1877,6 +1923,17 @@ def send_phone_test_message(
 
     if intent.status == NotificationDeliveryStatus.BLOCKED:
         reason = intent.dead_letter_reason or "phone_test_blocked"
+        if reason == "insufficient_wallet_balance":
+            raise _problem(
+                status.HTTP_402_PAYMENT_REQUIRED,
+                reason,
+                (
+                    "Insufficient prepaid wallet balance. Load funds in Billing & Wallet "
+                    "to send SMS or WhatsApp alerts."
+                ),
+                intent_id=intent.id,
+                delivery_status=str(intent.status),
+            )
         if reason == "provider_budget_exhausted":
             raise _problem(
                 status.HTTP_429_TOO_MANY_REQUESTS,

@@ -2377,6 +2377,11 @@ class CompanyNotice(Base):
     content_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
     size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     sha256_hex: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_emailed_to: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    last_email_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_email_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_email_communication_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,

@@ -5432,6 +5432,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/contracts/{contract_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived/terminated contract back to active contracts without losing data */
+        post: operations["restore_current_company_contract_api_contracts__contract_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/contracts/{contract_id}/tenant-playbook-compare": {
         parameters: {
             query?: never;
@@ -8233,6 +8250,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/ip/dockets/{docket_id}/proceedings/{proceeding_id}/drafts/{draft_id}/title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update an IP pleading draft's title without modifying content or citations */
+        patch: operations["patch_ip_pleading_draft_title_api_ip_dockets__docket_id__proceedings__proceeding_id__drafts__draft_id__title_patch"];
         trace?: never;
     };
     "/api/ip/dockets/{docket_id}/proceedings/{proceeding_id}/drafts/{draft_id}/validate": {
@@ -13352,6 +13386,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/{matter_id}/drafts/{draft_id}/title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a draft's title without modifying content or citations */
+        patch: operations["patch_current_company_matter_draft_title_api_matters__matter_id__drafts__draft_id__title_patch"];
+        trace?: never;
+    };
     "/api/matters/{matter_id}/hearing-coach": {
         parameters: {
             query?: never;
@@ -15179,6 +15230,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notices/{notice_id}/email-recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List suggested client recipients and default email content for a notice */
+        get: operations["get_current_company_notice_email_recipients_api_notices__notice_id__email_recipients_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notices/{notice_id}/file": {
         parameters: {
             query?: never;
@@ -15190,6 +15258,40 @@ export interface paths {
         put?: never;
         /** Upload or replace the optional file on a standalone notice */
         post: operations["post_current_company_notice_file_api_notices__notice_id__file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notices/{notice_id}/preview-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview and sign an outbound notice email before delivery */
+        post: operations["post_current_company_notice_email_preview_api_notices__notice_id__preview_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notices/{notice_id}/send-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a reviewed notice email to a client and record delivery history */
+        post: operations["post_current_company_notice_email_send_api_notices__notice_id__send_email_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18022,6 +18124,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/product-guide/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer how-to questions strictly from the approved CaseOps User Guide. */
+        post: operations["ask_product_guide_help_api_product_guide_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/product-guide/catalog": {
         parameters: {
             query?: never;
@@ -18408,6 +18527,23 @@ export interface paths {
         put?: never;
         /** Virus-scan and extract readable brief text from an uploaded .pdf, .docx, or .txt opposing pleading (up to 15 MB). */
         post: operations["post_extract_brief_file_api_research_brief_analysis_extract_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research/polish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Polish written research text for grammar, spelling, and clarity without changing facts or citations */
+        post: operations["polish_research_api_research_polish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19747,6 +19883,41 @@ export interface paths {
         /** Stream real-time retrieval progress and verified tokens over SSE. */
         post: operations["post_assistant_question_stream_api_workspace_assistant_sessions__session_id__ask_stream_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspace-assistant/sessions/{session_id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active chat-uploaded attachments persisted on an assistant session. */
+        get: operations["get_assistant_session_attachments_api_workspace_assistant_sessions__session_id__attachments_get"];
+        put?: never;
+        /** Scan, extract, and persist a chat-uploaded file for subsequent turns in this session. */
+        post: operations["post_assistant_session_attachment_api_workspace_assistant_sessions__session_id__attachments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspace-assistant/sessions/{session_id}/attachments/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a persisted chat-uploaded attachment from an assistant session. */
+        delete: operations["remove_assistant_session_attachment_api_workspace_assistant_sessions__session_id__attachments__attachment_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -21275,6 +21446,8 @@ export interface components {
             proposal_id: string;
             /** Requires Confirmation */
             requires_confirmation: boolean;
+            /** Suggested Title */
+            suggested_title?: string | null;
             /** Target Id */
             target_id?: string | null;
             /** Target Label */
@@ -21349,6 +21522,29 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
+        /** AssistantSessionAttachmentListResponse */
+        AssistantSessionAttachmentListResponse: {
+            /** Items */
+            items: components["schemas"]["AssistantSessionAttachmentRecord"][];
+        };
+        /** AssistantSessionAttachmentRecord */
+        AssistantSessionAttachmentRecord: {
+            /** Char Count */
+            char_count: number;
+            /** Content Sha256 */
+            content_sha256: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Page Count */
+            page_count: number;
+        };
         /** AssistantSessionCreateRequest */
         AssistantSessionCreateRequest: {
             /** Scopes */
@@ -21390,6 +21586,8 @@ export interface components {
         AssistantSessionRecord: {
             /** Archived At */
             archived_at: string | null;
+            /** Attachments */
+            attachments?: components["schemas"]["AssistantSessionAttachmentRecord"][];
             /**
              * Created At
              * Format: date-time
@@ -24098,6 +24296,11 @@ export interface components {
              * @description CSV, JSON, or XLSX mapping file. Read in memory for validation only and not stored.
              */
             mapping_file: string;
+        };
+        /** Body_post_assistant_session_attachment_api_workspace_assistant_sessions__session_id__attachments_post */
+        Body_post_assistant_session_attachment_api_workspace_assistant_sessions__session_id__attachments_post: {
+            /** File */
+            file: string;
         };
         /** Body_post_case_tracking_assisted_capture_parse_api_case_tracking_assisted_capture_parse_post */
         Body_post_case_tracking_assisted_capture_parse_api_case_tracking_assisted_capture_parse_post: {
@@ -29859,6 +30062,8 @@ export interface components {
         };
         /** ContractListResponse */
         ContractListResponse: {
+            /** Archived Count */
+            archived_count?: number | null;
             /** Company Id */
             company_id: string;
             /** Contracts */
@@ -30159,6 +30364,8 @@ export interface components {
         };
         /** ContractRecord */
         ContractRecord: {
+            /** Archived At */
+            archived_at?: string | null;
             /** Auto Renewal */
             auto_renewal: boolean;
             /** Company Id */
@@ -30186,12 +30393,19 @@ export interface components {
             expires_on: string | null;
             /** Id */
             id: string;
+            /**
+             * Is Archived
+             * @default false
+             */
+            is_archived: boolean;
             /** Jurisdiction */
             jurisdiction: string | null;
             /** Linked Matter Id */
             linked_matter_id: string | null;
             /** Owner Membership Id */
             owner_membership_id: string | null;
+            /** Previous Status */
+            previous_status?: ("draft" | "under_review" | "negotiation" | "executed" | "expired" | "terminated") | null;
             /** Renewal On */
             renewal_on: string | null;
             /**
@@ -30210,6 +30424,13 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** ContractRestoreRequest */
+        ContractRestoreRequest: {
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
+            /** Target Status */
+            target_status?: ("draft" | "under_review" | "negotiation" | "executed" | "expired") | null;
         };
         /** ContractReviewGenerateRequest */
         ContractReviewGenerateRequest: {
@@ -32194,6 +32415,8 @@ export interface components {
         };
         /** DraftReviewRequest */
         DraftReviewRequest: {
+            /** Court Rules Reviewed */
+            court_rules_reviewed?: boolean | null;
             /** Notes */
             notes?: string | null;
         };
@@ -32239,6 +32462,11 @@ export interface components {
             summary: string;
             /** Template Type */
             template_type: string;
+        };
+        /** DraftTitleUpdateRequest */
+        DraftTitleUpdateRequest: {
+            /** Title */
+            title: string;
         };
         /** DraftVersionRecord */
         DraftVersionRecord: {
@@ -35679,6 +35907,10 @@ export interface components {
         };
         /** InboxRecord */
         InboxRecord: {
+            /** Action Path */
+            action_path?: string | null;
+            /** Action Url */
+            action_url?: string | null;
             /** Body */
             body: string | null;
             /**
@@ -35686,6 +35918,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Event Type */
+            event_type?: string | null;
             /** Id */
             id: string;
             /** Read At */
@@ -35709,7 +35943,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "matter" | "ip_docket";
+            kind: "matter" | "ip_docket" | "workspace";
         };
         /** IndianKanoonAttribution */
         IndianKanoonAttribution: {
@@ -55263,6 +55497,147 @@ export interface components {
             /** Type */
             type?: string | null;
         };
+        /** NoticeEmailPreviewRequest */
+        NoticeEmailPreviewRequest: {
+            /** Body */
+            body?: string | null;
+            /** Client Id */
+            client_id?: string | null;
+            /**
+             * Include Attachment
+             * @default true
+             */
+            include_attachment: boolean;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Recipient Email */
+            recipient_email: string;
+            /** Recipient Name */
+            recipient_name?: string | null;
+            /** Subject */
+            subject?: string | null;
+        };
+        /** NoticeEmailPreviewResponse */
+        NoticeEmailPreviewResponse: {
+            /** Attachment Filename */
+            attachment_filename?: string | null;
+            /** Attachment Size Bytes */
+            attachment_size_bytes?: number | null;
+            /** Body */
+            body: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Include Attachment */
+            include_attachment: boolean;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Notice Id */
+            notice_id: string;
+            /** Preview Token */
+            preview_token: string;
+            /** Recipient Email */
+            recipient_email: string;
+            /** Recipient Name */
+            recipient_name?: string | null;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "standalone" | "legacy_attachment";
+            /** Subject */
+            subject: string;
+        };
+        /** NoticeEmailRecipientOption */
+        NoticeEmailRecipientOption: {
+            /** Client Id */
+            client_id?: string | null;
+            /** Email */
+            email: string;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Matter Title */
+            matter_title?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Source */
+            source: string;
+        };
+        /** NoticeEmailRecipientsResponse */
+        NoticeEmailRecipientsResponse: {
+            /** Default Body */
+            default_body: string;
+            /** Default Subject */
+            default_subject: string;
+            /** Filename */
+            filename?: string | null;
+            /** Has File */
+            has_file: boolean;
+            /** Notice Id */
+            notice_id: string;
+            /** Recipients */
+            recipients?: components["schemas"]["NoticeEmailRecipientOption"][];
+        };
+        /** NoticeEmailSendRequest */
+        NoticeEmailSendRequest: {
+            /** Body */
+            body?: string | null;
+            /** Client Id */
+            client_id?: string | null;
+            /**
+             * Include Attachment
+             * @default true
+             */
+            include_attachment: boolean;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Preview Token */
+            preview_token: string;
+            /** Recipient Email */
+            recipient_email: string;
+            /** Recipient Name */
+            recipient_name?: string | null;
+            /** Subject */
+            subject?: string | null;
+        };
+        /** NoticeEmailSendResponse */
+        NoticeEmailSendResponse: {
+            /** Attachment Filename */
+            attachment_filename?: string | null;
+            /** Communication Id */
+            communication_id?: string | null;
+            /** Detail */
+            detail: string;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Notice Id */
+            notice_id: string;
+            /** Provider Message Id */
+            provider_message_id?: string | null;
+            /** Recipient Email */
+            recipient_email: string;
+            /** Recipient Name */
+            recipient_name?: string | null;
+            /**
+             * Sent At
+             * Format: date-time
+             */
+            sent_at: string;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "standalone" | "legacy_attachment";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "sent" | "failed";
+            /** Subject */
+            subject: string;
+        };
         /** NoticeListResponse */
         NoticeListResponse: {
             /** Next Cursor */
@@ -55326,6 +55701,14 @@ export interface components {
             internal_remarks?: string | null;
             /** Internal Spoc */
             internal_spoc?: string | null;
+            /** Last Email Error */
+            last_email_error?: string | null;
+            /** Last Email Status */
+            last_email_status?: string | null;
+            /** Last Emailed At */
+            last_emailed_at?: string | null;
+            /** Last Emailed To */
+            last_emailed_to?: string | null;
             /** Matter Links */
             matter_links?: components["schemas"]["NoticeMatterLinkSummary"][];
             /** Mode */
@@ -61090,6 +61473,54 @@ export interface components {
              */
             updated_at: string;
         };
+        /** ProductGuideAnswerSourceResponse */
+        ProductGuideAnswerSourceResponse: {
+            /** Href */
+            href: string;
+            /** Id */
+            id: string;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** ProductGuideAskRequest */
+        ProductGuideAskRequest: {
+            /** Client Version */
+            client_version?: string | null;
+            /** Question */
+            question: string;
+        };
+        /** ProductGuideAskResponse */
+        ProductGuideAskResponse: {
+            /** Answer */
+            answer: string;
+            /** Catalog Fingerprint */
+            catalog_fingerprint: string;
+            /** Content Version */
+            content_version: string;
+            permission: components["schemas"]["ProductGuidePermissionResponse"] | null;
+            /** Question */
+            question: string;
+            /** Quick Actions */
+            quick_actions: components["schemas"]["ProductGuideSearchResultResponse"][];
+            /** Sources */
+            sources: components["schemas"]["ProductGuideAnswerSourceResponse"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "answered" | "permission_required" | "no_match" | "out_of_scope_legal";
+            /** Steps */
+            steps: string[];
+            /** Suggested Questions */
+            suggested_questions: string[];
+            /**
+             * Version Status
+             * @enum {string}
+             */
+            version_status: "current" | "stale";
+        };
         /** ProductGuideCatalogResponse */
         ProductGuideCatalogResponse: {
             /** Canonical Path */
@@ -63113,6 +63544,33 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+        };
+        /** ResearchPolishRequest */
+        ResearchPolishRequest: {
+            /** Context Label */
+            context_label?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** ResearchPolishResponse */
+        ResearchPolishResponse: {
+            /** Changes Summary */
+            changes_summary?: string[];
+            /**
+             * Citations Preserved
+             * @default true
+             */
+            citations_preserved: boolean;
+            /** Model */
+            model: string;
+            /** Original Text */
+            original_text: string;
+            /** Polished Text */
+            polished_text: string;
+            /** Preserved Citations */
+            preserved_citations?: string[];
+            /** Provider */
+            provider: string;
         };
         /** ResearchSection */
         ResearchSection: {
@@ -79490,6 +79948,7 @@ export interface operations {
     current_company_contracts_api_contracts__get: {
         parameters: {
             query?: {
+                archive_scope?: "active" | "archived" | "all";
                 cursor?: string | null;
                 include_total?: boolean;
                 limit?: number | null;
@@ -80182,6 +80641,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContractPlaybookRuleRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_current_company_contract_api_contracts__contract_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ContractRestoreRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractRecord"];
                 };
             };
             /** @description Validation Error */
@@ -85972,6 +86466,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DraftReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_ip_pleading_draft_title_api_ip_dockets__docket_id__proceedings__proceeding_id__drafts__draft_id__title_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                docket_id: string;
+                draft_id: string;
+                proceeding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftTitleUpdateRequest"];
             };
         };
         responses: {
@@ -97234,6 +97765,42 @@ export interface operations {
             };
         };
     };
+    patch_current_company_matter_draft_title_api_matters__matter_id__drafts__draft_id__title_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftTitleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_current_company_matter_hearing_coach_api_matters__matter_id__hearing_coach_get: {
         parameters: {
             query?: never;
@@ -101172,6 +101739,37 @@ export interface operations {
             };
         };
     };
+    get_current_company_notice_email_recipients_api_notices__notice_id__email_recipients_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeEmailRecipientsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_current_company_notice_file_api_notices__notice_id__file_post: {
         parameters: {
             query?: never;
@@ -101194,6 +101792,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoticeRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_current_company_notice_email_preview_api_notices__notice_id__preview_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticeEmailPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeEmailPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_current_company_notice_email_send_api_notices__notice_id__send_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticeEmailSendRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeEmailSendResponse"];
                 };
             };
             /** @description Validation Error */
@@ -106751,6 +107419,39 @@ export interface operations {
             };
         };
     };
+    ask_product_guide_help_api_product_guide_ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductGuideAskRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductGuideAskResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_product_guide_catalog_api_product_guide_catalog_get: {
         parameters: {
             query?: never;
@@ -107497,6 +108198,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BriefFileExtractionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    polish_research_api_research_polish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchPolishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchPolishResponse"];
                 };
             };
             /** @description Validation Error */
@@ -110430,6 +111164,104 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_assistant_session_attachments_api_workspace_assistant_sessions__session_id__attachments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSessionAttachmentListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_assistant_session_attachment_api_workspace_assistant_sessions__session_id__attachments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_assistant_session_attachment_api_workspace_assistant_sessions__session_id__attachments_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSessionAttachmentRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_assistant_session_attachment_api_workspace_assistant_sessions__session_id__attachments__attachment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachment_id: string;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSessionAttachmentListResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

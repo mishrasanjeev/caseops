@@ -106,6 +106,8 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
               {fact.label}
             </dt>
             <dd
+              title={fact.value !== "—" ? fact.value : undefined}
+              data-testid={fact.label === "Client" ? "matter-header-client" : undefined}
               className={cn(
                 "break-words font-semibold text-[var(--color-ink)] lg:truncate",
                 fact.tabular ? "tabular-nums text-[0.8125rem] font-medium" : "text-sm",

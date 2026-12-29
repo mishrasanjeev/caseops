@@ -2173,6 +2173,7 @@ def apply_billing_payment_result(
     elif normalized in {"failed", "cancelled", "expired"}:
         if order.status == BillingPaymentOrderStatus.PAID:
             return
+        was_already_failed = order.status == BillingPaymentOrderStatus.FAILED
         order.status = (
             BillingPaymentOrderStatus.CANCELLED
             if normalized in {"cancelled", "expired"}
@@ -2185,6 +2186,12 @@ def apply_billing_payment_result(
             if normalized in {"cancelled", "expired"}
             else BillingCheckoutStatus.FAILED
         )
+        if normalized == "failed" and not was_already_failed:
+            from caseops_api.services.saas_wallet_and_invoicing import (
+                notify_billing_payment_failed,
+            )
+
+            notify_billing_payment_failed(session, order=order, checkout=checkout)
     elif normalized in {"refunded", "partially_refunded"}:
         if order.status != BillingPaymentOrderStatus.PAID:
             return

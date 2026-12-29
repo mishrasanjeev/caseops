@@ -12,11 +12,13 @@ import {
   LockKeyhole,
   MailCheck,
   PackageCheck,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
   Send,
   WandSparkles,
+  X,
 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -44,6 +46,7 @@ import {
   transitionIpPleadingDraft,
   validateIpPleadingDraft,
 } from "@/lib/api/endpoints";
+import { updateIpPleadingDraftTitle } from "@/lib/api/endpoints-ip-prosecution";
 import type { Draft } from "@/lib/api/schemas";
 import {
   buildDraftEntitySeeds,
@@ -51,6 +54,7 @@ import {
   syncEditedEntitiesInDraftBody,
 } from "@/lib/draft-entity-sync";
 import { safeDownloadName, saveBlob } from "@/lib/download";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm";
@@ -119,6 +123,10 @@ export function IpPleadingWorkspace({
   const [lifecycleReference, setLifecycleReference] = useState("");
   const [serviceMethod, setServiceMethod] = useState("");
   const [body, setBody] = useState("");
+  const [createTitleError, setCreateTitleError] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [editTitleValue, setEditTitleValue] = useState("");
+  const [editTitleError, setEditTitleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!templateKey && templates.data?.templates[0]) {
@@ -145,6 +153,11 @@ export function IpPleadingWorkspace({
     () => draftRows.find((row) => row.id === selectedId) ?? null,
     [draftRows, selectedId],
   );
+  useEffect(() => {
+    setEditingTitle(false);
+    setEditTitleValue(selected?.title ?? "");
+    setEditTitleError(null);
+  }, [selected?.id, selected?.title]);
   const currentVersion = useMemo(
     () => selected?.versions.find((row) => row.id === selected.current_version_id) ?? null,
     [selected],
@@ -181,10 +194,25 @@ export function IpPleadingWorkspace({
     mutationFn: createIpPleadingDraft,
     onSuccess: async (row) => {
       setSelectedId(row.id);
+      setCreateTitleError(null);
       toast.success("Pleading draft created.");
       await refresh();
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not create the pleading.")),
+  });
+  const renameTitle = useMutation({
+    mutationFn: updateIpPleadingDraftTitle,
+    onSuccess: async () => {
+      setEditingTitle(false);
+      setEditTitleError(null);
+      toast.success("Pleading draft title updated.");
+      await refresh();
+    },
+    onError: (error) => {
+      const msg = apiErrorMessage(error, "Could not update the pleading draft title.");
+      setEditTitleError(msg);
+      toast.error(msg);
+    },
   });
   const generate = useMutation({
     mutationFn: generateIpPleadingDraft,
@@ -250,7 +278,7 @@ export function IpPleadingWorkspace({
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not record the lifecycle event.")),
   });
-  const busy = create.isPending || generate.isPending || save.isPending || transition.isPending || lifecycle.isPending;
+  const busy = create.isPending || renameTitle.isPending || generate.isPending || save.isPending || transition.isPending || lifecycle.isPending;
   const selectedFromList = drafts.data?.drafts.some((row) => row.id === selectedId);
   const selectedReadFailed = selectedFromList ? drafts.isError : requestedDraft.isError;
   const approvalValidated = !selectedReadFailed && validation.isSuccess && validation.fetchStatus === "idle"
@@ -296,7 +324,17 @@ export function IpPleadingWorkspace({
           className="grid min-w-0 gap-3 md:grid-cols-[minmax(180px,0.8fr)_minmax(220px,1.2fr)_auto]"
           onSubmit={(event) => {
             event.preventDefault();
-            create.mutate({ docketId, proceedingId, title, templateKey });
+            const titleErr = meaningfulTextError(title, "Draft title", {
+              required: true,
+              minLength: 3,
+              maxLength: 300,
+            });
+            if (titleErr) {
+              setCreateTitleError(titleErr);
+              return;
+            }
+            setCreateTitleError(null);
+            create.mutate({ docketId, proceedingId, title: title.trim(), templateKey });
           }}
         >
           <Label className="min-w-0 space-y-1.5" htmlFor={`${controlId}-template`}>
@@ -305,13 +343,26 @@ export function IpPleadingWorkspace({
               const key = event.target.value;
               setTemplateKey(key);
               setTitle(templates.data.templates.find((row) => row.key === key)?.label ?? "");
+              setCreateTitleError(null);
             }}>
               {templates.data.templates.map((row) => <option key={row.key} value={row.key}>{row.label} v{row.version}</option>)}
             </select>
           </Label>
           <Label className="min-w-0 space-y-1.5" htmlFor={`${controlId}-title`}>
             <span className="block">Draft title</span>
-            <Input id={`${controlId}-title`} value={title} onChange={(event) => setTitle(event.target.value)} />
+            <Input
+              id={`${controlId}-title`}
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setCreateTitleError(null);
+              }}
+            />
+            {createTitleError ? (
+              <span role="alert" className="block text-xs font-normal text-[var(--color-danger)]">
+                {createTitleError}
+              </span>
+            ) : null}
           </Label>
           <div className="flex items-end">
             <Button className="w-full" type="submit" disabled={!canCreate || title.trim().length < 3 || create.isPending}>
@@ -322,12 +373,97 @@ export function IpPleadingWorkspace({
       ) : null}
 
       {draftRows.length ? (
-        <Label className="block min-w-0 space-y-1.5" htmlFor={`${controlId}-draft`}>
-          <span className="block">Pleading draft</span>
-          <select aria-label="Pleading draft" id={`${controlId}-draft`} className={SELECT_CLASS} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
-            {draftRows.map((row) => <option key={row.id} value={row.id}>{row.title} - {enumLabel(row.status)}</option>)}
-          </select>
-        </Label>
+        <div className="space-y-2">
+          <div className="flex min-w-0 flex-wrap items-end gap-2">
+            <Label className="min-w-0 flex-1 space-y-1.5" htmlFor={`${controlId}-draft`}>
+              <span className="block">Pleading draft</span>
+              <select aria-label="Pleading draft" id={`${controlId}-draft`} className={SELECT_CLASS} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+                {draftRows.map((row) => <option key={row.id} value={row.id}>{row.title} - {enumLabel(row.status)}</option>)}
+              </select>
+            </Label>
+            {selected && canEdit && !immutableStatus && !editingTitle ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setEditTitleValue(selected.title);
+                  setEditTitleError(null);
+                  setEditingTitle(true);
+                }}
+                data-testid="ip-draft-edit-title-trigger"
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden />
+                Edit title
+              </Button>
+            ) : null}
+          </div>
+          {selected && editingTitle ? (
+            <form
+              className="flex flex-wrap items-start gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const err = meaningfulTextError(editTitleValue, "Draft title", {
+                  required: true,
+                  minLength: 3,
+                  maxLength: 300,
+                });
+                if (err) {
+                  setEditTitleError(err);
+                  return;
+                }
+                setEditTitleError(null);
+                renameTitle.mutate({
+                  docketId,
+                  proceedingId,
+                  draftId: selected.id,
+                  title: editTitleValue.trim(),
+                });
+              }}
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <Input
+                  aria-label="Edit pleading draft title"
+                  value={editTitleValue}
+                  onChange={(event) => {
+                    setEditTitleValue(event.target.value);
+                    setEditTitleError(null);
+                  }}
+                  disabled={renameTitle.isPending}
+                  data-testid="ip-draft-title-input"
+                />
+                {editTitleError ? (
+                  <p role="alert" className="text-xs text-[var(--color-danger)]">
+                    {editTitleError}
+                  </p>
+                ) : null}
+              </div>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={renameTitle.isPending || editTitleValue.trim() === selected.title}
+                data-testid="ip-draft-title-save"
+              >
+                <Save className="h-3.5 w-3.5" aria-hidden />
+                Save title
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={renameTitle.isPending}
+                onClick={() => {
+                  setEditingTitle(false);
+                  setEditTitleValue(selected.title);
+                  setEditTitleError(null);
+                }}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+                Cancel
+              </Button>
+            </form>
+          ) : null}
+        </div>
       ) : null}
 
       {selected ? (

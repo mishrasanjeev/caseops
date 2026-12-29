@@ -23,7 +23,7 @@ const SOURCE = "Acme India shall pay Supplier India by 20 October 2026.";
 
 async function assertContractTabsReachable(page: Page) {
   const tabs = page.getByRole("tablist").getByRole("tab");
-  await expect(tabs).toHaveCount(8);
+  await expect(tabs).toHaveCount(9);
   for (const tab of await tabs.all()) {
     await expect(tab).toBeVisible();
     await expect(tab).toBeEnabled();

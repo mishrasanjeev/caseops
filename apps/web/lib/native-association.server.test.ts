@@ -52,7 +52,7 @@ describe('native association files', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ applinks: { details: [{
       appIDs: ['X9Y8Z7W6V5.ai.caseops.mobile'],
-      components: [{ '/': '/native/oauth/callback' }, { '/': '/native/open/*' }],
+      components: [{ '/': '/native/oauth/callback' }, { '/': '/native/open/*' }, { '/': '/app/*' }],
     }] } });
   });
 

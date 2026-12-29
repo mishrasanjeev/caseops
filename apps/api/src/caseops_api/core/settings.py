@@ -251,6 +251,10 @@ class Settings(BaseSettings):
     billing_seller_address: str = Field(default="Noida, Uttar Pradesh, India")
     billing_seller_email: str = Field(default="billing@caseops.ai")
     billing_wallet_credit_rate_minor: int = Field(default=100, ge=1)
+    billing_alert_wallet_enabled: bool = Field(default=True)
+    billing_whatsapp_alert_rate_minor: int = Field(default=21, ge=0)
+    billing_sms_alert_rate_minor: int = Field(default=30, ge=0)
+    billing_email_alert_rate_minor: int = Field(default=6, ge=0)
     billing_case_refresh_cost_minor: int = Field(default=2, ge=0)
     billing_llm_cost_minor_per_credit: int = Field(default=100, ge=0)
     billing_payment_gateway_fee_bps: int = Field(default=200, ge=0)
@@ -384,6 +388,8 @@ class Settings(BaseSettings):
     whatsapp_hearing_template_name: str | None = Field(default=None, pattern="^[a-z0-9_]{1,512}$")
     whatsapp_alert_template_name: str | None = Field(default=None, pattern="^[a-z0-9_]{1,512}$")
     whatsapp_otp_template_name: str | None = Field(default=None, pattern="^[a-z0-9_]{1,512}$")
+    whatsapp_hearing_template_url_button: bool = Field(default=False)
+    whatsapp_alert_template_url_button: bool = Field(default=False)
     # Webhook verification: X-Hub-Signature-256 HMAC key and the GET
     # subscription handshake token. Without the app secret the inbound
     # webhook refuses outside local environments.

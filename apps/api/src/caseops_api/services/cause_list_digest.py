@@ -231,7 +231,13 @@ def build_firm_causelist_digest(
                     f"  - [{coord_str}] {item.matter_code} | {item.case_number} | {item.case_title}"
                 )
             lines.append("")
-    lines.append("Open live board & display tracker: https://caseops.ai/app/cause-list")
+    from caseops_api.services.notification_links import build_public_action_url
+
+    board_url = (
+        build_public_action_url(f"/app/cause-list?date={target_date.isoformat()}")
+        or "https://caseops.ai/app/cause-list"
+    )
+    lines.append(f"Open live board & display tracker: {board_url}")
 
     return CauseListDigestPreviewResponse(
         listing_date=target_date,
@@ -379,6 +385,34 @@ def dispatch_firm_causelist_digests(
                 report["emails_skipped_dedup"] = int(report["emails_skipped_dedup"]) + 1
                 continue
 
+            from caseops_api.services.saas_wallet_and_invoicing import (
+                charge_wallet_for_alert,
+                maybe_notify_low_wallet_balance,
+                refund_wallet_for_failed_usage,
+            )
+
+            _, wallet_allowed, charged_minor = charge_wallet_for_alert(
+                session,
+                company_id=company.id,
+                channel="email",
+                provider_key="sendgrid",
+                event_type=f"cause_list_digest_{resolved_slot}",
+                actor_membership_id=membership.id,
+                reference_code=dedup_key[:64],
+            )
+            if not wallet_allowed:
+                maybe_notify_low_wallet_balance(
+                    session,
+                    company_id=company.id,
+                    blocked_channel="email",
+                )
+                session.commit()
+                report["emails_skipped_wallet_balance"] = (
+                    int(report.get("emails_skipped_wallet_balance", 0)) + 1
+                )
+                continue
+            session.commit()
+
             try:
                 ok, provider_id, _err = sender(
                     to_email=to_email,
@@ -422,9 +456,28 @@ def dispatch_firm_causelist_digests(
                         "total_matters": member_digest.total_matters,
                     },
                 )
+                if charged_minor > 0:
+                    maybe_notify_low_wallet_balance(session, company_id=company.id)
                 session.commit()
                 report["emails_sent"] = int(report["emails_sent"]) + 1
             else:
+                if charged_minor > 0:
+                    refund_wallet_for_failed_usage(
+                        session,
+                        company_id=company.id,
+                        amount_minor=charged_minor,
+                        narration="Email Alert Delivery Refund (not accepted)",
+                        category="email_alert",
+                        feature_key="alert_notifications",
+                        provider_key="sendgrid",
+                        actor_membership_id=membership.id,
+                        reference_code=f"{dedup_key[:56]}:refund",
+                        metadata={
+                            "channel": "email",
+                            "event_type": f"cause_list_digest_{resolved_slot}",
+                        },
+                    )
+                    session.commit()
                 report["emails_failed"] = int(report["emails_failed"]) + 1
 
     if int(report["emails_failed"]) > 0:

@@ -617,6 +617,50 @@ def update_hearing_details(
             },
         },
     )
+    if date_changed or (
+        status_changed
+        and hearing.status in (MatterHearingStatus.CANCELLED, MatterHearingStatus.ADJOURNED)
+    ):
+        from caseops_api.services.alert_dispatcher import (
+            emit_workspace_alert,
+            resolve_matter_alert_recipients,
+        )
+
+        event_type = (
+            "hearing_cancelled"
+            if hearing.status == MatterHearingStatus.CANCELLED
+            else "hearing_rescheduled"
+        )
+        recipients = resolve_matter_alert_recipients(
+            session,
+            company_id=context.company.id,
+            matter=matter,
+            exclude_membership_id=context.membership.id,
+        )
+        if recipients:
+            status_label = (
+                "cancelled"
+                if hearing.status == MatterHearingStatus.CANCELLED
+                else f"rescheduled to {hearing.hearing_on.isoformat()}"
+            )
+            emit_workspace_alert(
+                session,
+                context=context,
+                recipient_memberships=recipients,
+                tier="super_critical",
+                event_type=event_type,
+                source_type="matter_hearing",
+                source_id=f"{hearing.id}:{hearing.hearing_on.isoformat()}:{hearing.status}",
+                matter=matter,
+                title=f"Hearing {status_label}: {matter.matter_code}"[:200],
+                body=(
+                    f"{matter.matter_code} ({matter.title}): {hearing.purpose} "
+                    f"was {status_label}."
+                )[:480],
+                action_path=f"/app/matters/{matter.id}/hearings",
+                category="hearings",
+            )
+
     session.commit()
     session.refresh(hearing)
     return _hearing_record(hearing)
@@ -892,6 +936,37 @@ def create_validated_court_order_and_extract(
         session.add(fallback_signal)
         session.flush()
         existing_signals = [fallback_signal]
+
+    if stay_status and stay_status != MatterStayStatus.NONE:
+        from caseops_api.services.alert_dispatcher import (
+            emit_workspace_alert,
+            resolve_matter_alert_recipients,
+        )
+
+        stay_recipients = resolve_matter_alert_recipients(
+            session,
+            company_id=context.company.id,
+            matter=matter,
+            exclude_membership_id=context.membership.id,
+        )
+        if stay_recipients:
+            emit_workspace_alert(
+                session,
+                context=context,
+                recipient_memberships=stay_recipients,
+                tier="super_critical",
+                event_type="stay_status_changed",
+                source_type="matter_stay",
+                source_id=f"stay:{order.id}:{stay_status}",
+                matter=matter,
+                title=f"Stay status ({stay_status}): {matter.matter_code}"[:200],
+                body=(
+                    f"{matter.matter_code} ({matter.title}): '{order.title}' "
+                    f"recorded stay status {stay_status}."
+                )[:480],
+                action_path=f"/app/matters/{matter.id}",
+                category="court_orders",
+            )
 
     session.commit()
     session.refresh(order)

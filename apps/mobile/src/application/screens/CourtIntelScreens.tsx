@@ -85,10 +85,12 @@ export function TodayActiveAlertsBanner({
   dec22,
   onOpenAlerts,
   onOpenMatter,
+  onOpenHref,
 }: {
   dec22: Dec22ParityRepository;
   onOpenAlerts: () => void;
   onOpenMatter: (matter: MatterRef) => void;
+  onOpenHref?: (href: string) => boolean;
 }) {
   const { resource } = useResource("today:active-alerts", (signal) =>
     dec22.listActiveAlerts({ limit: 5, read_state: "unread" }, signal),
@@ -161,18 +163,33 @@ export function TodayActiveAlertsBanner({
               {top.summary}
             </Text>
           ) : null}
-          {top.matter_id && top.matter_title ? (
+          {top.href || (top.matter_id && top.matter_title) ? (
             <ActionChip
-              label={`Open ${top.matter_code || "Matter"}`}
+              label={top.matter_id ? `Open ${top.matter_code || "Matter"}` : "Open Alert"}
               icon="briefcase-outline"
               variant="outline"
-              onPress={() =>
-                onOpenMatter({
-                  id: top.matter_id!,
-                  matter_code: top.matter_code ?? "",
-                  title: top.matter_title!,
-                })
-              }
+              onPress={() => {
+                if (!top.is_read) {
+                  void dec22
+                    .actOnActiveAlert(top.id, {
+                      action: "mark_read",
+                      matter_id: top.matter_id,
+                      event_type: top.alert_type,
+                      title: top.title,
+                    })
+                    .catch(() => undefined);
+                }
+                if (top.href && onOpenHref?.(top.href)) {
+                  return;
+                }
+                if (top.matter_id && top.matter_title) {
+                  onOpenMatter({
+                    id: top.matter_id,
+                    matter_code: top.matter_code ?? "",
+                    title: top.matter_title,
+                  });
+                }
+              }}
             />
           ) : null}
         </View>
@@ -189,11 +206,13 @@ export function ActiveAlertsScreen({
   dec22,
   capabilities,
   onOpenMatter,
+  onOpenHref,
   backHandler,
 }: {
   dec22: Dec22ParityRepository;
   capabilities: readonly string[];
   onOpenMatter: (matter: MatterRef) => void;
+  onOpenHref?: (href: string) => boolean;
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
@@ -519,19 +538,38 @@ export function ActiveAlertsScreen({
                       <Text style={styles.muted}>Match: {alert.match_reason}</Text>
                     ) : null}
                     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 4 }}>
-                      {alert.matter_id && alert.matter_title ? (
+                      {alert.href || (alert.matter_id && alert.matter_title) ? (
                         <ActionChip
                           testID={`alert-open-matter-${alert.id}`}
-                          label={alert.matter_code || "Open Matter"}
+                          label={
+                            alert.matter_id
+                              ? alert.matter_code || "Open Matter"
+                              : "Open Alert"
+                          }
                           icon="briefcase-outline"
                           variant="primary"
-                          onPress={() =>
-                            onOpenMatter({
-                              id: alert.matter_id!,
-                              matter_code: alert.matter_code ?? "",
-                              title: alert.matter_title!,
-                            })
-                          }
+                          onPress={() => {
+                            if (!alert.is_read) {
+                              void dec22
+                                .actOnActiveAlert(alert.id, {
+                                  action: "mark_read",
+                                  matter_id: alert.matter_id,
+                                  event_type: alert.alert_type,
+                                  title: alert.title,
+                                })
+                                .catch(() => undefined);
+                            }
+                            if (alert.href && onOpenHref?.(alert.href)) {
+                              return;
+                            }
+                            if (alert.matter_id && alert.matter_title) {
+                              onOpenMatter({
+                                id: alert.matter_id,
+                                matter_code: alert.matter_code ?? "",
+                                title: alert.matter_title,
+                              });
+                            }
+                          }}
                         />
                       ) : null}
                       <ActionChip

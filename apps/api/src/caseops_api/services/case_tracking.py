@@ -1918,9 +1918,18 @@ def search_cases(
             matter.access_policy_version,
             _hash_value(asdict(identity)),
         )
+
+    raw_cnr = normalize_cnr(payload.cnr_number)
+    has_other_criteria = bool(payload.query or payload.case_number or payload.court_code)
+    # When searching independently with other criteria (party/keyword, case number, or
+    # court code), a non-16-char or non-eCourts CNR must not short-circuit or block search.
+    effective_cnr = raw_cnr
+    if raw_cnr and has_other_criteria and not re.fullmatch(r"[A-Z]{4}[0-9]{12}", raw_cnr):
+        effective_cnr = None
+
     query = CaseSearchQuery(
         query=payload.query,
-        cnr_number=normalize_cnr(payload.cnr_number),
+        cnr_number=effective_cnr,
         case_number=payload.case_number,
         court_code=payload.court_code,
         state=payload.state,
@@ -2111,12 +2120,13 @@ def _search_response_records(
     records = [_search_record(snapshot) for snapshot in snapshots]
     if matter is not None:
         identity = matter_identity(matter)
-        for result, snapshot in zip(records, snapshots, strict=True):
-            candidate = _snapshot_matching_identity(snapshot)
-            if _matter_case_candidate_matches(identity, candidate):
-                result.link_token = _matter_selection_token(
-                    context=context, matter=matter, result=result, candidate=candidate
-                )
+        if identity_gap(identity) is None:
+            for result, snapshot in zip(records, snapshots, strict=True):
+                candidate = _snapshot_matching_identity(snapshot)
+                if _matter_case_candidate_matches(identity, candidate):
+                    result.link_token = _matter_selection_token(
+                        context=context, matter=matter, result=result, candidate=candidate
+                    )
     _annotate_existing_matters(session, context=context, records=records, scope_matter=matter)
     return records
 
@@ -3663,25 +3673,45 @@ def _notify_bookmark_users(
             )
         )
     )
+    from caseops_api.services.alert_dispatcher import emit_workspace_alert
+    from caseops_api.services.notification_links import resolve_notification_action_path
+
+    event_type = _notification_event_type(update.update_type)
+    is_critical_court_event = event_type in {
+        "case_tracking.new_order",
+        "case_tracking.new_judgment",
+        "case_tracking.hearing_updated",
+    }
     count = 0
     for bookmark in bookmarks:
         if bookmark.matter is not None and (
             str(bookmark.matter.status) in {"closed", "disposed"} or not bookmark.matter.is_active
         ):
             continue
-        intent = enqueue_notification_delivery_intent(
+        if bookmark.created_by_membership is None:
+            continue
+        action_path = resolve_notification_action_path(
+            source_type="tracked_case_update",
+            event_type=event_type,
+            matter_id=bookmark.matter_id,
+            source_id=update.id,
+        )
+        intents = emit_workspace_alert(
             session,
             context=context,
-            recipient_membership=bookmark.created_by_membership,
-            channel=NotificationDeliveryChannel.IN_APP,
-            event_type=_notification_event_type(update.update_type),
+            recipient_memberships=[bookmark.created_by_membership],
+            tier="super_critical" if is_critical_court_event else "in_app_only",
+            event_type=event_type,
             source_type="tracked_case_update",
             source_id=update.id,
             matter=bookmark.matter,
             title=_notification_title(update, tracked_case),
             body=_notification_body(update, tracked_case),
+            action_path=action_path,
+            category="court_updates",
+            deliver_in_app_immediately=True,
         )
-        if intent is not None:
+        for intent in intents:
             count += 1
             record_from_context(
                 session,
@@ -3696,7 +3726,7 @@ def _notify_bookmark_users(
                     "recipient_membership_id_sha256": _hash_value(
                         bookmark.created_by_membership_id
                     ),
-                    "event_type": _notification_event_type(update.update_type),
+                    "event_type": event_type,
                 },
             )
     return count

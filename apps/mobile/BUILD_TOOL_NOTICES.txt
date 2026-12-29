@@ -1,8 +1,8 @@
 CaseOps mobile build-tool notices
 
-node-forge 1.4.4
-Source: https://github.com/digitalbazaar/forge/tree/7437e75874da8b4cffaf19ab0345696b7b2b1f31
-Package: https://registry.npmjs.org/node-forge/-/node-forge-1.4.4.tgz
+node-forge 1.5.0
+Source: https://github.com/digitalbazaar/forge/tree/f20c9b0f486dc857368dd3becede8e08db05933a
+Package: https://registry.npmjs.org/node-forge/-/node-forge-1.5.0.tgz
 Licence selection: BSD-3-Clause. Original dual-licence text retained below.
 This package is used by Expo command-line and certificate build tools.
 This notice does not classify the final application bundle.

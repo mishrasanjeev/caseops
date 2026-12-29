@@ -405,11 +405,29 @@ def create_draft(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=semantic_errors,
         )
+    from caseops_api.services.field_validation import validate_meaningful_text
+
+    try:
+        clean_title = (
+            validate_meaningful_text(
+                title,
+                field_label="Draft title",
+                required=True,
+                min_length=3,
+                max_length=255,
+            )
+            or ""
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from None
     draft = Draft(
         company_id=context.company.id,
         matter_id=matter.id,
         created_by_membership_id=context.membership.id,
-        title=title.strip(),
+        title=clean_title,
         draft_type=draft_type,
         template_type=template_type,
         status=DraftStatus.DRAFT,
@@ -593,12 +611,24 @@ def create_ip_draft(
     facts: dict | None = None,
     commit: bool = True,
 ) -> Draft:
-    clean_title = title.strip()
-    if len(clean_title) < 3:
+    from caseops_api.services.field_validation import validate_meaningful_text
+
+    try:
+        clean_title = (
+            validate_meaningful_text(
+                title,
+                field_label="Pleading title",
+                required=True,
+                min_length=3,
+                max_length=255,
+            )
+            or ""
+        )
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Pleading title must contain at least three characters.",
-        )
+            detail=str(exc),
+        ) from None
     target = load_ip_drafting_target(
         session,
         context=context,
@@ -3354,6 +3384,124 @@ def _assert_current_version(draft: Draft) -> DraftVersion:
     return current
 
 
+def update_draft_title(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+    draft_id: str,
+    title: str,
+) -> Draft:
+    matter = _load_matter(session, context, matter_id)
+    matter = require_operational_matter(
+        session,
+        matter=matter,
+        operation="update a draft title",
+    )
+    draft = _load_draft(session, matter, draft_id, context=context)
+    return _update_loaded_draft_title(
+        session,
+        context=context,
+        draft=draft,
+        title=title,
+        matter_id=matter.id,
+        ip_docket_id=None,
+        ip_proceeding_id=None,
+    )
+
+
+def update_ip_draft_title(
+    session: Session,
+    *,
+    context: SessionContext,
+    docket_id: str,
+    proceeding_id: str,
+    draft_id: str,
+    title: str,
+) -> Draft:
+    docket, proceeding = _load_ip_docket_and_proceeding(
+        session,
+        context=context,
+        docket_id=docket_id,
+        proceeding_id=proceeding_id,
+        require_active=True,
+    )
+    draft = _load_ip_draft(
+        session,
+        docket=docket,
+        proceeding=proceeding,
+        draft_id=draft_id,
+        context=context,
+    )
+    return _update_loaded_draft_title(
+        session,
+        context=context,
+        draft=draft,
+        title=title,
+        matter_id=None,
+        ip_docket_id=docket.id,
+        ip_proceeding_id=proceeding.id,
+    )
+
+
+def _update_loaded_draft_title(
+    session: Session,
+    *,
+    context: SessionContext,
+    draft: Draft,
+    title: str,
+    matter_id: str | None,
+    ip_docket_id: str | None,
+    ip_proceeding_id: str | None,
+) -> Draft:
+    from caseops_api.services.field_validation import validate_meaningful_text
+
+    if draft.status in {DraftStatus.FINALIZED, DraftStatus.FILED, DraftStatus.SERVED}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Draft is finalized; edits are not allowed.",
+        )
+    try:
+        clean_title = (
+            validate_meaningful_text(
+                title,
+                field_label="Draft title",
+                required=True,
+                min_length=3,
+                max_length=255,
+            )
+            or ""
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from None
+    before_title = draft.title
+    if clean_title == before_title:
+        return draft
+    draft.title = clean_title
+    draft.updated_at = datetime.now(UTC)
+    session.flush()
+    record_from_context(
+        session,
+        context,
+        action="draft.title_updated",
+        target_type="draft",
+        target_id=draft.id,
+        matter_id=matter_id,
+        ip_docket_id=ip_docket_id,
+        metadata={
+            "ip_proceeding_id": ip_proceeding_id,
+            "before_title": before_title,
+            "after_title": clean_title,
+        },
+    )
+    session.commit()
+    session.refresh(draft)
+    return draft
+
+
 def transition_draft(
     session: Session,
     *,
@@ -3362,6 +3510,7 @@ def transition_draft(
     draft_id: str,
     action: Literal["submit", "request_changes", "approve", "finalize"],
     notes: str | None = None,
+    court_rules_reviewed: bool | None = None,
 ) -> Draft:
     matter = _load_matter(session, context, matter_id)
     matter = require_operational_matter(
@@ -3376,6 +3525,7 @@ def transition_draft(
         draft=draft,
         action=action,
         notes=notes,
+        court_rules_reviewed=court_rules_reviewed,
         matter_id=matter.id,
         ip_docket_id=None,
         ip_proceeding_id=None,
@@ -3391,6 +3541,7 @@ def transition_ip_draft(
     draft_id: str,
     action: Literal["submit", "request_changes", "approve", "finalize"],
     notes: str | None = None,
+    court_rules_reviewed: bool | None = None,
 ) -> Draft:
     docket, proceeding = _load_ip_docket_and_proceeding(
         session,
@@ -3408,6 +3559,7 @@ def transition_ip_draft(
         draft=draft,
         action=action,
         notes=notes,
+        court_rules_reviewed=court_rules_reviewed,
         matter_id=None,
         ip_docket_id=docket.id,
         ip_proceeding_id=proceeding.id,
@@ -3424,6 +3576,7 @@ def _transition_loaded_draft(
     matter_id: str | None,
     ip_docket_id: str | None,
     ip_proceeding_id: str | None,
+    court_rules_reviewed: bool | None = None,
 ) -> Draft:
     if draft.status == DraftStatus.FINALIZED:
         raise HTTPException(
@@ -3432,6 +3585,7 @@ def _transition_loaded_draft(
         )
 
     current = _assert_current_version(draft)
+    review_metadata: dict | None = None
 
     if action == DraftReviewAction.SUBMIT:
         if draft.status not in {DraftStatus.DRAFT, DraftStatus.CHANGES_REQUESTED}:
@@ -3486,9 +3640,18 @@ def _transition_loaded_draft(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Only approved drafts can be finalized.",
             )
+        if court_rules_reviewed is False:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "Confirm that a lawyer has reviewed this draft against applicable court "
+                    "filing rules and formatting requirements before finalizing."
+                ),
+            )
         _require_saved_format_structure(current)
         draft.status = DraftStatus.FINALIZED
         draft.review_required = False
+        review_metadata = {"court_rules_reviewed_by_lawyer": True}
     else:  # pragma: no cover — guarded by literal type
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -3502,6 +3665,7 @@ def _transition_loaded_draft(
         action=action,
         context=context,
         notes=notes,
+        metadata=review_metadata,
     )
     draft.updated_at = datetime.now(UTC)
     session.flush()
@@ -3518,8 +3682,109 @@ def _transition_loaded_draft(
             "status_after": draft.status,
             "version_id": current.id,
             "notes_len": len(notes) if notes else 0,
+            **(review_metadata or {}),
         },
     )
+    if action in {
+        DraftReviewAction.SUBMIT,
+        DraftReviewAction.APPROVE,
+        DraftReviewAction.REQUEST_CHANGES,
+    }:
+        from caseops_api.services.alert_dispatcher import (
+            emit_workspace_alert,
+            resolve_workspace_admin_recipients,
+        )
+
+        draft_matter = (
+            session.get(Matter, matter_id) if matter_id is not None else None
+        )
+        draft_ip_docket = (
+            session.get(IpDocketRecord, ip_docket_id) if ip_docket_id is not None else None
+        )
+        if matter_id is not None:
+            draft_action_path = f"/app/matters/{matter_id}/drafts/{draft.id}"
+        elif ip_docket_id is not None:
+            draft_action_path = f"/app/ip/{ip_docket_id}"
+        else:
+            draft_action_path = "/app/drafts"
+
+        draft_recipients: list[CompanyMembership] = []
+        if action == DraftReviewAction.SUBMIT:
+            draft_recipients = resolve_workspace_admin_recipients(
+                session,
+                company_id=context.company.id,
+                roles=("owner", "admin", "partner", "senior_associate"),
+                exclude_membership_id=context.membership.id,
+            )
+            if (
+                draft_matter is not None
+                and draft_matter.responsible_lawyer_membership_id
+                and draft_matter.responsible_lawyer_membership_id != context.membership.id
+                and all(
+                    m.id != draft_matter.responsible_lawyer_membership_id
+                    for m in draft_recipients
+                )
+            ):
+                owner_member = session.scalar(
+                    select(CompanyMembership)
+                    .options(selectinload(CompanyMembership.user))
+                    .where(
+                        CompanyMembership.id == draft_matter.responsible_lawyer_membership_id,
+                        CompanyMembership.company_id == context.company.id,
+                        CompanyMembership.is_active.is_(True),
+                    )
+                )
+                if owner_member is not None and owner_member.user is not None:
+                    draft_recipients.insert(0, owner_member)
+            ev_type = "draft_submitted_for_review"
+            alert_title = f"Draft submitted for review: {draft.title}"[:200]
+            alert_body = f"'{draft.title}' (v{current.revision}) is ready for partner review."[:480]
+        else:
+            if (
+                draft.created_by_membership_id
+                and draft.created_by_membership_id != context.membership.id
+            ):
+                author = session.scalar(
+                    select(CompanyMembership)
+                    .options(selectinload(CompanyMembership.user))
+                    .where(
+                        CompanyMembership.id == draft.created_by_membership_id,
+                        CompanyMembership.company_id == context.company.id,
+                        CompanyMembership.is_active.is_(True),
+                    )
+                )
+                if author is not None and author.user is not None:
+                    draft_recipients = [author]
+            ev_type = (
+                "draft_approved"
+                if action == DraftReviewAction.APPROVE
+                else "draft_changes_requested"
+            )
+            decision_text = (
+                "approved"
+                if action == DraftReviewAction.APPROVE
+                else "returned with changes requested"
+            )
+            alert_title = f"Draft {decision_text}: {draft.title}"[:200]
+            alert_body = f"'{draft.title}' (v{current.revision}) was {decision_text}."[:480]
+
+        if draft_recipients:
+            emit_workspace_alert(
+                session,
+                context=context,
+                recipient_memberships=draft_recipients,
+                tier="high_priority",
+                event_type=ev_type,
+                source_type="matter_draft",
+                source_id=f"{draft.id}:v{current.revision}:{action}",
+                matter=draft_matter,
+                ip_docket=draft_ip_docket,
+                title=alert_title,
+                body=alert_body,
+                action_path=draft_action_path,
+                category="drafting",
+            )
+
     session.commit()
     session.refresh(draft)
     return draft

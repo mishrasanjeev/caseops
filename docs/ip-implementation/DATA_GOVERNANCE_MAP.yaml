@@ -964,15 +964,25 @@
       "status": "inventory_registered_runtime_policy_unapproved",
       "id": "connector-and-payment-provider-held-records",
       "kind": "provider_held_object",
-      "purpose": "External mailbox, calendar, Drive, court/source, and payment-provider objects referenced by connector or provider operations. On 2026-08-29, the eCourts adapter began retaining bounded order markdown already embedded in a provider response and the case-tracking service began resolving exact, unique eCourts CNR/order source lineage to an available reviewed authority-corpus record when an older provider snapshot lacks text. The persisted case update records the selected authority ID, source reference, source URL, decision date, content hash, match mode, and source metadata; no fuzzy or ambiguous source is admitted. A 2026-08-29 follow-up makes an available exact CNR/order reference exclusive: generic case/court/date fallback is permitted only when that exact order reference cannot be derived. The 2026-08-30 connector-readiness hardening reads existing tenant connector configuration and credential references to enforce authoritative disabled-tenant boundaries, required OAuth scope coverage, versioned retry/dead-letter/replay/redaction controls, and fail-closed readiness. The shared HTTP retry module defines bounded safe-read retry constants used by provider clients and readiness checks. The 2026-09-02 case-tracking change rejects malformed provider court identifiers before transmission and emits only a redacted billing classification when the provider reports exhausted prepaid credits; it does not persist the provider response, balance, credentials, or secret material. The 2026-09-03 Indian Kanoon activation binds the already-registered licensed-source adapter to a server-only Secret Manager token, machine-seeds the published request prices, and applies per-tenant spend, cache, result and page bounds. The funded production tenant is now removed from the static QA/test blocklist, while the explicit no-paid-provider request marker remains authoritative in every runtime before provider transport. A reviewed provider-wide eCourts support row records published lookup, refresh-cost, rate-limit, freshness, failure-classification, and evidence metadata; exact court rows override this fallback. The 2026-09-04 automatic hearing sync transmits a bounded active-tenant CNR set at 18:00 Asia/Kolkata after provider-call-free old-matter discovery, requires exact identity verification, rejects past dates, distinguishes confirmed absence from unavailable data, and enforces one running refresh per tracked case. On 2026-12-19, transport and review boundaries were hardened without altering schema, retention, export, or deletion authority: gmail_sync validates Pub/Sub push webhook tokens in constant time (hmac.compare_digest), indian_kanoon blocks rejecting already-verified global AuthorityDocument records (409), and statute_source_governance rejects non-HTTPS, credentialed, loopback, metadata, RFC1918, and private-DNS URLs before registering or ingesting licensed statute sources. On 2026-12-22, lookup_matter_details_from_ecourts narrowed its AuthorityDocument catalog fallback to bounded btree and GIN trigram indexed predicates (deferring full document_text) and bulk import preview was restricted to the tenant-scoped TrackedCase cache without live provider HTTP calls or public corpus scans; schema, retention, permissions, export, and deletion authority are unchanged. On 2026-12-23, bulk_order_imports and case_tracking_providers added the tenant-authenticated, SSRF-hardened server proxy GET /api/case-tracking/bookmarks/{bookmark_id}/updates/{update_id}/source so Active Alerts never expose raw partner API endpoints to browsers; server-only eCourts partner credentials stay strictly server-side, redirects and private/loopback targets fail closed, and schema, retention, export, and deletion authority remain unchanged. On 2026-12-26, near-real-time public official cause-list syncing (causelist_official_fetchers, run_instant_causelist_sync across peak 5-minute and court-hours 10-minute IST cadences with per-PDF SHA-256 shared caching, supplementary/revised/urgent sweeps, and free available-dates gating before paid eCourtsIndia batch calls), live zero-CAPTCHA robots.txt-compliant courtroom display board polling (display_board_fetchers, run_display_board_poll for Delhi HC, NCLAT, NCLT, and Telangana HC with 60-second shared cache), advocate/firm watchlist matching, twice-daily firm cause-list digest emails (cause_list_digest, send_causelist_digest at 07:30 and 20:30 IST), and SendGrid external email delivery for public court-published listing coordinates (official_cause_list, display_board_alert, cause_list_digest) were enabled across Cloud Run API and scheduled jobs while keeping private matter reminders strictly generic; schema, retention, export, and deletion authority remain unchanged. Provider responses continue through the existing authority-document, research-report and billing-attribution owners; tokens are never persisted in SQL, logs, client payloads or Git. This activation adds no alternate legal-source master, cross-tenant access, deletion authority or generic export path.",
+      "purpose": "External mailbox, calendar, Drive, court/source, and payment-provider objects referenced by connector or provider operations. On 2026-08-29, the eCourts adapter began retaining bounded order markdown already embedded in a provider response and the case-tracking service began resolving exact, unique eCourts CNR/order source lineage to an available reviewed authority-corpus record when an older provider snapshot lacks text. The persisted case update records the selected authority ID, source reference, source URL, decision date, content hash, match mode, and source metadata; no fuzzy or ambiguous source is admitted. A 2026-08-29 follow-up makes an available exact CNR/order reference exclusive: generic case/court/date fallback is permitted only when that exact order reference cannot be derived. The 2026-08-30 connector-readiness hardening reads existing tenant connector configuration and credential references to enforce authoritative disabled-tenant boundaries, required OAuth scope coverage, versioned retry/dead-letter/replay/redaction controls, and fail-closed readiness. The shared HTTP retry module defines bounded safe-read retry constants used by provider clients and readiness checks. The 2026-09-02 case-tracking change rejects malformed provider court identifiers before transmission and emits only a redacted billing classification when the provider reports exhausted prepaid credits; it does not persist the provider response, balance, credentials, or secret material. The 2026-09-03 Indian Kanoon activation binds the already-registered licensed-source adapter to a server-only Secret Manager token, machine-seeds the published request prices, and applies per-tenant spend, cache, result and page bounds. The funded production tenant is now removed from the static QA/test blocklist, while the explicit no-paid-provider request marker remains authoritative in every runtime before provider transport. A reviewed provider-wide eCourts support row records published lookup, refresh-cost, rate-limit, freshness, failure-classification, and evidence metadata; exact court rows override this fallback. The 2026-09-04 automatic hearing sync transmits a bounded active-tenant CNR set at 18:00 Asia/Kolkata after provider-call-free old-matter discovery, requires exact identity verification, rejects past dates, distinguishes confirmed absence from unavailable data, and enforces one running refresh per tracked case. On 2026-12-19, transport and review boundaries were hardened without altering schema, retention, export, or deletion authority: gmail_sync validates Pub/Sub push webhook tokens in constant time (hmac.compare_digest), indian_kanoon blocks rejecting already-verified global AuthorityDocument records (409), and statute_source_governance rejects non-HTTPS, credentialed, loopback, metadata, RFC1918, and private-DNS URLs before registering or ingesting licensed statute sources. On 2026-12-22, lookup_matter_details_from_ecourts narrowed its AuthorityDocument catalog fallback to bounded btree and GIN trigram indexed predicates (deferring full document_text) and bulk import preview was restricted to the tenant-scoped TrackedCase cache without live provider HTTP calls or public corpus scans; schema, retention, permissions, export, and deletion authority are unchanged. On 2026-12-23, bulk_order_imports and case_tracking_providers added the tenant-authenticated, SSRF-hardened server proxy GET /api/case-tracking/bookmarks/{bookmark_id}/updates/{update_id}/source so Active Alerts never expose raw partner API endpoints to browsers; server-only eCourts partner credentials stay strictly server-side, redirects and private/loopback targets fail closed, and schema, retention, export, and deletion authority remain unchanged. On 2026-12-26, near-real-time public official cause-list syncing (causelist_official_fetchers, run_instant_causelist_sync across peak 5-minute and court-hours 10-minute IST cadences with per-PDF SHA-256 shared caching, supplementary/revised/urgent sweeps, and free available-dates gating before paid eCourtsIndia batch calls), live zero-CAPTCHA robots.txt-compliant courtroom display board polling (display_board_fetchers, run_display_board_poll for Delhi HC, NCLAT, NCLT, and Telangana HC with 60-second shared cache), advocate/firm watchlist matching, twice-daily firm cause-list digest emails (cause_list_digest, send_causelist_digest at 07:30 and 20:30 IST), and SendGrid external email delivery for public court-published listing coordinates (official_cause_list, display_board_alert, cause_list_digest) were enabled across Cloud Run API and scheduled jobs while keeping private matter reminders strictly generic; schema, retention, export, and deletion authority remain unchanged. On 2026-12-29, outbound alert routing (alert_dispatcher, notification_links, notification_delivery, phone_notifications, phone_providers, portal_mailer, case_tracking, task_notifications, cause_list_digest, saas_wallet_and_invoicing, settings) added canonical relative action_path/action_url deep links (resolving to installed native apps via /.well-known App/Universal Links or Web fallback), cost-aware three-tier channel gating so paid WhatsApp/SMS fire only on super-critical events while high-priority workflows use In-App + Email and routine notices stay In-App only, and atomic prepaid INR wallet debit/refund enforcement with free In-App fallback on insufficient balance (exempting critical billing/security emails); private matter prose remains redacted on external transports and schema, retention, permissions, export, and deletion authority remain unchanged. Also on 2026-12-29, Pine Labs Plural V2 payment, UPI AutoPay mandate, prepaid INR wallet (+18% GST upfront), automated GST invoicing/receipts/credit-note, and UTR settlement reconciliation wiring (pine_labs, payments, saas_billing, saas_reconciliation, saas_wallet_and_invoicing, case_tracking, indian_kanoon, settings, deploy-prod.sh, scheduler_inventory.py, scheduler-inventory.json) pinned official production/UAT base URLs (https://api.pluralpay.in and https://pluraluat.v2.pinepg.in), rejected CASEOPS_PINE_LABS_ENV=mock in non-local environments, added open-redirect-hardened GET/POST /api/payments/pine-labs/return callbacks, wired metered prepaid wallet passbook deductions and wallet invoice settlement under the strict iOS 3.1.1 fence (including Product Guide catalog/search/ask filtering), persisted live refund/credit-note reconciliation and retriable UTR settlement sync, and preserved Pine Labs secrets/env on Cloud Run API and caseops-billing-reconcile job updates without adding new SQL tables or altering retention, permissions, export, or deletion authority. Provider responses continue through the existing authority-document, research-report and billing-attribution owners; tokens are never persisted in SQL, logs, client payloads or Git. This activation adds no alternate legal-source master, cross-tenant access, deletion authority or generic export path.",
       "sensitivity": "confidential_provider_and_client_data",
       "source_licence_limits": "Every provider/source contract, consent, permitted use, retention, and deletion capability must be approved before activation or data-operation execution.",
       "implementation_refs": [
+        "apps/api/src/caseops_api/core/settings.py",
         "apps/api/src/caseops_api/services/integrations.py",
         "apps/api/src/caseops_api/services/calendar_sync.py",
         "apps/api/src/caseops_api/services/google_workspace.py",
         "apps/api/src/caseops_api/services/communications.py",
+        "apps/api/src/caseops_api/services/alert_dispatcher.py",
+        "apps/api/src/caseops_api/services/notification_links.py",
         "apps/api/src/caseops_api/services/notification_delivery.py",
+        "apps/api/src/caseops_api/services/phone_notifications.py",
+        "apps/api/src/caseops_api/services/phone_providers.py",
+        "apps/api/src/caseops_api/services/portal_mailer.py",
+        "apps/api/src/caseops_api/services/payments.py",
+        "apps/api/src/caseops_api/services/saas_billing.py",
+        "apps/api/src/caseops_api/services/saas_reconciliation.py",
+        "apps/api/src/caseops_api/services/saas_wallet_and_invoicing.py",
         "apps/api/src/caseops_api/services/sendgrid_transport.py",
         "apps/api/src/caseops_api/services/http_retries.py",
         "apps/api/src/caseops_api/services/bulk_order_imports.py",
@@ -990,6 +1000,7 @@
         "apps/api/src/caseops_api/scripts/seed_indian_kanoon_costs.py",
         "apps/api/src/caseops_api/services/pine_labs.py",
         "scripts/deploy-prod.sh",
+        "scripts/scheduler_inventory.py",
         "infra/cloudrun/scheduler-inventory.json"
       ]
     },
@@ -2814,6 +2825,75 @@
           "category_id": "temporal_or_version_metadata",
           "sql_type": "DATETIME",
           "nullable": true
+        }
+      }
+    },
+    {
+      "id": "assistant_session_attachments",
+      "table_name": "assistant_session_attachments",
+      "purpose": "Repository SQL persistence class `assistant_session_attachments`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "tenant_restricted_legal_content",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "char_count": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "content_sha256": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "content_text": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "TEXT",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "created_by_membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "filename": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "page_count": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "retention_expires_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "session_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
         }
       }
     },
@@ -8862,6 +8942,31 @@
           "sql_type": "VARCHAR(160)",
           "nullable": true
         },
+        "last_email_communication_id": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "last_email_error": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "last_email_status": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(32)",
+          "nullable": true
+        },
+        "last_emailed_at": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "last_emailed_to": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(320)",
+          "nullable": true
+        },
         "mode": {
           "category_id": "configuration_or_state_metadata",
           "sql_type": "VARCHAR(80)",
@@ -9795,6 +9900,11 @@
       "policy_profile_id": "tenant_restricted_legal_content",
       "disposition_handler_id": "registry_fail_closed",
       "columns": {
+        "archived_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
         "auto_renewal": {
           "category_id": "domain_attribute",
           "sql_type": "BOOLEAN",
@@ -9868,6 +9978,11 @@
         "owner_membership_id": {
           "category_id": "tenant_or_access_identifier",
           "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "previous_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(24)",
           "nullable": true
         },
         "renewal_on": {
@@ -39129,12 +39244,12 @@
       }
     }
   ],
-  "schema_fingerprint": "daaa5dbb6cb777c40746b1b4fe8568c029eb9136a3e283d3dbe3fecf5ef32fa0",
+  "schema_fingerprint": "8cb5c627ec397cf2f0d7a50041f911e2c5cad0b311b4a382b8d0921bd0f41a5f",
   "index_inventory": {
-    "orm_index_count": 1746,
-    "orm_index_fingerprint": "28dc8f8a195c66b3f9e292457d180ececf118811a305e8d61af4306b718dc1f6",
-    "migration_index_count": 2030,
-    "migration_index_fingerprint": "a228d9c4a1c5b8a596247fa14703f418e9d954cd12770ecae5fee169af355c39",
+    "orm_index_count": 1751,
+    "orm_index_fingerprint": "0542f3b7874fee5b9acc301050f3b4e61376c4812f831af4e38ce1626f7bc298",
+    "migration_index_count": 2035,
+    "migration_index_fingerprint": "6edf677c11f0ceb362829414da4949e6a0749079317fb790acb7cd41435ca7fa",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

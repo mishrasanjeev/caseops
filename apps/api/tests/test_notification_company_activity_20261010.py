@@ -74,6 +74,11 @@ def _fixture(session, target):
             "approved": True, "approval_ref": "local-reviewed-destination",
             "destination": "external@example.test",
         })
+    from caseops_api.services.saas_billing import ensure_billing_account
+
+    acct = ensure_billing_account(session, company)
+    acct.wallet_balance_minor = 100_000
+    session.add(acct)
     session.commit()
     return company, context, kwargs
 

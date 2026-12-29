@@ -2520,11 +2520,278 @@ def save_research_answer_to_matter(
     return serialize_research_answer(session, answer)
 
 
+class _PolishLLMOutput(BaseModel):
+    polished_text: str = Field(min_length=1, max_length=14_000)
+    changes_summary: list[str] = Field(default_factory=list)
+
+
+_POLISH_SECTION_ANCHOR_RE = re.compile(
+    r"\b(?:Section|Sec\.?|s\.?|Article|Art\.?|Order|Rule|Clause)\s+"
+    r"[0-9]+[A-Za-z0-9()/-]*",
+    re.IGNORECASE,
+)
+_POLISH_COMMON_TYPOS: tuple[tuple[str, str], ...] = (
+    (r"\bteh\b", "the"),
+    (r"\brecieve\b", "receive"),
+    (r"\brecieved\b", "received"),
+    (r"\bseperate\b", "separate"),
+    (r"\boccured\b", "occurred"),
+    (r"\buntill\b", "until"),
+    (r"\bgoverment\b", "government"),
+    (r"\bjudgement\b", "judgment"),
+    (r"\barguement\b", "argument"),
+    (r"\bacheive\b", "achieve"),
+    (r"\bdefinately\b", "definitely"),
+    (r"\bneccessary\b", "necessary"),
+    (r"\bplaintif\b", "plaintiff"),
+    (r"\bdefendent\b", "defendant"),
+    (r"\bpetitoner\b", "petitioner"),
+    (r"\brespondant\b", "respondent"),
+    (r"\barbitaton\b", "arbitration"),
+    (r"\bjurisdiciton\b", "jurisdiction"),
+)
+
+
+def _extract_immutable_research_anchors(text: str) -> list[str]:
+    anchors: list[str] = []
+    for regex in (_MARKER_RE, _REPORTER_RE, _URL_RE, _POLISH_SECTION_ANCHOR_RE):
+        for match in regex.finditer(text):
+            val = _collapse(match.group(0))
+            if val and val not in anchors:
+                anchors.append(val)
+    return anchors
+
+
+def _verify_polish_preserves_anchors(
+    original_text: str,
+    candidate_text: str,
+    anchors: list[str],
+) -> bool:
+    if not candidate_text.strip():
+        return False
+    orig_folded = _collapse(original_text).casefold()
+    cand_folded = _collapse(candidate_text).casefold()
+    # Every original citation marker, reporter citation, URL, and statutory section must remain
+    for anchor in anchors:
+        if anchor.casefold() not in cand_folded:
+            return False
+    # Zero newly invented URLs or reporter citations
+    orig_urls = {u.casefold() for u in _URL_RE.findall(original_text)}
+    for url in _URL_RE.findall(candidate_text):
+        if url.casefold() not in orig_urls:
+            return False
+    for rep_match in _REPORTER_RE.finditer(candidate_text):
+        rep = _collapse(rep_match.group(0)).casefold()
+        if rep not in orig_folded:
+            return False
+    # Guard against runaway rewriting or severe truncation
+    if len(candidate_text) < int(len(original_text) * 0.55):
+        return False
+    if len(candidate_text) > max(int(len(original_text) * 1.85), len(original_text) + 400):
+        return False
+    return True
+
+
+def _deterministic_research_polish(text: str) -> tuple[str, list[str]]:
+    """Safe, zero-hallucination grammar, spelling, spacing, and clarity cleanup."""
+    changes: list[str] = []
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text.strip()) if p.strip()]
+    polished_paragraphs: list[str] = []
+    spelling_fixed = False
+    spacing_fixed = False
+    casing_fixed = False
+    punctuation_fixed = False
+
+    for para in paragraphs:
+        cleaned = " ".join(para.split())
+        cleaned = re.sub(r" ([,.;:!?])", r"\1", cleaned)
+        cleaned = re.sub(r"([,;:])([^\s\d\]\)\"'’”])", r"\1 \2", cleaned)
+        if cleaned != para:
+            spacing_fixed = True
+
+        # Fix common legal/English spelling mistakes while preserving case
+        for pattern, replacement in _POLISH_COMMON_TYPOS:
+            updated = re.sub(
+                pattern,
+                lambda m, rep=replacement: rep.capitalize() if m.group(0)[0].isupper() else rep,
+                cleaned,
+                flags=re.IGNORECASE,
+            )
+            if updated != cleaned:
+                spelling_fixed = True
+                cleaned = updated
+
+        # Capitalize standalone lowercase "i"
+        updated = re.sub(r"\bi\b", "I", cleaned)
+        if updated != cleaned:
+            casing_fixed = True
+            cleaned = updated
+
+        # Capitalize opening character of paragraph and after sentence-ending punctuation
+        if cleaned and cleaned[0].islower():
+            cleaned = cleaned[0].upper() + cleaned[1:]
+            casing_fixed = True
+        updated = re.sub(
+            r"([.!?] )([a-z])",
+            lambda m: m.group(1) + m.group(2).upper(),
+            cleaned,
+        )
+        if updated != cleaned:
+            casing_fixed = True
+            cleaned = updated
+
+        # Ensure terminal punctuation on prose paragraphs (preserve questions)
+        if cleaned and cleaned[-1] not in ".!?:;)]}\"'":
+            is_question = bool(
+                re.match(
+                    r"^(?:what|which|when|where|who|whom|whose|why|how|whether|can|could|does|do|did|is|are|was|were|should|would|may)\b",
+                    cleaned,
+                    re.IGNORECASE,
+                )
+            )
+            cleaned += "?" if is_question else "."
+            punctuation_fixed = True
+
+        polished_paragraphs.append(cleaned)
+
+    result = "\n\n".join(polished_paragraphs)
+    if spelling_fixed:
+        changes.append("Corrected spelling errors while preserving legal terminology.")
+    if casing_fixed:
+        changes.append("Normalized sentence capitalization.")
+    if spacing_fixed:
+        changes.append("Cleaned up extra spaces and punctuation spacing.")
+    if punctuation_fixed:
+        changes.append("Added closing sentence punctuation.")
+    if not changes:
+        changes.append("Reviewed grammar, clarity, and citations; no changes needed.")
+    return result, changes
+
+
+def polish_research_text(
+    session: Session,
+    *,
+    context: SessionContext,
+    text: str,
+    context_label: str | None = None,
+) -> dict[str, object]:
+    """Polish research text for grammar and clarity without changing facts or citations."""
+    from caseops_api.services.field_validation import validate_meaningful_text
+    from caseops_api.services.llm import (
+        PURPOSE_RESEARCH,
+        LLMCallContext,
+        LLMMessage,
+        MockProvider,
+        build_provider,
+        generate_structured,
+    )
+
+    try:
+        cleaned_original = (
+            validate_meaningful_text(
+                text,
+                field_label="Research text",
+                required=True,
+                min_length=5,
+                max_length=12_000,
+                allow_multiline=True,
+            )
+            or ""
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from None
+
+    anchors = _extract_immutable_research_anchors(cleaned_original)
+    det_polished, det_changes = _deterministic_research_polish(cleaned_original)
+
+    provider = build_provider(purpose=PURPOSE_RESEARCH)
+    if isinstance(provider, MockProvider):
+        return {
+            "original_text": cleaned_original,
+            "polished_text": det_polished,
+            "changes_summary": det_changes,
+            "preserved_citations": anchors,
+            "citations_preserved": True,
+            "provider": provider.name,
+            "model": provider.model,
+        }
+
+    system = (
+        "You are a legal copy editor for Indian advocates. Polish ONLY grammar, spelling, "
+        "punctuation, and sentence clarity.\n"
+        "STRICT RULES:\n"
+        "1. Preserve the EXACT original meaning, legal position, dates, amounts, party names, "
+        "and facts.\n"
+        "2. Preserve EVERY citation marker (such as [1], [2]), case name, reporter citation, "
+        "statute/section/article/order number, and URL verbatim.\n"
+        "3. NEVER add new legal claims, facts, authorities, citations, or URLs.\n"
+        "4. Return JSON with fields: polished_text (string) and changes_summary (list of 1-4 "
+        "concise plain-English bullet strings describing the edits made)."
+    )
+    user = (
+        f"Context: {context_label or 'Research editor'}\n"
+        f"Immutable citations/anchors that MUST remain verbatim: {json.dumps(anchors)}\n\n"
+        f"TEXT TO POLISH:\n{cleaned_original}"
+    )
+    try:
+        parsed, completion = generate_structured(
+            provider,
+            session=session,
+            schema=_PolishLLMOutput,
+            messages=[
+                LLMMessage(role="system", content=system),
+                LLMMessage(role="user", content=user),
+            ],
+            context=LLMCallContext(
+                tenant_id=context.company.id,
+                actor_membership_id=context.membership.id,
+                purpose=PURPOSE_RESEARCH,
+                metadata={"operation": "research_auto_polish"},
+            ),
+            temperature=0.0,
+            max_tokens=3000,
+            release_session_before_provider=True,
+        )
+        candidate = parsed.polished_text.strip()
+        if _verify_polish_preserves_anchors(cleaned_original, candidate, anchors):
+            summary = [
+                " ".join(str(item).split()).strip()[:200]
+                for item in (parsed.changes_summary or [])[:4]
+                if str(item).strip()
+            ] or ["Improved grammar, spelling, and clarity while preserving facts and citations."]
+            return {
+                "original_text": cleaned_original,
+                "polished_text": candidate,
+                "changes_summary": summary,
+                "preserved_citations": anchors,
+                "citations_preserved": True,
+                "provider": completion.provider,
+                "model": completion.model,
+            }
+    except Exception:
+        # Provider timeout/error safely falls back to deterministic citation-preserving polish.
+        logger.warning("research_auto_polish_llm_fallback", exc_info=True)
+
+    return {
+        "original_text": cleaned_original,
+        "polished_text": det_polished,
+        "changes_summary": det_changes,
+        "preserved_citations": anchors,
+        "citations_preserved": True,
+        "provider": "deterministic_fallback",
+        "model": "copy_editor_v1",
+    }
+
+
 __all__ = [
     "ANALYSIS_VERSION",
     "create_research_answer",
     "get_research_answer",
     "list_research_answers",
+    "polish_research_text",
     "run_research_answer_job",
     "save_research_answer_to_matter",
     "serialize_research_answer",

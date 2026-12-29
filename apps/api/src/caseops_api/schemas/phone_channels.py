@@ -38,6 +38,7 @@ class PhoneTemplateMessage(BaseModel):
     template: PhoneTemplateLiteral
     variables: tuple[str, ...] = Field(max_length=4)
     idempotency_key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    action_path: str | None = Field(default=None, max_length=256)
 
 
 class PhoneSendResult(BaseModel):

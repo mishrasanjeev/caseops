@@ -214,6 +214,34 @@ def create_intake_request(
             "priority": row.priority,
         },
     )
+    from caseops_api.services.alert_dispatcher import (
+        emit_workspace_alert,
+        resolve_workspace_admin_recipients,
+    )
+
+    intake_reviewers = resolve_workspace_admin_recipients(
+        session,
+        company_id=context.company.id,
+        roles=("owner", "admin", "partner"),
+        exclude_membership_id=context.membership.id if context.membership else None,
+    )
+    if intake_reviewers:
+        emit_workspace_alert(
+            session,
+            context=context,
+            recipient_memberships=intake_reviewers,
+            tier="in_app_only",
+            event_type="intake_submitted",
+            source_type="matter_intake",
+            source_id=row.id,
+            title=f"New matter intake: {row.title}"[:200],
+            body=(
+                f"{row.requester_name} submitted a {row.priority} priority intake request "
+                f"({row.category})."
+            )[:480],
+            action_path="/app/intake",
+            category="intake",
+        )
     session.flush()
     return _record(session, row, context=context)
 

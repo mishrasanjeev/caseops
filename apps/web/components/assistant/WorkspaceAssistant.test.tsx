@@ -15,8 +15,10 @@ const api = vi.hoisted(() => ({
   confirmAssistantAction: vi.fn(),
   createAssistantSession: vi.fn(),
   deleteAssistantSession: vi.fn(),
+  deleteAssistantSessionAttachment: vi.fn(),
   exportAssistantSession: vi.fn(),
   getAssistantSession: vi.fn(),
+  listAssistantSessionAttachments: vi.fn(),
   listAssistantSessions: vi.fn(),
   listAssistantTurns: vi.fn(),
   openAssistantCitation: vi.fn(),
@@ -24,11 +26,20 @@ const api = vi.hoisted(() => ({
   replaceAssistantScopes: vi.fn(),
   searchAssistantScopes: vi.fn(),
   streamWorkspaceAssistant: vi.fn(),
+  uploadAssistantSessionAttachment: vi.fn(),
 }));
 
 vi.mock("@/lib/api/workspace-assistant", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api/workspace-assistant")>(),
   ...api,
+}));
+
+const productGuideApi = vi.hoisted(() => ({
+  askProductGuide: vi.fn(),
+}));
+vi.mock("@/lib/api/product-guide", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/api/product-guide")>(),
+  ...productGuideApi,
 }));
 
 const blobApi = vi.hoisted(() => ({ apiBlobDataRequest: vi.fn() }));
@@ -249,6 +260,7 @@ describe("WorkspaceAssistant", () => {
     window.history.replaceState(null, "", "/");
     for (const mock of Object.values(api)) mock.mockReset();
     blobApi.apiBlobDataRequest.mockReset();
+    productGuideApi.askProductGuide.mockReset();
     toastMocks.error.mockReset();
     toastMocks.success.mockReset();
     researchMocks.fetchAuthorityDocumentView.mockReset();
@@ -256,6 +268,7 @@ describe("WorkspaceAssistant", () => {
     matterDocMocks.fetchMatterAttachmentBlob.mockReset();
     router.push.mockReset();
     listed({ items: [], limit: 25, offset: 0, has_more: false });
+    api.listAssistantSessionAttachments.mockResolvedValue({ items: [] });
     api.searchAssistantScopes.mockResolvedValue({ query: "TM-42", items: [SCOPE], truncated: false });
     api.createAssistantSession.mockResolvedValue(SESSION);
     api.getAssistantSession.mockResolvedValue(SESSION);
@@ -1631,5 +1644,114 @@ describe("WorkspaceAssistant", () => {
     expect(
       screen.queryByRole("button", { name: "Preview inline: Executed_SPA.pdf" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("supports User Guide / Need Help mode without scope and renders step-by-step answers and errors (R-ENH-001)", async () => {
+    const user = userEvent.setup();
+    productGuideApi.askProductGuide
+      .mockResolvedValueOnce({
+        status: "answered",
+        version_status: "current",
+        content_version: "2026-12-28",
+        catalog_fingerprint: "fp-1",
+        question: "How do I create a matter?",
+        answer: "Open Matters and click New matter to record parties, forum, and status.",
+        steps: ["Go to Matters", "Click New matter and complete required fields"],
+        sources: [
+          {
+            id: "guide-matters",
+            title: "Creating and managing matters",
+            summary: "Matter creation steps",
+            href: "/app/matters",
+          },
+        ],
+        quick_actions: [
+          {
+            kind: "command",
+            id: "cmd-matters",
+            title: "Open Matters",
+            summary: "View matter list",
+            href: "/app/matters",
+            required_capabilities: [],
+          },
+        ],
+        suggested_questions: ["How do I track court hearings?"],
+        permission: null,
+      })
+      .mockRejectedValueOnce(new Error("Guide unavailable"));
+
+    renderAssistant();
+    await user.click(await screen.findByTestId("assistant-mode-guide"));
+    expect(await screen.findByTestId("assistant-guide-panel")).toBeVisible();
+
+    await user.type(
+      screen.getByTestId("product-guide-ask-input"),
+      "How do I create a matter?",
+    );
+    await user.click(screen.getByTestId("product-guide-ask-submit"));
+
+    const card = await screen.findByTestId("product-guide-answer-card");
+    expect(card).toHaveTextContent("Open Matters and click New matter");
+    expect(card).toHaveTextContent("Go to Matters");
+    expect(productGuideApi.askProductGuide).toHaveBeenCalledWith("How do I create a matter?");
+
+    // Error handling when askProductGuide fails
+    await user.type(
+      screen.getByTestId("product-guide-ask-input"),
+      "How do I export billing?",
+    );
+    await user.click(screen.getByTestId("product-guide-ask-submit"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Guide unavailable|Could not search/i);
+  });
+
+  it("uploads persisted session attachments and removes them through ConfirmDialog (A-BUG-005)", async () => {
+    const user = userEvent.setup();
+    const persistedAttachment = {
+      id: "att-sess-1",
+      session_id: "session-1",
+      filename: "Vendor_Service_Agreement.pdf",
+      content_type: "application/pdf",
+      size_bytes: 4096,
+      sha256_hex: "b".repeat(64),
+      page_count: 1,
+      char_count: 520,
+      created_at: "2026-12-28T10:00:00Z",
+    };
+    listed({ items: [SESSION] });
+    api.listAssistantTurns.mockResolvedValue({
+      items: [USER_TURN, ASSISTANT_TURN],
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+    api.uploadAssistantSessionAttachment.mockResolvedValue(persistedAttachment);
+    api.deleteAssistantSessionAttachment.mockResolvedValue({ items: [] });
+
+    await openStoredConversation(user);
+
+    const fileInput = screen.getByTestId("assistant-ephemeral-upload");
+    const pdf = new File(["%PDF-1.4 agreement"], "Vendor_Service_Agreement.pdf", {
+      type: "application/pdf",
+    });
+    await user.upload(fileInput, pdf);
+
+    const chips = await screen.findByTestId("assistant-ephemeral-chips");
+    expect(chips).toHaveTextContent("Vendor_Service_Agreement.pdf");
+    expect(api.uploadAssistantSessionAttachment).toHaveBeenCalledWith("session-1", pdf);
+
+    // Clicking Remove opens ConfirmDialog rather than deleting silently
+    await user.click(
+      within(chips).getByRole("button", { name: /Remove Vendor_Service_Agreement\.pdf/i }),
+    );
+    const confirmDialog = await screen.findByTestId("assistant-remove-attachment-dialog");
+    expect(confirmDialog).toBeVisible();
+    await user.click(within(confirmDialog).getByRole("button", { name: /Remove attachment/i }));
+
+    await waitFor(() =>
+      expect(api.deleteAssistantSessionAttachment).toHaveBeenCalledWith("session-1", "att-sess-1"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("assistant-ephemeral-chips")).not.toBeInTheDocument(),
+    );
   });
 });

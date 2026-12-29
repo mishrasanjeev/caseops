@@ -99,4 +99,21 @@ describe("BUG001 complete source/geometry/contrast oracle", () => {
     expect(result).toHaveProperty("pageContent", false);
     expect(Object.values(result).every(Boolean)).toBe(false);
   });
+  it("U-2: accepts finalized PDFs without internal draft banners and rejects leftover banners", () => {
+    const cleanFinalized = probe([
+      run(source.title, 0.11),
+      run(source.body, 0.2),
+      run("Authorities cited", 0.4),
+      run(source.citations[0], 0.45),
+    ]);
+    expect(
+      Object.values(
+        assessDraftPdf([cleanFinalized], profile, { ...source, isFinalized: true, reviewRequired: false }),
+      ).every(Boolean),
+    ).toBe(true);
+    // A finalized draft that still carries the unverified layout preset warning must fail.
+    expect(
+      assessDraftPdf([full()], profile, { ...source, isFinalized: true, reviewRequired: false }).sourceComplete,
+    ).toBe(false);
+  });
 });

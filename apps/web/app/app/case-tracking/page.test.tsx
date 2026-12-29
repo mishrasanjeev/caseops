@@ -946,6 +946,48 @@ describe("CaseTrackingPage", () => {
         /Applied to Matter/,
       );
     });
+
+    it("U-6: enables Search with court code alone and shows non-blocking hint for non-16-char CNR paired with another field", async () => {
+      const user = userEvent.setup();
+      navigationState.search = "cnr=CC_JAGRITI_2018";
+      fetchCaseTrackingStatusMock.mockResolvedValue({
+        enabled: true,
+        configured: true,
+        provider: "ecourtsindia",
+      });
+      listCaseTrackingBookmarksMock.mockResolvedValue({
+        bookmarks: [],
+        total_count: 0,
+        next_cursor: null,
+      });
+      searchTrackedCasesMock.mockResolvedValue({ results: [] });
+
+      render(withClient(<CaseTrackingPage />));
+      const cnrInput = await screen.findByTestId("case-tracking-cnr");
+      expect(cnrInput).toHaveValue("CC_JAGRITI_2018");
+
+      // Clear CNR and enter court code alone -> Search must be enabled
+      await user.clear(cnrInput);
+      const searchBtn = screen.getByTestId("case-tracking-search-submit");
+      expect(searchBtn).toBeDisabled();
+      await user.type(screen.getByTestId("case-tracking-court-code"), "UPKN01");
+      expect(searchBtn).toBeEnabled();
+      await user.click(searchBtn);
+      await waitFor(() =>
+        expect(searchTrackedCasesMock).toHaveBeenCalledWith({
+          query: null,
+          cnr_number: null,
+          case_number: null,
+          court_code: "UPKN01",
+        }),
+      );
+
+      // Re-enter non-16-char CNR alongside court code -> calm non-blocking hint, search stays enabled
+      await user.type(cnrInput, "CC_JAGRITI_2018");
+      expect(screen.getByTestId("case-tracking-cnr-hint")).toBeInTheDocument();
+      expect(searchBtn).toBeEnabled();
+    });
   });
 });
+
 

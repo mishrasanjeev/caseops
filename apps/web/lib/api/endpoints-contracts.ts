@@ -1,10 +1,18 @@
 import { apiRequest } from "./client";
 import type { components } from "./openapi-types";
 import { apiGetRequest, type EndpointRequestOptions } from "./endpoints-shared";
-import { contractsList, type ContractsList, outsideCounselWorkspace, type OutsideCounselWorkspace } from "./schemas-contracts";
+import { contract, contractsList, type Contract, type ContractsList, outsideCounselWorkspace, type OutsideCounselWorkspace } from "./schemas-contracts";
+
+export type ContractArchiveScope = "active" | "archived" | "all";
 
 export async function listContracts(
-  params?: { limit?: number; cursor?: string | null; q?: string; include_total?: boolean },
+  params?: {
+    limit?: number;
+    cursor?: string | null;
+    q?: string;
+    include_total?: boolean;
+    archive_scope?: ContractArchiveScope;
+  },
   options?: EndpointRequestOptions,
 ): Promise<ContractsList> {
   const qs = new URLSearchParams();
@@ -12,9 +20,24 @@ export async function listContracts(
   if (params?.cursor) qs.set("cursor", params.cursor);
   if (params?.q) qs.set("q", params.q);
   if (params?.include_total) qs.set("include_total", "true");
+  if (params?.archive_scope) qs.set("archive_scope", params.archive_scope);
   const path = qs.toString() ? `/api/contracts/?${qs.toString()}` : "/api/contracts/";
   const data = await apiGetRequest<unknown>(path, options);
   return contractsList.parse(data);
+}
+
+export async function restoreContract(
+  contractId: string,
+  body?: { restore_status?: string | null },
+): Promise<Contract> {
+  const data = await apiRequest<unknown>(
+    `/api/contracts/${encodeURIComponent(contractId)}/restore`,
+    {
+      method: "POST",
+      body: body ?? {},
+    },
+  );
+  return contract.parse(data);
 }
 
 export async function fetchOutsideCounselWorkspace(options?: EndpointRequestOptions): Promise<OutsideCounselWorkspace> {

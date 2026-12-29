@@ -86,6 +86,19 @@ export async function saveIpPleadingDraft(input: {
   return draft.parse(data);
 }
 
+export async function updateIpPleadingDraftTitle(input: {
+  docketId: string;
+  proceedingId: string;
+  draftId: string;
+  title: string;
+}): Promise<Draft> {
+  const data = await apiRequest<unknown>(
+    `${ipPleadingBase(input.docketId, input.proceedingId)}/drafts/${encodeURIComponent(input.draftId)}/title`,
+    { method: "PATCH", body: { title: input.title } },
+  );
+  return draft.parse(data);
+}
+
 export async function transitionIpPleadingDraft(input: {
   docketId: string;
   proceedingId: string;

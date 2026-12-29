@@ -14,6 +14,7 @@ from caseops_api.api.dependencies import (
 )
 from caseops_api.schemas.contract_obligation_context import ContractObligationContextPage
 from caseops_api.schemas.contracts import (
+    ContractArchiveScopeLiteral,
     ContractAttachmentMetadataUpdateRequest,
     ContractAttachmentRecord,
     ContractClauseCreateRequest,
@@ -30,6 +31,7 @@ from caseops_api.schemas.contracts import (
     ContractPlaybookRuleCreateRequest,
     ContractPlaybookRuleRecord,
     ContractRecord,
+    ContractRestoreRequest,
     ContractTermRejectRequest,
     ContractTermReviewRequest,
     ContractTermSuggestionCreateRequest,
@@ -66,6 +68,7 @@ from caseops_api.services.contracts import (
     list_contracts,
     replace_contract_attachment,
     request_contract_attachment_processing,
+    restore_contract,
     review_contract_term_suggestion,
     update_contract,
     update_contract_attachment_metadata,
@@ -111,6 +114,7 @@ def current_company_contracts(
     cursor: str | None = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     include_total: bool = False,
+    archive_scope: ContractArchiveScopeLiteral = "active",
 ) -> ContractListResponse:
     return list_contracts(
         session,
@@ -119,6 +123,7 @@ def current_company_contracts(
         cursor=cursor,
         q=q,
         include_total=include_total,
+        archive_scope=archive_scope,
     )
 
 
@@ -307,6 +312,25 @@ def patch_current_company_contract_metadata(
         context=context,
         contract_id=contract_id,
         payload=payload,
+    )
+
+
+@router.post(
+    "/{contract_id}/restore",
+    response_model=ContractRecord,
+    summary="Restore an archived/terminated contract back to active contracts without losing data",
+)
+def restore_current_company_contract(
+    contract_id: str,
+    context: ContractEditor,
+    session: DbSession,
+    payload: ContractRestoreRequest | None = None,
+) -> ContractRecord:
+    return restore_contract(
+        session,
+        context=context,
+        contract_id=contract_id,
+        payload=payload or ContractRestoreRequest(),
     )
 
 
