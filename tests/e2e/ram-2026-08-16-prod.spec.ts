@@ -142,6 +142,37 @@ const SAFE_BILLING_RESPONSES: Readonly<Record<string, unknown>> = {
   },
   "/api/billing/invoices": { invoices: [] },
   "/api/billing/credit-ledger": { rows: [] },
+  "/api/billing/wallet/ledger": {
+    wallet_balance_minor: 0,
+    billing_mode: "hybrid",
+    low_balance_alert_minor: 25000,
+    currency: "INR",
+    entries: [],
+  },
+  "/api/billing/payments": { payments: [] },
+  "/api/billing/tax-summary": {
+    financial_year: "2026-27",
+    available_financial_years: ["2026-27"],
+    seller: {},
+    buyer: {},
+    totals: {
+      invoice_count: 0,
+      credit_note_count: 0,
+      paid_count: 0,
+      pending_count: 0,
+      taxable_total_minor: 0,
+      cgst_total_minor: 0,
+      sgst_total_minor: 0,
+      igst_total_minor: 0,
+      tax_total_minor: 0,
+      grand_total_minor: 0,
+      amount_paid_minor: 0,
+      tds_total_minor: 0,
+      outstanding_minor: 0,
+    },
+    invoices: [],
+    credit_notes: [],
+  },
   "/api/billing/usage": {
     period_start: null,
     period_end: null,
@@ -624,7 +655,7 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
     }
     await expect(page.getByTestId("billing-page-loading")).toBeHidden();
     await expect(
-      page.getByRole("heading", { name: "Invoices and downloads" }),
+      page.getByRole("heading", { name: "Invoices, Receipts and downloads" }),
     ).toBeVisible();
     expect(unexpectedMutations).toEqual([]);
     expect(unsafeBillingRequests).toEqual([]);

@@ -104,11 +104,17 @@ async function contractUnderTest(
   page: Page, rt: Runtime, request: APIRequestContext, fixedCode: string, title: string,
 ): Promise<{ id: string; created: boolean }> {
   if (rt.local) return { id: await createContractInUi(page, rt, stamp(title), contractCode()), created: true };
-  const found = await json<{ contracts: Array<{ id: string; contract_code: string }> }>(
-    await request.get(`${rt.api.origin}/api/contracts/?q=${encodeURIComponent(fixedCode)}&limit=50`,
+  const found = await json<{ contracts: Array<{ id: string; contract_code: string; archived_at?: string | null }> }>(
+    await request.get(`${rt.api.origin}/api/contracts/?q=${encodeURIComponent(fixedCode)}&archive_scope=all&limit=50`,
       { headers: rt.headers }), "Retained QA contract lookup");
   const existing = found.contracts.find((c) => c.contract_code === fixedCode);
   if (!existing) return { id: await createContractInUi(page, rt, title, fixedCode), created: true };
+  if (existing.archived_at) {
+    await json(
+      await request.post(`${rt.api.origin}/api/contracts/${existing.id}/restore`, { headers: rt.headers, data: {} }),
+      "Restore archived retained QA contract",
+    );
+  }
   await page.goto(`${rt.web.origin}/app/contracts/${existing.id}`);
   return { id: existing.id, created: false };
 }
