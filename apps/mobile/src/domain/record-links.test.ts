@@ -571,6 +571,22 @@ test("universal /app/* action links open exact native screens and reject unsafe 
     type: "ip-hub",
     docketId: record,
   });
+  assert.deepEqual(parseAppActionPath("/app/knowledge"), { type: "knowledge" });
+  assert.deepEqual(parseAppActionPath("/app/guide"), { type: "product-guide" });
+  assert.deepEqual(parseAppActionPath("/app/courts"), {
+    type: "litigation-analytics",
+  });
+  assert.deepEqual(parseAppActionPath("/app/account"), { type: "account" });
+  assert.deepEqual(parseAppActionPath("/app/research/brief-analysis"), {
+    type: "brief-analyzer",
+  });
+  assert.deepEqual(parseAppActionPath("/app/statutes/point-in-time"), {
+    type: "pit-statutes",
+  });
+  assert.deepEqual(
+    parseAppActionPath(`/app/matters/${matter}/documents/${record}/view`),
+    { type: "matter", matterId: matter, section: "Files" },
+  );
   assert.equal(parseAppActionPath("https://evil.example/app/matters"), null);
   assert.equal(parseAppActionPath("//evil.example/app/matters"), null);
   assert.equal(parseAppActionPath("/portal/matters/123"), null);

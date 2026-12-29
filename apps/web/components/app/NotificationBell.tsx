@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { Tooltip } from "@/components/ui/Tooltip";
 import { apiRequest } from "@/lib/api/client";
+import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import { cn } from "@/lib/cn";
 import { formatLegalDateTime } from "@/lib/dates";
 import { internalAppHref } from "@/lib/safe-href";
@@ -81,7 +82,10 @@ function recipientDestinationHref(item: RecipientInboxItem): string | null {
   return recipientTargetHref(item.target);
 }
 
-async function fetchRecipientInbox(signal?: AbortSignal): Promise<RecipientInboxFetchResult> {
+async function fetchRecipientInbox(
+  signal?: AbortSignal,
+  previous?: RecipientInboxFetchResult,
+): Promise<RecipientInboxFetchResult> {
   try {
     const raw = await apiRequest<unknown>(
       `/api/recipient-inbox?view=active&limit=${NOTIFICATION_BELL_LIMIT}`,
@@ -96,6 +100,11 @@ async function fetchRecipientInbox(signal?: AbortSignal): Promise<RecipientInbox
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       throw error;
+    }
+    const authDenied =
+      isApiErrorShape(error) && (error.status === 401 || error.status === 403);
+    if (!authDenied && previous && !previous.unavailable && previous.items.length > 0) {
+      return previous;
     }
     // Keep the topbar quiet on 401/403/404/503 or transient network failures.
     return { items: [], nextCursor: null, unavailable: true };
@@ -183,7 +192,11 @@ function LiveNotificationBell() {
   const queryKey = ["recipient-inbox", "bell", companyId, scopeActorId] as const;
   const inboxQuery = useQuery({
     queryKey,
-    queryFn: ({ signal }) => fetchRecipientInbox(signal),
+    queryFn: ({ signal }) =>
+      fetchRecipientInbox(
+        signal,
+        queryClient.getQueryData<RecipientInboxFetchResult>(queryKey),
+      ),
     enabled: hasSession && (idleReady || open),
     staleTime: 25_000,
     refetchInterval: NOTIFICATION_BELL_POLL_INTERVAL_MS,
@@ -218,8 +231,8 @@ function LiveNotificationBell() {
       });
       await queryClient.invalidateQueries({ queryKey });
     },
-    onError: () => {
-      // Quietly refresh on stale-status conflicts or transient failures.
+    onError: (error) => {
+      toast.error(apiErrorMessage(error, "Could not update notification status."));
       void queryClient.invalidateQueries({ queryKey });
     },
   });
@@ -261,7 +274,12 @@ function LiveNotificationBell() {
 
   const items = inboxQuery.data?.items ?? [];
   const unreadCount = items.filter((item) => item.status === "unread").length;
-  const badgeText = unreadCount > 99 ? "99+" : String(unreadCount);
+  const hasMoreUnread = Boolean(inboxQuery.data?.nextCursor);
+  const badgeText = hasMoreUnread
+    ? `${unreadCount}+`
+    : unreadCount > 99
+      ? "99+"
+      : String(unreadCount);
 
   return (
     <div ref={containerRef} className="relative">

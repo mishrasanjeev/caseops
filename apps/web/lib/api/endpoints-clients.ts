@@ -98,6 +98,8 @@ export type ClientUpdateInput = Partial<ClientCreateInput> & {
 
 export type ClientListParams = {
   q?: string;
+  client_type?: string;
+  kyc_status?: string;
   limit?: number;
   cursor?: string | null;
   signal?: AbortSignal;
@@ -108,6 +110,8 @@ export async function listClients(
 ): Promise<ClientListResponse> {
   const qs = new URLSearchParams();
   if (options?.q) qs.set("q", options.q);
+  if (options?.client_type) qs.set("client_type", options.client_type);
+  if (options?.kyc_status) qs.set("kyc_status", options.kyc_status);
   if (options?.limit !== undefined) qs.set("limit", String(options.limit));
   if (options?.cursor) qs.set("cursor", options.cursor);
   const path = qs.toString() ? `/api/clients/?${qs.toString()}` : "/api/clients/";

@@ -904,7 +904,8 @@ export function createWorkspaceParityRepository(
         invoices: asArr(raw.invoices, (item) => {
           const o = asObj(item, "invoice");
           const total = optNum(o.total_amount_minor) ?? optNum(o.subtotal_amount_minor) ?? 0;
-          const paid = optNum(o.paid_amount_minor) ?? 0;
+          const paid =
+            optNum(o.amount_received_minor) ?? optNum(o.paid_amount_minor) ?? 0;
           return {
             id: reqStr(o.id, "invoice id"),
             invoice_number: optStr(o.invoice_number),

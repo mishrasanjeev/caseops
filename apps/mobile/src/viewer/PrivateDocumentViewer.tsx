@@ -341,14 +341,26 @@ function TextReader({
     );
     content.bytes.fill(0);
     if (content.kind !== "docx-text") return decoded;
-    const docx = JSON.parse(decoded) as {
-      paragraphs: string[];
-      tableRows: string[][];
-    };
-    return [
-      ...docx.paragraphs,
-      ...docx.tableRows.map((row) => row.join(" | ")),
-    ].join("\n\n");
+    try {
+      const parsed = JSON.parse(decoded) as {
+        paragraphs?: unknown;
+        tableRows?: unknown;
+      };
+      const paragraphs = Array.isArray(parsed?.paragraphs)
+        ? parsed.paragraphs.filter((p): p is string => typeof p === "string")
+        : [];
+      const tableRows = Array.isArray(parsed?.tableRows)
+        ? parsed.tableRows
+            .filter((r): r is unknown[] => Array.isArray(r))
+            .map((row) =>
+              row.map((cell) => (typeof cell === "string" ? cell : String(cell ?? ""))).join(" | "),
+            )
+        : [];
+      const joined = [...paragraphs, ...tableRows].join("\n\n");
+      return joined || "Unable to extract readable text from this document.";
+    } catch {
+      return "Unable to parse document text preview.";
+    }
   });
   const pages = Math.max(1, Math.ceil(text.length / 10_000));
   const [current, setCurrent] = useState({

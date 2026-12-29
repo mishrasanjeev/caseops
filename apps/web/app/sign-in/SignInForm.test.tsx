@@ -289,4 +289,13 @@ describe("SignInForm", () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Bad credentials"));
     expect(storeSessionMock).not.toHaveBeenCalled();
   });
+
+  it("declares method=\"post\" on credential forms to prevent pre-hydration GET query leaks", () => {
+    const { container } = render(withClient(<SignInForm />));
+    const forms = Array.from(container.querySelectorAll("form"));
+    expect(forms.length).toBeGreaterThan(0);
+    for (const form of forms) {
+      expect(form.getAttribute("method")?.toLowerCase()).toBe("post");
+    }
+  });
 });

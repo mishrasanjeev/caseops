@@ -147,6 +147,7 @@ export function SignInForm() {
               <TabsContent value="signin">
                 {pendingSession ? (
                   <form
+                    method="post"
                     className="flex flex-col gap-4"
                     onSubmit={(event) => {
                       event.preventDefault();
@@ -198,6 +199,7 @@ export function SignInForm() {
                   </form>
                 ) : (
                 <form
+                  method="post"
                   className="flex flex-col gap-4"
                   onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
                   noValidate

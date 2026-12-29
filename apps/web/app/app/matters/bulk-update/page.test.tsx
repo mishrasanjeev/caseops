@@ -3,10 +3,20 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-const { applyMatterBulkUpdateMock, listMatterBulkUpdateHistoryMock, previewMatterBulkUpdateMock } = vi.hoisted(() => ({
+const {
+  applyMatterBulkUpdateMock,
+  listMatterBulkUpdateHistoryMock,
+  previewMatterBulkUpdateMock,
+  useCapabilityMock,
+} = vi.hoisted(() => ({
   applyMatterBulkUpdateMock: vi.fn(),
   listMatterBulkUpdateHistoryMock: vi.fn().mockResolvedValue({ operations: [], total: 0 }),
   previewMatterBulkUpdateMock: vi.fn(),
+  useCapabilityMock: vi.fn(() => true),
+}));
+
+vi.mock("@/lib/capabilities", () => ({
+  useCapability: useCapabilityMock,
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
@@ -27,6 +37,14 @@ function withClient(children: ReactNode) {
 }
 
 describe("MatterBulkUpdatePage", () => {
+  it("blocks access cleanly when the user lacks matters:edit", () => {
+    useCapabilityMock.mockReturnValueOnce(false);
+    render(withClient(<MatterBulkUpdatePage />));
+
+    expect(screen.getByText("You don't have access to bulk-update matters")).toBeTruthy();
+    expect(previewMatterBulkUpdateMock).not.toHaveBeenCalled();
+  });
+
   it("starts with an existing-only workbook preview workflow", () => {
     render(withClient(<MatterBulkUpdatePage />));
 

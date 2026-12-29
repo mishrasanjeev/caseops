@@ -880,6 +880,16 @@ def update_inbox_record(session, *, context, notification_id, payload):
     if current.target.kind == "ip_docket":
         from caseops_api.services.ip_docket_access import _docket_or_404
 
+        memberships = lock_company_memberships_for_assignment(
+            session,
+            company_id=context.company.id,
+            membership_ids={context.membership.id},
+        )
+        actor = memberships.get(context.membership.id)
+        if actor is None or not actor.is_active or actor.user is None or not actor.user.is_active:
+            raise HTTPException(403, "An active membership is required.")
+        context.membership, context.user = actor, actor.user
+
         _docket_or_404(
             session,
             context=context,
@@ -890,26 +900,50 @@ def update_inbox_record(session, *, context, notification_id, payload):
         # Hold the receipt through the global sole-link check and canonical
         # mutation. A second, even ineligible, link must not be ignored by the
         # narrower per-docket reader and discovered only after the commit.
-        owned = session.scalar(
-            select(InAppNotification.id)
+        note = session.scalar(
+            select(InAppNotification)
             .where(
                 InAppNotification.id == notification_id,
                 InAppNotification.company_id == context.company.id,
                 InAppNotification.recipient_membership_id == context.membership.id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        if owned is None or eligible_inbox_targets(session, context, (notification_id,)).get(
+        if note is None or eligible_inbox_targets(session, context, (notification_id,)).get(
             notification_id
         ) != (current.target.kind, current.target.id, current.target_label):
             raise HTTPException(404, "Notification not found.")
-        update_recipient_notification(
-            session,
-            context=context,
-            docket_id=current.target.id,
-            notification_id=notification_id,
-            payload=payload,
-        )
+        if note.source_type in {
+            "ip_portfolio_renewal_occurrence",
+            "ip_trademark_particular_version",
+            "hearing_reminder",
+        }:
+            update_recipient_notification(
+                session,
+                context=context,
+                docket_id=current.target.id,
+                notification_id=notification_id,
+                payload=payload,
+            )
+            return _one_inbox_record(session, context, notification_id)
+        if note.status != payload.status:
+            if note.status != payload.expected_status:
+                raise HTTPException(409, "Notification changed. Reload its current state.")
+            before = note.status
+            note.status = payload.status
+            if payload.status == "read" and note.read_at is None:
+                note.read_at = datetime.now(UTC)
+            record_from_context(
+                session,
+                context,
+                action="in_app_notification.status_changed",
+                target_type="in_app_notification",
+                target_id=note.id,
+                ip_docket_id=current.target.id,
+                metadata={"before": before, "after": note.status},
+            )
+            session.commit()
         return _one_inbox_record(session, context, notification_id)
 
     # Read access is sufficient to manage an owned receipt. No Matter-write,

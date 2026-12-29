@@ -1711,7 +1711,7 @@ export function SkeletonRows({ count = 3 }: { count?: number }) {
   );
 }
 
-function useSafeBottomInset(): number {
+export function useSafeBottomInset(): number {
   try {
     const mod = require("react-native-safe-area-context") as typeof import("react-native-safe-area-context");
     if (typeof mod.useSafeAreaInsets === "function") {
@@ -1755,7 +1755,7 @@ export function ScreenKeyboardScroll({
 }) {
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={{ flex: 1 }}
     >
       <ScrollView

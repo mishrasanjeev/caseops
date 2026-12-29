@@ -57,11 +57,10 @@ export function CounselScreen({
     kind: "assignment" | "spend" | "currency";
     id: string;
   } | null>(null);
-  const canManageCounsel =
-    !capabilities ||
-    capabilities.length === 0 ||
-    capabilities.includes("matters:write") ||
-    capabilities.includes("outside_counsel:manage");
+  const canManageCounsel = Boolean(
+    capabilities?.includes("outside_counsel:manage") ||
+      capabilities?.includes("matters:write"),
+  );
   const after = {
     assignment: assignments[assignments.length - 1],
     spend: spend[spend.length - 1],

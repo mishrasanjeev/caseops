@@ -255,14 +255,21 @@ def review_calendar_event_candidate(
     payload: CalendarProviderEventCandidateReviewRequest,
 ) -> CalendarProviderEventCandidateReviewResponse:
     row = session.scalar(
-        select(CalendarEventCandidate).where(
+        select(CalendarEventCandidate)
+        .where(
             CalendarEventCandidate.id == candidate_id,
             CalendarEventCandidate.company_id == context.company.id,
         )
+        .with_for_update()
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Calendar candidate not found.")
     if payload.action in {"reject", "ignore"}:
+        if row.status == CalendarEventCandidateStatus.ACCEPTED or row.linked_hearing_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Accepted calendar candidates cannot be rejected or ignored.",
+            )
         for candidate_matter_id in dict.fromkeys(
             mid
             for mid in (row.linked_matter_id, row.suggested_matter_id)
@@ -298,6 +305,11 @@ def review_calendar_event_candidate(
         return CalendarProviderEventCandidateReviewResponse(candidate=_record(row))
     if payload.action != "accept":
         raise HTTPException(status_code=400, detail="Unsupported calendar candidate action.")
+    if row.status == CalendarEventCandidateStatus.ACCEPTED or row.linked_hearing_id is not None:
+        return CalendarProviderEventCandidateReviewResponse(
+            candidate=_record(row),
+            hearing_id=row.linked_hearing_id,
+        )
     matter = _matter_for_candidate(
         session,
         context=context,

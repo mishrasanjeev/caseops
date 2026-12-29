@@ -537,7 +537,7 @@ export default function TenantBillingPage() {
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={reactivateMutation.isPending}
+                    disabled={!canAdmin || reactivateMutation.isPending}
                     onClick={() => reactivateMutation.mutate()}
                   >
                     <RotateCcw className="h-4 w-4" aria-hidden />
@@ -547,7 +547,7 @@ export default function TenantBillingPage() {
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={cancelMutation.isPending || !current.subscription}
+                    disabled={!canAdmin || cancelMutation.isPending || !current.subscription}
                     onClick={() => cancelMutation.mutate()}
                   >
                     <XCircle className="h-4 w-4" aria-hidden />

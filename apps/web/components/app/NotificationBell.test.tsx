@@ -377,4 +377,33 @@ describe("NotificationBell", () => {
     );
     expect(screen.getByTestId("notification-bell-badge")).toHaveTextContent("2");
   });
+
+  it("renders unread count with '+' suffix when next_cursor is present and preserves cached alerts across transient poll errors", async () => {
+    vi.useFakeTimers();
+    apiRequestMock
+      .mockResolvedValueOnce({
+        ...SAMPLE_INBOX,
+        next_cursor: "cursor-page-2",
+      })
+      .mockRejectedValueOnce(new Error("Temporary 503 gateway blip"));
+
+    renderWithQuery(<NotificationBell />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOTIFICATION_BELL_IDLE_MS + 100);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByTestId("notification-bell-badge")).toHaveTextContent("1+");
+
+    // Transient poll failure should preserve the cached unread badge instead of blanking it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOTIFICATION_BELL_POLL_INTERVAL_MS + 100);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByTestId("notification-bell-badge")).toHaveTextContent("1+");
+  });
 });

@@ -14,7 +14,7 @@ import {
   object,
   string,
 } from "./contracts.ts";
-import type { Matter, Note, Workspace } from "./contracts.ts";
+import type { Draft, Matter, Note, Workspace } from "./contracts.ts";
 import type { MobileRequestInit } from "../network/http.ts";
 
 export type AuthorizedRequest = <T>(
@@ -171,24 +171,42 @@ export function createRepository(request: AuthorizedRequest) {
         draftId,
       ),
     drafts: async (matterId: string, signal?: AbortSignal) => {
-      const response = object(
-        await get(
-          `/api/matters/${encodeURIComponent(matterId)}/drafts`,
-          signal,
-        ),
-        "draft list",
-      );
-      if (response.next_cursor != null)
-        throw new ContractError("unsupported draft continuation");
-      return array(
-        response.drafts,
-        "draft list",
-        (value) => {
-          const row = object(value, "draft");
-          return decodeDraft(row, matterId, string(row.id, "draft identity"));
-        },
-        100,
-      );
+      const basePath = `/api/matters/${encodeURIComponent(matterId)}/drafts`;
+      const results: Draft[] = [];
+      const seenIds = new Set<string>();
+      const seenCursors = new Set<string>();
+      let cursor: string | null = null;
+      for (let page = 0; page < 5; page += 1) {
+        const path =
+          cursor === null
+            ? basePath
+            : `${basePath}?${new URLSearchParams({ cursor })}`;
+        const response = object(await get(path, signal), "draft list");
+        const batch = array(
+          response.drafts,
+          "draft list",
+          (value) => {
+            const row = object(value, "draft");
+            return decodeDraft(row, matterId, string(row.id, "draft identity"));
+          },
+          500,
+        );
+        for (const item of batch) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            results.push(item);
+          }
+        }
+        const nextCursor =
+          typeof response.next_cursor === "string" &&
+          response.next_cursor.trim().length > 0
+            ? response.next_cursor
+            : null;
+        if (!nextCursor || seenCursors.has(nextCursor)) break;
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
+      }
+      return results;
     },
     createNote: async (
       matterId: string,

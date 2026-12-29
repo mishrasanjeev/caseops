@@ -64,6 +64,10 @@ vi.mock("@/lib/api/matter-ethical-walls", () => ({
   listMatterEthicalWalls: listMatterEthicalWallsMock,
 }));
 
+vi.mock("@/lib/capabilities", () => ({
+  useCapability: () => true,
+}));
+
 vi.mock("@/lib/api/enterprise-spaces", async (load) => ({
   ...(await load<typeof import("@/lib/api/enterprise-spaces")>()),
   getEnterpriseIamPolicy: getEnterpriseIamPolicyMock,

@@ -1673,6 +1673,14 @@ def post_portal_invitation(
                 "can_submit_instructions": bool(payload.can_submit_instructions),
             }
         )
+    if payload.tasks and len(payload.matter_ids) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Assigning tasks during an outside-counsel invite requires selecting "
+                "a single matter."
+            ),
+        )
     portal_user, grants, token = invite_portal_user(
         session,
         context=context,

@@ -310,7 +310,7 @@ function documentResultHref(scopeType: string, rawHref: string): string {
     }
     return safe ?? "/app/matters";
   }
-  return safe ?? "/app/ip/documents";
+  return safe ?? "/app/ip";
 }
 
 export function WorkspaceSearch() {

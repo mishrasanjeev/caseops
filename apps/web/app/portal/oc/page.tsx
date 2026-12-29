@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   Briefcase,
@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -23,6 +25,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchPortalOcMatters,
   fetchPortalSession,
@@ -34,6 +37,7 @@ import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 
 export default function PortalOcLandingPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const sessionQuery = useQuery({
     queryKey: ["portal", "session"],
     queryFn: () => fetchPortalSession(),
@@ -41,15 +45,28 @@ export default function PortalOcLandingPage() {
   });
   const logoutMutation = useMutation({
     mutationFn: () => logoutPortal(),
-    onSuccess: () => router.replace("/portal/sign-in"),
+    onSuccess: () => {
+      queryClient.clear();
+      router.replace("/portal/sign-in");
+    },
+    onError: (error) => {
+      toast.error(apiErrorMessage(error, "Could not sign out cleanly. Try again."));
+    },
   });
   const portalUser = sessionQuery.data?.portal_user;
+  const isClientRole = portalUser?.role === "client";
   const mattersQuery = useQuery({
     queryKey: ["portal", "oc", "matters"],
     queryFn: () => fetchPortalOcMatters(),
-    enabled: Boolean(portalUser),
+    enabled: Boolean(portalUser) && !isClientRole,
   });
   const matters: PortalMatter[] = mattersQuery.data?.matters ?? [];
+
+  useEffect(() => {
+    if (isClientRole) {
+      router.replace("/portal");
+    }
+  }, [isClientRole, router]);
 
   if (sessionQuery.isError) {
     return (

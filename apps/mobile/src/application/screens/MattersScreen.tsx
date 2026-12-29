@@ -10,6 +10,7 @@ import {
   SearchBar,
   StatusMarker,
   useDebouncedValue,
+  useSafeBottomInset,
 } from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
@@ -70,6 +71,7 @@ export function MattersScreen({
   initialQuery?: string;
   initialQueryRevision?: number;
 }) {
+  const bottomInset = useSafeBottomInset();
   const [input, setInput] = useState(initialQuery ?? "");
   const debouncedInput = useDebouncedValue(input, 250);
   const lastDebounced = useRef(debouncedInput);
@@ -432,6 +434,7 @@ export function MattersScreen({
               borderTopLeftRadius: 16,
               borderTopRightRadius: 16,
               padding: 20,
+              paddingBottom: 20 + bottomInset,
               gap: 14,
               borderTopWidth: 1,
               borderColor: colors.line,

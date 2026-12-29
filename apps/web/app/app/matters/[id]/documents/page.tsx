@@ -1730,6 +1730,30 @@ export default function MatterDocumentsPage() {
               size="sm"
               data-testid="matter-documents-bulk-download"
               download
+              onClick={(event) => {
+                event.preventDefault();
+                void (async () => {
+                  try {
+                    const { apiDownloadRequest } = await import("@/lib/api/client");
+                    const { fileNameFromDisposition, safeDownloadName, saveBlob } = await import(
+                      "@/lib/download"
+                    );
+                    const { blob, headers } = await apiDownloadRequest(bulkDownloadHref);
+                    saveBlob(
+                      blob,
+                      safeDownloadName(
+                        fileNameFromDisposition(
+                          headers.get("content-disposition") ?? "",
+                          "matter-documents.zip",
+                        ),
+                        "matter-documents.zip",
+                      ),
+                    );
+                  } catch (err) {
+                    toast.error(apiErrorMessage(err, "Could not download selected documents."));
+                  }
+                })();
+              }}
             >
               <Download className="h-4 w-4" aria-hidden />
               Download selected

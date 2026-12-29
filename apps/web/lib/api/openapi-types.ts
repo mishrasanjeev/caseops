@@ -25744,6 +25744,8 @@ export interface components {
             external_sync_status?: string | null;
             /** Forum Display Order */
             forum_display_order?: number | null;
+            /** Hearing Mode */
+            hearing_mode?: string | null;
             /** Hearing Time */
             hearing_time?: string | null;
             /**
@@ -25768,12 +25770,16 @@ export interface components {
              * @enum {string}
              */
             kind: "hearing" | "task" | "deadline";
+            /** Location Text */
+            location_text?: string | null;
             /** Matter Code */
             matter_code: string;
             /** Matter Id */
             matter_id: string;
             /** Matter Title */
             matter_title: string;
+            /** Meeting Url */
+            meeting_url?: string | null;
             /**
              * Occurs On
              * Format: date
@@ -78387,7 +78393,9 @@ export interface operations {
     get_current_company_clients_api_clients__get: {
         parameters: {
             query?: {
+                client_type?: string | null;
                 cursor?: string | null;
+                kyc_status?: string | null;
                 limit?: number | null;
                 q?: string | null;
             };

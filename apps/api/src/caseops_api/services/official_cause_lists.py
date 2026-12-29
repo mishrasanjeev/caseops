@@ -464,6 +464,23 @@ def _sync_official_values_to_matter_and_hearing(
         session.add(matter)
 
 
+def _extract_case_components(raw: str | None) -> tuple[str, list[str]]:
+    """Extract normalized alpha case-type prefix and numeric tokens from a case number."""
+    text = (raw or "").strip()
+    if not text:
+        return "", []
+    numbers = [tok.lstrip("0") or "0" for tok in re.findall(r"\d+", text)]
+    prefix_match = re.match(
+        r"^\s*([A-Za-z][A-Za-z0-9()./\s-]{0,24}?)(?=\s*(?:no\.?|#)?\s*\d)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    prefix = _norm_token(prefix_match.group(1)) if prefix_match else ""
+    if prefix.endswith("no") and len(prefix) > 2:
+        prefix = prefix[:-2]
+    return prefix, numbers
+
+
 def _case_number_matches(
     matter: Matter,
     *,
@@ -479,15 +496,25 @@ def _case_number_matches(
     e_year = str(case_year) if case_year else ""
     if e_num and e_num == m_num:
         return True
-    if e_type and e_num and e_year:
-        combined = f"{e_type}{e_num}{e_year}"
-        if combined == m_num:
-            return True
-        if e_type in m_num and e_num in m_num and e_year in m_num:
-            return True
-    if e_num and e_year and e_num in m_num and e_year in m_num:
+    if e_type and e_num and e_year and f"{e_type}{e_num}{e_year}" == m_num:
         return True
-    return False
+
+    m_type, m_digits = _extract_case_components(matter.case_number)
+    e_digits = [tok.lstrip("0") or "0" for tok in re.findall(r"\d+", case_number or "")]
+    if not m_digits or not e_digits:
+        return False
+    # If both carry a case-type prefix, they must agree (prevents WP(C) matching CS(COMM)).
+    if e_type and m_type and e_type != m_type:
+        return False
+
+    # Match exact numeric case-number token + year token (never raw substring like '12' in '412').
+    target_num = e_digits[0]
+    if e_year:
+        if e_year not in m_digits:
+            return False
+        m_non_year = [d for d in m_digits if d != e_year]
+        return target_num in m_non_year
+    return len(e_digits) >= 2 and e_digits == m_digits[: len(e_digits)]
 
 
 def _match_entry_to_matter(
@@ -937,6 +964,21 @@ def override_official_cause_list_entry(
             detail="Official cause-list entry not found.",
         )
 
+    existing_linked_matter: Matter | None = None
+    if entry.matter_id:
+        existing_linked_matter = session.scalar(
+            select(Matter).where(
+                Matter.id == entry.matter_id,
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+            )
+        )
+        if existing_linked_matter is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Official cause-list entry not found.",
+            )
+
     fields_set = payload.model_fields_set
     existing_fields, original, overrides = _parse_override_blob(entry.manual_override_json)
     updated_fields = list(existing_fields)
@@ -971,12 +1013,16 @@ def override_official_cause_list_entry(
         linked_matter = matter
         if "matter_id" not in updated_fields:
             updated_fields.append("matter_id")
-    elif entry.matter_id:
-        linked_matter = session.scalar(
-            select(Matter).where(
-                Matter.id == entry.matter_id,
-                Matter.company_id == context.company.id,
-            )
+    elif existing_linked_matter is not None:
+        linked_matter = existing_linked_matter
+
+    if linked_matter is not None and entry.match_status == "matched":
+        from caseops_api.services.matter_operational_guard import require_operational_matter
+
+        linked_matter = require_operational_matter(
+            session,
+            matter=linked_matter,
+            operation="apply official cause-list overrides",
         )
 
     entry.manual_override_json = json.dumps(

@@ -443,9 +443,15 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
         return captureReturn;
       },
       cleanupPickedFile() {},
+      isBoundedDocumentPickerActive() {
+        return false;
+      },
       purgeMatterFileTemps() {
         events.push("file-purge");
       },
+    },
+    "./src/components/PrivateErrorBoundary": {
+      PrivateErrorBoundary: ({ children }: { children?: unknown }) => children,
     },
     "./src/files/staging": { TempCleanupError },
     "./src/files/camera": { CameraCaptureError },

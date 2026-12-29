@@ -359,6 +359,7 @@ export default function RecordalsPage() {
           </div>
           {selectedRecordal ? (
             <RecordalDetail
+              key={selectedRecordal.id}
               recordal={workspace.data?.recordal ?? selectedRecordal}
               docketTitle={selectedRecordal.docket_title}
               workspace={workspace.data ?? null}
@@ -945,7 +946,12 @@ function TransactionPanel({ workspace, docket, documents, registry, deadlines, m
   onChanged: () => Promise<unknown>;
 }) {
   const options = TRANSITIONS[workspace.recordal.status];
-  const [kind, setKind] = useState<IpRecordalTransactionKind>(options[0] ?? "acknowledgement_received");
+  const allowedOptions = options.filter((option) =>
+    ["review_approved", "accepted", "rejected"].includes(option) ? canApprove : canWrite,
+  );
+  const [kind, setKind] = useState<IpRecordalTransactionKind>(
+    allowedOptions[0] ?? options[0] ?? "acknowledgement_received",
+  );
   const [effectiveAt, setEffectiveAt] = useState(localDateTimeInput());
   const [effectiveAtEdited, setEffectiveAtEdited] = useState(false);
   const [effectiveAtError, setEffectiveAtError] = useState<string | null>(null);
@@ -966,7 +972,11 @@ function TransactionPanel({ workspace, docket, documents, registry, deadlines, m
   // A correction must cite the corrected instrument; never offer the action without one.
   const correctionBlocked = kind === "corrected" && !documentRefs.length;
 
-  useEffect(() => { if (options.length) setKind(options[0]); }, [workspace.recordal.id, workspace.recordal.status]);
+  useEffect(() => {
+    if (allowedOptions.length && !allowedOptions.includes(kind)) {
+      setKind(allowedOptions[0]);
+    }
+  }, [workspace.recordal.id, workspace.recordal.status, canWrite, canApprove]);
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -1016,11 +1026,11 @@ function TransactionPanel({ workspace, docket, documents, registry, deadlines, m
   });
 
   if (!options.length) return <div className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-[var(--color-success-700)]" />This recordal is closed.</div>;
-  if ((!canWrite && !canApprove) || (requiresApproval && !canApprove)) return <p className="text-sm text-[var(--color-mute)]">Current status: {readable(workspace.recordal.status)}</p>;
+  if (!allowedOptions.length) return <p className="text-sm text-[var(--color-mute)]">Current status: {readable(workspace.recordal.status)}</p>;
 
   return <form className="grid min-w-0 gap-4 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
     <h3 className="font-semibold md:col-span-2">Record transaction</h3>
-    <Field label="Transaction"><select className={SELECT_CLASS} value={kind} onChange={(event) => setKind(event.target.value as IpRecordalTransactionKind)}>{options.filter((option) => !["review_approved", "accepted", "rejected"].includes(option) || canApprove).map((option) => <option key={option} value={option}>{readable(option)}</option>)}</select></Field>
+    <Field label="Transaction"><select className={SELECT_CLASS} value={kind} onChange={(event) => setKind(event.target.value as IpRecordalTransactionKind)}>{allowedOptions.map((option) => <option key={option} value={option}>{readable(option)}</option>)}</select></Field>
     <FormField id="recordal-transaction-effective-at" label="Effective time" hint={effectiveAtEdited ? undefined : "Left unchanged, CaseOps records the time it receives the transaction."} error={effectiveAtError ?? undefined}>
       <Input {...controlProps("recordal-transaction-effective-at", effectiveAtError ?? undefined, effectiveAtEdited ? undefined : "recordal-transaction-effective-at-hint")} type="datetime-local" value={effectiveAt} onChange={(event) => { setEffectiveAt(event.target.value); setEffectiveAtEdited(true); setEffectiveAtError(null); }} required />
       {effectiveAtEdited ? <Button type="button" size="sm" variant="ghost" className="w-fit" onClick={() => { setEffectiveAt(localDateTimeInput()); setEffectiveAtEdited(false); setEffectiveAtError(null); }}>Use the current time</Button> : null}
@@ -1151,10 +1161,10 @@ function EvidencePanel({ recordal, docket, documents, registry, deadlines }: { r
 }
 
 function EvidenceSection({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) { const rows = Array.isArray(children) ? children : [children]; return <section className="min-w-0"><h3 className="flex items-center gap-2 font-semibold">{icon}{title}</h3><div className="mt-3 divide-y divide-[var(--color-line)]">{rows.some(Boolean) ? children : <p className="py-3 text-sm text-[var(--color-mute)]">None linked</p>}</div></section>; }
-function EvidenceRow({ title, detail, href }: { title: string; detail: string; href?: string }) { return <div className="min-w-0 py-3"><p className="break-words font-medium">{href ? <a className="inline-flex items-center gap-1 underline" href={href} target="_blank" rel="noreferrer">{title}<ArrowUpRight className="h-3.5 w-3.5" /></a> : title}</p><p className="break-words text-sm text-[var(--color-mute)]">{detail}</p></div>; }
+function EvidenceRow({ title, detail, href }: { title: string; detail: string; href?: string }) { return <div className="min-w-0 py-3"><p className="break-words font-medium">{href ? <a className="inline-flex items-center gap-1 underline" href={href} target="_blank" rel="noopener noreferrer">{title}<ArrowUpRight className="h-3.5 w-3.5" /></a> : title}</p><p className="break-words text-sm text-[var(--color-mute)]">{detail}</p></div>; }
 
 function HistoryPanel({ events }: { events: IpRecordalWorkspace["transactions"] }) {
-  return <div className="@container min-w-0 overflow-x-auto"><table className="w-full text-left text-sm @min-[720px]:min-w-[720px] @max-[720px]:stacked-table"><thead><tr className="border-b border-[var(--color-line)]"><th className="p-2">Sequence</th><th className="p-2">Transaction</th><th className="p-2">Effective</th><th className="p-2">Reason</th><th className="p-2">Source</th></tr></thead><tbody>{events.map((event) => { const sourceUrl = externalHref(event.payload_json.source_url); return <tr key={event.id} className="border-b border-[var(--color-line)] align-top"><td data-label="Sequence" className="p-2">{event.sequence}</td><td data-label="Transaction" className="p-2 font-medium">{readable(String(event.payload_json.transaction_kind ?? event.event_kind))}</td><td data-label="Effective" className="p-2">{displayDate(event.effective_at)}</td><td data-label="Reason" className="p-2">{event.reason ?? "Not recorded"}</td><td data-label="Source" className="p-2">{sourceUrl ? <a className="inline-flex items-center gap-1 underline" href={sourceUrl} target="_blank" rel="noreferrer">{event.source_reference ?? "Open source"}<ArrowUpRight className="h-3.5 w-3.5" /></a> : event.source_reference ?? "Internal"}</td></tr>; })}</tbody></table></div>;
+  return <div className="@container min-w-0 overflow-x-auto"><table className="w-full text-left text-sm @min-[720px]:min-w-[720px] @max-[720px]:stacked-table"><thead><tr className="border-b border-[var(--color-line)]"><th className="p-2">Sequence</th><th className="p-2">Transaction</th><th className="p-2">Effective</th><th className="p-2">Reason</th><th className="p-2">Source</th></tr></thead><tbody>{events.map((event) => { const sourceUrl = externalHref(event.payload_json.source_url); return <tr key={event.id} className="border-b border-[var(--color-line)] align-top"><td data-label="Sequence" className="p-2">{event.sequence}</td><td data-label="Transaction" className="p-2 font-medium">{readable(String(event.payload_json.transaction_kind ?? event.event_kind))}</td><td data-label="Effective" className="p-2">{displayDate(event.effective_at)}</td><td data-label="Reason" className="p-2">{event.reason ?? "Not recorded"}</td><td data-label="Source" className="p-2">{sourceUrl ? <a className="inline-flex items-center gap-1 underline" href={sourceUrl} target="_blank" rel="noopener noreferrer">{event.source_reference ?? "Open source"}<ArrowUpRight className="h-3.5 w-3.5" /></a> : event.source_reference ?? "Internal"}</td></tr>; })}</tbody></table></div>;
 }
 
 function CheckGroup({ legend, rows, selected, onChange }: { legend: string; rows: Array<{ id: string; label: string }>; selected: string[]; onChange: (ids: string[]) => void }) {

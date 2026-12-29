@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   Briefcase,
@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -28,7 +29,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
-import { isApiErrorShape } from "@/lib/api/config";
+import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import {
   fetchPortalMatters,
   fetchPortalIpRecords,
@@ -44,6 +45,7 @@ import { apiOrExternalHref, internalAppHref } from "@/lib/safe-href";
 
 export default function PortalLandingPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   // All hooks declared up-front so an early return below cannot
   // change the hook-call order between renders (React rule of
   // hooks). The early return for the session-error state lives
@@ -55,7 +57,13 @@ export default function PortalLandingPage() {
   });
   const logoutMutation = useMutation({
     mutationFn: () => logoutPortal(),
-    onSuccess: () => router.replace("/portal/sign-in"),
+    onSuccess: () => {
+      queryClient.clear();
+      router.replace("/portal/sign-in");
+    },
+    onError: (error) => {
+      toast.error(apiErrorMessage(error, "Could not sign out cleanly. Try again."));
+    },
   });
   const portalUser = sessionQuery.data?.portal_user;
   const isOutsideCounsel = portalUser?.role === "outside_counsel";

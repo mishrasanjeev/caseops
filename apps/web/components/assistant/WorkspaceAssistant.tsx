@@ -101,12 +101,13 @@ function parseCitationVerificationTarget(
 ): SourceVerificationTarget | null {
   const safe = internalAppHref(rawHref);
   if (!safe) return null;
-  let pathname: string;
+  let parsedUrl: URL;
   try {
-    pathname = new URL(safe, "http://caseops.local").pathname;
+    parsedUrl = new URL(safe, "http://caseops.local");
   } catch {
     return null;
   }
+  const pathname = parsedUrl.pathname;
   const returnHref =
     typeof window !== "undefined"
       ? `${window.location.pathname}${window.location.search}`
@@ -142,6 +143,18 @@ function parseCitationVerificationTarget(
       kind: "matter_document",
       matterId: decodeURIComponent(matterDocMatch[1]),
       attachmentId: decodeURIComponent(matterDocMatch[2]),
+      filename: citation.label,
+      quote: citation.excerpt || null,
+    };
+  }
+
+  const matterDocsQueryMatch = /^\/app\/matters\/([^/?#]+)\/documents\/?$/.exec(pathname);
+  const queryAttachment = parsedUrl.searchParams.get("attachment")?.trim() ?? "";
+  if (matterDocsQueryMatch && queryAttachment) {
+    return {
+      kind: "matter_document",
+      matterId: decodeURIComponent(matterDocsQueryMatch[1]),
+      attachmentId: queryAttachment,
       filename: citation.label,
       quote: citation.excerpt || null,
     };
@@ -499,8 +512,19 @@ export function WorkspaceAssistant() {
   }, [active, question, setUrlParams, urlParams.q]);
 
   useEffect(() => {
+    const nextMode = urlParams.mode === "guide" ? "guide" : "workspace";
+    setAssistantMode((current) => (current === nextMode ? current : nextMode));
+  }, [urlParams.mode]);
+
+  useEffect(() => {
     const wanted = urlParams.session.trim();
     if (!wanted) {
+      if (hydratedUrlSessionRef.current && active?.id === hydratedUrlSessionRef.current) {
+        readEpoch.current += 1;
+        setActive(null);
+        setTurns([]);
+        setSessionAttachments([]);
+      }
       hydratedUrlSessionRef.current = "";
       return;
     }
@@ -1137,7 +1161,7 @@ export function WorkspaceAssistant() {
       const askIsMockedOnly =
         "mock" in askWorkspaceAssistant &&
         (streamMockCandidate.mock === undefined || streamHasUnconfiguredMock);
-      if (!askOptions || askIsMockedOnly) {
+      if (askIsMockedOnly) {
         response = askOptions
           ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
           : await askWorkspaceAssistant(active.id, active.version, normalized);

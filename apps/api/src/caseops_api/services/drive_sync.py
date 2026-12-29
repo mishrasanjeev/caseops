@@ -1530,7 +1530,7 @@ def _safe_drive_media_type(name: str, mime_type: str | None) -> str:
 
 
 def _safe_drive_download_filename(name: str) -> str:
-    cleaned = re.sub(r'[\r\n"\\]+', "_", (name or "").strip())
+    cleaned = re.sub(r'[\x00-\x1f\x7f\r\n"/\\]+', "_", (name or "").strip())
     return cleaned[:200] or "drive-file"
 
 

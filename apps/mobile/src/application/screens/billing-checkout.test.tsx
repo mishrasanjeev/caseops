@@ -293,9 +293,118 @@ test("BillingCheckoutScreen on Android renders GST wallet top-up, UPI AutoPay, p
     ),
   );
 
-  // Non-admin on Android sees permission boundary
+  // Non-admin, empty, or undefined capabilities on Android see permission boundary (fail-closed)
   const nonAdminTree = renderTree(
     wrap(<BillingCheckoutScreen repo={repo} capabilities={["matters:read"]} />),
   );
   assert.ok(nonAdminTree.queryByTestId("billing-no-permission"));
+
+  const emptyCapTree = renderTree(
+    wrap(<BillingCheckoutScreen repo={repo} capabilities={[]} />),
+  );
+  assert.ok(emptyCapTree.queryByTestId("billing-no-permission"));
+
+  const undefinedCapTree = renderTree(
+    wrap(<BillingCheckoutScreen repo={repo} />),
+  );
+  assert.ok(undefinedCapTree.queryByTestId("billing-no-permission"));
+});
+
+test("BillingCheckoutScreen enforces ₹100–₹5,00,000 wallet limits and gates Pause/Resume by mandate_status", async () => {
+  rnMockControls.reset();
+  rnMockControls.setPlatformOS("android");
+  const calls: Array<{ path: string; method: string }> = [];
+  const stub = async <T,>(path: string, init?: { method?: string }): Promise<T> => {
+    calls.push({ path, method: init?.method ?? "GET" });
+    if (path === "/api/billing/current") {
+      return {
+        payment_provider: {
+          mode: "pinelabs_live",
+          checkout_enabled: true,
+          allowed_payment_methods: ["CARD", "UPI", "NETBANKING", "WALLET"],
+        },
+        subscription: {
+          id: "sub-paused",
+          plan_code: "solo_pro",
+          plan_name: "Solo Pro",
+          status: "active",
+          billing_interval: "month",
+          mandate_status: "paused",
+          mandate_payment_mode: "UPI_AUTOPAY",
+        },
+        billing_account: {
+          wallet_balance_minor: 50_000,
+          billing_mode: "hybrid",
+          low_balance_alert_minor: 20_000,
+        },
+        usage: {
+          ai_credits_included: 200,
+          ai_credits_remaining: 150,
+        },
+      } as T;
+    }
+    if (path === "/api/billing/plans") {
+      return {
+        version: "2026-12",
+        plans: [
+          { plan_code: "free", display_name: "Free", prices: [] },
+          {
+            plan_code: "solo_pro",
+            display_name: "Solo Pro",
+            prices: [{ amount_minor: 199_900, interval: "month" }],
+          },
+        ],
+        add_ons: [],
+      } as T;
+    }
+    if (path.startsWith("/api/billing/wallet/ledger")) {
+      return {
+        wallet_balance_minor: 50_000,
+        billing_mode: "hybrid",
+        low_balance_alert_minor: 20_000,
+        credit_rate_minor: 100,
+        total_credited_minor: 50_000,
+        total_debited_minor: 0,
+        entries: [],
+      } as T;
+    }
+    if (path === "/api/billing/invoices") {
+      return { invoices: [] } as T;
+    }
+    if (path.startsWith("/api/billing/subscriptions/mandate/")) {
+      return { subscription: { mandate_status: "active" } } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  };
+  const repo = createMobileBillingRepository(stub, "android");
+  const tree = renderTree(
+    wrap(<BillingCheckoutScreen repo={repo} capabilities={["workspace:admin"]} />),
+  );
+  await tree.flush();
+
+  // Paused mandate renders Resume + Sync + Cancel, NOT Pause.
+  assert.equal(tree.queryByTestId("mobile-mandate-pause"), null);
+  assert.ok(tree.queryByTestId("mobile-mandate-resume"));
+  assert.ok(tree.queryByTestId("mobile-mandate-cancel"));
+  assert.ok(tree.queryByTestId("mobile-mandate-sync"));
+
+  await tree.press("mobile-mandate-resume");
+  await tree.flush();
+  assert.ok(calls.some((c) => c.path === "/api/billing/subscriptions/mandate/resume"));
+
+  // Below ₹100 and above ₹5,00,000 must fail client-side without POST /wallet/topup.
+  const inputs = tree.findAllByType("TextInput");
+  const customInput = inputs[0];
+  assert.ok(customInput);
+  await tree.changeText(customInput, "50");
+  await tree.press("mobile-load-wallet-btn");
+  await tree.flush();
+  await tree.changeText(customInput, "600000");
+  await tree.press("mobile-load-wallet-btn");
+  await tree.flush();
+  assert.equal(
+    calls.filter((c) => c.path === "/api/billing/wallet/topup").length,
+    0,
+  );
+  tree.unmount();
 });

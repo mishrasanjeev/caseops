@@ -279,6 +279,18 @@ function recordLinkToAppRoute(
       return { route: { type: "inbox" } };
     case "active-alerts":
       return { route: { type: "active-alerts" } };
+    case "knowledge":
+      return { route: { type: "knowledge" } };
+    case "product-guide":
+      return { route: { type: "product-guide" } };
+    case "litigation-analytics":
+      return { route: { type: "litigation-analytics" } };
+    case "pit-statutes":
+      return { route: { type: "pit-statutes" } };
+    case "brief-analyzer":
+      return { route: { type: "brief-analyzer" } };
+    case "account":
+      return { route: { type: "account" } };
   }
 }
 
@@ -586,6 +598,7 @@ function ApplicationContent({
   localUnlock,
   onClearSelectedFile,
   viewer,
+  hasTopBanner,
   onSignOut: rawOnSignOut,
 }: MobileApplicationProps) {
   const { width: windowWidth } = useWindowDimensions();
@@ -904,6 +917,8 @@ function ApplicationContent({
   });
   const [assistantChatOpen, setAssistantChatOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [inboxSyncRev, setInboxSyncRev] = useState(0);
+  const lastUnreadFetchAt = useRef(0);
   const inboxRepo = useMemo(() => createInboxRepository(request), [request]);
   const prevRouteType = useRef(route.type);
   useEffect(() => {
@@ -914,7 +929,16 @@ function ApplicationContent({
       prevRouteType.current === "inbox" && route.type !== "inbox";
     prevRouteType.current = route.type;
     if (route.type === "inbox") return;
-    if (!returningFromInbox && revision === 0 && unreadCount > 0) return;
+    const now = Date.now();
+    if (
+      !returningFromInbox &&
+      inboxSyncRev === 0 &&
+      lastUnreadFetchAt.current > 0 &&
+      now - lastUnreadFetchAt.current < 15_000
+    ) {
+      return;
+    }
+    lastUnreadFetchAt.current = now;
     const controller = new AbortController();
     void inboxRepo
       .page("active", null, controller.signal)
@@ -927,7 +951,7 @@ function ApplicationContent({
         // Unread badge is advisory; never surface background poll errors.
       });
     return () => controller.abort();
-  }, [inboxRepo, route.type, revision]);
+  }, [inboxRepo, route.type, revision, inboxSyncRev]);
   const todayCache = useMemo(
     () => createCourtroomResourceCache<Today>(cacheScope, "today"),
     [cacheScope],
@@ -1196,7 +1220,11 @@ function ApplicationContent({
     <ToastProvider>
       <SafeAreaView
         style={[styles.fill, { backgroundColor: colors.surface }]}
-        edges={["top", "left", "right", "bottom"]}
+        edges={
+          hasTopBanner
+            ? ["left", "right", "bottom"]
+            : ["top", "left", "right", "bottom"]
+        }
       >
       <View
         style={[styles.fill, isTablet && showNavChrome ? { flexDirection: "row" } : null]}
@@ -1909,6 +1937,7 @@ function ApplicationContent({
               />
             ) : route.type === "draft" ? (
               <DraftScreen
+                key={`${route.matterId}:${route.draftId}`}
                 repository={repository}
                 parity={parity}
                 asyncJobs={asyncJobs}
@@ -1932,6 +1961,7 @@ function ApplicationContent({
               <InboxScreen
                 request={request}
                 guard={leaveGuard}
+                onInboxChanged={() => setInboxSyncRev((n) => n + 1)}
                 openTarget={(target, record) => {
                   if (record?.actionPath && openActionHref(record.actionPath)) {
                     return;
@@ -2005,6 +2035,11 @@ function ApplicationContent({
               />
             ) : route.type === "assistant" ? (
               <AssistantScreen
+                key={
+                  route.initialSessionId ??
+                  route.initialScope?.scope_id ??
+                  "assistant-home"
+                }
                 repo={aiResearch}
                 companyId={identity.company.id}
                 companyName={identity.company.name}
@@ -2026,6 +2061,7 @@ function ApplicationContent({
               />
             ) : route.type === "research" ? (
               <ResearchScreen
+                key={`${route.initialTab ?? "search"}:${route.initialAuthorityId ?? ""}`}
                 repo={aiResearch}
                 capabilities={identity.capabilities}
                 initialTab={route.initialTab}
@@ -2041,6 +2077,7 @@ function ApplicationContent({
               <LitigationAnalyticsScreen repo={legalIntelVaults} />
             ) : route.type === "vaults" ? (
               <VaultsScreen
+                key={route.initialVaultId ?? "all"}
                 repo={legalIntelVaults}
                 repository={repository}
                 parity={parity}
@@ -2072,6 +2109,7 @@ function ApplicationContent({
               />
             ) : route.type === "agentic-workflows" ? (
               <AgenticWorkflowsScreen
+                key={route.initialWorkflowId ?? "all"}
                 repo={workflowsSpacesAdmin}
                 repository={repository}
                 parity={parity}
@@ -2086,6 +2124,7 @@ function ApplicationContent({
               />
             ) : route.type === "shared-spaces" ? (
               <SharedSpacesScreen
+                key={route.initialSpaceId ?? "all"}
                 repo={workflowsSpacesAdmin}
                 repository={repository}
                 parity={parity}
@@ -2135,6 +2174,7 @@ function ApplicationContent({
               />
             ) : route.type === "cause-list" ? (
               <CauseListScreen
+                key={route.initialDate ?? "today"}
                 parity={parity}
                 dec22={dec22Parity}
                 asyncJobs={asyncJobs}
@@ -2178,6 +2218,7 @@ function ApplicationContent({
               />
             ) : route.type === "clients" ? (
               <ClientsScreen
+                key={route.initialClientId ?? "all"}
                 parity={parity}
                 capabilities={identity.capabilities}
                 initialClientId={route.initialClientId}
@@ -2186,6 +2227,7 @@ function ApplicationContent({
               />
             ) : route.type === "notices" ? (
               <NoticesScreen
+                key={route.initialNoticeId ?? "all"}
                 parity={parity}
                 capabilities={identity.capabilities}
                 initialNoticeId={route.initialNoticeId}
@@ -2201,6 +2243,7 @@ function ApplicationContent({
               />
             ) : route.type === "contracts-hub" ? (
               <ContractsHubScreen
+                key={route.initialContractId ?? "all"}
                 repo={contractsIp}
                 asyncJobs={asyncJobs}
                 capabilities={identity.capabilities}
@@ -2209,6 +2252,7 @@ function ApplicationContent({
               />
             ) : route.type === "ip-hub" ? (
               <IpSuiteScreen
+                key={route.initialDocketId ?? "all"}
                 repo={contractsIp}
                 capabilities={identity.capabilities}
                 initialDocketId={route.initialDocketId}

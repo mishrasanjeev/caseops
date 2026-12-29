@@ -245,11 +245,20 @@ def get_drive_candidate_content(
         context=context,
         candidate_id=candidate_id,
     )
+    from urllib.parse import quote
+
+    ascii_fallback = "".join(
+        ch if 32 <= ord(ch) < 127 and ch not in {'"', "\\", ";", "/"} else "_"
+        for ch in filename
+    ).strip(" ._") or "drive-file"
+    encoded_utf8 = quote(filename, safe="")
     return Response(
         content=content,
         media_type=media_type,
         headers={
-            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Disposition": (
+                f'inline; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded_utf8}'
+            ),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store, max-age=0",
             "Pragma": "no-cache",

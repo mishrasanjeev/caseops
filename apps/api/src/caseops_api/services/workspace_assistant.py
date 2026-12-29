@@ -1342,12 +1342,15 @@ def search_assistant_scopes(
     ).all()
     more_matches = more_matches or len(documents) > per_type_limit
     for row in documents[:per_type_limit]:
+        ip_doc_href = (
+            f"/app/ip?docket={row.docket_id}&tab=documents" if row.docket_id else "/app/ip"
+        )
         option = _option(
             scope_type="ip_document",
             scope_id=row.id,
             label=row.title,
             secondary_text=f"IP document · version {row.current_version}",
-            href="/app/ip/documents",
+            href=ip_doc_href,
             row=row,
         )
         options[(option.scope_type, option.scope_id)] = option
@@ -2245,6 +2248,11 @@ def _sources_for_scopes(
                 continue
             if not policy.ai_retrieval_allowed:
                 continue
+            ip_doc_href = (
+                f"/app/ip?docket={document.docket_id}&tab=documents"
+                if document.docket_id
+                else "/app/ip"
+            )
             candidate = _source(
                 scope_type="ip_document",
                 scope_id=document.id,
@@ -2254,7 +2262,7 @@ def _sources_for_scopes(
                     f"IP document {document.title}; version {version.version}; state "
                     f"{version.state}. {version.extracted_text or ''}"
                 ),
-                href="/app/ip/documents",
+                href=ip_doc_href,
             )
             candidates[candidate.key] = candidate
 
@@ -2324,6 +2332,11 @@ def _sources_for_scopes(
             for source_type, source_id, _source_version in private_metadata.values()
             if source_type == "matter_document"
         }
+        ip_document_ids = {
+            source_id
+            for source_type, source_id, _source_version in private_metadata.values()
+            if source_type == "ip_document"
+        }
         matter_ids_by_attachment = (
             dict(
                 session.execute(
@@ -2336,6 +2349,18 @@ def _sources_for_scopes(
                 ).all()
             )
             if matter_document_ids
+            else {}
+        )
+        docket_ids_by_ip_document = (
+            dict(
+                session.execute(
+                    select(IpDocument.id, IpDocument.docket_id).where(
+                        IpDocument.company_id == context.company.id,
+                        IpDocument.id.in_(ip_document_ids),
+                    )
+                ).all()
+            )
+            if ip_document_ids
             else {}
         )
         for key, chunks in private_by_source.items():
@@ -2351,7 +2376,12 @@ def _sources_for_scopes(
                 href = f"/app/ip?docket={source_id}&view=overview"
                 label = next(row.label for row in private_rows if row.source_id == source_id)
             elif source_type == "ip_document":
-                href = "/app/ip/documents"
+                doc_docket_id = docket_ids_by_ip_document.get(source_id)
+                href = (
+                    f"/app/ip?docket={doc_docket_id}&tab=documents"
+                    if doc_docket_id
+                    else "/app/ip"
+                )
                 label = next(row.label for row in private_rows if row.source_id == source_id)
             elif source_type == "matter_document":
                 joined_private_chunks = " ".join(chunks)

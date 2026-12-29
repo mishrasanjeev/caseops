@@ -105,6 +105,12 @@ export function useMobileAsyncAiJob(
   const resumeResourceId = autoResume?.resourceId;
 
   useEffect(() => {
+    setJob(null);
+    setError(null);
+    setPollWarning(null);
+    setElapsedSeconds(0);
+    notifiedTerminalIdRef.current = null;
+    consecutivePollErrorsRef.current = 0;
     if (!resumeEnabled || !repoRef.current) return;
     const ctrl = new AbortController();
     void repoRef.current

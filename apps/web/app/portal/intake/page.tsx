@@ -132,11 +132,10 @@ export default function ZeroSeatBusinessIntakePortalPage() {
       return;
     }
     setErrorMessage(null);
+    const isSupportedText =
+      file.type.startsWith("text/") || /\.(txt|md|csv)$/i.test(file.name);
     let textExcerpt: string | null = null;
-    if (
-      file.type.startsWith("text/") ||
-      /\.(txt|md|csv)$/i.test(file.name)
-    ) {
+    if (isSupportedText) {
       try {
         const raw = await file.text();
         textExcerpt = raw.trim().slice(0, 4000) || null;
@@ -536,40 +535,47 @@ export default function ZeroSeatBusinessIntakePortalPage() {
 
                 <div>
                   <Label htmlFor="intake-attachment-input">
-                    Supporting document (PDF, DOCX, or TXT — optional)
+                    Supporting document reference (optional)
                   </Label>
                   <input
                     id="intake-attachment-input"
                     data-testid="intake-attachment-input"
                     type="file"
-                    accept=".pdf,.docx,.doc,.txt,.md"
+                    accept=".pdf,.doc,.docx,.txt,.md,.csv,application/pdf,text/plain,text/markdown,text/csv"
                     onChange={(e) => void handleAttachmentChange(e)}
                     className="mt-1 block w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-xs text-[var(--color-ink)] file:mr-3 file:rounded file:border-0 file:bg-[var(--color-bg-2)] file:px-2.5 file:py-1 file:text-xs file:font-medium"
                   />
                   {attachedFile ? (
-                    <div
-                      className="mt-2 flex items-center justify-between rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-1.5 text-xs text-[var(--color-ink)]"
-                      data-testid="intake-attached-file"
-                    >
-                      <span className="flex items-center gap-1.5 truncate">
-                        <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                        <span className="truncate font-medium">
-                          {attachedFile.name}
-                        </span>
-                        <span className="text-[var(--color-mute)]">
-                          ({Math.max(1, Math.ceil(attachedFile.sizeBytes / 1024))}{" "}
-                          KB)
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Remove attached document"
-                        onClick={() => setAttachedFile(null)}
-                        className="ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+                    <div className="mt-2 space-y-1">
+                      <div
+                        className="flex items-center justify-between rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-1.5 text-xs text-[var(--color-ink)]"
+                        data-testid="intake-attached-file"
                       >
-                        <X className="h-3.5 w-3.5" aria-hidden />
-                        <span>Remove</span>
-                      </button>
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                          <span className="truncate font-medium">
+                            {attachedFile.name}
+                          </span>
+                          <span className="text-[var(--color-mute)]">
+                            ({Math.max(1, Math.ceil(attachedFile.sizeBytes / 1024))}{" "}
+                            KB)
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Remove attached document"
+                          onClick={() => setAttachedFile(null)}
+                          className="ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                      {!attachedFile.textExcerpt ? (
+                        <p className="text-[11px] text-[var(--color-mute)]">
+                          Filename and size will be recorded on your request. Binary PDF/DOCX files are not uploaded through this form — share the file directly once legal opens the matter.
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>

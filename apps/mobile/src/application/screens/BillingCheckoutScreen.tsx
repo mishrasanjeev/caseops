@@ -43,10 +43,7 @@ export function BillingCheckoutScreen({
 }) {
   const isAndroidCheckoutAllowed =
     isInAppCheckoutAllowedForPlatform(Platform.OS) && repo.checkoutAllowed;
-  const hasBillingAdmin =
-    !capabilities ||
-    capabilities.length === 0 ||
-    capabilities.includes("workspace:admin");
+  const hasBillingAdmin = Boolean(capabilities?.includes("workspace:admin"));
 
   // Strict Apple App Store Guideline 3.1.1 compliance:
   // On iOS, mount zero billing hooks, emit zero network calls, and render zero
@@ -151,6 +148,10 @@ function AndroidBillingCheckoutContent({
     currentRes.resource.state === "ready" ? currentRes.resource.data : null;
   const plans =
     plansRes.resource.state === "ready" ? plansRes.resource.data : [];
+  const paidPlans = useMemo(
+    () => plans.filter((p) => p.monthly_amount_minor !== null),
+    [plans],
+  );
   const ledger =
     ledgerRes.resource.state === "ready" ? ledgerRes.resource.data : null;
   const invoices =
@@ -158,13 +159,21 @@ function AndroidBillingCheckoutContent({
 
   const activePlanCode =
     selectedPlanCode ||
-    plans[0]?.plan_code ||
-    current?.plan_code ||
+    paidPlans[0]?.plan_code ||
+    (current?.plan_code &&
+    paidPlans.some((p) => p.plan_code === current.plan_code)
+      ? current.plan_code
+      : undefined) ||
     "solo_pro";
 
   const handleLoadWallet = async () => {
+    if (busyAction !== null) return;
     if (topupBreakdown.wallet_credit_minor < 10000) {
       toast.show("Minimum wallet top-up is ₹100.", "error");
+      return;
+    }
+    if (topupBreakdown.wallet_credit_minor > 50_000_000) {
+      toast.show("Maximum single wallet top-up is ₹5,00,000.", "error");
       return;
     }
     setBusyAction("wallet");
@@ -183,6 +192,7 @@ function AndroidBillingCheckoutContent({
   };
 
   const handleStartUpiMandate = async () => {
+    if (busyAction !== null) return;
     setBusyAction("mandate");
     setStatusMessage(null);
     try {
@@ -200,6 +210,7 @@ function AndroidBillingCheckoutContent({
   };
 
   const handlePlanCheckout = async () => {
+    if (busyAction !== null) return;
     setBusyAction("plan");
     setStatusMessage(null);
     try {
@@ -220,6 +231,7 @@ function AndroidBillingCheckoutContent({
   const handleMandateAction = async (
     action: "pause" | "resume" | "cancel" | "sync",
   ) => {
+    if (busyAction !== null) return;
     setBusyAction(`mandate-${action}`);
     try {
       const res = await repo.manageUpiMandate(action);
@@ -236,6 +248,7 @@ function AndroidBillingCheckoutContent({
   };
 
   const handlePayInvoice = async (invoiceId: string, sendEmail: boolean) => {
+    if (busyAction !== null) return;
     setBusyAction(`inv-${invoiceId}-${sendEmail ? "email" : "pay"}`);
     try {
       const res = await repo.createInvoicePayLink(invoiceId, sendEmail);
@@ -261,6 +274,15 @@ function AndroidBillingCheckoutContent({
     currentRes.resource.state === "loading" ||
     ledgerRes.resource.state === "loading" ||
     invoicesRes.resource.state === "loading";
+
+  const mandateStatusLower = (current?.mandate_status ?? "").toLowerCase();
+  const canPauseMandate = mandateStatusLower === "active";
+  const canResumeMandate = mandateStatusLower === "paused";
+  const canCancelMandate =
+    mandateStatusLower !== "" &&
+    mandateStatusLower !== "cancelled" &&
+    mandateStatusLower !== "canceled" &&
+    mandateStatusLower !== "expired";
 
   return (
     <ScrollView
@@ -339,6 +361,7 @@ function AndroidBillingCheckoutContent({
               testID={`mobile-wallet-preset-${amount}`}
               label={`₹${amount.toLocaleString("en-IN")}`}
               variant={parsedRupees === amount ? "selected" : "outline"}
+              disabled={busyAction !== null}
               onPress={() => setSelectedRupees(String(amount))}
             />
           ))}
@@ -401,18 +424,17 @@ function AndroidBillingCheckoutContent({
           Automate your monthly subscription via UPI AutoPay (GPay, PhonePe,
           Paytm, BHIM) or pay once via Cards / UPI / NetBanking.
         </Text>
-        {plans.length > 0 ? (
+        {paidPlans.length > 0 ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-            {plans
-              .filter((p) => p.monthly_amount_minor !== null)
-              .map((plan) => (
-                <ActionChip
-                  key={plan.plan_code}
-                  label={`${plan.display_name} (${formatInrMinor(plan.monthly_amount_minor ?? 0)}/mo)`}
-                  variant={activePlanCode === plan.plan_code ? "selected" : "outline"}
-                  onPress={() => setSelectedPlanCode(plan.plan_code)}
-                />
-              ))}
+            {paidPlans.map((plan) => (
+              <ActionChip
+                key={plan.plan_code}
+                label={`${plan.display_name} (${formatInrMinor(plan.monthly_amount_minor ?? 0)}/mo)`}
+                variant={activePlanCode === plan.plan_code ? "selected" : "outline"}
+                disabled={busyAction !== null}
+                onPress={() => setSelectedPlanCode(plan.plan_code)}
+              />
+            ))}
           </View>
         ) : null}
         <View style={{ marginTop: 10 }}>
@@ -433,6 +455,7 @@ function AndroidBillingCheckoutContent({
                 : "Enable Monthly UPI AutoPay"
             }
             variant="primary"
+            disabled={busyAction !== null}
             onPress={handleStartUpiMandate}
           />
           <ActionChip
@@ -440,31 +463,42 @@ function AndroidBillingCheckoutContent({
             label={
               busyAction === "plan" ? "Starting..." : "One-Time Cards / UPI"
             }
+            disabled={busyAction !== null}
             onPress={handlePlanCheckout}
           />
         </View>
         {current?.mandate_status ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-            <ActionChip
-              testID="mobile-mandate-pause"
-              label="Pause Mandate"
-              onPress={() => handleMandateAction("pause")}
-            />
-            <ActionChip
-              testID="mobile-mandate-resume"
-              label="Resume Mandate"
-              onPress={() => handleMandateAction("resume")}
-            />
+            {canPauseMandate ? (
+              <ActionChip
+                testID="mobile-mandate-pause"
+                label="Pause Mandate"
+                disabled={busyAction !== null}
+                onPress={() => handleMandateAction("pause")}
+              />
+            ) : null}
+            {canResumeMandate ? (
+              <ActionChip
+                testID="mobile-mandate-resume"
+                label="Resume Mandate"
+                disabled={busyAction !== null}
+                onPress={() => handleMandateAction("resume")}
+              />
+            ) : null}
             <ActionChip
               testID="mobile-mandate-sync"
               label="Sync Status"
+              disabled={busyAction !== null}
               onPress={() => handleMandateAction("sync")}
             />
-            <ActionChip
-              testID="mobile-mandate-cancel"
-              label="Cancel Mandate"
-              onPress={() => handleMandateAction("cancel")}
-            />
+            {canCancelMandate ? (
+              <ActionChip
+                testID="mobile-mandate-cancel"
+                label="Cancel Mandate"
+                disabled={busyAction !== null}
+                onPress={() => handleMandateAction("cancel")}
+              />
+            ) : null}
           </View>
         ) : null}
       </SurfaceCard>
@@ -511,11 +545,13 @@ function AndroidBillingCheckoutContent({
                       testID={`mobile-invoice-pay-${inv.id}`}
                       label="Pay Now"
                       variant="primary"
+                      disabled={busyAction !== null}
                       onPress={() => handlePayInvoice(inv.id, false)}
                     />
                     <ActionChip
                       testID={`mobile-invoice-email-${inv.id}`}
                       label="Email Payment Link"
+                      disabled={busyAction !== null}
                       onPress={() => handlePayInvoice(inv.id, true)}
                     />
                   </View>

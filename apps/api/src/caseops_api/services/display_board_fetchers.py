@@ -624,11 +624,18 @@ def get_live_display_boards_for_workspace(
         else []
     )
 
-    listings_by_matter: dict[str, tuple[str, str, str]] = {}
+    listings_by_matter: dict[str, tuple[str, str, str, str]] = {}
     for (mid, _dt), (snap, entry) in official_matches.items():
         eff_item, eff_court, _, _, _ = official_entry_effective_values(entry)
+        matter = matters_by_id.get(mid)
+        bench_hint = (
+            getattr(snap, "bench_name", None)
+            or (matter.forum_city if matter else None)
+            or (matter.forum_state if matter else None)
+            or ""
+        ).strip()
         if eff_court and eff_item:
-            listings_by_matter[mid] = (snap.court_name, eff_court, eff_item)
+            listings_by_matter[mid] = (snap.court_name, eff_court, eff_item, bench_hint)
     for hearing in hearings:
         if hearing.matter_id in listings_by_matter:
             continue
@@ -638,29 +645,63 @@ def get_live_display_boards_for_workspace(
             hearing.court_number or (matter.court_forum_number if matter else "") or ""
         ).strip()
         item_no = (hearing.item_number or (matter.item_number if matter else "") or "").strip()
+        bench_hint = (
+            (matter.forum_city if matter else None)
+            or (matter.forum_state if matter else None)
+            or ""
+        ).strip()
         if court_name and court_no and item_no:
-            listings_by_matter[hearing.matter_id] = (court_name, court_no, item_no)
+            listings_by_matter[hearing.matter_id] = (court_name, court_no, item_no, bench_hint)
 
     matched_out: list[LiveDisplayBoardMatterMatch] = []
     notify_summary = CauseListNotificationSummary()
 
-    for mid, (matter_court, matter_room, listed_item) in listings_by_matter.items():
+    def _bench_matches(hint: str, room_bench: str | None) -> bool:
+        h = hint.strip().lower()
+        b = (room_bench or "").strip().lower()
+        if not h or not b:
+            return False
+        if h in b or b in h:
+            return True
+        if ("delhi" in h and "delhi" in b) or ("bombay" in h and "mumbai" in b) or (
+            "mumbai" in h and "bombay" in b
+        ):
+            return True
+        return False
+
+    for mid, (matter_court, matter_room, listed_item, bench_hint) in listings_by_matter.items():
         matter = matters_by_id.get(mid)
         if matter is None:
             continue
         norm_room = normalize_courtroom_key(matter_room)
         if not norm_room:
             continue
-        # Find matching courtroom on live display boards.
-        board_hit = next(
-            (
-                room
-                for room in courtrooms
-                if _courts_compatible(matter_court, room.court_name)
-                and normalize_courtroom_key(room.court_number) == norm_room
-            ),
-            None,
-        )
+        # Match live display board courtrooms, respecting bench on multi-bench courts.
+        candidate_rooms = [
+            room
+            for room in courtrooms
+            if _courts_compatible(matter_court, room.court_name)
+            and normalize_courtroom_key(room.court_number) == norm_room
+        ]
+        if not candidate_rooms:
+            continue
+        distinct_benches = {
+            (r.bench_name or "").strip().lower()
+            for r in candidate_rooms
+            if (r.bench_name or "").strip()
+        }
+        if len(distinct_benches) > 1:
+            board_hit = next(
+                (r for r in candidate_rooms if _bench_matches(bench_hint, r.bench_name)),
+                None,
+            )
+        elif bench_hint and distinct_benches:
+            board_hit = next(
+                (r for r in candidate_rooms if _bench_matches(bench_hint, r.bench_name)),
+                None,
+            )
+        else:
+            board_hit = candidate_rooms[0]
         if board_hit is None:
             continue
 

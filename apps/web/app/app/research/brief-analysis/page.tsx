@@ -186,10 +186,19 @@ export default function OpposingBriefAnalysisPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlParams.matter]);
 
+  const hydratedRunRef = useRef("");
+
   useEffect(() => {
-    if (!urlParams.run) return;
+    if (!urlParams.run) {
+      if (hydratedRunRef.current) {
+        hydratedRunRef.current = "";
+        setAnalysisResult(null);
+      }
+      return;
+    }
     const saved = getPersistedBriefRun(urlParams.run);
     if (!saved) return;
+    hydratedRunRef.current = urlParams.run;
     setAnalysisResult(saved.response);
     setPickerMatterId((prev) => prev || saved.matterId || "");
     setCourtName((prev) => prev || saved.courtFilter || "");

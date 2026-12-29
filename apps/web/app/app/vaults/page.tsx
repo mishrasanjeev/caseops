@@ -377,7 +377,9 @@ export default function VaultsDiligencePage() {
         view: "",
       });
       await queryClient.invalidateQueries({ queryKey: ["vaults"] });
-      toast.success(`Vault "${res.vault_name}" deleted. Linked Matter and audit trail preserved.`);
+      toast.success(
+        `Vault "${res.name ?? res.vault_name ?? "Vault"}" deleted. Linked Matter and audit trail preserved.`,
+      );
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err, "Could not delete diligence Vault."));

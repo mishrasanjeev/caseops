@@ -161,6 +161,7 @@ export function ResetPasswordForm() {
               />
             ) : (
               <form
+                method="post"
                 className="flex flex-col gap-4"
                 onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
                 noValidate

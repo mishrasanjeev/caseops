@@ -82,6 +82,9 @@ export function useAsyncAiJob<TResult = Record<string, unknown>>(
 
   // Auto-resume any in-flight matching job on mount / context switch.
   useEffect(() => {
+    setJob(null);
+    setLastError(null);
+    setElapsedSeconds(0);
     if (!enabled || !autoResume) return;
     let cancelled = false;
     const controller = new AbortController();

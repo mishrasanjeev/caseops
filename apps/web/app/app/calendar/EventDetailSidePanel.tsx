@@ -18,6 +18,7 @@ import {
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { DateInput } from "@/components/ui/DateInput";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -98,6 +99,17 @@ export function EventDetailSidePanel({
       setEditReason("");
       queryClient.setQueryData(["calendar", "event-detail", updated.event.id], updated);
       void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+      void queryClient.invalidateQueries({ queryKey: ["matters"] });
+      void queryClient.invalidateQueries({ queryKey: ["today"] });
+      if (
+        updated.event.matter_id &&
+        !updated.event.matter_id.startsWith("ip-docket:") &&
+        !updated.event.matter_id.startsWith("notice:")
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: ["matter", updated.event.matter_id, "next-action"],
+        });
+      }
     },
     onError: (err) => setSaveMessage(apiErrorMessage(err, "Could not save event changes.")),
   });
@@ -166,8 +178,8 @@ export function EventDetailSidePanel({
         ? [
             { value: "todo", label: "To do" },
             { value: "in_progress", label: "In progress" },
+            { value: "blocked", label: "Blocked" },
             { value: "completed", label: "Completed" },
-            { value: "cancelled", label: "Cancelled" },
           ]
         : [
             { value: "open", label: "Open" },
@@ -617,6 +629,20 @@ export function EventDetailSidePanel({
                 </h3>
                 {detailQuery.isPending ? (
                   <Skeleton className="h-12 w-full" />
+                ) : detailQuery.isError ? (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-[var(--color-danger-200)] bg-[var(--color-danger-50)] px-3 py-2 text-xs text-[var(--color-danger-700)]">
+                    <span>
+                      {apiErrorMessage(detailQuery.error, "Could not load event history.")}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void detailQuery.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
                 ) : detail?.history && detail.history.length > 0 ? (
                   <ol className="space-y-2 border-l border-[var(--color-line-2)] pl-3">
                     {detail.history.map((entry) => (

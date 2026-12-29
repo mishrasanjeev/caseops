@@ -108,7 +108,7 @@ export function PlatformAccountLink({ mode }: { mode: "setup" | "reset" }) {
       <Button type="button" variant="outline" onClick={() => setInspectAttempt((value) => value + 1)}>Check the link again</Button></div>
       : <p role="status" className="text-sm">Checking your invitation link...</p>;
   } else {
-    body = <form onSubmit={submit} className="space-y-5" aria-label={mode === "setup" ? "Accept invitation" : "Platform password reset"}>
+    body = <form method="post" onSubmit={submit} className="space-y-5" aria-label={mode === "setup" ? "Accept invitation" : "Platform password reset"}>
       {invitation ? <p className="text-sm">{existing ? "Accepting as " : "Creating report console access for "}<span className="font-medium">{invitation.email}</span>.</p> : null}
       {existing ? <p className="text-sm text-[var(--color-mute)]">This email already has a CaseOps account. Enter the password you currently use to sign in to CaseOps. Your name and password stay unchanged. Forgotten it? <a href="/account/forgot-password" referrerPolicy="no-referrer" className="underline">Reset your CaseOps password</a>, then request a fresh invitation link here, because a password change retires this link.</p> : null}
       {requestLink ? <div className="space-y-2"><Label htmlFor="reset-email">Email</Label><Input id="reset-email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} disabled={pending} /></div> : <>

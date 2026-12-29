@@ -71,7 +71,8 @@ export type VaultDeleteResponse = {
   deleted: boolean;
   vault_id: string;
   vault_code: string;
-  vault_name: string;
+  name?: string;
+  vault_name?: string;
   status: string;
   linked_matter_preserved: boolean;
   detached_shared_space_count: number;

@@ -728,10 +728,10 @@ function DraftBody({
     setCourtProfileKey(nextKey);
     hydratedProfileRef.current = nextKey || null;
 
-    if (shouldRegenerate) {
+    if (shouldRegenerate || status === "draft" || status === "changes_requested") {
       profileRegenMutation.mutate({
         courtProfile: nextKey || null,
-        regenerate: true,
+        regenerate: shouldRegenerate,
       });
     }
   };

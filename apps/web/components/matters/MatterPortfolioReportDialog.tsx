@@ -16,6 +16,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   exportPortfolioReportFile,
@@ -94,14 +95,16 @@ export function MatterPortfolioReportDialog({
   });
 
   const savePrefsMutation = useMutation({
-    mutationFn: (cols: string[]) => savePortfolioReportColumns(cols),
+    mutationFn: (input: { cols: string[]; previous: string[] }) =>
+      savePortfolioReportColumns(input.cols),
     onSuccess: async (resp) => {
       setSelectedColumns(resp.selected_columns);
       await queryClient.invalidateQueries({
         queryKey: ["matters", "portfolio-report", "columns"],
       });
     },
-    onError: (err) => {
+    onError: (err, input) => {
+      setSelectedColumns(input.previous);
       toast.error(apiErrorMessage(err, "Could not save column preferences."));
     },
   });
@@ -110,6 +113,8 @@ export function MatterPortfolioReportDialog({
   const selectedSet = new Set(effectiveSelected);
 
   const toggleColumn = (key: string) => {
+    if (savePrefsMutation.isPending) return;
+    const previous = [...effectiveSelected];
     const next = selectedSet.has(key)
       ? effectiveSelected.filter((k) => k !== key)
       : allColumns.map((c) => c.key).filter((k) => selectedSet.has(k) || k === key);
@@ -118,21 +123,25 @@ export function MatterPortfolioReportDialog({
       return;
     }
     setSelectedColumns(next);
-    savePrefsMutation.mutate(next);
+    savePrefsMutation.mutate({ cols: next, previous });
   };
 
   const handleSelectAll = () => {
+    if (savePrefsMutation.isPending) return;
     const allKeys = allColumns.map((c) => c.key);
     if (allKeys.length === 0) return;
+    const previous = [...effectiveSelected];
     setSelectedColumns(allKeys);
-    savePrefsMutation.mutate(allKeys);
+    savePrefsMutation.mutate({ cols: allKeys, previous });
   };
 
   const handleResetDefaults = () => {
+    if (savePrefsMutation.isPending) return;
     const defaults = allColumns.filter((c) => c.default_enabled).map((c) => c.key);
     if (defaults.length === 0) return;
+    const previous = [...effectiveSelected];
     setSelectedColumns(defaults);
-    savePrefsMutation.mutate(defaults);
+    savePrefsMutation.mutate({ cols: defaults, previous });
   };
 
   const handleExport = async (format: "pdf" | "xlsx" | "csv") => {
@@ -198,15 +207,18 @@ export function MatterPortfolioReportDialog({
               </h3>
               {savePrefsMutation.isPending ? (
                 <Badge tone="neutral">Saving…</Badge>
-              ) : (
+              ) : savePrefsMutation.isError || columnsQuery.isError ? (
+                <Badge tone="warning">Sync failed</Badge>
+              ) : columnsQuery.isSuccess ? (
                 <Badge tone="success">Preferences synced</Badge>
-              )}
+              ) : null}
             </div>
             <div className="flex flex-wrap gap-1.5">
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
+                disabled={savePrefsMutation.isPending || columnsQuery.isError}
                 onClick={handleSelectAll}
                 data-testid="portfolio-cols-select-all"
               >
@@ -216,6 +228,7 @@ export function MatterPortfolioReportDialog({
                 type="button"
                 size="sm"
                 variant="ghost"
+                disabled={savePrefsMutation.isPending || columnsQuery.isError}
                 onClick={handleResetDefaults}
                 data-testid="portfolio-cols-reset"
               >
@@ -224,42 +237,51 @@ export function MatterPortfolioReportDialog({
             </div>
           </div>
 
-          <div
-            className="grid gap-2 sm:grid-cols-2 md:grid-cols-4"
-            data-testid="portfolio-report-column-toggles"
-          >
-            {allColumns.map((col) => {
-              const isOn = selectedSet.has(col.key);
-              const isLastEnabled = isOn && effectiveSelected.length === 1;
-              return (
-                <button
-                  key={col.key}
-                  type="button"
-                  role="switch"
-                  aria-checked={isOn}
-                  disabled={isLastEnabled}
-                  onClick={() => toggleColumn(col.key)}
-                  data-testid={`portfolio-col-toggle-${col.key}`}
-                  className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
-                    isOn
-                      ? "border-[var(--color-brand-300)] bg-white font-medium text-[var(--color-ink)]"
-                      : "border-[var(--color-line)] bg-[var(--color-bg-2)] text-[var(--color-mute)]"
-                  } ${isLastEnabled ? "cursor-not-allowed opacity-70" : "hover:border-[var(--color-brand-400)]"}`}
-                >
-                  <span title={col.label} className="truncate">{col.label}</span>
-                  <span
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-xs font-semibold ${
+          {columnsQuery.isError ? (
+            <QueryErrorState
+              error={columnsQuery.error}
+              title="Could not load portfolio report columns"
+              onRetry={() => void columnsQuery.refetch()}
+            />
+          ) : (
+            <div
+              className="grid gap-2 sm:grid-cols-2 md:grid-cols-4"
+              data-testid="portfolio-report-column-toggles"
+            >
+              {allColumns.map((col) => {
+                const isOn = selectedSet.has(col.key);
+                const isLastEnabled = isOn && effectiveSelected.length === 1;
+                const isDisabled = isLastEnabled || savePrefsMutation.isPending;
+                return (
+                  <button
+                    key={col.key}
+                    type="button"
+                    role="switch"
+                    aria-checked={isOn}
+                    disabled={isDisabled}
+                    onClick={() => toggleColumn(col.key)}
+                    data-testid={`portfolio-col-toggle-${col.key}`}
+                    className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
                       isOn
-                        ? "bg-[var(--color-brand-600)] text-white"
-                        : "bg-[var(--color-line)] text-[var(--color-mute)]"
-                    }`}
+                        ? "border-[var(--color-brand-300)] bg-white font-medium text-[var(--color-ink)]"
+                        : "border-[var(--color-line)] bg-[var(--color-bg-2)] text-[var(--color-mute)]"
+                    } ${isDisabled ? "cursor-not-allowed opacity-70" : "hover:border-[var(--color-brand-400)]"}`}
                   >
-                    {isOn ? "ON" : "OFF"}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <span title={col.label} className="truncate">{col.label}</span>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-xs font-semibold ${
+                        isOn
+                          ? "bg-[var(--color-brand-600)] text-white"
+                          : "bg-[var(--color-line)] text-[var(--color-mute)]"
+                      }`}
+                    >
+                      {isOn ? "ON" : "OFF"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Filters + Export buttons */}
@@ -350,48 +372,58 @@ export function MatterPortfolioReportDialog({
             <span data-testid="portfolio-report-row-count">
               {previewQuery.isPending
                 ? "Loading preview…"
-                : `${previewQuery.data?.total_rows ?? 0} matching matter(s) · showing ${previewColumns.length} column(s)`}
+                : previewQuery.isError
+                  ? "Preview unavailable"
+                  : `${previewQuery.data?.total_rows ?? 0} matching matter(s) · showing ${previewColumns.length} column(s)`}
             </span>
           </div>
-          <div className="max-h-72 overflow-auto rounded-lg border border-[var(--color-line)] bg-white">
-            <table className="w-full text-xs" data-testid="portfolio-report-preview-table">
-              <thead className="sticky top-0 bg-[var(--color-bg-2)]">
-                <tr className="border-b border-[var(--color-line)] text-left text-xs font-semibold text-[var(--color-mute)]">
-                  {previewColumns.map((col) => (
-                    <th key={col.key} className="whitespace-nowrap px-3 py-2">
-                      {col.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-line-2)]">
-                {previewRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={Math.max(1, previewColumns.length)}
-                      className="px-3 py-6 text-center text-[var(--color-mute)]"
-                    >
-                      No matters match the current filters.
-                    </td>
+          {previewQuery.isError ? (
+            <QueryErrorState
+              error={previewQuery.error}
+              title="Could not load portfolio report preview"
+              onRetry={() => void previewQuery.refetch()}
+            />
+          ) : (
+            <div className="max-h-72 overflow-auto rounded-lg border border-[var(--color-line)] bg-white">
+              <table className="w-full text-xs" data-testid="portfolio-report-preview-table">
+                <thead className="sticky top-0 bg-[var(--color-bg-2)]">
+                  <tr className="border-b border-[var(--color-line)] text-left text-xs font-semibold text-[var(--color-mute)]">
+                    {previewColumns.map((col) => (
+                      <th key={col.key} className="whitespace-nowrap px-3 py-2">
+                        {col.label}
+                      </th>
+                    ))}
                   </tr>
-                ) : (
-                  previewRows.map((row, idx) => (
-                    <tr key={idx}>
-                      {previewColumns.map((col) => (
-                        <td
-                          key={col.key}
-                          title={row[col.key] || undefined}
-                          className="max-w-[220px] truncate px-3 py-2 text-[var(--color-ink)]"
-                        >
-                          {row[col.key] || "—"}
-                        </td>
-                      ))}
+                </thead>
+                <tbody className="divide-y divide-[var(--color-line-2)]">
+                  {previewRows.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={Math.max(1, previewColumns.length)}
+                        className="px-3 py-6 text-center text-[var(--color-mute)]"
+                      >
+                        No matters match the current filters.
+                      </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    previewRows.map((row, idx) => (
+                      <tr key={idx}>
+                        {previewColumns.map((col) => (
+                          <td
+                            key={col.key}
+                            title={row[col.key] || undefined}
+                            className="max-w-[220px] truncate px-3 py-2 text-[var(--color-ink)]"
+                          >
+                            {row[col.key] || "—"}
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </DialogContent>
     </Dialog>

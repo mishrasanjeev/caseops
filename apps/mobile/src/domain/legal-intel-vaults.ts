@@ -1254,7 +1254,7 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
       );
       return {
         vault_id: optStr(row.vault_id) ?? vaultId,
-        vault_name: optStr(row.vault_name) ?? "Vault",
+        vault_name: optStr(row.name) ?? optStr(row.vault_name) ?? "Vault",
         deleted: asBool(row.deleted, true),
         linked_matter_preserved: asBool(row.linked_matter_preserved, true),
         status: optStr(row.status) ?? "archived",

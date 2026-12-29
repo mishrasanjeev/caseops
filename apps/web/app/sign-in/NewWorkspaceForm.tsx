@@ -308,6 +308,7 @@ export function NewWorkspaceForm() {
     const busy = verifyAndCreateMutation.isPending || resendOtpMutation.isPending;
     return (
       <form
+        method="post"
         key="workspace-otp-form"
         className="flex flex-col gap-4"
         onSubmit={handleOtpSubmit}
@@ -418,6 +419,7 @@ export function NewWorkspaceForm() {
 
   return (
     <form
+      method="post"
       key="workspace-details-form"
       className="flex flex-col gap-4"
       onSubmit={form.handleSubmit((values) => sendOtpMutation.mutate(values))}

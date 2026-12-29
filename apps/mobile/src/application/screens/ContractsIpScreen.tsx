@@ -36,6 +36,7 @@ import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { Empty, Fact } from "../../components/Content";
 import { colors, fonts, radii, styles, target } from "../../components/theme";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
+import { decodePlaybookHit } from "../../domain/contracts-ip-ops";
 import type {
   ContractPlaybookHit,
   ContractSummary,
@@ -209,7 +210,14 @@ export function ContractsHubScreen({
         done.result &&
         Array.isArray(done.result.findings)
       ) {
-        const findings = done.result.findings as ContractPlaybookHit[];
+        const findings: ContractPlaybookHit[] = [];
+        for (const item of done.result.findings) {
+          try {
+            findings.push(decodePlaybookHit(item));
+          } catch {
+            // Skip malformed finding item cleanly
+          }
+        }
         setFreshFindings(findings);
         const msg = `Playbook compared (${findings.length} finding${findings.length === 1 ? "" : "s"}).`;
         setBanner({ tone: "success", text: msg });
@@ -606,7 +614,9 @@ export function ContractsHubScreen({
                           onPress={() => void triggerContractAi(c.id, "playbook")}
                         />
                       ) : null}
-                      {canEditContracts && ws.playbook_rules.length === 0 ? (
+                      {(canEditContracts ||
+                        hasAnyCap(capabilities, ["contracts:manage_rules"])) &&
+                      ws.playbook_rules.length === 0 ? (
                         <ActionChip
                           label={busyAction === "install-pb" ? "Installing..." : "Install default playbook"}
                           icon="add"

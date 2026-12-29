@@ -225,17 +225,21 @@ test("ai-jobs repository calls all 16 durable async endpoints and classifies eve
   await repo.enqueueRecommendation("m-1", { type: "forum", lawyer_thinking: "NCDRC" });
   await repo.enqueueDraftGenerate("m-1", "dr-1", { focus_note: "Jurisdiction" });
   await repo.enqueueHearingPack("m-1", "h-1");
-  await repo.enqueueMatterFileQa("m-1", { question: "What is the claim?", answer_mode: "concise" });
-  await repo.enqueueContractClausesExtract("c-1", { party_name: "Buyer" });
+  await repo.enqueueMatterFileQa("m-1", { question: "What is the claim?", answer_mode: "direct", document_type_filter: ["pleading"] });
+  await repo.enqueueContractClausesExtract("c-1", {
+    first_party_name: "Buyer Corp",
+    second_party_name: "Seller Pvt Ltd",
+    represented_party: "first",
+  });
   await repo.enqueueContractClausesExtract("c-1");
   await repo.enqueueContractObligationsExtract("c-1");
   await repo.enqueueContractPlaybookCompare("c-1");
   await repo.enqueueBriefAnalysis({ brief_text: "A".repeat(40), court_name: "Delhi HC" });
   await repo.enqueueMatterSummaryRegenerate("m-1");
-  await repo.enqueueOfficialCauseListAutoSync({ listing_date: "2026-12-26" });
+  await repo.enqueueOfficialCauseListAutoSync({ listing_date: "2026-12-26", include_supplementary: true });
   await repo.enqueueOfficialCauseListSync({ court_name: "Delhi HC", listing_date: "2026-12-26" });
-  await repo.enqueueIpOfficialFeedsSync({ feeds: ["well_known_tm"] });
-  await repo.enqueueBulkOrderImport("bm-1", { order_urls: ["https://example.com/1.pdf"] }, "prev-1");
+  await repo.enqueueIpOfficialFeedsSync({ include_well_known_tm: true, force: false });
+  await repo.enqueueBulkOrderImport("bm-1", { update_ids: ["upd-1"] }, "prev-1");
   await repo.enqueueBulkOrderImport("bm-1");
 
   assert.ok(seen.some((c) => c.path.includes("/api/ai-jobs?matter_id=m-1") && c.method === "GET"));
@@ -416,7 +420,7 @@ test("Mobile screens (MatterStrategyAiPanel 5-types + lawyer_thinking, DraftScre
         parity={api.parity}
         asyncJobs={api.asyncJobs}
         canWrite
-        capabilities={[...FULL_CAPABILITIES, "drafts:edit"]}
+        capabilities={[...FULL_CAPABILITIES, "drafts:edit", "drafts:generate"]}
         matterId={TEST_MATTER_ID}
         draftId="dr-1"
       />,
@@ -770,7 +774,7 @@ test("Mobile screens cover sync fallbacks, AssistantScreen cancel/timeout, Resea
         repository={api.repository}
         parity={api.parity}
         canWrite
-        capabilities={[...FULL_CAPABILITIES, "drafts:edit"]}
+        capabilities={[...FULL_CAPABILITIES, "drafts:edit", "drafts:generate"]}
         matterId={TEST_MATTER_ID}
         draftId="dr-1"
       />,

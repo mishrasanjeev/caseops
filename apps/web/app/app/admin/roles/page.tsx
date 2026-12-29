@@ -557,7 +557,11 @@ export default function RolesAdminPage() {
                     >
                       {canClearCustomRole ? (
                         <option value="">Use fixed role capabilities</option>
-                      ) : null}
+                      ) : (
+                        <option value="" disabled>
+                          Select custom role
+                        </option>
+                      )}
                       {assignableRoles.map((role) => (
                         <option key={role.id} value={role.id}>
                           {role.name}

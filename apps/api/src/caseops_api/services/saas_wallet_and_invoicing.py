@@ -251,10 +251,7 @@ def assert_checkout_platform_allowed(raw_platform: str | None) -> str:
         raise ProblemHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             problem_type="ios_checkout_disabled",
-            detail=(
-                "In-app checkout, wallet top-ups, UPI mandates, and payment links are "
-                "not available on iOS. Manage billing on CaseOps Web or Android."
-            ),
+            detail="Billing changes are not supported in this app.",
             extras={"code": "ios_checkout_disabled", "platform": "ios"},
         )
     return platform

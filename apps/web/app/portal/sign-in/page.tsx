@@ -102,7 +102,7 @@ export default function PortalSignInPage() {
                 </Button>
               </div>
             ) : (
-              <form className="space-y-4" onSubmit={submit}>
+              <form method="post" className="space-y-4" onSubmit={submit}>
                 <div>
                   <Label htmlFor="portal-company-slug">
                     Workspace handle

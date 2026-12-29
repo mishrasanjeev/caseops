@@ -354,13 +354,95 @@ test("CalendarScreen, NoteEditor, QuickWorkEditor, DraftScreen, FilesScreen, Rea
     rtTree.unmount();
   }
 
-  // InboxScreen
+  // InboxScreen (Android/default + iOS Apple 3.1.1 billing-alert link suppression)
+  let inboxChangedCount = 0;
   const inboxTree = renderTree(
-    wrap(<InboxScreen request={api.request} openTarget={() => {}} guard={guard} />),
+    wrap(
+      <InboxScreen
+        request={api.request}
+        openTarget={() => {}}
+        guard={guard}
+        onInboxChanged={() => {
+          inboxChangedCount += 1;
+        }}
+      />,
+    ),
   );
   await inboxTree.flush(6);
   assert.ok(inboxTree.textContent().length > 10);
   inboxTree.unmount();
+
+  rnMockControls.setPlatformOS("ios");
+  const iosInboxReq = async <T,>(path: string, init?: { method?: string }): Promise<T> => {
+    if (path.startsWith("/api/recipient-inbox") && (!init?.method || init.method === "GET")) {
+      return {
+        scope: "delivered_hearing_and_ip_renewal",
+        history_exhausted: true,
+        next_cursor: null,
+        items: [
+          {
+            id: "notif-billing-1",
+            title: "Wallet balance is low",
+            body: "Balance below threshold.",
+            status: "unread",
+            created_at: "2026-12-29T10:00:00Z",
+            read_at: null,
+            target: { kind: "workspace", id: TEST_COMPANY_ID },
+            target_label: "Workspace",
+            action_path: "/app/admin/billing",
+            action_url: null,
+            event_type: "billing_wallet_low",
+          },
+          {
+            id: "notif-matter-1",
+            title: "Hearing tomorrow",
+            body: "Court 4 Item 12",
+            status: "unread",
+            created_at: "2026-12-29T10:01:00Z",
+            read_at: null,
+            target: { kind: "matter", id: TEST_MATTER_ID },
+            target_label: "MAT-1",
+            action_path: `/app/matters/${TEST_MATTER_ID}/hearings`,
+            action_url: null,
+            event_type: "hearing_reminder",
+          },
+        ],
+      } as T;
+    }
+    return {
+      id: "notif-matter-1",
+      title: "Hearing tomorrow",
+      body: "Court 4 Item 12",
+      status: "read",
+      created_at: "2026-12-29T10:01:00Z",
+      read_at: "2026-12-29T10:02:00Z",
+      target: { kind: "matter", id: TEST_MATTER_ID },
+      target_label: "MAT-1",
+      action_path: `/app/matters/${TEST_MATTER_ID}/hearings`,
+      action_url: null,
+      event_type: "hearing_reminder",
+    } as T;
+  };
+  const iosInbox = renderTree(
+    wrap(
+      <InboxScreen
+        request={iosInboxReq}
+        openTarget={() => {}}
+        guard={guard}
+        onInboxChanged={() => {
+          inboxChangedCount += 1;
+        }}
+      />,
+    ),
+  );
+  await iosInbox.flush(6);
+  assert.equal(iosInbox.queryByTestId("notification-notif-billing-1-open-source"), null);
+  assert.ok(iosInbox.queryByTestId("notification-notif-matter-1-open-source"));
+  await iosInbox.press("notification-notif-matter-1-open-source");
+  await iosInbox.flush(4);
+  assert.ok(inboxChangedCount >= 1);
+  iosInbox.unmount();
+  rnMockControls.reset();
 
   // AccountScreen
   const acctTree = renderTree(

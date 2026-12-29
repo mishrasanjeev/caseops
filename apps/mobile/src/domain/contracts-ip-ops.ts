@@ -329,7 +329,7 @@ function decodeContractSummary(raw: unknown): ContractSummary {
   };
 }
 
-function decodePlaybookHit(item: unknown): ContractPlaybookHit {
+export function decodePlaybookHit(item: unknown): ContractPlaybookHit {
   const o = asObj(item, "playbook hit");
   return {
     rule_id: optStr(o.rule_id) ?? "",

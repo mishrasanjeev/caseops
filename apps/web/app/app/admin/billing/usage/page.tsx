@@ -313,13 +313,15 @@ export default function TenantBillingUsagePage() {
                 <span>{quotaLabel(warning.percent)}</span>
               </div>
             ))}
-            {snapshot.ai_credits_used >= (snapshot.ai_credits_included ?? 0) ? (
+            {snapshot.ai_credits_included != null &&
+            snapshot.ai_credits_used >= snapshot.ai_credits_included ? (
               <div className="rounded-lg border border-[var(--color-line)] p-3 text-[var(--color-warning-700)]">
                 Included credits are exhausted. Buy credits before additional AI actions run.
               </div>
             ) : null}
             {quotaWarnings.length === 0 &&
-            snapshot.ai_credits_used < (snapshot.ai_credits_included ?? 0) ? (
+            (snapshot.ai_credits_included == null ||
+              snapshot.ai_credits_used < snapshot.ai_credits_included) ? (
               <div className="text-[var(--color-mute)]">No active quota warnings.</div>
             ) : null}
             <Link

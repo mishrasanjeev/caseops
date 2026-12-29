@@ -109,7 +109,7 @@ export default function IntakePage() {
   const listQuery = useQuery({
     queryKey: ["intake", "requests", "all"],
     queryFn: () => listIntakeRequests({ status: null }),
-    enabled: canSubmit,
+    enabled: canSubmit || canTriage || canPromote,
   });
 
   const allRequests = listQuery.data?.requests ?? [];
@@ -366,41 +366,45 @@ function IntakeRow({
             {request.description}
           </p>
 
-          {canTriage ? (
+          {canTriage || (canPromote && request.promotable) ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={request.status}
-                onValueChange={(value) =>
-                  updateMutation.mutate({ status: value as IntakeStatus })
-                }
-              >
-                <SelectTrigger className="w-40" aria-label="Update status">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {STATUS_ORDER.map((status) => (
-                    <SelectItem key={status} value={status}>
-                      {STATUS_LABEL[status]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={request.priority}
-                onValueChange={(value) =>
-                  updateMutation.mutate({ priority: value as IntakePriority })
-                }
-              >
-                <SelectTrigger className="w-36" aria-label="Update priority">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="low">Low</SelectItem>
-                  <SelectItem value="medium">Medium</SelectItem>
-                  <SelectItem value="high">High</SelectItem>
-                  <SelectItem value="urgent">Urgent</SelectItem>
-                </SelectContent>
-              </Select>
+              {canTriage ? (
+                <>
+                  <Select
+                    value={request.status}
+                    onValueChange={(value) =>
+                      updateMutation.mutate({ status: value as IntakeStatus })
+                    }
+                  >
+                    <SelectTrigger className="w-40" aria-label="Update status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STATUS_ORDER.map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {STATUS_LABEL[status]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={request.priority}
+                    onValueChange={(value) =>
+                      updateMutation.mutate({ priority: value as IntakePriority })
+                    }
+                  >
+                    <SelectTrigger className="w-36" aria-label="Update priority">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="low">Low</SelectItem>
+                      <SelectItem value="medium">Medium</SelectItem>
+                      <SelectItem value="high">High</SelectItem>
+                      <SelectItem value="urgent">Urgent</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </>
+              ) : null}
               {canPromote && request.promotable ? (
                 <PromoteButton
                   busy={promoteMutation.isPending}

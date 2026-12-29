@@ -470,6 +470,7 @@ export function NativeSignIn({ policy = DISABLED_NATIVE_LINK_POLICY }: { policy?
                   </div>
                 ) : mfaRequired ? (
                   <form
+                    method="post"
                     className="space-y-3"
                     onSubmit={(event) => {
                       event.preventDefault();

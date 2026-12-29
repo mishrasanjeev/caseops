@@ -772,10 +772,23 @@ export default function MailboxPage() {
     onError: (error) => toast.error(apiErrorMessage(error, "Could not review message.")),
   });
   const bulkIgnore = async () => {
+    let ignored = 0;
+    let failed = 0;
     for (const row of selectedRows) {
-      await reviewMutation.mutateAsync({ importId: row.id, action: "ignore" });
+      try {
+        await reviewMutation.mutateAsync({ importId: row.id, action: "ignore" });
+        ignored += 1;
+      } catch {
+        failed += 1;
+      }
     }
-    toast.success("Selected messages ignored");
+    if (failed === 0) {
+      toast.success(
+        ignored === 1 ? "Selected message ignored" : `${ignored} selected messages ignored`,
+      );
+    } else if (ignored > 0) {
+      toast.error(`Ignored ${ignored} message(s), but ${failed} could not be updated.`);
+    }
   };
 
   const preview = previewQuery.data;

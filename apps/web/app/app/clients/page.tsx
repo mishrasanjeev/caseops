@@ -200,15 +200,27 @@ export default function ClientsIndexPage() {
   const pageIndex = cursorStack.length - 1;
   const currentCursor = cursorStack[pageIndex] ?? null;
 
+  useEffect(() => {
+    setCursorStack([null]);
+  }, [typeFilter, kycFilter]);
+
   const query = useQuery({
     queryKey: [
       "clients",
       "directory",
-      { q: debouncedQuery, cursor: currentCursor, limit: CLIENT_PAGE_SIZE },
+      {
+        q: debouncedQuery,
+        client_type: typeFilter === "all" ? undefined : typeFilter,
+        kyc_status: kycFilter === "all" ? undefined : kycFilter,
+        cursor: currentCursor,
+        limit: CLIENT_PAGE_SIZE,
+      },
     ],
     queryFn: ({ signal }) =>
       listClients({
         q: debouncedQuery || undefined,
+        client_type: typeFilter === "all" ? undefined : typeFilter,
+        kyc_status: kycFilter === "all" ? undefined : kycFilter,
         limit: CLIENT_PAGE_SIZE,
         cursor: currentCursor ?? undefined,
         signal,
