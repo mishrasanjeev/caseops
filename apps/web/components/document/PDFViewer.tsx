@@ -345,7 +345,7 @@ export function PDFViewer({
             <a
               href={url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               aria-label="Open original PDF"
               data-testid="pdf-open-original"
               className="inline-flex h-8 items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm font-medium hover:bg-[var(--color-surface-raised)]"
@@ -357,6 +357,20 @@ export function PDFViewer({
               download={filename}
               aria-label="Download PDF"
               data-testid="pdf-download-original"
+              onClick={(event) => {
+                if (!url || url.startsWith("blob:")) return;
+                event.preventDefault();
+                void (async () => {
+                  try {
+                    const { apiDownloadRequest } = await import("@/lib/api/client");
+                    const { safeDownloadName, saveBlob } = await import("@/lib/download");
+                    const { blob } = await apiDownloadRequest(url);
+                    saveBlob(blob, safeDownloadName(filename, "document.pdf"));
+                  } catch {
+                    window.open(url, "_blank", "noopener,noreferrer");
+                  }
+                })();
+              }}
               className="inline-flex h-8 items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm font-medium hover:bg-[var(--color-surface-raised)]"
             >
               Download

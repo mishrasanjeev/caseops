@@ -319,6 +319,7 @@ export function ForgotPasswordForm() {
 
             {channel === "email" ? (
               <form
+                method="post"
                 className="flex flex-col gap-4"
                 onSubmit={emailForm.handleSubmit((values) => startEmailMutation.mutate(values))}
                 noValidate
@@ -402,6 +403,7 @@ export function ForgotPasswordForm() {
               </form>
             ) : (
               <form
+                method="post"
                 className="flex flex-col gap-4"
                 onSubmit={whatsappForm.handleSubmit((values) =>
                   startWhatsappMutation.mutate(values),
@@ -544,6 +546,7 @@ export function ForgotPasswordForm() {
 
             {showCompletePasswordStep ? (
               <form
+                method="post"
                 className="flex flex-col gap-4 border-t border-[var(--color-line)] pt-4"
                 onSubmit={completeForm.handleSubmit((values) => completeMutation.mutate(values))}
                 noValidate

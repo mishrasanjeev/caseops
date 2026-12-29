@@ -28,6 +28,10 @@ import { externalHref } from "@/lib/safe-href";
 const PdfPages = dynamic(() => import("@/components/drafting/DraftPdfPages"), {
   ssr: false,
 });
+const DocxViewer = dynamic(
+  () => import("@/components/document/DocxViewer").then((mod) => mod.DocxViewer),
+  { ssr: false },
+);
 
 function formatBytes(bytes: number | null | undefined): string {
   if (!bytes || bytes <= 0) return "—";
@@ -227,6 +231,13 @@ export function DriveFilePreviewDialog({
             ) : blob && contentType === "application/pdf" ? (
               <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
                 <PdfPages file={blob} />
+              </div>
+            ) : blob &&
+              (contentType ===
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+                /\.docx$/i.test(file.name)) ? (
+              <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
+                <DocxViewer blob={blob} filename={file.name} />
               </div>
             ) : imageUrl ? (
               <div className="flex justify-center rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">

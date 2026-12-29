@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Eye, Loader2, Mail, Paperclip, Send } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -71,7 +71,10 @@ export function SendNoticeEmailDialog({
     retry: false,
   });
 
+  const hydratedTargetRef = useRef<string | null>(null);
+
   useEffect(() => {
+    hydratedTargetRef.current = null;
     if (!target) {
       setRecipientEmail("");
       setRecipientName("");
@@ -95,17 +98,19 @@ export function SendNoticeEmailDialog({
   useEffect(() => {
     const data = recipientsQuery.data;
     if (!data || !target) return;
+    if (hydratedTargetRef.current === target.id) return;
+    hydratedTargetRef.current = target.id;
     setSubject((current) => (current.trim() ? current : data.default_subject));
     setBody((current) => (current.trim() ? current : data.default_body));
     setIncludeAttachment(data.has_file);
-    if (!recipientEmail.trim() && data.recipients[0]) {
+    if (data.recipients[0]) {
       const first = data.recipients[0];
-      setRecipientEmail(first.email);
-      setRecipientName(first.name ?? "");
-      setSelectedClientId(first.client_id ?? null);
+      setRecipientEmail((current) => (current.trim() ? current : first.email));
+      setRecipientName((current) => (current.trim() ? current : first.name ?? ""));
+      setSelectedClientId((current) => current ?? first.client_id ?? null);
       setSelectedMatterId((current) => current ?? first.matter_id ?? null);
     }
-  }, [recipientsQuery.data, target, recipientEmail]);
+  }, [recipientsQuery.data, target]);
 
   const invalidatePreview = () => {
     setPreview(null);

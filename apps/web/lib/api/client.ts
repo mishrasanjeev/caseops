@@ -255,6 +255,7 @@ export async function apiRequest<TResponse>(
   path: string,
   init: ApiRequestInit = {},
   _retry = false,
+  _cookieCaller = init.token === undefined,
 ): Promise<TResponse> {
   const { method = "GET", body, headers = {}, signal, timeoutMs } = init;
   const portalRequest = isPortalApiPath(path);
@@ -352,22 +353,9 @@ export async function apiRequest<TResponse>(
     }
 
     // Auto-refresh on expired-token 401. One retry, no recursion on
-    // the refresh endpoint itself. The cookie path drives this for
-    // browser callers; the bearer-token path also benefits when the
-    // caller passed an explicit ``token`` (the refresh response will
-    // include a fresh access_token in the body).
-    //
-    // 2026-04-26 (user-reported "Could not load your portfolio"):
-    // The original condition only listed "invalid_token". When the
-    // session cookie expires past its `exp` AND the browser stops
-    // sending it (or the JWT signature checks fail differently), the
-    // backend returns "missing_bearer_token" which fell through this
-    // check, surfaced as a raw 401 toast, and stranded the user on a
-    // broken /app shell. Both problemType slugs now trigger the
-    // refresh-or-redirect path. If the refresh fails AND we're in
-    // the cookie path (no explicit bearer), the second attempt will
-    // hit the same 401, _retry=true so we won't loop, and the helper
-    // below redirects to /sign-in instead of throwing into a toast.
+    // the refresh endpoint itself. Only retry when refresh returns a
+    // fresh token; if refresh fails, fall straight through to the
+    // graceful /sign-in redirect without replaying the request.
     if (
       !_retry &&
       !portalRequest &&
@@ -382,23 +370,19 @@ export async function apiRequest<TResponse>(
       !path.endsWith(REFRESH_PATH)
     ) {
       const fresh = await refreshAccessToken();
-      if (fresh || explicitToken === undefined) {
-        // Cookie path: just retry — the browser now holds a fresh
-        // session cookie. Bearer path: pass the new token so the
-        // header is rebuilt with it.
+      if (fresh) {
         return apiRequest<TResponse>(
           path,
-          fresh ? { ...init, token: fresh } : init,
+          { ...init, token: fresh },
           true,
+          _cookieCaller,
         );
       }
     }
     // Final fallback for browser/cookie callers: an unrecoverable 401
     // (refresh tried + still 401, or refresh outright failed) means
-    // the session is gone. Redirect to /sign-in instead of throwing
-    // a raw 401 into whatever toast surface caught it. Per
-    // `feedback_auth_ux_basics`: every authed surface needs the
-    // graceful /sign-in redirect when refresh fails.
+    // the session is gone. Clear stale local context and redirect to
+    // /sign-in instead of throwing a raw 401 into a toast.
     if (
       response.status === 401 &&
       typeof window !== "undefined" &&
@@ -414,11 +398,14 @@ export async function apiRequest<TResponse>(
           window.location.assign("/portal/sign-in");
         }
       } else if (
-        explicitToken === undefined &&
+        _cookieCaller &&
         !window.location.pathname.startsWith("/sign-in")
       ) {
+        clearSession();
         const next = encodeURIComponent(
-          window.location.pathname + window.location.search,
+          window.location.pathname +
+            window.location.search +
+            (window.location.hash ?? ""),
         );
         window.location.assign(`/sign-in?next=${next}`);
       }
@@ -631,10 +618,10 @@ async function authenticatedBinaryRequest<T>(
   ) {
     observed.status = undefined;
     const fresh = await refreshAccessToken();
-    if (fresh || explicitToken === undefined) {
+    if (fresh) {
       return authenticatedBinaryRequest(
         path,
-        fresh ? { ...init, token: fresh } : init,
+        { ...init, token: fresh },
         consume, true, cache, cookieCaller, observed,
       );
     }
@@ -654,8 +641,11 @@ async function authenticatedBinaryRequest<T>(
       cookieCaller &&
       !window.location.pathname.startsWith("/sign-in")
     ) {
+      clearSession();
       const next = encodeURIComponent(
-        window.location.pathname + window.location.search,
+        window.location.pathname +
+          window.location.search +
+          (window.location.hash ?? ""),
       );
       window.location.assign(`/sign-in?next=${next}`);
     }

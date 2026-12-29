@@ -126,7 +126,7 @@ test("ScreenKeyboardScroll wraps KeyboardAvoidingView and ScrollView with platfo
     </ScreenKeyboardScroll>,
   );
   const kavAndroid = androidTree.findAllByType("KeyboardAvoidingView")[0];
-  assert.equal(kavAndroid.props.behavior, "height");
+  assert.equal(kavAndroid.props.behavior, undefined);
   androidTree.unmount();
 });
 

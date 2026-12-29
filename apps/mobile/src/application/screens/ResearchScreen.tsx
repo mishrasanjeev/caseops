@@ -348,6 +348,17 @@ export function ResearchScreen({
     }
   }, [authorityId, loadAuthority]);
 
+  const searchSeqRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      searchSeqRef.current += 1;
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+    };
+  }, []);
+
   // Poll queued/running research answer safely with 5-blip transient resilience
   useEffect(() => {
     if (!activeAnswer || !["queued", "running"].includes(activeAnswer.status)) return;
@@ -363,12 +374,18 @@ export function ResearchScreen({
         const next = await repo.getResearchAnswer(answerId, ctrl.signal);
         if (!alive || ctrl.signal.aborted) return;
         consecutiveErrors = 0;
+        setAnswerError(null);
         setActiveAnswer(next);
         if (!["queued", "running"].includes(next.status)) return;
       } catch {
         if (!alive || ctrl.signal.aborted) return;
         consecutiveErrors += 1;
-        if (consecutiveErrors >= 5) return;
+        if (consecutiveErrors >= 5) {
+          setAnswerError(
+            "Unable to refresh research answer status after several attempts. Pull down or reopen this answer to retry.",
+          );
+          return;
+        }
       }
       if (alive && !ctrl.signal.aborted) {
         timer = setTimeout(() => {
@@ -399,27 +416,41 @@ export function ResearchScreen({
     ) => {
       const q = query.trim();
       if (!q) return;
+      const seq = ++searchSeqRef.current;
+      searchAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      searchAbortRef.current = ctrl;
       if (append) setLoadingMoreSearch(true);
       else setSearching(true);
       setSearchError(null);
       try {
-        const res = await repo.searchAuthorities({
-          query: q,
-          mode,
-          forum_level: forum === "all" ? null : forum,
-          document_type: docType === "all" ? null : docType,
-          language,
-          limit: 20,
-          offset,
-        });
+        const res = await repo.searchAuthorities(
+          {
+            query: q,
+            mode,
+            forum_level: forum === "all" ? null : forum,
+            document_type: docType === "all" ? null : docType,
+            language,
+            limit: 20,
+            offset,
+          },
+          ctrl.signal,
+        );
+        if (searchSeqRef.current !== seq || ctrl.signal.aborted) return;
         setSearchResults((prev) => (append && prev ? [...prev, ...res.results] : res.results));
         setSearchTotal(res.total);
         setSearchNotice(res.coverage_notice ?? res.scope_summary);
       } catch (err) {
+        if (searchSeqRef.current !== seq || ctrl.signal.aborted) return;
         setSearchError(readFailure(err).message);
       } finally {
-        setSearching(false);
-        setLoadingMoreSearch(false);
+        if (searchAbortRef.current === ctrl) {
+          searchAbortRef.current = null;
+        }
+        if (searchSeqRef.current === seq) {
+          setSearching(false);
+          setLoadingMoreSearch(false);
+        }
       }
     },
     [repo],

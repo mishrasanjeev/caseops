@@ -34,6 +34,7 @@ from caseops_api.db.models import (
     IpAsset,
     IpDocketRecord,
     IpDocument,
+    IpDocumentLink,
     IpDocumentVersion,
     IpIdentifier,
     IpProceeding,
@@ -1099,6 +1100,37 @@ def _option(
     )
 
 
+def _visible_docket_ids_by_ip_document(
+    session: Session,
+    *,
+    context: SessionContext,
+    document_ids: set[str],
+) -> dict[str, str]:
+    """Batch-resolve each IP document's first visible linked docket ID without N+1 queries."""
+    if not document_ids:
+        return {}
+    rows = session.execute(
+        select(IpDocumentLink.document_id, IpDocumentLink.docket_id)
+        .join(
+            IpDocketRecord,
+            (IpDocketRecord.id == IpDocumentLink.docket_id)
+            & (IpDocketRecord.company_id == context.company.id),
+        )
+        .where(
+            IpDocumentLink.company_id == context.company.id,
+            IpDocumentLink.document_id.in_(document_ids),
+            IpDocumentLink.docket_id.is_not(None),
+            visible_ip_dockets_filter(session, context=context),
+        )
+        .order_by(IpDocumentLink.created_at.asc(), IpDocumentLink.id.asc())
+    ).all()
+    mapping: dict[str, str] = {}
+    for doc_id, docket_id in rows:
+        if doc_id not in mapping and docket_id:
+            mapping[doc_id] = docket_id
+    return mapping
+
+
 def search_assistant_scopes(
     session: Session,
     *,
@@ -1331,8 +1363,26 @@ def search_assistant_scopes(
         )
         options[(option.scope_type, option.scope_id)] = option
 
-    documents = session.scalars(
-        select(IpDocument)
+    first_visible_docket_subquery = (
+        select(IpDocumentLink.docket_id)
+        .join(
+            IpDocketRecord,
+            (IpDocketRecord.id == IpDocumentLink.docket_id)
+            & (IpDocketRecord.company_id == company_id),
+        )
+        .where(
+            IpDocumentLink.company_id == company_id,
+            IpDocumentLink.document_id == IpDocument.id,
+            IpDocumentLink.docket_id.is_not(None),
+            visible_ip_dockets_filter(session, context=context),
+        )
+        .order_by(IpDocumentLink.created_at.asc(), IpDocumentLink.id.asc())
+        .limit(1)
+        .correlate(IpDocument)
+        .scalar_subquery()
+    )
+    documents = session.execute(
+        select(IpDocument, first_visible_docket_subquery.label("linked_docket_id"))
         .where(
             IpDocument.company_id == company_id,
             IpDocument.title.ilike(pattern, escape="\\"),
@@ -1341,13 +1391,16 @@ def search_assistant_scopes(
         .limit(per_type_fetch)
     ).all()
     more_matches = more_matches or len(documents) > per_type_limit
-    for row in documents[:per_type_limit]:
+    for row, doc_docket_id in documents[:per_type_limit]:
+        ip_doc_href = (
+            f"/app/ip?docket={doc_docket_id}&tab=documents" if doc_docket_id else "/app/ip"
+        )
         option = _option(
             scope_type="ip_document",
             scope_id=row.id,
             label=row.title,
             secondary_text=f"IP document · version {row.current_version}",
-            href="/app/ip/documents",
+            href=ip_doc_href,
             row=row,
         )
         options[(option.scope_type, option.scope_id)] = option
@@ -2239,12 +2292,23 @@ def _sources_for_scopes(
             context=context,
             document_ids={document.id for document, _version in rows},
         )
+        direct_doc_dockets = _visible_docket_ids_by_ip_document(
+            session,
+            context=context,
+            document_ids={document.id for document, _version in rows},
+        )
         for document, version in rows:
             policy = document_policies.get(document.id)
             if policy is None:
                 continue
             if not policy.ai_retrieval_allowed:
                 continue
+            doc_docket_id = direct_doc_dockets.get(document.id)
+            ip_doc_href = (
+                f"/app/ip?docket={doc_docket_id}&tab=documents"
+                if doc_docket_id
+                else "/app/ip"
+            )
             candidate = _source(
                 scope_type="ip_document",
                 scope_id=document.id,
@@ -2254,7 +2318,7 @@ def _sources_for_scopes(
                     f"IP document {document.title}; version {version.version}; state "
                     f"{version.state}. {version.extracted_text or ''}"
                 ),
-                href="/app/ip/documents",
+                href=ip_doc_href,
             )
             candidates[candidate.key] = candidate
 
@@ -2324,6 +2388,11 @@ def _sources_for_scopes(
             for source_type, source_id, _source_version in private_metadata.values()
             if source_type == "matter_document"
         }
+        ip_document_ids = {
+            source_id
+            for source_type, source_id, _source_version in private_metadata.values()
+            if source_type == "ip_document"
+        }
         matter_ids_by_attachment = (
             dict(
                 session.execute(
@@ -2338,6 +2407,11 @@ def _sources_for_scopes(
             if matter_document_ids
             else {}
         )
+        docket_ids_by_ip_document = _visible_docket_ids_by_ip_document(
+            session,
+            context=context,
+            document_ids=ip_document_ids,
+        )
         for key, chunks in private_by_source.items():
             existing = candidates.get(key)
             source_type, source_id, source_version = private_metadata[key]
@@ -2351,7 +2425,12 @@ def _sources_for_scopes(
                 href = f"/app/ip?docket={source_id}&view=overview"
                 label = next(row.label for row in private_rows if row.source_id == source_id)
             elif source_type == "ip_document":
-                href = "/app/ip/documents"
+                doc_docket_id = docket_ids_by_ip_document.get(source_id)
+                href = (
+                    f"/app/ip?docket={doc_docket_id}&tab=documents"
+                    if doc_docket_id
+                    else "/app/ip"
+                )
                 label = next(row.label for row in private_rows if row.source_id == source_id)
             elif source_type == "matter_document":
                 joined_private_chunks = " ".join(chunks)

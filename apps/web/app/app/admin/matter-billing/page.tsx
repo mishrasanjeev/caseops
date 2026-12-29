@@ -208,7 +208,7 @@ function rateQualifierLabel(rate: RateItem): string {
 }
 
 function validateRateFields(input: {
-  scope: EditableRateScope;
+  scope: EditableRateScope | "user";
   role: string;
   practiceArea: string;
   rateValue: string;
@@ -266,7 +266,8 @@ export default function AdminMatterBillingPage() {
     profileName: string;
     rate: RateItem;
   } | null>(null);
-  const [editRateScope, setEditRateScope] = useState<EditableRateScope>("default");
+  const [editRateScope, setEditRateScope] = useState<EditableRateScope | "user">("default");
+  const [editRateMembershipId, setEditRateMembershipId] = useState<string | null>(null);
   const [editRateRole, setEditRateRole] = useState("");
   const [editRatePractice, setEditRatePractice] = useState("");
   const [editRateValue, setEditRateValue] = useState("");
@@ -564,7 +565,8 @@ export default function AdminMatterBillingPage() {
     mutationFn: (input: {
       profileId: string;
       rateId: string;
-      scope: EditableRateScope;
+      scope: EditableRateScope | "user";
+      membershipId: string | null;
       role: string;
       practiceArea: string;
       rateValue: string;
@@ -574,6 +576,7 @@ export default function AdminMatterBillingPage() {
         rateId: input.rateId,
         body: {
           rate_scope: input.scope,
+          ...(input.scope === "user" ? { membership_id: input.membershipId } : {}),
           role: input.scope === "role" ? input.role.trim() : null,
           practice_area: input.scope === "practice_area" ? input.practiceArea.trim() : null,
           amount_minor_per_hour: rupeesToMinor(input.rateValue),
@@ -605,12 +608,15 @@ export default function AdminMatterBillingPage() {
   });
 
   const openEditRate = (profile: ProfileItem, rate: RateItem) => {
-    const scope: EditableRateScope =
-      rate.rate_scope === "role" || rate.rate_scope === "practice_area"
+    const scope: EditableRateScope | "user" =
+      rate.rate_scope === "role" ||
+      rate.rate_scope === "practice_area" ||
+      rate.rate_scope === "user"
         ? rate.rate_scope
         : "default";
     setEditingRate({ profileId: profile.id, profileName: profile.name, rate });
     setEditRateScope(scope);
+    setEditRateMembershipId(rate.membership_id ?? null);
     setEditRateRole(rate.role ?? "");
     setEditRatePractice(rate.practice_area ?? "");
     setEditRateValue(String(rate.amount_minor_per_hour / 100));
@@ -631,6 +637,7 @@ export default function AdminMatterBillingPage() {
         profileId: editingRate.profileId,
         rateId: editingRate.rate.id,
         scope: editRateScope,
+        membershipId: editRateMembershipId,
         role: editRateRole,
         practiceArea: editRatePractice,
         rateValue: editRateValue,
@@ -1229,16 +1236,23 @@ export default function AdminMatterBillingPage() {
                 className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
                 value={editRateScope}
                 onChange={(event) => {
-                  setEditRateScope(event.target.value as EditableRateScope);
+                  setEditRateScope(event.target.value as EditableRateScope | "user");
                   setEditRateErrors({});
                 }}
               >
+                {editingRate?.rate.rate_scope === "user" ? (
+                  <option value="user">User (member-specific)</option>
+                ) : null}
                 <option value="default">Default</option>
                 <option value="role">Role</option>
                 <option value="practice_area">Practice area</option>
               </select>
             </Field>
-            {editRateScope === "role" ? (
+            {editRateScope === "user" ? (
+              <Field label="Member ID">
+                <Input value={editRateMembershipId ?? ""} disabled />
+              </Field>
+            ) : editRateScope === "role" ? (
               <Field
                 label="Role"
                 error={editRateErrors.role}

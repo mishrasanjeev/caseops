@@ -81,12 +81,13 @@ export default function MatterAuditPage() {
     }));
   };
 
+  const { limit: _exportLimit, offset: _exportOffset, ...exportFilters } = cleanFilters;
   const exportJsonl = matterAuditExportUrl(matterId, {
-    ...cleanFilters,
+    ...exportFilters,
     format: "jsonl",
   });
   const exportCsv = matterAuditExportUrl(matterId, {
-    ...cleanFilters,
+    ...exportFilters,
     format: "csv",
   });
 
@@ -204,43 +205,90 @@ export default function MatterAuditPage() {
               description="Adjust the filters or export from the admin audit console for broader history."
             />
           ) : (
-            <ol className="flex flex-col divide-y divide-[var(--color-line)]">
-              {query.data.events.map((event) => {
-                const preview = metadataPreview(event);
-                return (
-                  <li
-                    key={event.id}
-                    className="grid gap-2 py-3 text-sm md:grid-cols-[minmax(0,1fr)_12rem]"
-                    data-testid="matter-audit-row"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-[var(--color-ink)]">
-                          {event.action}
-                        </span>
-                        <Badge tone="neutral">{event.result}</Badge>
-                        <span className="text-xs text-[var(--color-mute-2)]">
-                          {event.target_type}
-                          {event.target_id ? `:${event.target_id}` : ""}
-                        </span>
-                      </div>
-                      {preview ? (
-                        <p className="mt-1 truncate text-xs text-[var(--color-mute)]">
-                          {preview}
+            <>
+              <ol className="flex flex-col divide-y divide-[var(--color-line)]">
+                {query.data.events.map((event) => {
+                  const preview = metadataPreview(event);
+                  return (
+                    <li
+                      key={event.id}
+                      className="grid gap-2 py-3 text-sm md:grid-cols-[minmax(0,1fr)_12rem]"
+                      data-testid="matter-audit-row"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[var(--color-ink)]">
+                            {event.action}
+                          </span>
+                          <Badge tone="neutral">{event.result}</Badge>
+                          <span className="text-xs text-[var(--color-mute-2)]">
+                            {event.target_type}
+                            {event.target_id ? `:${event.target_id}` : ""}
+                          </span>
+                        </div>
+                        {preview ? (
+                          <p className="mt-1 truncate text-xs text-[var(--color-mute)]">
+                            {preview}
+                          </p>
+                        ) : null}
+                        <p className="mt-1 text-xs text-[var(--color-mute-2)]">
+                          {event.actor_label ?? "system"}
+                          {event.actor_membership_id ? ` | ${event.actor_membership_id}` : ""}
                         </p>
-                      ) : null}
-                      <p className="mt-1 text-xs text-[var(--color-mute-2)]">
-                        {event.actor_label ?? "system"}
-                        {event.actor_membership_id ? ` | ${event.actor_membership_id}` : ""}
-                      </p>
-                    </div>
-                    <time className="text-xs text-[var(--color-mute-2)] md:text-right">
-                      {formatDateTime(event.created_at)}
-                    </time>
-                  </li>
-                );
-              })}
-            </ol>
+                      </div>
+                      <time className="text-xs text-[var(--color-mute-2)] md:text-right">
+                        {formatDateTime(event.created_at)}
+                      </time>
+                    </li>
+                  );
+                })}
+              </ol>
+              {(cleanFilters.offset > 0 ||
+                cleanFilters.offset + query.data.events.length <
+                  (query.data.total ?? query.data.events.length)) ? (
+                <div className="mt-4 flex items-center justify-between border-t border-[var(--color-line)] pt-3 text-xs text-[var(--color-mute)]">
+                  <span>
+                    Showing {cleanFilters.offset + 1}–
+                    {cleanFilters.offset + query.data.events.length}
+                    {typeof query.data.total === "number" ? ` of ${query.data.total}` : ""}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={cleanFilters.offset === 0 || query.isFetching}
+                      onClick={() =>
+                        setFilters((current) => ({
+                          ...current,
+                          offset: Math.max(0, (current.offset ?? 0) - cleanFilters.limit),
+                        }))
+                      }
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        query.isFetching ||
+                        cleanFilters.offset + query.data.events.length >=
+                          (query.data.total ?? query.data.events.length)
+                      }
+                      onClick={() =>
+                        setFilters((current) => ({
+                          ...current,
+                          offset: (current.offset ?? 0) + cleanFilters.limit,
+                        }))
+                      }
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </>
           )}
         </CardContent>
       </Card>

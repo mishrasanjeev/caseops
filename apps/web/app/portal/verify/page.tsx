@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -32,11 +32,13 @@ function PortalVerifyInner() {
   const params = useSearchParams();
   const [token] = useState(() => (params?.get("token") ?? "").trim());
   const router = useRouter();
+  const queryClient = useQueryClient();
   const triggered = useRef(false);
 
   const mutation = useMutation({
     mutationFn: () => verifyPortalMagicLink(token),
     onSuccess: (session) => {
+      queryClient.clear();
       router.replace(
         session.portal_user.role === "outside_counsel"
           ? "/portal/oc"

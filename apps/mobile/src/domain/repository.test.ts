@@ -360,3 +360,46 @@ test("read errors distinguish restricted/offline/unsupported responses from empt
     assert.equal(readFailure(error).kind, "contract");
   }
 });
+test("drafts follows bounded next_cursor pagination without crashing on multi-page matters", async () => {
+  const { repository, calls } = setup((path) => {
+    if (path === "/api/matters/matter-test/drafts") {
+      return {
+        drafts: [
+          draftFixture({
+            id: "draft-1",
+            title: "Draft 1",
+            current_version_id: null,
+            versions: [],
+          }),
+        ],
+        next_cursor: "page-2",
+      };
+    }
+    if (path === "/api/matters/matter-test/drafts?cursor=page-2") {
+      return {
+        drafts: [
+          draftFixture({
+            id: "draft-2",
+            title: "Draft 2",
+            current_version_id: null,
+            versions: [],
+          }),
+        ],
+        next_cursor: null,
+      };
+    }
+    return matterFixture();
+  });
+  const list = await repository.drafts("matter-test");
+  assert.deepEqual(
+    list.map((d) => d.id),
+    ["draft-1", "draft-2"],
+  );
+  assert.deepEqual(
+    calls.map((c) => c.path),
+    [
+      "/api/matters/matter-test/drafts",
+      "/api/matters/matter-test/drafts?cursor=page-2",
+    ],
+  );
+});

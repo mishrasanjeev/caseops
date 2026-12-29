@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchBlobWithTimeout } from "@/lib/api/client";
 import { API_BASE_URL, apiErrorMessage } from "@/lib/api/config";
@@ -47,7 +48,7 @@ import {
 } from "@/lib/api/endpoints";
 import { formatLegalDateTime } from "@/lib/dates";
 import { enumLabel } from "@/lib/display-labels";
-import { safeDownloadName, saveBlob } from "@/lib/download";
+import { fileNameFromDisposition, safeDownloadName, saveBlob } from "@/lib/download";
 import { meaningfulTextError } from "@/lib/field-validation";
 import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
@@ -248,19 +249,11 @@ export function WorkspaceActiveAlertsCard({
         toast.error("Source document was empty or unavailable.");
         return;
       }
-      const disposition = fetched.headers?.get?.("content-disposition") ?? "";
-      const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";\r\n]+)/i.exec(disposition);
-      const downloadName = filenameMatch?.[1]
-        ? decodeURIComponent(filenameMatch[1].trim())
-        : "court-order.pdf";
-      const objectUrl = URL.createObjectURL(fetched.blob);
-      const win = window.open(objectUrl, "_blank", "noopener,noreferrer");
-      if (win) {
-        objectUrlsRef.current.push(objectUrl);
-      } else {
-        URL.revokeObjectURL(objectUrl);
-        saveBlob(fetched.blob, safeDownloadName(downloadName, "court-order.pdf"));
-      }
+      const downloadName = fileNameFromDisposition(
+        fetched.headers.get("content-disposition") ?? "",
+        "court-order.pdf",
+      );
+      saveBlob(fetched.blob, safeDownloadName(downloadName, "court-order.pdf"));
       if (!alert.is_read) {
         actionMutation.mutate({ alert, action: "mark_read" });
       }
@@ -493,7 +486,13 @@ export function WorkspaceActiveAlertsCard({
                 Save rule
               </Button>
             </form>
-            {(rulesQuery.data?.rules ?? []).length > 0 ? (
+            {rulesQuery.isError ? (
+              <QueryErrorState
+                error={rulesQuery.error}
+                title="Could not load alert party rules"
+                onRetry={() => void rulesQuery.refetch()}
+              />
+            ) : (rulesQuery.data?.rules ?? []).length > 0 ? (
               <ul className="divide-y divide-[var(--color-line-2)] text-xs">
                 {(rulesQuery.data?.rules ?? []).map((rule) => (
                   <li key={rule.id} className="flex items-center justify-between gap-2 py-1.5">
@@ -549,6 +548,12 @@ export function WorkspaceActiveAlertsCard({
             <Skeleton className="h-12 w-full" />
             <Skeleton className="h-12 w-full" />
           </div>
+        ) : alertsQuery.isError ? (
+          <QueryErrorState
+            error={alertsQuery.error}
+            title="Could not load workspace alerts"
+            onRetry={() => void alertsQuery.refetch()}
+          />
         ) : alerts.length === 0 ? (
           <div className="rounded-lg border border-dashed border-[var(--color-line)] bg-[var(--color-bg-2)]/50 px-4 py-4 text-sm text-[var(--color-mute)]">
             {searchText.trim() || eventType || courtFilter.trim() || readState !== "all"

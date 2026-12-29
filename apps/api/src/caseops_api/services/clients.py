@@ -416,6 +416,8 @@ def list_clients(
     *,
     context: SessionContext,
     q: str | None = None,
+    client_type: str | None = None,
+    kyc_status: str | None = None,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> ClientListResponse:
@@ -429,6 +431,12 @@ def list_clients(
         )
         .order_by(Client.is_active.desc(), lower_name_expr.asc(), Client.id.asc())
     )
+    cleaned_type = (client_type or "").strip().lower()
+    if cleaned_type:
+        stmt = stmt.where(func.lower(Client.client_type) == cleaned_type)
+    cleaned_kyc = (kyc_status or "").strip().lower()
+    if cleaned_kyc:
+        stmt = stmt.where(func.lower(Client.kyc_status) == cleaned_kyc)
     cleaned_q = (q or "").strip()
     if cleaned_q:
         for token in cleaned_q.split()[:_CLIENT_SEARCH_MAX_TOKENS]:

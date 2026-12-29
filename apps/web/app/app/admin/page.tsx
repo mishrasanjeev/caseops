@@ -40,6 +40,7 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { SettingsViews } from "@/components/app/HubViews";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import {
@@ -767,6 +768,12 @@ export default function AdminPage() {
               </div>
               {portalGrantsQuery.isPending ? (
                 <p className="text-xs text-[var(--color-mute)]">Loading portal grants…</p>
+              ) : portalGrantsQuery.isError ? (
+                <QueryErrorState
+                  error={portalGrantsQuery.error}
+                  title="Could not load matter portal grants"
+                  onRetry={() => void portalGrantsQuery.refetch()}
+                />
               ) : (portalGrantsQuery.data?.grants ?? []).length === 0 ? (
                 <p className="text-xs text-[var(--color-mute)]">No matter portal grants recorded yet.</p>
               ) : (

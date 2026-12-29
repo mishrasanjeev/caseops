@@ -137,6 +137,9 @@ class CalendarEventRecord(BaseModel):
     is_completed: bool = False
     can_edit: bool = True
     external_sync_status: str | None = None
+    hearing_mode: str | None = None
+    meeting_url: str | None = None
+    location_text: str | None = None
 
 
 class CalendarEventListResponse(BaseModel):

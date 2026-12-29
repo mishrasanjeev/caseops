@@ -244,6 +244,9 @@ async function pickSingleDocumentAsset(
         "docx",
       "application/msword": "doc",
       "text/plain": "txt",
+      "text/csv": "csv",
+      "text/markdown": "md",
+      "text/x-markdown": "md",
       "text/vtt": "vtt",
       "application/x-subrip": "srt",
       "text/srt": "srt",
@@ -286,6 +289,12 @@ async function pickSingleDocumentAsset(
   return pick();
 }
 
+let activeBoundedPickerCount = 0;
+
+export function isBoundedDocumentPickerActive(): boolean {
+  return activeBoundedPickerCount > 0;
+}
+
 export async function pickFile(): Promise<MatterFileAsset | null> {
   return pickSingleDocumentAsset(pickerMimeTypes, MAX_NATIVE_UPLOAD_BYTES);
 }
@@ -306,11 +315,13 @@ export async function pickBoundedDocumentBytes(options: {
   const limit = Math.min(MAX_NATIVE_UPLOAD_BYTES, options.maxBytes);
   const allowedTypes =
     options.types && options.types.length > 0 ? options.types : pickerMimeTypes;
-  const asset = await pickSingleDocumentAsset(allowedTypes, limit);
-  if (!asset) return null;
-
+  activeBoundedPickerCount += 1;
+  let asset: MatterFileAsset | null = null;
   let staged: Awaited<ReturnType<typeof nativeFileStager.prepare>> | null = null;
   try {
+    asset = await pickSingleDocumentAsset(allowedTypes, limit);
+    if (!asset) return null;
+
     const trimmedName = (asset.name || "").trim();
     if (
       !trimmedName ||
@@ -323,9 +334,9 @@ export async function pickBoundedDocumentBytes(options: {
     }
     const dotIdx = trimmedName.lastIndexOf(".");
     const ext = dotIdx > 0 ? trimmedName.slice(dotIdx + 1).toLowerCase() : "";
-    const isCaptionOrMarkdown =
-      ext === "vtt" || ext === "srt" || ext === "md";
-    const stagingAsset: MatterFileAsset = isCaptionOrMarkdown
+    const isTextExtension =
+      ext === "vtt" || ext === "srt" || ext === "md" || ext === "csv";
+    const stagingAsset: MatterFileAsset = isTextExtension
       ? {
           ...asset,
           name: `${trimmedName.slice(0, dotIdx)}.txt`,
@@ -362,10 +373,14 @@ export async function pickBoundedDocumentBytes(options: {
       throw new Error("File preparation ended.");
     }
     const rawMime = asset.mimeType?.split(";", 1)[0].trim().toLowerCase();
-    const resolvedMime = isCaptionOrMarkdown
+    const resolvedMime = isTextExtension
       ? ext === "vtt"
         ? "text/vtt"
-        : "text/plain"
+        : ext === "csv"
+          ? "text/csv"
+          : ext === "md"
+            ? "text/markdown"
+            : "text/plain"
       : rawMime && rawMime !== "application/octet-stream"
         ? rawMime
         : staged.part.type;
@@ -377,12 +392,16 @@ export async function pickBoundedDocumentBytes(options: {
       bytes,
     };
   } finally {
+    activeBoundedPickerCount = Math.max(0, activeBoundedPickerCount - 1);
     const stagedToDispose = staged;
+    const pickedToCleanup = asset;
     runPrivateFileCleanup([
       () => {
         stagedToDispose?.dispose();
       },
-      () => cleanupPickedFile(asset),
+      () => {
+        if (pickedToCleanup) cleanupPickedFile(pickedToCleanup);
+      },
     ]);
   }
 }

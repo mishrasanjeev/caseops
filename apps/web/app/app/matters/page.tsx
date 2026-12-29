@@ -106,6 +106,8 @@ const MATTER_FORUM_LEVELS = [
   "high_court",
   "supreme_court",
   "tribunal",
+  "arbitration",
+  "advisory",
 ] as const;
 
 type FilterState = {

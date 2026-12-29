@@ -225,6 +225,7 @@ function screen(respond: (path: string) => unknown) {
       },
     }),
     formatEnumLabel: (s: string) => s,
+    useSafeBottomInset: () => 0,
   };
   const load = (name: string, imports: Record<string, unknown>) => {
     const source = readFileSync(new URL(name, import.meta.url), "utf8");

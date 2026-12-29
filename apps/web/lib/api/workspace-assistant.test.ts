@@ -338,11 +338,10 @@ describe("assistant history and citation contracts", () => {
       fetchSpy.mockResolvedValueOnce(new Response("Bad Gateway", { status: 502 }));
       await expect(streamWorkspaceAssistant("s-1", 1, "Q")).rejects.toBeInstanceOf(ApiError);
 
-      // 3. Null response.body falls back to askWorkspaceAssistant
-      const fallbackResp = { session: { id: "s-1" }, user_turn: {}, assistant_turn: {} };
-      request.mockResolvedValueOnce(fallbackResp);
+      // 3. Null response.body fails closed with NetworkError (never double-submits non-idempotent POST)
       fetchSpy.mockResolvedValueOnce({ ok: true, status: 200, body: null } as unknown as Response);
-      expect(await streamWorkspaceAssistant("s-1", 1, "Q")).toBe(fallbackResp);
+      await expect(streamWorkspaceAssistant("s-1", 1, "Q")).rejects.toBeInstanceOf(NetworkError);
+      expect(request).not.toHaveBeenCalled();
 
       // 4. SSE error event frame (without trailing blank line, exercising final buffer flush)
       const errStream = new ReadableStream<Uint8Array>({
@@ -387,15 +386,14 @@ describe("assistant history and citation contracts", () => {
       expect(reconstructed.assistant_turn.id).toBe("t-2");
       expect(reconstructed.user_turn.content).toBe("Fallback question");
 
-      // 6. Empty stream -> falls back to askWorkspaceAssistant
+      // 6. Empty stream fails closed with NetworkError instead of re-sending askWorkspaceAssistant
       const emptyStream = new ReadableStream<Uint8Array>({
         start(controller) {
           controller.close();
         },
       });
       fetchSpy.mockResolvedValueOnce(new Response(emptyStream, { status: 200 }));
-      request.mockResolvedValueOnce(fallbackResp);
-      expect(await streamWorkspaceAssistant("s-1", 1, "Q")).toBe(fallbackResp);
+      await expect(streamWorkspaceAssistant("s-1", 1, "Q")).rejects.toBeInstanceOf(NetworkError);
 
       // 7. AbortError is rethrown directly
       const abortErr = new DOMException("Aborted", "AbortError");

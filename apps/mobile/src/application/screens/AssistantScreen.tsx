@@ -133,6 +133,9 @@ export function AssistantScreen({
   const [archiving, setArchiving] = useState(false);
 
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const sessionEpochRef = useRef(0);
+  const sessionAbortRef = useRef<AbortController | null>(null);
+  const askAbortRef = useRef<AbortController | null>(null);
 
   // New session modal — auto-open when navigated from a Matter with initialScope
   const [createOpen, setCreateOpen] = useState(Boolean(initialScope));
@@ -163,10 +166,19 @@ export function AssistantScreen({
     if (!backHandler) return;
     if (activeSession) {
       backHandler.current = () => {
+        sessionEpochRef.current += 1;
+        sessionAbortRef.current?.abort();
+        sessionAbortRef.current = null;
+        askAbortRef.current?.abort();
+        askAbortRef.current = null;
         setActiveSession(null);
         setTurns([]);
         setTurnsCursor(null);
         setHasMoreTurns(false);
+        setLoadingTurns(false);
+        setSending(false);
+        setOptimisticPrompt(null);
+        setTurnsError(null);
         return true;
       };
       return () => {
@@ -188,26 +200,39 @@ export function AssistantScreen({
   }, [sessions.resource]);
 
   const openSession = async (session: AssistantSessionSummary) => {
+    const epoch = ++sessionEpochRef.current;
+    sessionAbortRef.current?.abort();
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+    const ctrl = new AbortController();
+    sessionAbortRef.current = ctrl;
     setActiveSession(session);
     setLoadingTurns(true);
+    setSending(false);
+    setOptimisticPrompt(null);
     setTurnsError(null);
     setTurns([]);
     setTurnsCursor(null);
     setHasMoreTurns(false);
     try {
       const [fresh, loaded] = await Promise.all([
-        repo.getAssistantSession(session.id),
-        repo.listAssistantTurns(session.id, { latest: true, limit: 50 }),
+        repo.getAssistantSession(session.id, ctrl.signal),
+        repo.listAssistantTurns(session.id, { latest: true, limit: 50 }, ctrl.signal),
       ]);
+      if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
       setActiveSession(fresh);
       setTurns(loaded.items);
       setTurnsCursor(loaded.next_cursor);
       setHasMoreTurns(loaded.has_more);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 80);
     } catch (err) {
+      if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
       setTurnsError(readFailure(err).message);
     } finally {
-      setLoadingTurns(false);
+      if (sessionEpochRef.current === epoch) {
+        if (sessionAbortRef.current === ctrl) sessionAbortRef.current = null;
+        setLoadingTurns(false);
+      }
     }
   };
 
@@ -215,33 +240,42 @@ export function AssistantScreen({
   useEffect(() => {
     if (!initialSessionId || openedInitialSession.current === initialSessionId) return;
     openedInitialSession.current = initialSessionId;
-    let alive = true;
+    const epoch = ++sessionEpochRef.current;
+    sessionAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    sessionAbortRef.current = ctrl;
     setLoadingTurns(true);
     setTurnsError(null);
     void Promise.all([
-      repo.getAssistantSession(initialSessionId),
-      repo.listAssistantTurns(initialSessionId, { latest: true, limit: 50 }),
+      repo.getAssistantSession(initialSessionId, ctrl.signal),
+      repo.listAssistantTurns(initialSessionId, { latest: true, limit: 50 }, ctrl.signal),
     ])
       .then(([fresh, loaded]) => {
-        if (!alive) return;
+        if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
         setActiveSession(fresh);
         setTurns(loaded.items);
         setTurnsCursor(loaded.next_cursor);
         setHasMoreTurns(loaded.has_more);
       })
       .catch((err) => {
-        if (alive) setTurnsError(readFailure(err).message);
+        if (sessionEpochRef.current === epoch && !ctrl.signal.aborted) {
+          setTurnsError(readFailure(err).message);
+        }
       })
       .finally(() => {
-        if (alive) setLoadingTurns(false);
+        if (sessionEpochRef.current === epoch) {
+          if (sessionAbortRef.current === ctrl) sessionAbortRef.current = null;
+          setLoadingTurns(false);
+        }
       });
     return () => {
-      alive = false;
+      ctrl.abort();
     };
   }, [initialSessionId, repo]);
 
   const loadEarlierTurns = async () => {
     if (!activeSession || !turnsCursor || loadingEarlierTurns) return;
+    const epoch = sessionEpochRef.current;
     setLoadingEarlierTurns(true);
     try {
       const earlier = await repo.listAssistantTurns(activeSession.id, {
@@ -249,6 +283,7 @@ export function AssistantScreen({
         cursor: turnsCursor,
         limit: 50,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setTurns((prev) => {
         const seen = new Set(prev.map((t) => t.id));
         const prepended = earlier.items.filter((t) => !seen.has(t.id));
@@ -257,16 +292,20 @@ export function AssistantScreen({
       setTurnsCursor(earlier.next_cursor);
       setHasMoreTurns(earlier.has_more);
     } catch (err) {
+      if (sessionEpochRef.current !== epoch) return;
       setTurnsError(readFailure(err).message);
     } finally {
-      setLoadingEarlierTurns(false);
+      if (sessionEpochRef.current === epoch) {
+        setLoadingEarlierTurns(false);
+      }
     }
   };
 
-  const askAbortRef = useRef<AbortController | null>(null);
-
   useEffect(() => {
     return () => {
+      sessionEpochRef.current += 1;
+      sessionAbortRef.current?.abort();
+      sessionAbortRef.current = null;
       askAbortRef.current?.abort();
       askAbortRef.current = null;
     };
@@ -281,6 +320,7 @@ export function AssistantScreen({
     if (!activeSession || sending) return;
     const text = question.trim();
     if (text.length < 2) return;
+    const epoch = sessionEpochRef.current;
     askAbortRef.current?.abort();
     const ctrl = new AbortController();
     askAbortRef.current = ctrl;
@@ -296,12 +336,13 @@ export function AssistantScreen({
         text,
         ctrl.signal,
       );
-      if (ctrl.signal.aborted) return;
+      if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
       setActiveSession(result.session);
       setTurns((prev) => [...prev, result.user_turn, result.assistant_turn]);
       setOptimisticPrompt(null);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     } catch (err) {
+      if (sessionEpochRef.current !== epoch) return;
       setOptimisticPrompt(null);
       setQuestion(text);
       if (ctrl.signal.aborted) {
@@ -313,7 +354,9 @@ export function AssistantScreen({
       if (askAbortRef.current === ctrl) {
         askAbortRef.current = null;
       }
-      setSending(false);
+      if (sessionEpochRef.current === epoch) {
+        setSending(false);
+      }
     }
   };
 
@@ -423,6 +466,18 @@ export function AssistantScreen({
           ref={scrollRef}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.content, { paddingBottom: 20 }]}
+          refreshControl={
+            <RefreshControl
+              refreshing={loadingTurns}
+              onRefresh={() => {
+                if (activeSession && !sending) {
+                  void openSession(activeSession);
+                }
+              }}
+              tintColor={colors.brand}
+              colors={[colors.brand]}
+            />
+          }
         >
           <InlineBanner
             tone="accent"

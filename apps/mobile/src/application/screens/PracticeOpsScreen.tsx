@@ -1068,7 +1068,9 @@ export function IntakeScreen({
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
-  const canTriage = hasAnyCap(capabilities, ["matters:write", "intake:triage"]);
+  const canSubmit = hasAnyCap(capabilities, ["intake:submit", "matters:write"]);
+  const canTriage = hasAnyCap(capabilities, ["intake:triage", "matters:write"]);
+  const canPromote = hasAnyCap(capabilities, ["intake:promote", "matters:write"]);
 
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selected, setSelected] = useState<IntakeRequest | null>(null);
@@ -1257,33 +1259,37 @@ export function IntakeScreen({
               })
             }
           />
-        ) : canTriage ? (
+        ) : canTriage || canPromote ? (
           <View style={{ gap: 10 }}>
-            <SectionRule title="Triage status" icon="options-outline" />
-            <View style={styles.row}>
-              {(["triaging", "in_progress", "completed", "rejected"] as const).map((st) => (
-                <ActionChip
-                  key={st}
-                  label={formatEnumLabel(st)}
-                  variant={
-                    selected.status === st
-                      ? "selected"
-                      : st === "rejected"
-                        ? "danger"
-                        : "outline"
-                  }
-                  disabled={triageBusy}
-                  onPress={() => {
-                    if (st === "rejected") {
-                      setConfirmReject(true);
-                    } else {
-                      void applyTriageStatus(st);
-                    }
-                  }}
-                />
-              ))}
-            </View>
-            {selected.promotable ? (
+            {canTriage ? (
+              <>
+                <SectionRule title="Triage status" icon="options-outline" />
+                <View style={styles.row}>
+                  {(["triaging", "in_progress", "completed", "rejected"] as const).map((st) => (
+                    <ActionChip
+                      key={st}
+                      label={formatEnumLabel(st)}
+                      variant={
+                        selected.status === st
+                          ? "selected"
+                          : st === "rejected"
+                            ? "danger"
+                            : "outline"
+                      }
+                      disabled={triageBusy}
+                      onPress={() => {
+                        if (st === "rejected") {
+                          setConfirmReject(true);
+                        } else {
+                          void applyTriageStatus(st);
+                        }
+                      }}
+                    />
+                  ))}
+                </View>
+              </>
+            ) : null}
+            {canPromote && selected.promotable ? (
               <ActionChip
                 label="Promote to matter"
                 icon="arrow-up-circle-outline"
@@ -1393,15 +1399,17 @@ export function IntakeScreen({
         title="Legal Intake"
         subtitle="Submit, triage, and promote incoming business requests into matters."
         action={
-          <ActionChip
-            label="New request"
-            icon="add"
-            variant="primary"
-            onPress={() => {
-              setFormErr(null);
-              setCreateOpen(true);
-            }}
-          />
+          canSubmit ? (
+            <ActionChip
+              label="New request"
+              icon="add"
+              variant="primary"
+              onPress={() => {
+                setFormErr(null);
+                setCreateOpen(true);
+              }}
+            />
+          ) : undefined
         }
       />
 

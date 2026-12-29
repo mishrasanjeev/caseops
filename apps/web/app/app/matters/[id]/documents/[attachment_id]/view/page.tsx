@@ -202,7 +202,29 @@ export default function AttachmentViewerPage(): React.JSX.Element {
           {imageUrl ? (
             <img src={imageUrl} alt={filename} className="max-h-full max-w-full object-contain" />
           ) : imageQuery.isError ? (
-            <p className="text-sm text-[var(--color-danger)]">This image could not be previewed. Download the authenticated file to continue.</p>
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm text-[var(--color-danger)]">
+                This image could not be previewed. Download the authenticated file to continue.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const { apiDownloadRequest } = await import("@/lib/api/client");
+                      const { safeDownloadName, saveBlob } = await import("@/lib/download");
+                      const { blob } = await apiDownloadRequest(url);
+                      saveBlob(blob, safeDownloadName(filename, "document"));
+                    } catch {
+                      window.open(url, "_blank", "noopener,noreferrer");
+                    }
+                  })();
+                }}
+              >
+                Download
+              </Button>
+            </div>
           ) : (
             <p className="text-sm text-[var(--color-ink-2)]">Loading image…</p>
           )}

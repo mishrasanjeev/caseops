@@ -780,6 +780,7 @@ export function PortfolioReportSheet({
 
   useEffect(() => {
     if (!visible) return;
+    setFilterQ(initialQuery);
     let active = true;
     setLoading(true);
     setError(null);
@@ -791,7 +792,7 @@ export function PortfolioReportSheet({
         setSelectedCols(res.selected_columns);
         return dec22.previewPortfolioReport({
           selected_columns: res.selected_columns,
-          q: filterQ || null,
+          q: initialQuery || null,
           status: statusFilter === "all" ? null : statusFilter,
           include_disposed: includeDisposed,
         });
@@ -808,15 +809,17 @@ export function PortfolioReportSheet({
     return () => {
       active = false;
     };
-  }, [visible, dec22]);
+  }, [visible, initialQuery, dec22]);
 
   const toggleColumn = async (key: string) => {
-    const isOn = selectedCols.includes(key);
-    if (isOn && selectedCols.length <= 1) {
+    if (savingCols) return;
+    const prev = selectedCols;
+    const isOn = prev.includes(key);
+    if (isOn && prev.length <= 1) {
       toast.show("Keep at least one column enabled.", "danger");
       return;
     }
-    const next = isOn ? selectedCols.filter((c) => c !== key) : [...selectedCols, key];
+    const next = isOn ? prev.filter((c) => c !== key) : [...prev, key];
     setSelectedCols(next);
     setSavingCols(true);
     try {
@@ -831,6 +834,7 @@ export function PortfolioReportSheet({
       });
       setPreview(nextPreview);
     } catch (err) {
+      setSelectedCols(prev);
       toast.show(mutationFailureMessage(err), "danger");
     } finally {
       setSavingCols(false);
@@ -1322,6 +1326,9 @@ export function RelatedMattersSearchScreen({
   const [courtName, setCourtName] = useState<string>("");
   const [benchName, setBenchName] = useState<string>("");
   const [caseType, setCaseType] = useState<string>("");
+  const [stateFilter, setStateFilter] = useState("");
+  const [courtFilter, setCourtFilter] = useState("");
+  const [caseTypeFilter, setCaseTypeFilter] = useState("");
   const [q, setQ] = useState("");
   const [partyName, setPartyName] = useState("");
   const [caseNumber, setCaseNumber] = useState("");
@@ -1333,6 +1340,18 @@ export function RelatedMattersSearchScreen({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [importingKey, setImportingKey] = useState<string | null>(null);
 
+  const visibleStates = useMemo(() => {
+    if (registryRes.resource.state !== "ready") return [];
+    const term = stateFilter.trim().toLowerCase();
+    const list = term
+      ? registryRes.resource.data.states.filter((s) => s.toLowerCase().includes(term))
+      : registryRes.resource.data.states;
+    if (stateName !== "all" && !list.includes(stateName)) {
+      return [stateName, ...list];
+    }
+    return list;
+  }, [registryRes.resource, stateFilter, stateName]);
+
   const filteredCourts = useMemo(() => {
     if (registryRes.resource.state !== "ready") return [];
     return registryRes.resource.data.courts.filter((c) => {
@@ -1342,10 +1361,34 @@ export function RelatedMattersSearchScreen({
     });
   }, [registryRes.resource, hierarchy, stateName]);
 
+  const visibleCourts = useMemo(() => {
+    const term = courtFilter.trim().toLowerCase();
+    const list = term
+      ? filteredCourts.filter((c) => c.court_name.toLowerCase().includes(term))
+      : filteredCourts;
+    if (courtName && !list.some((c) => c.court_name === courtName)) {
+      const selected = filteredCourts.find((c) => c.court_name === courtName);
+      if (selected) return [selected, ...list];
+    }
+    return list;
+  }, [filteredCourts, courtFilter, courtName]);
+
   const selectedCourt = useMemo(
     () => filteredCourts.find((c) => c.court_name === courtName) ?? null,
     [filteredCourts, courtName],
   );
+
+  const visibleCaseTypes = useMemo(() => {
+    if (!selectedCourt) return [];
+    const term = caseTypeFilter.trim().toLowerCase();
+    const list = term
+      ? selectedCourt.case_types.filter((ct) => ct.toLowerCase().includes(term))
+      : selectedCourt.case_types;
+    if (caseType && !list.includes(caseType)) {
+      return [caseType, ...list];
+    }
+    return list;
+  }, [selectedCourt, caseTypeFilter, caseType]);
 
   const runSearch = async () => {
     const validationErr = validateRelatedMattersSearchInput({
@@ -1461,6 +1504,8 @@ export function RelatedMattersSearchScreen({
                 setCourtName("");
                 setBenchName("");
                 setCaseType("");
+                setCourtFilter("");
+                setCaseTypeFilter("");
               }}
               options={[
                 { value: "all", label: "All Forums" },
@@ -1474,6 +1519,14 @@ export function RelatedMattersSearchScreen({
             {registryRes.resource.data.states.length > 0 ? (
               <>
                 <Text style={styles.fieldLabel}>State / UT</Text>
+                {registryRes.resource.data.states.length > 12 ? (
+                  <FocusedInput
+                    label="Filter State / UT"
+                    value={stateFilter}
+                    onChangeText={setStateFilter}
+                    placeholder="Type state or UT name (e.g. Maharashtra, Tamil Nadu)..."
+                  />
+                ) : null}
                 <FilterChipRow
                   testID="related-state-chips"
                   value={stateName}
@@ -1482,10 +1535,12 @@ export function RelatedMattersSearchScreen({
                     setCourtName("");
                     setBenchName("");
                     setCaseType("");
+                    setCourtFilter("");
+                    setCaseTypeFilter("");
                   }}
                   options={[
                     { value: "all", label: "All States" },
-                    ...registryRes.resource.data.states.slice(0, 12).map((s) => ({
+                    ...visibleStates.map((s) => ({
                       value: s,
                       label: s,
                     })),
@@ -1497,6 +1552,14 @@ export function RelatedMattersSearchScreen({
             {filteredCourts.length > 0 ? (
               <>
                 <Text style={styles.fieldLabel}>Court / Tribunal</Text>
+                {filteredCourts.length > 12 ? (
+                  <FocusedInput
+                    label="Filter Court / Tribunal"
+                    value={courtFilter}
+                    onChangeText={setCourtFilter}
+                    placeholder="Type court or tribunal name..."
+                  />
+                ) : null}
                 <FilterChipRow
                   testID="related-court-chips"
                   value={courtName || "__any__"}
@@ -1504,10 +1567,11 @@ export function RelatedMattersSearchScreen({
                     setCourtName(next === "__any__" ? "" : next);
                     setBenchName("");
                     setCaseType("");
+                    setCaseTypeFilter("");
                   }}
                   options={[
                     { value: "__any__", label: "Any Court" },
-                    ...filteredCourts.slice(0, 12).map((c) => ({
+                    ...visibleCourts.map((c) => ({
                       value: c.court_name,
                       label: c.court_name,
                     })),
@@ -1533,12 +1597,20 @@ export function RelatedMattersSearchScreen({
             {selectedCourt && selectedCourt.case_types.length > 0 ? (
               <>
                 <Text style={styles.fieldLabel}>Case Type</Text>
+                {selectedCourt.case_types.length > 10 ? (
+                  <FocusedInput
+                    label="Filter Case Type"
+                    value={caseTypeFilter}
+                    onChangeText={setCaseTypeFilter}
+                    placeholder="Type case type (e.g. WP, CS, CRL)..."
+                  />
+                ) : null}
                 <FilterChipRow
                   value={caseType || "__any__"}
                   onChange={(next) => setCaseType(next === "__any__" ? "" : next)}
                   options={[
                     { value: "__any__", label: "Any Type" },
-                    ...selectedCourt.case_types.slice(0, 10).map((ct) => ({
+                    ...visibleCaseTypes.map((ct) => ({
                       value: ct,
                       label: ct,
                     })),
@@ -2044,11 +2116,18 @@ export function OfficialCauseListSheet({
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
+  const debouncedCourtName = useDebouncedValue(courtName.trim(), 300);
+
   const snapsRes = useResource(
-    `official-causelist:${listingDate}:${courtName}`,
+    `official-causelist:${listingDate}:${debouncedCourtName}`,
     (signal) =>
       dec22.listOfficialCauseLists(
-        { date_from: listingDate, date_to: listingDate, include_history: true },
+        {
+          date_from: listingDate,
+          date_to: listingDate,
+          court_name: debouncedCourtName || undefined,
+          include_history: true,
+        },
         signal,
       ),
     visible,
@@ -2426,28 +2505,61 @@ export function BulkOrderImportPanel({
     },
   });
 
-  // Auto-poll if a direct bulk import job is still running
+  // Auto-poll if a direct bulk import job is still running, surviving transient blips
   useEffect(() => {
     if (!job || !["queued", "running"].includes(job.status)) return;
     const jobId = job.id;
+    let alive = true;
+    let consecutiveErrors = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => {
-      void dec22
-        .getBulkOrderImportJob(bookmarkId, jobId, ctrl.signal)
-        .then((fresh) => {
-          if (!ctrl.signal.aborted) setJob(fresh);
-        })
-        .catch(() => {});
+
+    const pollOnce = async () => {
+      if (!alive || ctrl.signal.aborted) return;
+      try {
+        const fresh = await dec22.getBulkOrderImportJob(
+          bookmarkId,
+          jobId,
+          ctrl.signal,
+        );
+        if (!alive || ctrl.signal.aborted) return;
+        consecutiveErrors = 0;
+        setJob(fresh);
+        if (!["queued", "running"].includes(fresh.status)) return;
+      } catch (err) {
+        if (!alive || ctrl.signal.aborted) return;
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= 5) {
+          setError(
+            mutationFailureMessage(
+              err,
+              "Unable to refresh bulk order import progress. Tap Refresh to check status.",
+            ),
+          );
+          return;
+        }
+      }
+      if (alive && !ctrl.signal.aborted) {
+        timer = setTimeout(() => {
+          void pollOnce();
+        }, 3000);
+      }
+    };
+
+    timer = setTimeout(() => {
+      void pollOnce();
     }, 3000);
     return () => {
-      clearTimeout(timer);
+      alive = false;
+      clearTimeout(timer ?? undefined);
       ctrl.abort();
     };
-  }, [job, bookmarkId, dec22]);
+  }, [job?.id, job?.status, bookmarkId, dec22]);
 
   const busy = loading || importAsyncJob.submitting || importAsyncJob.isActive;
 
   const loadPreview = async () => {
+    if (busy) return;
     setLoading(true);
     setError(null);
     try {

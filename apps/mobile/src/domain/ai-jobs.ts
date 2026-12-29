@@ -261,8 +261,15 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
       matterId: string,
       payload: {
         question: string;
-        document_type_filter?: string | null;
-        answer_mode?: "default" | "concise" | "detailed";
+        document_type_filter?: string[] | null;
+        answer_mode?:
+          | "direct"
+          | "summary"
+          | "sections"
+          | "allegations"
+          | "evidence"
+          | "chronology"
+          | "gaps";
         analysis_language?: "en" | "hi";
         limit?: number;
       },
@@ -278,7 +285,13 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
 
     async enqueueContractClausesExtract(
       contractId: string,
-      payload?: { party_name?: string },
+      payload?: {
+        first_party_name: string;
+        second_party_name: string;
+        first_party_aliases?: string[];
+        second_party_aliases?: string[];
+        represented_party: "first" | "second";
+      },
     ): Promise<AsyncAiJobRecord> {
       return request<AsyncAiJobRecord>(
         `/api/ai/contracts/${encodeURIComponent(contractId)}/clauses/extract/async`,
@@ -334,9 +347,11 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
 
     async enqueueOfficialCauseListAutoSync(payload: {
       listing_date: string;
-      court_names?: string[];
-      list_type?: string;
-      force_refresh?: boolean;
+      list_type?: "daily" | "supplementary" | "weekly" | "advance" | "mentioning";
+      include_supplementary?: boolean;
+      include_ecourtsindia_batch?: boolean;
+      include_public_feeds?: boolean;
+      notify_portal_clients?: boolean;
     }): Promise<AsyncAiJobRecord> {
       return request<AsyncAiJobRecord>(
         "/api/cause-lists/official/auto-sync/async",
@@ -360,9 +375,11 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
     },
 
     async enqueueIpOfficialFeedsSync(payload: {
-      feeds: string[];
-      force_refresh?: boolean;
-    }): Promise<AsyncAiJobRecord> {
+      include_well_known_tm?: boolean;
+      include_gi_register?: boolean;
+      include_gi_journal?: boolean;
+      force?: boolean;
+    } = {}): Promise<AsyncAiJobRecord> {
       return request<AsyncAiJobRecord>(
         "/api/ip/registry/sync-official-feeds/async",
         {
@@ -374,7 +391,7 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
 
     async enqueueBulkOrderImport(
       bookmarkId: string,
-      payload?: { order_urls?: string[] },
+      payload?: { update_ids?: string[] | null },
       retryJobId?: string,
     ): Promise<AsyncAiJobRecord> {
       const qs = retryJobId

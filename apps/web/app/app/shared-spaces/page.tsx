@@ -353,15 +353,22 @@ export default function SharedClientSpacesPage() {
     },
   });
 
-  const handleCopyIntakeLink = () => {
-    const slug = gcPanelQuery.data?.company_slug ?? "workspace";
+  const companySlug = gcPanelQuery.data?.company_slug ?? null;
+
+  const handleCopyIntakeLink = async () => {
+    if (!companySlug) return;
     const origin =
       typeof window !== "undefined" ? window.location.origin : "https://caseops.in";
-    const url = `${origin}/portal/intake?workspace=${encodeURIComponent(slug)}`;
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(url);
-    }
+    const url = `${origin}/portal/intake?workspace=${encodeURIComponent(companySlug)}`;
     setCopiedLink(url);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Zero-seat business intake link copied.");
+      } catch {
+        toast.error("Could not access clipboard automatically. Copy the link shown below.");
+      }
+    }
   };
 
   const handleCreateSpace = (e: FormEvent) => {
@@ -407,7 +414,8 @@ export default function SharedClientSpacesPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={handleCopyIntakeLink}
+            disabled={!companySlug}
+            onClick={() => void handleCopyIntakeLink()}
             data-testid="copy-zero-seat-intake-link"
           >
             <Copy className="h-4 w-4" aria-hidden />

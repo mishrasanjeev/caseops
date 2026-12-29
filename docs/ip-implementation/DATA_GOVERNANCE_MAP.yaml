@@ -972,6 +972,7 @@
         "apps/api/src/caseops_api/services/integrations.py",
         "apps/api/src/caseops_api/services/calendar_sync.py",
         "apps/api/src/caseops_api/services/google_workspace.py",
+        "apps/api/src/caseops_api/services/drive_sync.py",
         "apps/api/src/caseops_api/services/communications.py",
         "apps/api/src/caseops_api/services/alert_dispatcher.py",
         "apps/api/src/caseops_api/services/notification_links.py",

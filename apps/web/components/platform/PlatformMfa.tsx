@@ -77,7 +77,7 @@ export function PlatformMfa() {
           <Input id="platform-setup-key" readOnly autoComplete="off" value={enrollment.secret} className="tabular-nums" />
         </div>
       </div> : null}
-      {!needsEnrollment || enrollment ? <form onSubmit={verify} className="space-y-4">
+      {!needsEnrollment || enrollment ? <form method="post" onSubmit={verify} className="space-y-4">
         {!needsEnrollment ? <fieldset className="flex flex-wrap gap-2"><legend className="mb-2 text-sm font-medium">Verification method</legend>
           <Button type="button" variant={factor === "code" ? "selected" : "outline"} aria-pressed={factor === "code"} onClick={() => { setFactor("code"); setCode(""); }}>Authenticator</Button>
           <Button type="button" variant={factor === "recovery" ? "selected" : "outline"} aria-pressed={factor === "recovery"} onClick={() => { setFactor("recovery"); setCode(""); }}>Recovery code</Button>

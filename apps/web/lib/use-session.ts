@@ -18,6 +18,7 @@ import {
   type StoredContext,
   clearSession,
   getStoredContext,
+  markIntentionalSignOut,
   refreshStoredContext,
   subscribeSession,
 } from "@/lib/session";
@@ -176,6 +177,7 @@ function useSessionController(enabled: boolean): SessionValue {
     try {
       await apiRequest<void>("/api/auth/logout", { method: "POST" });
     } finally {
+      markIntentionalSignOut();
       clearSession();
     }
   }, []);

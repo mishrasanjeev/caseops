@@ -1495,6 +1495,24 @@ def delete_matter_task(
             detail="Lifecycle-neutralized task history cannot be deleted.",
         )
 
+    from caseops_api.db.ip_specialist_models import IpSpecialistObligationLink
+
+    linked_ip_obligation = session.scalar(
+        select(IpSpecialistObligationLink.obligation_id)
+        .where(
+            IpSpecialistObligationLink.task_id == task.id,
+            IpSpecialistObligationLink.company_id == context.company.id,
+        )
+        .limit(1)
+    )
+    if linked_ip_obligation is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This task is linked to an IP specialist obligation and cannot be deleted directly."
+            ),
+        )
+
     for signal in session.scalars(
         select(MatterProceedingSignal).where(
             MatterProceedingSignal.matter_id == matter.id,

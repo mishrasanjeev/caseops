@@ -425,7 +425,6 @@ export function overrideOfficialCauseListEntry(
     court_number?: string | null;
     judge_name?: string | null;
     matter_id?: string | null;
-    match_status?: "matched" | "needs_review" | "no_match" | null;
   },
 ) {
   return apiRequest<OfficialCauseListEntryRecord>(

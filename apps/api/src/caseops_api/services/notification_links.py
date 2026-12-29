@@ -102,8 +102,8 @@ def resolve_notification_action_path(
 
     if portal_recipient:
         if src_type == "portal_publication":
-            pub_id = _valid_uuid(meta.get("publication_id")) or src_uuid
-            return f"/portal/ip/{pub_id}" if pub_id else "/portal/ip"
+            target_docket = d_id or _valid_uuid(meta.get("docket_id"))
+            return f"/portal/ip/{target_docket}" if target_docket else "/portal"
         if src_type in {"outside_counsel_task", "matter_invoice"} and (
             ev_type.startswith("oc_") or src_type == "outside_counsel_task"
         ):

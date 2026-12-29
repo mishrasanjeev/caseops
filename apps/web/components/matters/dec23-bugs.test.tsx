@@ -279,7 +279,7 @@ describe("Dec 23 2026 Aishwarya Bug Suite — Web Component Regressions (BUG-01.
       expect.objectContaining({ limit: 2, offset: 2 }),
     );
 
-    // Clicking proxied Source button uses authenticated blob fetch with inline=true.
+    // Clicking proxied Source button uses authenticated blob fetch and saves the blob cleanly (no broken noopener blob popup).
     fireEvent.click(screen.getByTestId("alert-source-btn-tc-update:upd-1"));
     await waitFor(() => {
       expect(mocks.fetchBlobWithTimeout).toHaveBeenCalledWith(
@@ -289,11 +289,10 @@ describe("Dec 23 2026 Aishwarya Bug Suite — Web Component Regressions (BUG-01.
         expect.objectContaining({ credentials: "include" }),
       );
     });
-    expect(openSpy).toHaveBeenCalledWith(
-      "blob:caseops-order-preview",
-      "_blank",
-      "noopener,noreferrer",
-    );
+    await waitFor(() => {
+      expect(createObjectUrlSpy).toHaveBeenCalledWith(expect.any(Blob));
+    });
+    expect(openSpy).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(screen.getByTestId("active-alerts-unread-badge")).toHaveTextContent("2 unread");
     });

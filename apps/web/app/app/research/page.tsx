@@ -239,9 +239,7 @@ export default function ResearchPage() {
       setActiveAnswerId(nextUrl.answerId);
     } else {
       setActiveAnswerId(null);
-      if (nextUrl.criteria) {
-        setTool("search");
-      }
+      setTool("search");
     }
     setResearchSource("caseops_corpus");
     setQuery(nextUrl.query);
@@ -685,7 +683,6 @@ export default function ResearchPage() {
                   const next = new URLSearchParams(window.location.search);
                   if (value === "answer") {
                     next.set("tab", "answer");
-                    next.set("mode", "answer");
                     if (activeAnswerId) {
                       next.set("answer", activeAnswerId);
                     }

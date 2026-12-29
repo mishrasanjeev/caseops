@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { Platform, RefreshControl, ScrollView, Text, View } from "react-native";
 import { NativeButton, NativeSegments } from "../../components/NativeControls";
 import { Empty, ResourceView } from "../../components/Content";
 import {
@@ -30,14 +30,27 @@ import type { AuthorizedRequest } from "../../domain/repository";
 import { useResource } from "../useResource";
 import type { LeaveGuard } from "../types";
 
+function isBillingCheckoutAlert(record: InboxRecord): boolean {
+  const path = (record.actionPath ?? "").toLowerCase();
+  const eventType = (record.eventType ?? "").toLowerCase();
+  return (
+    path.startsWith("/app/admin/billing") ||
+    path.startsWith("/app/billing") ||
+    eventType.startsWith("billing") ||
+    eventType.includes("wallet")
+  );
+}
+
 export function InboxScreen({
   request,
   openTarget,
   guard,
+  onInboxChanged,
 }: {
   request: AuthorizedRequest;
   openTarget: (target: InboxTarget, record?: InboxRecord) => void;
   guard: RefObject<LeaveGuard | null>;
+  onInboxChanged?: () => void;
 }) {
   const repository = useMemo(() => createInboxRepository(request), [request]);
   const [view, setView] = useState<InboxView>("active");
@@ -122,12 +135,18 @@ export function InboxScreen({
             frame={frame}
             openTarget={(target, record) => {
               if (record && record.status === "unread") {
-                void repository.change(record, "read").catch(() => undefined);
+                void repository
+                  .change(record, "read")
+                  .then(() => {
+                    onInboxChanged?.();
+                  })
+                  .catch(() => undefined);
               }
               navigate(() => openTarget(target, record));
             }}
             reload={reload}
             report={setMessage}
+            onInboxChanged={onInboxChanged}
           />
         )}
       </ResourceView>
@@ -200,6 +219,7 @@ function InboxPageContent({
   openTarget,
   reload,
   report,
+  onInboxChanged,
 }: {
   page: InboxPage;
   repository: InboxRepository;
@@ -208,6 +228,7 @@ function InboxPageContent({
   openTarget: (target: InboxTarget, record?: InboxRecord) => void;
   reload: () => void;
   report: (message: string) => void;
+  onInboxChanged?: () => void;
 }) {
   const action = useMemo(
     () => createInboxAction(repository, { lease, frame }),
@@ -234,6 +255,7 @@ function InboxPageContent({
       if (!active.current) return;
       if (result.state === "confirmed") {
         report("Notification status saved. Loading its current state.");
+        onInboxChanged?.();
         reload();
       } else if (result.state === "unverified") {
         setBlocked(true);
@@ -264,6 +286,8 @@ function InboxPageContent({
       ) : null}
       {page.items.map((record) => {
         const unread = record.status === "unread";
+        const suppressBillingLinkOnIos =
+          Platform.OS === "ios" && isBillingCheckoutAlert(record);
         return (
           <SurfaceCard
             key={record.id}
@@ -287,13 +311,15 @@ function InboxPageContent({
               {new Date(record.createdAt).toLocaleString()}
             </Text>
             <View style={{ gap: 8, marginTop: 4 }}>
-              <NativeButton
-                testID={`notification-${record.id}-open-source`}
-                label="Open source record"
-                secondary
-                disabled={busy}
-                onPress={() => openTarget(record.target, record)}
-              />
+              {!suppressBillingLinkOnIos ? (
+                <NativeButton
+                  testID={`notification-${record.id}-open-source`}
+                  label="Open source record"
+                  secondary
+                  disabled={busy}
+                  onPress={() => openTarget(record.target, record)}
+                />
+              ) : null}
               <View style={styles.row}>
                 {record.status !== "read" ? (
                   <View style={{ flex: 1 }}>

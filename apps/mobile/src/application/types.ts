@@ -37,6 +37,7 @@ export type MobileApplicationProps = {
     "requestBytes" | "requestDocxPreview" | "sha256" | "subscribeInvalidation"
   >;
   fontsReady?: boolean;
+  hasTopBanner?: boolean;
   onSignOut: () => Promise<void>;
 };
 

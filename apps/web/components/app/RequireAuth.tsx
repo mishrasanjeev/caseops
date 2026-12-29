@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
+import { consumeIntentionalSignOut } from "@/lib/session";
 import { useSession } from "@/lib/use-session";
 
 export function RequireAuth({ children }: { children: ReactNode }) {
@@ -13,6 +14,10 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (session.status === "anonymous") {
+      if (consumeIntentionalSignOut()) {
+        router.replace("/sign-in");
+        return;
+      }
       const current =
         typeof window !== "undefined"
           ? // The hash keeps a deep link such as /app/guide#research after sign-in.

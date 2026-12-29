@@ -862,7 +862,11 @@ def _emit_document_processing_failed_alert(
                 if doc is not None:
                     ip_docket_id = doc.docket_id
                     doc_label = doc.title or ver.filename or "IP document"
-                    action_path = f"/app/ip/{doc.docket_id}"
+                    action_path = (
+                        f"/app/ip?docket={doc.docket_id}&tab=documents"
+                        if doc.docket_id
+                        else "/app/ip"
+                    )
                 recipient_id = getattr(ver, "uploaded_by_membership_id", None)
 
         if not recipient_id:

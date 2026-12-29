@@ -376,12 +376,19 @@ export function VaultsScreen({
         ]);
         detailRes.reload();
         vaultsRes.reload();
-        toast.show(
-          res.uploaded.length > 0
-            ? `Uploaded ${picked.name} to vault`
-            : `${picked.name} already indexed in vault`,
-          "success",
-        );
+        if (res.rejected.length > 0 && res.uploaded.length === 0) {
+          const reason = res.rejected[0]?.reason?.trim();
+          toast.show(
+            reason
+              ? `Rejected ${picked.name}: ${reason}`
+              : `Could not upload ${picked.name} to vault.`,
+            "danger",
+          );
+        } else if (res.uploaded.length > 0) {
+          toast.show(`Uploaded ${picked.name} to vault`, "success");
+        } else {
+          toast.show(`${picked.name} already indexed in vault`, "info");
+        }
       } finally {
         picked.bytes.fill(0);
       }
@@ -408,7 +415,7 @@ export function VaultsScreen({
       );
       try {
         const filename = attachment.filename?.trim() || "matter-document.pdf";
-        await repo.uploadVaultFiles(selectedVaultId, [
+        const res = await repo.uploadVaultFiles(selectedVaultId, [
           {
             name: filename,
             mimeType: fetched.contentType || "application/octet-stream",
@@ -417,7 +424,19 @@ export function VaultsScreen({
         ]);
         detailRes.reload();
         vaultsRes.reload();
-        toast.show(`Imported ${filename} into vault`, "success");
+        if (res.rejected.length > 0 && res.uploaded.length === 0) {
+          const reason = res.rejected[0]?.reason?.trim();
+          toast.show(
+            reason
+              ? `Rejected ${filename}: ${reason}`
+              : `Could not import ${filename} into vault.`,
+            "danger",
+          );
+        } else if (res.uploaded.length > 0) {
+          toast.show(`Imported ${filename} into vault`, "success");
+        } else {
+          toast.show(`${filename} already indexed in vault`, "info");
+        }
       } finally {
         fetched.bytes.fill(0);
       }
@@ -972,7 +991,7 @@ export function VaultsScreen({
         {detailTab === "documents" ? (
           <KeyboardAvoidingView
             style={{ flex: 1 }}
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
           >
             <FlatList<VaultDocument>
               testID="vault-documents-list"
@@ -1363,7 +1382,7 @@ export function VaultsScreen({
     return (
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <FlatList<VaultRecord>
           testID="vaults-list"
@@ -1982,7 +2001,7 @@ export function KnowledgeScreen({
     return (
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.content}
@@ -2181,7 +2200,7 @@ export function KnowledgeScreen({
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
         contentContainerStyle={styles.content}

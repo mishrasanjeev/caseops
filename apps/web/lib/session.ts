@@ -15,6 +15,17 @@ import type { AuthSession } from "@/lib/api/schemas";
 const LEGACY_TOKEN_KEY = "caseops.session.token";
 const CONTEXT_KEY = "caseops.session.context";
 const EVENT_NAME = "caseops:session-change";
+let intentionalSignOut = false;
+
+export function markIntentionalSignOut(): void {
+  intentionalSignOut = true;
+}
+
+export function consumeIntentionalSignOut(): boolean {
+  const value = intentionalSignOut;
+  intentionalSignOut = false;
+  return value;
+}
 
 type StoredContext = {
   company: AuthSession["company"];
@@ -49,6 +60,7 @@ export function getStoredContext(): StoredContext | null {
 }
 
 export function storeSession(session: AuthSession): void {
+  intentionalSignOut = false;
   if (!hasStorage()) return;
   const context: StoredContext = {
     company: session.company,

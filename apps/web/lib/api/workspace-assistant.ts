@@ -3,6 +3,7 @@ import {
   apiRequest,
   consumeResponseWithTimeout,
   getCsrfHeaders,
+  refreshAccessToken,
 } from "@/lib/api/client";
 import { API_BASE_URL, ApiError, NetworkError } from "@/lib/api/config";
 import { safePostLoginPath } from "@/lib/safe-next-path";
@@ -396,6 +397,7 @@ export async function streamWorkspaceAssistant(
   expectedVersion: number,
   question: string,
   options: AssistantStreamOptions = {},
+  _retry = false,
 ): Promise<AssistantAskResponse> {
   const { onStatus, onDelta, onTurn, signal, ...askOptions } = options;
   const body = buildAskBody(expectedVersion, question, askOptions);
@@ -434,11 +436,32 @@ export async function streamWorkspaceAssistant(
           } catch {
             // Non-JSON error body; keep status-based message.
           }
+          if (
+            !_retry &&
+            response.status === 401 &&
+            (problemType === "invalid_token" ||
+              problemType === "missing_bearer_token" ||
+              problemType === "expired_token")
+          ) {
+            const fresh = await refreshAccessToken();
+            if (fresh) {
+              return streamWorkspaceAssistant(
+                sessionId,
+                expectedVersion,
+                question,
+                options,
+                true,
+              );
+            }
+          }
           throw new ApiError(response.status, detail, parsed, problemType);
         }
 
         if (!response.body) {
-          return askWorkspaceAssistant(sessionId, expectedVersion, question, askOptions);
+          throw new NetworkError(
+            "The assistant stream did not return a readable response body. Please try again.",
+            new Error("empty_assistant_stream_body"),
+          );
         }
 
         const reader = response.body.getReader();
@@ -543,7 +566,10 @@ export async function streamWorkspaceAssistant(
             assistant_turn: turn,
           };
         }
-        return askWorkspaceAssistant(sessionId, expectedVersion, question, askOptions);
+        throw new NetworkError(
+          "The assistant response stream closed before completing. Reload the conversation to verify whether your reply was saved.",
+          new Error("incomplete_assistant_stream"),
+        );
       },
     );
   } catch (caught) {
@@ -604,7 +630,7 @@ export function safeAssistantCitationHref(candidate: unknown): string {
   const path = new URL(candidate, "https://caseops.invalid").pathname;
   // Matter-record evidence opens the Matter tab that holds it; research saved
   // to or launched from a Matter opens Research for that Matter.
-  if (!/^\/app(?:\/(?:clients|research(?:\/authorities\/[A-Za-z0-9_-]{1,64})?|statutes(?:\/[A-Za-z0-9_-]{1,64})?|matters(?:\/[A-Za-z0-9_-]{1,36}(?:\/(?:hearings|tasks|documents|statutes|timeline|notices|drafts|recommendations|strategy|predictive-intelligence|litigation-intelligence|knowledge-graph|communications|billing|audit))?)?|ip(?:\/documents)?))?$/.test(path)) {
+  if (!/^\/app(?:\/(?:clients|research(?:\/authorities\/[A-Za-z0-9_-]{1,64})?|statutes(?:\/[A-Za-z0-9_-]{1,64})?|matters(?:\/[A-Za-z0-9_-]{1,36}(?:\/(?:hearings|tasks|documents(?:\/[A-Za-z0-9_-]{1,36}(?:\/view)?)?|statutes|timeline|notices|drafts|recommendations|strategy|predictive-intelligence|litigation-intelligence|knowledge-graph|communications|billing|audit))?)?|ip(?:\/documents)?))?$/.test(path)) {
     throw new Error("The citation destination is unavailable. Reopen the conversation and try again.");
   }
   return candidate;

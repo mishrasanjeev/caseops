@@ -28,6 +28,7 @@ import {
   CardTitle,
 } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   type CauseListWatchKind,
@@ -83,13 +84,7 @@ export function LiveCauseListOperationsPanel({
 
   const boardsQuery = useQuery({
     queryKey: ["cause-list", "display-boards", listingDate],
-    queryFn: async () => {
-      try {
-        return await fetchLiveDisplayBoards({ listing_date: listingDate });
-      } catch {
-        return null;
-      }
-    },
+    queryFn: () => fetchLiveDisplayBoards({ listing_date: listingDate }),
     staleTime: 45_000,
     refetchInterval: activeTab === "display_boards" && autoRefreshBoard ? 60_000 : false,
     refetchIntervalInBackground: false,
@@ -115,13 +110,7 @@ export function LiveCauseListOperationsPanel({
 
   const watchlistQuery = useQuery({
     queryKey: ["cause-list", "watchlist"],
-    queryFn: async () => {
-      try {
-        return await fetchCauseListWatchlist();
-      } catch {
-        return { items: [] };
-      }
-    },
+    queryFn: () => fetchCauseListWatchlist(),
     enabled: activeTab === "watchlist",
     retry: false,
   });
@@ -148,6 +137,7 @@ export function LiveCauseListOperationsPanel({
 
   const boardData = boardsQuery.data ?? null;
   const watchlistItems = watchlistQuery.data?.items ?? [];
+  const watchlistReady = watchlistQuery.isSuccess && !watchlistQuery.isFetching;
   const activeRunningCourts = (boardData?.courtrooms ?? []).filter(
     (c) => c.running_item_number !== null,
   );
@@ -156,6 +146,10 @@ export function LiveCauseListOperationsPanel({
 
   function handleAddWatchTerm(event: React.FormEvent) {
     event.preventDefault();
+    if (!watchlistReady) {
+      toast.error("Wait for your existing watchlist to finish loading before editing.");
+      return;
+    }
     const cleaned = newWatchTerm.trim();
     if (cleaned.length < 3) {
       toast.error("Enter at least 3 characters for an advocate, firm, or party name.");
@@ -169,6 +163,7 @@ export function LiveCauseListOperationsPanel({
   }
 
   function handleRemoveWatchTerm(id: string) {
+    if (!watchlistReady) return;
     const next = watchlistItems
       .filter((i) => i.id !== id)
       .map((i) => ({ watch_kind: i.watch_kind, term: i.term }));
@@ -283,7 +278,15 @@ export function LiveCauseListOperationsPanel({
                 </div>
               </div>
 
-              {boardData && boardData.matched_matters.length > 0 ? (
+              {boardsQuery.isError ? (
+                <QueryErrorState
+                  error={boardsQuery.error}
+                  title="Could not load live courtroom display boards"
+                  onRetry={() => void boardsQuery.refetch()}
+                />
+              ) : null}
+
+              {!boardsQuery.isError && boardData && boardData.matched_matters.length > 0 ? (
                 <div
                   className="rounded-lg border border-[var(--color-brand-200)] bg-[var(--color-brand-50)]/40 p-3"
                   data-testid="display-board-matched-matters"
@@ -334,15 +337,15 @@ export function LiveCauseListOperationsPanel({
                     })}
                   </div>
                 </div>
-              ) : (
+              ) : !boardsQuery.isError ? (
                 <p className="rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)]/40 px-3 py-2 text-xs text-[var(--color-mute)]">
                   No workspace matters with courtroom &amp; item numbers matched active display
                   boards for {listingDate}. Approaching (≤ 5 items away) and On-Board-Now alerts
                   fire automatically every 5 minutes during 10:00–16:59 IST.
                 </p>
-              )}
+              ) : null}
 
-              {displayCourtrooms.length > 0 ? (
+              {!boardsQuery.isError && displayCourtrooms.length > 0 ? (
                 <CappedList
                   items={displayCourtrooms}
                   cap={18}
@@ -412,6 +415,13 @@ export function LiveCauseListOperationsPanel({
                 list mentions a watched name for a case not yet linked to a Matter, CaseOps flags
                 it as &ldquo;Needs review&rdquo; and alerts your firm immediately.
               </p>
+              {watchlistQuery.isError ? (
+                <QueryErrorState
+                  error={watchlistQuery.error}
+                  title="Could not load your watchlist"
+                  onRetry={() => void watchlistQuery.refetch()}
+                />
+              ) : null}
               <form
                 onSubmit={handleAddWatchTerm}
                 className="flex flex-wrap items-end gap-2"
@@ -441,7 +451,7 @@ export function LiveCauseListOperationsPanel({
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={saveWatchlistMutation.isPending}
+                  disabled={!watchlistReady || saveWatchlistMutation.isPending}
                   data-testid="watchlist-add-btn"
                 >
                   {saveWatchlistMutation.isPending ? (
@@ -453,7 +463,9 @@ export function LiveCauseListOperationsPanel({
                 </Button>
               </form>
 
-              {watchlistItems.length === 0 ? (
+              {watchlistQuery.isError ? null : watchlistQuery.isPending ? (
+                <p className="text-xs text-[var(--color-mute)]">Loading watchlist…</p>
+              ) : watchlistItems.length === 0 ? (
                 <p
                   className="rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)]/40 px-3 py-2 text-xs text-[var(--color-mute)]"
                   data-testid="watchlist-empty"
@@ -475,7 +487,7 @@ export function LiveCauseListOperationsPanel({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        disabled={saveWatchlistMutation.isPending}
+                        disabled={!watchlistReady || saveWatchlistMutation.isPending}
                         onClick={() => handleRemoveWatchTerm(item.id)}
                         aria-label={`Remove ${item.term}`}
                       >
@@ -586,7 +598,15 @@ export function LiveCauseListOperationsPanel({
                   </div>
                 </div>
 
-                {digestOpen && digestQuery.data ? (
+                {digestOpen && digestQuery.isError ? (
+                  <div className="mt-3">
+                    <QueryErrorState
+                      error={digestQuery.error}
+                      title="Could not load firm board email preview"
+                      onRetry={() => void digestQuery.refetch()}
+                    />
+                  </div>
+                ) : digestOpen && digestQuery.data ? (
                   <div
                     className="mt-3 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] p-3 text-xs"
                     data-testid="digest-preview-output"

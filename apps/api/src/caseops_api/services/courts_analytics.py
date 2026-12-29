@@ -1144,6 +1144,7 @@ def build_judge_profile(
     *,
     company_id: str,
     judge_id: str,
+    context: Any | None = None,
 ) -> JudgeProfileResponse:
     judge = session.scalar(
         select(Judge).where(Judge.id == judge_id, Judge.merged_into_judge_id.is_(None))
@@ -1153,15 +1154,15 @@ def build_judge_profile(
     court = session.scalar(select(Court).where(Court.id == judge.court_id))
     if court is None:
         raise NotFoundError("Court for judge not found.")
-    portfolio_count = (
-        session.scalar(
-            select(func.count())
-            .select_from(Matter)
-            .where(Matter.company_id == company_id)
-            .where(Matter.judge_name == judge.full_name)
-        )
-        or 0
+    portfolio_stmt = (
+        select(func.count())
+        .select_from(Matter)
+        .where(Matter.company_id == company_id)
+        .where(Matter.judge_name == judge.full_name)
     )
+    if context is not None:
+        portfolio_stmt = portfolio_stmt.where(visible_matters_filter(session, context=context))
+    portfolio_count = session.scalar(portfolio_stmt) or 0
     authority_count, eligible_count, court_mapped_count = _judge_mapping_counts(
         session, judge=judge
     )

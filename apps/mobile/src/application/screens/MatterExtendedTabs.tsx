@@ -431,14 +431,16 @@ export function CreateMatterModal({
         loadPage={async (q, cursor, signal) => {
           const page = await parity.listClients(q, cursor, signal);
           return {
-            items: page.clients.map((c) => ({
-              id: c.id,
-              title: c.name,
-              subtitle: [formatEnumLabel(c.client_type), c.city]
-                .filter(Boolean)
-                .join(" · "),
-              badgeStatus: c.is_active ? "active" : "inactive",
-            })),
+            items: page.clients
+              .filter((c) => c.is_active !== false)
+              .map((c) => ({
+                id: c.id,
+                title: c.name,
+                subtitle: [formatEnumLabel(c.client_type), c.city]
+                  .filter(Boolean)
+                  .join(" · "),
+                badgeStatus: c.is_active ? "active" : "inactive",
+              })),
             nextCursor: page.next_cursor,
           };
         }}
@@ -1193,6 +1195,13 @@ export function MatterStatutesPanel({
             />
             {catalog.resource.state === "loading" ? (
               <SkeletonRows count={3} />
+            ) : catalog.resource.state === "error" ? (
+              <InlineBanner
+                tone="danger"
+                message={catalog.resource.error.message}
+                actionLabel="Retry"
+                onAction={catalog.reload}
+              />
             ) : (
               <View style={{ gap: 6 }}>
                 {filteredStatutes.map((st) => (
@@ -1228,6 +1237,13 @@ export function MatterStatutesPanel({
             />
             {sections.resource.state === "loading" ? (
               <SkeletonRows count={3} />
+            ) : sections.resource.state === "error" ? (
+              <InlineBanner
+                tone="danger"
+                message={sections.resource.error.message}
+                actionLabel="Retry"
+                onAction={sections.reload}
+              />
             ) : (
               <View style={{ gap: 6 }}>
                 {filteredSections.map((sec) => (

@@ -3704,9 +3704,9 @@ def _transition_loaded_draft(
         if matter_id is not None:
             draft_action_path = f"/app/matters/{matter_id}/drafts/{draft.id}"
         elif ip_docket_id is not None:
-            draft_action_path = f"/app/ip/{ip_docket_id}"
+            draft_action_path = f"/app/ip?docket={ip_docket_id}"
         else:
-            draft_action_path = "/app/drafts"
+            draft_action_path = "/app/drafting"
 
         draft_recipients: list[CompanyMembership] = []
         if action == DraftReviewAction.SUBMIT:

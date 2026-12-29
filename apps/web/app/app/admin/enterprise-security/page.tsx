@@ -30,12 +30,15 @@ import {
   CardTitle,
 } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { useCapability } from "@/lib/capabilities";
 import {
   cosignOwnerProofWallPolicy,
   createDpdpJob,
@@ -74,6 +77,7 @@ type ConsoleTab =
   | "legalbench";
 
 export default function EnterpriseSecurityConsolePage() {
+  const canAdmin = useCapability("workspace:admin");
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ConsoleTab>("sso-scim");
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
@@ -140,6 +144,7 @@ export default function EnterpriseSecurityConsolePage() {
   const policyQuery = useQuery({
     queryKey: ["enterprise-security", "iam-policy"],
     queryFn: () => getEnterpriseIamPolicy(),
+    enabled: canAdmin,
   });
 
   useEffect(() => {
@@ -167,11 +172,13 @@ export default function EnterpriseSecurityConsolePage() {
   const scimUsersQuery = useQuery({
     queryKey: ["enterprise-security", "scim-users"],
     queryFn: () => listScimUsers(),
+    enabled: canAdmin && activeTab === "sso-scim",
   });
 
   const ownerProofWallsQuery = useQuery({
     queryKey: ["enterprise-security", "owner-proof-walls"],
     queryFn: () => listOwnerProofWallPolicies(),
+    enabled: canAdmin && activeTab === "walls-reviews",
   });
 
   const trimmedWallSearch = wallSearch.trim();
@@ -179,7 +186,7 @@ export default function EnterpriseSecurityConsolePage() {
     queryKey: ["enterprise-security", "ethical-walls-directory", trimmedWallSearch],
     queryFn: ({ signal }) =>
       listMatterEthicalWalls(signal, { q: trimmedWallSearch || undefined }),
-    enabled: activeTab === "walls-reviews",
+    enabled: canAdmin && activeTab === "walls-reviews",
     placeholderData: (previousData) => previousData,
   });
   const directoryWalls = ethicalWallsDirectoryQuery.data?.walls ?? [];
@@ -188,16 +195,19 @@ export default function EnterpriseSecurityConsolePage() {
     queryKey: ["enterprise-security", "cursor-reviews", reviewCursor],
     queryFn: () =>
       listAccessReviewMembersCursor({ limit: 50, cursor: reviewCursor }),
+    enabled: canAdmin && activeTab === "walls-reviews",
   });
 
   const siemQuery = useQuery({
     queryKey: ["enterprise-security", "siem", siemFormat],
     queryFn: () => getSiemPreview(siemFormat, 15),
+    enabled: canAdmin && activeTab === "cmek-dlp-siem",
   });
 
   const dpdpJobsQuery = useQuery({
     queryKey: ["enterprise-security", "dpdp-jobs"],
     queryFn: () => listDpdpJobs(),
+    enabled: canAdmin && activeTab === "dpdp",
   });
 
   const [confirmOffboardUser, setConfirmOffboardUser] = useState<{
@@ -212,6 +222,7 @@ export default function EnterpriseSecurityConsolePage() {
   const legalBenchSuitesQuery = useQuery({
     queryKey: ["enterprise-security", "legalbench-suites"],
     queryFn: () => listLegalBenchSuites(),
+    enabled: canAdmin && activeTab === "legalbench",
   });
 
   const savePolicyMutation = useMutation({
@@ -445,12 +456,30 @@ export default function EnterpriseSecurityConsolePage() {
     createDpdpMutation.mutate();
   };
 
+  if (!canAdmin) {
+    return (
+      <EmptyState
+        icon={ShieldCheck}
+        title="You don't have access to enterprise security settings"
+        description="Ask a workspace owner or admin for workspace:admin to manage SSO, SCIM, CMEK, DLP, and DPDP policies."
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Enterprise IAM & DPDP"
         description="Govern SAML 2.0 / OIDC SSO, SCIM 2.0 instant offboarding, dual-custodian owner-proof ethical walls, Mumbai Cloud KMS CMEK, outbound prompt DLP, India DPDP Act 2023 compliance, and the 6-suite CaseOps LegalBench harness."
       />
+
+      {policyQuery.isError ? (
+        <QueryErrorState
+          error={policyQuery.error}
+          title="Could not load enterprise security policy"
+          onRetry={() => void policyQuery.refetch()}
+        />
+      ) : null}
 
       {alertMessage ? (
         <div

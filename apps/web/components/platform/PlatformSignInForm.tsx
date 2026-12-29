@@ -37,7 +37,7 @@ export function PlatformSignInForm({ onSignIn, footer }: {
     <main id="main" className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-6 px-5 py-10">
       <div className="inline-flex items-center gap-2 font-bold"><ShieldCheck className="h-5 w-5" aria-hidden />CaseOps Platform</div>
       <h1 className="text-2xl font-bold">Sign in</h1>
-      <form aria-label="Platform sign in" onSubmit={submit} className="flex min-w-0 flex-col gap-5">
+      <form method="post" aria-label="Platform sign in" onSubmit={submit} className="flex min-w-0 flex-col gap-5">
         <div className="space-y-2">
           <Label htmlFor="platform-email">Email</Label>
           <Input id="platform-email" name="email" type="email" autoComplete="username" required value={email}

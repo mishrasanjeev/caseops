@@ -45,7 +45,13 @@ export type RecordLinkRoute =
   | Readonly<{ type: "inbox" }>
   | Readonly<{ type: "active-alerts" }>
   | Readonly<{ type: "today" }>
-  | Readonly<{ type: "matters" }>;
+  | Readonly<{ type: "matters" }>
+  | Readonly<{ type: "knowledge" }>
+  | Readonly<{ type: "product-guide" }>
+  | Readonly<{ type: "litigation-analytics" }>
+  | Readonly<{ type: "pit-statutes" }>
+  | Readonly<{ type: "brief-analyzer" }>
+  | Readonly<{ type: "account" }>;
 
 export type RecordLinkTarget = Readonly<{
   companyId: string | null;
@@ -169,6 +175,12 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
         return Object.freeze({ type: "draft", matterId, draftId });
       }
     }
+    if (
+      (parts.length === 4 || (parts.length === 5 && parts[4] === "view")) &&
+      parts[2] === "documents"
+    ) {
+      return Object.freeze({ type: "matter", matterId, section: "Files" });
+    }
     return Object.freeze({ type: "matter", matterId, section: "Summary" });
   }
 
@@ -219,7 +231,22 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
     const vaultId = validLowerUuid(parts[1]);
     return Object.freeze(vaultId ? { type: "vaults", vaultId } : { type: "vaults" });
   }
+  if (parts[0] === "knowledge") {
+    return Object.freeze({ type: "knowledge" });
+  }
+  if (parts[0] === "guide") {
+    return Object.freeze({ type: "product-guide" });
+  }
+  if (parts[0] === "courts") {
+    return Object.freeze({ type: "litigation-analytics" });
+  }
+  if (parts[0] === "account" || parts[0] === "settings") {
+    return Object.freeze({ type: "account" });
+  }
   if (parts[0] === "research") {
+    if (parts[1] === "brief-analysis") {
+      return Object.freeze({ type: "brief-analyzer" });
+    }
     const authorityId =
       parts[1] === "authorities" ? validLowerUuid(parts[2]) : validLowerUuid(parts[1]);
     return Object.freeze(
@@ -227,6 +254,9 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
     );
   }
   if (parts[0] === "statutes") {
+    if (parts[1] === "point-in-time") {
+      return Object.freeze({ type: "pit-statutes" });
+    }
     return Object.freeze({ type: "research", tab: "statutes" });
   }
   if (parts[0] === "shared-spaces") {
@@ -265,7 +295,7 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
     }
     return Object.freeze({ type: "admin-hub" });
   }
-  if (parts[0] === "drafting" || parts[0] === "documents") {
+  if (parts[0] === "drafting" || parts[0] === "drafts" || parts[0] === "documents") {
     return Object.freeze({ type: "matters" });
   }
   return null;

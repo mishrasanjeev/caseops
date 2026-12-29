@@ -67,10 +67,20 @@ def get_current_company_clients(
     context: ClientViewer,
     session: DbSession,
     q: Annotated[str | None, Query(max_length=200)] = None,
+    client_type: Annotated[str | None, Query(max_length=40)] = None,
+    kyc_status: Annotated[str | None, Query(max_length=40)] = None,
     limit: Annotated[int | None, Query(ge=1, le=500)] = None,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> ClientListResponse:
-    return list_clients(session, context=context, q=q, limit=limit, cursor=cursor)
+    return list_clients(
+        session,
+        context=context,
+        q=q,
+        client_type=client_type,
+        kyc_status=kyc_status,
+        limit=limit,
+        cursor=cursor,
+    )
 
 
 @router.post("/", response_model=ClientRecord, summary="Create a client")

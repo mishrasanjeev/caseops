@@ -110,6 +110,10 @@ def download_portal_publication_document(
         path=path,
         filename=filename,
         media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

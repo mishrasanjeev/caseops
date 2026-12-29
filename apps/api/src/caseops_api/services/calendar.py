@@ -706,6 +706,9 @@ def _collect_hearings(
                 source_label=_source_label_for_hearing(hearing),
                 is_overdue=(not is_completed and not is_cancelled and hearing.hearing_on < today),
                 is_completed=is_completed,
+                hearing_mode=getattr(hearing, "hearing_mode", None),
+                meeting_url=getattr(hearing, "meeting_url", None),
+                location_text=getattr(hearing, "location_text", None),
                 can_edit=matter is not None and not hearing.cancelled_by_matter_disposal,
             )
         )

@@ -189,7 +189,12 @@ def get_judge_profile(
     context: CurrentContext,
     session: DbSession,
 ) -> JudgeProfileResponse:
-    return build_judge_profile(session, company_id=context.company.id, judge_id=judge_id)
+    return build_judge_profile(
+        session,
+        company_id=context.company.id,
+        judge_id=judge_id,
+        context=context,
+    )
 
 
 @router.get(

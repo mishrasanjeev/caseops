@@ -259,7 +259,7 @@ export default function IpRenewalsPage() {
             </CardContent>
           </Card>
 
-          {selected ? <RenewalWorkspace row={selected} canWrite={canWrite} /> : null}
+          {selected ? <RenewalWorkspace key={selected.term.id} row={selected} canWrite={canWrite} /> : null}
         </>
       ) : null}
     </div>

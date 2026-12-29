@@ -778,7 +778,21 @@ def update_calendar_event(
             update_data["responsible_membership_id"] = None
         elif "assignee_membership_id" in fields_set:
             update_data["responsible_membership_id"] = payload.assignee_membership_id
-        req = MatterHearingUpdateRequest.model_validate(update_data)
+        from pydantic import ValidationError
+
+        try:
+            req = MatterHearingUpdateRequest.model_validate(update_data)
+        except ValidationError as exc:
+            errs = exc.errors()
+            first_msg = (
+                errs[0].get("msg", "Invalid hearing update.")
+                if errs
+                else "Invalid hearing update."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=first_msg,
+            ) from exc
         update_matter_hearing(
             session,
             context=context,
@@ -815,7 +829,21 @@ def update_calendar_event(
             update_data["owner_membership_id"] = None
         elif "assignee_membership_id" in fields_set:
             update_data["owner_membership_id"] = payload.assignee_membership_id
-        req = MatterTaskUpdateRequest.model_validate(update_data)
+        from pydantic import ValidationError
+
+        try:
+            req = MatterTaskUpdateRequest.model_validate(update_data)
+        except ValidationError as exc:
+            errs = exc.errors()
+            first_msg = (
+                errs[0].get("msg", "Invalid task update.")
+                if errs
+                else "Invalid task update."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=first_msg,
+            ) from exc
         update_matter_task(
             session,
             context=context,
@@ -851,7 +879,21 @@ def update_calendar_event(
             update_data["assignee_membership_id"] = None
         elif "assignee_membership_id" in fields_set:
             update_data["assignee_membership_id"] = payload.assignee_membership_id
-        req = MatterDeadlineUpdateRequest.model_validate(update_data)
+        from pydantic import ValidationError
+
+        try:
+            req = MatterDeadlineUpdateRequest.model_validate(update_data)
+        except ValidationError as exc:
+            errs = exc.errors()
+            first_msg = (
+                errs[0].get("msg", "Invalid deadline update.")
+                if errs
+                else "Invalid deadline update."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=first_msg,
+            ) from exc
         update_deadline(
             session,
             context=context,

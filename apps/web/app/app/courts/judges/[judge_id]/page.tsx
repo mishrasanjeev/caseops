@@ -513,11 +513,13 @@ export default function JudgeProfilePage() {
               title="Could not load mapped authorities"
               error={authoritiesMutation.error}
               onRetry={() =>
-                authoritiesMutation.mutate({
-                  mode: authorityView ? "append" : "replace",
-                  cursor: authorityView?.next_cursor,
-                  filters: appliedFilters ?? {},
-                })
+                authoritiesMutation.mutate(
+                  authoritiesMutation.variables ?? {
+                    mode: authorityView ? "append" : "replace",
+                    cursor: authorityView?.next_cursor,
+                    filters: appliedFilters ?? {},
+                  },
+                )
               }
             />
           ) : null}

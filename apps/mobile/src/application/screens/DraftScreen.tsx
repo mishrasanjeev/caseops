@@ -55,6 +55,7 @@ export function DraftScreen({
   const canEditDraft =
     hasCap(capabilities, "drafts:edit", Boolean(canWrite)) ||
     hasCap(capabilities, "drafts:create", false);
+  const canGenerateDraft = hasCap(capabilities, "drafts:generate", Boolean(canWrite));
   const canApproveDraft = hasCap(capabilities, "drafts:review", Boolean(canWrite));
   const canFinalizeDraft = hasCap(capabilities, "drafts:finalize", Boolean(canWrite));
 
@@ -68,7 +69,6 @@ export function DraftScreen({
   const [changesOpen, setChangesOpen] = useState(false);
   const [changeNotes, setChangeNotes] = useState("");
   const [changeErr, setChangeErr] = useState<string | null>(null);
-  const [confirmApproveZero, setConfirmApproveZero] = useState(false);
   const [confirmFinalize, setConfirmFinalize] = useState(false);
 
   const [busy, setBusy] = useState<string | null>(null);
@@ -143,6 +143,7 @@ export function DraftScreen({
 
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
           refreshing={draft.resource.state === "loading"}
@@ -186,7 +187,7 @@ export function DraftScreen({
                     }}
                   />
                 ) : null}
-                {parity && canEditDraft && !isLocked ? (
+                {parity && canGenerateDraft && !isLocked ? (
                   <ActionChip
                     testID="draft-ai-revision-btn"
                     label={generating ? "Generating..." : "AI revision"}
@@ -253,10 +254,13 @@ export function DraftScreen({
                         label={busy === "approve" ? "Approving..." : "Approve"}
                         icon="checkmark-outline"
                         variant="primary"
-                        disabled={Boolean(busy)}
+                        disabled={Boolean(busy) || verifiedCount <= 0}
                         onPress={() => {
-                          if (verifiedCount === 0) {
-                            setConfirmApproveZero(true);
+                          if (verifiedCount <= 0) {
+                            setFeedback({
+                              tone: "danger",
+                              text: "Add and verify at least one citation before approving this draft.",
+                            });
                           } else {
                             void runTransition("approve", "approved");
                           }
@@ -446,19 +450,6 @@ export function DraftScreen({
                   }}
                 />
               </SheetModal>
-
-              <ConfirmSheet
-                visible={confirmApproveZero}
-                title="Approve draft with 0 verified citations?"
-                message="No citations on this revision are server-verified. Confirm that you have independently checked every authority and fact before approving."
-                confirmLabel="Approve anyway"
-                busy={busy === "approve"}
-                onCancel={() => setConfirmApproveZero(false)}
-                onConfirm={async () => {
-                  const ok = await runTransition("approve", "approved");
-                  if (ok) setConfirmApproveZero(false);
-                }}
-              />
 
               <ConfirmSheet
                 visible={confirmFinalize}

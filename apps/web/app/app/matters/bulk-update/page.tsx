@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { IconButton } from "@/components/ui/IconButton";
 import { apiErrorMessage } from "@/lib/api/config";
@@ -17,6 +18,7 @@ import {
   type MatterBulkUpdateOperation,
   type MatterBulkUpdateResult,
 } from "@/lib/api/endpoints";
+import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTime } from "@/lib/dates";
 import { saveBlob } from "@/lib/download";
 import { claimAmountInputValue } from "@/lib/matter-claim";
@@ -38,6 +40,7 @@ function resultCsv(operation: MatterBulkUpdateOperation): string {
 }
 
 export default function MatterBulkUpdatePage(): React.JSX.Element {
+  const canEdit = useCapability("matters:edit");
   const [file, setFile] = useState<File | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [preview, setPreview] = useState<MatterBulkUpdateResult | null>(null);
@@ -47,6 +50,7 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
   const historyQuery = useQuery({
     queryKey: ["matter-bulk-update", "history"],
     queryFn: () => listMatterBulkUpdateHistory(),
+    enabled: canEdit,
   });
   const history = historyQuery.data ?? null;
   const historyLoadFailed = historyQuery.isError;
@@ -109,6 +113,16 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
       return claimAmountInputValue(value);
     }
     return String(value);
+  }
+
+  if (!canEdit) {
+    return (
+      <EmptyState
+        icon={FileSpreadsheet}
+        title="You don't have access to bulk-update matters"
+        description="Ask a workspace owner or admin for matters:edit to preview or apply bulk updates."
+      />
+    );
   }
 
   return (

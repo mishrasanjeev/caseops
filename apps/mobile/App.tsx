@@ -18,6 +18,7 @@ import { MobileApplication } from "./src/application/MobileApplication";
 import { SignInPanel } from "./src/components/SignInPanel";
 import { colors } from "./src/components/theme";
 import { LocalLockPanel } from "./src/components/LocalLockPanel";
+import { PrivateErrorBoundary } from "./src/components/PrivateErrorBoundary";
 import { ClientCompatibilityPanel } from "./src/components/ClientCompatibilityPanel";
 import { createClientCompatibility } from "./src/network/client-compatibility";
 import { createLocalUnlock, sameServerBinding } from "./src/auth/local-unlock";
@@ -54,6 +55,7 @@ import {
 import {
   cleanupPickedFile,
   capturePhoto,
+  isBoundedDocumentPickerActive,
   pickFile,
   purgeMatterFileTemps,
 } from "./src/files/native";
@@ -348,7 +350,12 @@ export default function App() {
       runPrivateFileCleanup([
         () => viewerEvents.notify("background"),
         () => {
-          if (mode === "resume" ? !picker.leased : !picker.picking) {
+          const activePicker = isBoundedDocumentPickerActive();
+          if (
+            mode === "resume"
+              ? !picker.leased && !activePicker
+              : !picker.picking && !activePicker
+          ) {
             picker.clear();
             purgeMatterFileTemps();
           }
@@ -941,6 +948,15 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
+      <PrivateErrorBoundary
+        resetKey={`${identity?.company.id ?? "anon"}:${identity?.user.id ?? "anon"}:${isForeground}`}
+        onReset={() => {
+          setError(null);
+        }}
+        onSignOut={() => {
+          void signOut();
+        }}
+      >
       {isForeground && !runtime.compatibility.supported ? (
         <ClientCompatibilityPanel
           state={{
@@ -989,6 +1005,7 @@ export default function App() {
             request={runtime.request}
             viewer={runtime.viewer}
             fontsReady={fontsReady}
+            hasTopBanner={Boolean(error)}
             apiOrigin={runtime.apiOrigin}
             recordPolicy={runtime.recordPolicy}
             recordLinks={
@@ -1063,6 +1080,7 @@ export default function App() {
           <Text style={styles.coverSubtitle}>Private Legal Workspace</Text>
         </View>
       )}
+      </PrivateErrorBoundary>
     </SafeAreaProvider>
   );
 }

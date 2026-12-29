@@ -74,10 +74,7 @@ export function BillingCheckoutScreen({
 }) {
   const isAndroidCheckoutAllowed =
     isInAppCheckoutAllowedForPlatform(Platform.OS) && repo.checkoutAllowed;
-  const hasBillingAdmin =
-    !capabilities ||
-    capabilities.length === 0 ||
-    capabilities.includes("workspace:admin");
+  const hasBillingAdmin = Boolean(capabilities?.includes("workspace:admin"));
 
   // Strict Apple App Store Guideline 3.1.1 compliance:
   // On iOS, mount zero billing hooks, emit zero network calls, and render zero
@@ -287,7 +284,10 @@ function AndroidBillingCheckoutContent({
   const activePlanCode =
     selectedPlanCode ||
     plans[0]?.plan_code ||
-    current?.plan_code ||
+    (current?.plan_code &&
+    plans.some((p) => p.plan_code === current.plan_code)
+      ? current.plan_code
+      : undefined) ||
     "solo_pro";
 
   const activePlan = useMemo(
@@ -385,6 +385,7 @@ function AndroidBillingCheckoutContent({
   };
 
   const handleLoadWallet = async () => {
+    if (busyAction !== null) return;
     if (walletBoundError) {
       toast.show(walletBoundError, "error");
       return;
@@ -417,6 +418,7 @@ function AndroidBillingCheckoutContent({
   };
 
   const handleStartUpiMandate = async () => {
+    if (busyAction !== null) return;
     setBusyAction("mandate");
     setStatusMessage(null);
     try {
@@ -446,6 +448,7 @@ function AndroidBillingCheckoutContent({
   };
 
   const handlePlanCheckout = async () => {
+    if (busyAction !== null) return;
     setBusyAction("plan");
     setStatusMessage(null);
     try {
@@ -513,6 +516,7 @@ function AndroidBillingCheckoutContent({
   const handleMandateAction = async (
     action: "pause" | "resume" | "cancel" | "sync",
   ) => {
+    if (busyAction !== null) return;
     setBusyAction(`mandate-${action}`);
     try {
       const res = await repo.manageUpiMandate(action);
@@ -547,6 +551,7 @@ function AndroidBillingCheckoutContent({
   };
 
   const handlePayInvoice = async (invoiceId: string, sendEmail: boolean) => {
+    if (busyAction !== null) return;
     setBusyAction(`inv-${invoiceId}-${sendEmail ? "email" : "pay"}`);
     setStatusMessage(null);
     try {

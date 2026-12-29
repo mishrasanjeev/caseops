@@ -5406,8 +5406,12 @@ def update_matter_hearing(
         hearing.responsible_membership_id = resulting_responsible_id
     if payload.status is not None:
         hearing.status = payload.status
-    if payload.outcome_note is not None:
-        hearing.outcome_note = payload.outcome_note.strip() or None
+    if "outcome_note" in payload.model_fields_set:
+        hearing.outcome_note = (
+            payload.outcome_note.strip() or None
+            if isinstance(payload.outcome_note, str)
+            else None
+        )
     if payload.hearing_on is not None:
         hearing.hearing_on = payload.hearing_on
     reopened_transition = (
