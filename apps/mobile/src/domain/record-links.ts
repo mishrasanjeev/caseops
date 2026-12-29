@@ -4,11 +4,20 @@ import {
 } from "../../../web/lib/native-link-policy.cjs";
 import type { LocalSessionBinding, SessionIdentity } from "../auth/types.ts";
 
+export type MatterRecordLinkSection =
+  | "Summary"
+  | "Activity"
+  | "Files"
+  | "Work"
+  | "Hearings"
+  | "Billing"
+  | "Insights";
+
 export type RecordLinkRoute =
   | Readonly<{
       type: "matter";
       matterId: string;
-      section: "Summary" | "Activity" | "Files" | "Work";
+      section: MatterRecordLinkSection;
     }>
   | Readonly<{ type: "draft"; matterId: string; draftId: string }>
   | Readonly<{ type: "counsel"; matterId: string }>
@@ -17,14 +26,29 @@ export type RecordLinkRoute =
       source: Readonly<{ kind: "contract" | "ip_docket"; id: string }>;
     }>
   | Readonly<{ type: "vaults"; vaultId?: string }>
-  | Readonly<{ type: "research"; authorityId?: string }>
+  | Readonly<{ type: "research"; authorityId?: string; tab?: "search" | "statutes" }>
   | Readonly<{ type: "workflows"; workflowId?: string }>
   | Readonly<{ type: "shared-spaces"; spaceId?: string }>
   | Readonly<{ type: "notices"; noticeId?: string }>
-  | Readonly<{ type: "cause-list" }>
-  | Readonly<{ type: "assistant"; sessionId?: string }>;
+  | Readonly<{ type: "cause-list"; initialDate?: string }>
+  | Readonly<{ type: "assistant"; sessionId?: string }>
+  | Readonly<{ type: "clients"; clientId?: string }>
+  | Readonly<{ type: "contracts-hub"; contractId?: string }>
+  | Readonly<{ type: "ip-hub"; docketId?: string }>
+  | Readonly<{ type: "calendar" }>
+  | Readonly<{ type: "case-tracking" }>
+  | Readonly<{ type: "intake" }>
+  | Readonly<{ type: "notification-prefs" }>
+  | Readonly<{ type: "billing-checkout" }>
+  | Readonly<{ type: "admin-hub" }>
+  | Readonly<{ type: "outside-counsel-hub" }>
+  | Readonly<{ type: "inbox" }>
+  | Readonly<{ type: "active-alerts" }>
+  | Readonly<{ type: "today" }>
+  | Readonly<{ type: "matters" }>;
+
 export type RecordLinkTarget = Readonly<{
-  companyId: string;
+  companyId: string | null;
   route: RecordLinkRoute;
 }>;
 export type PendingRecordLink = Readonly<{
@@ -32,18 +56,24 @@ export type PendingRecordLink = Readonly<{
   target: RecordLinkTarget;
 }>;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
 const sections = {
   files: "Files",
   work: "Work",
   activity: "Activity",
+  hearings: "Hearings",
+  billing: "Billing",
+  insights: "Insights",
 } as const;
-const sectionSlugs: Record<"Summary" | "Activity" | "Files" | "Work", string> =
-  {
-    Summary: "",
-    Files: "files",
-    Work: "work",
-    Activity: "activity",
-  };
+const sectionSlugs: Record<MatterRecordLinkSection, string> = {
+  Summary: "",
+  Files: "files",
+  Work: "work",
+  Activity: "activity",
+  Hearings: "hearings",
+  Billing: "billing",
+  Insights: "insights",
+};
 
 function linkPrefix(policy: NativeLinkPolicy): string | null {
   if (
@@ -57,18 +87,212 @@ function linkPrefix(policy: NativeLinkPolicy): string | null {
     : `${new URL(policy.redirectUri).origin}/native/open/`;
 }
 
+function appLinkPrefix(policy: NativeLinkPolicy): string | null {
+  if (
+    !policy ||
+    policy.mode === "disabled" ||
+    !allowsNativeRedirect(policy.redirectUri, policy)
+  )
+    return null;
+  return policy.mode === "local"
+    ? "caseops://app"
+    : `${new URL(policy.redirectUri).origin}/app`;
+}
+
+function validLowerUuid(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim().toLowerCase();
+  return uuid.test(cleaned) ? cleaned : null;
+}
+
+/** Map a canonical relative ``/app/...`` alert path (with optional query) to a mobile route. */
+export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 512) {
+    return null;
+  }
+  if (/[^\x21-\x7e]|[\\#]/.test(raw) || raw.includes("..") || raw.includes("//")) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw, "https://caseops.local");
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== "https://caseops.local") return null;
+  const pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+  if (pathname === "/app" || pathname === "/app/today") {
+    return Object.freeze({ type: "today" });
+  }
+  if (!pathname.startsWith("/app/")) return null;
+  const parts = pathname.slice("/app/".length).split("/");
+  const search = parsed.searchParams;
+
+  if (parts[0] === "matters") {
+    if (parts.length === 1) return Object.freeze({ type: "matters" });
+    const matterId = validLowerUuid(parts[1]);
+    if (!matterId) return Object.freeze({ type: "matters" });
+    if (parts.length === 2) {
+      return Object.freeze({ type: "matter", matterId, section: "Summary" });
+    }
+    if (parts.length === 3) {
+      if (parts[2] === "hearings") {
+        return Object.freeze({ type: "matter", matterId, section: "Hearings" });
+      }
+      if (parts[2] === "tasks") {
+        return Object.freeze({ type: "matter", matterId, section: "Work" });
+      }
+      if (parts[2] === "documents" || parts[2] === "drafts") {
+        return Object.freeze({ type: "matter", matterId, section: "Files" });
+      }
+      if (parts[2] === "billing") {
+        return Object.freeze({ type: "matter", matterId, section: "Billing" });
+      }
+      if (parts[2] === "recommendations" || parts[2] === "strategy") {
+        return Object.freeze({ type: "matter", matterId, section: "Insights" });
+      }
+      if (
+        parts[2] === "timeline" ||
+        parts[2] === "notices" ||
+        parts[2] === "communications"
+      ) {
+        return Object.freeze({ type: "matter", matterId, section: "Activity" });
+      }
+      if (parts[2] === "outside-counsel") {
+        return Object.freeze({ type: "counsel", matterId });
+      }
+      return Object.freeze({ type: "matter", matterId, section: "Summary" });
+    }
+    if (parts.length === 4 && parts[2] === "drafts") {
+      const draftId = validLowerUuid(parts[3]);
+      if (draftId) {
+        return Object.freeze({ type: "draft", matterId, draftId });
+      }
+    }
+    return Object.freeze({ type: "matter", matterId, section: "Summary" });
+  }
+
+  if (parts[0] === "cause-list") {
+    const dateParam = (search.get("date") ?? "").trim();
+    return Object.freeze(
+      isoDateRe.test(dateParam)
+        ? { type: "cause-list", initialDate: dateParam }
+        : { type: "cause-list" },
+    );
+  }
+  if (parts[0] === "calendar" || parts[0] === "hearings") {
+    return Object.freeze({ type: "calendar" });
+  }
+  if (parts[0] === "clients") {
+    const clientId = validLowerUuid(parts[1]);
+    return Object.freeze(
+      clientId ? { type: "clients", clientId } : { type: "clients" },
+    );
+  }
+  if (parts[0] === "contracts") {
+    const contractId = validLowerUuid(parts[1]);
+    return Object.freeze(
+      contractId ? { type: "contracts-hub", contractId } : { type: "contracts-hub" },
+    );
+  }
+  if (parts[0] === "ip") {
+    const docketId =
+      validLowerUuid(search.get("docket")) ||
+      validLowerUuid(parts[1]) ||
+      (parts[1] === "trademarks" ? validLowerUuid(parts[2]) : null);
+    return Object.freeze(docketId ? { type: "ip-hub", docketId } : { type: "ip-hub" });
+  }
+  if (parts[0] === "notices") {
+    const noticeId =
+      validLowerUuid(search.get("notice")) ||
+      validLowerUuid(search.get("find")) ||
+      validLowerUuid(parts[1]);
+    return Object.freeze(noticeId ? { type: "notices", noticeId } : { type: "notices" });
+  }
+  if (parts[0] === "workflows") {
+    const workflowId = validLowerUuid(parts[1]);
+    return Object.freeze(
+      workflowId ? { type: "workflows", workflowId } : { type: "workflows" },
+    );
+  }
+  if (parts[0] === "vaults") {
+    const vaultId = validLowerUuid(parts[1]);
+    return Object.freeze(vaultId ? { type: "vaults", vaultId } : { type: "vaults" });
+  }
+  if (parts[0] === "research") {
+    const authorityId =
+      parts[1] === "authorities" ? validLowerUuid(parts[2]) : validLowerUuid(parts[1]);
+    return Object.freeze(
+      authorityId ? { type: "research", authorityId, tab: "search" } : { type: "research", tab: "search" },
+    );
+  }
+  if (parts[0] === "statutes") {
+    return Object.freeze({ type: "research", tab: "statutes" });
+  }
+  if (parts[0] === "shared-spaces") {
+    const spaceId = validLowerUuid(parts[1]);
+    return Object.freeze(
+      spaceId ? { type: "shared-spaces", spaceId } : { type: "shared-spaces" },
+    );
+  }
+  if (parts[0] === "assistant") {
+    const sessionId = validLowerUuid(parts[1]);
+    return Object.freeze(
+      sessionId ? { type: "assistant", sessionId } : { type: "assistant" },
+    );
+  }
+  if (parts[0] === "case-tracking") {
+    return Object.freeze({ type: "case-tracking" });
+  }
+  if (parts[0] === "intake") {
+    return Object.freeze({ type: "intake" });
+  }
+  if (parts[0] === "outside-counsel") {
+    return Object.freeze({ type: "outside-counsel-hub" });
+  }
+  if (parts[0] === "notification-preferences") {
+    return Object.freeze({ type: "notification-prefs" });
+  }
+  if (parts[0] === "alerts" || parts[0] === "active-alerts") {
+    return Object.freeze({ type: "active-alerts" });
+  }
+  if (parts[0] === "inbox" || parts[0] === "notifications") {
+    return Object.freeze({ type: "inbox" });
+  }
+  if (parts[0] === "admin") {
+    if (parts[1] === "billing") {
+      return Object.freeze({ type: "billing-checkout" });
+    }
+    return Object.freeze({ type: "admin-hub" });
+  }
+  if (parts[0] === "drafting" || parts[0] === "documents") {
+    return Object.freeze({ type: "matters" });
+  }
+  return null;
+}
+
 // URLs carry only a typed locator. Normal authenticated repositories still
 // revalidate the exact tenant, parent, current ACL and record on every read.
 export function parseRecordLink(
   value: unknown,
   policy: NativeLinkPolicy,
 ): RecordLinkTarget | null {
+  if (typeof value !== "string" || value.length > 512) return null;
+
+  const appPrefix = appLinkPrefix(policy);
   if (
-    typeof value !== "string" ||
-    value.length > 512 ||
-    /[^\x21-\x7e]|[%?#\\]/.test(value)
-  )
-    return null;
+    appPrefix &&
+    (value === appPrefix ||
+      value.startsWith(`${appPrefix}/`) ||
+      value.startsWith(`${appPrefix}?`))
+  ) {
+    const relative = `/app${value.slice(appPrefix.length)}`;
+    const appRoute = parseAppActionPath(relative);
+    if (!appRoute) return null;
+    return Object.freeze({ companyId: null, route: appRoute });
+  }
+
+  if (/[^\x21-\x7e]|[%?#\\]/.test(value)) return null;
   const prefix = linkPrefix(policy);
   if (!prefix || !value.startsWith(prefix)) return null;
   const parts = value.slice(prefix.length).split("/");
@@ -333,7 +557,10 @@ export function createRecordLinkInbox(
         changed();
         return null;
       }
-      if (pending.target.companyId !== live.binding.companyId) {
+      if (
+        pending.target.companyId !== null &&
+        pending.target.companyId !== live.binding.companyId
+      ) {
         clear();
         message =
           "Sign in to the matching workspace, then open this link again.";

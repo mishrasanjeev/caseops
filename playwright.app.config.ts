@@ -136,6 +136,8 @@ export default defineConfig({
     /async-ai-jobs-timeout-resilience\.spec\.ts$/,
     // Dec 28 Bugs & Enhancements (Aishwarya, Ram, Uday): hover tooltips, assistant action titles & persistent session attachments, User Guide help mode, Research Auto Polish, Contracts Archived + Restore + History, Draft title edit & court-rules finalize confirmation, clickable tasks & assignee filter, Case Tracking independent search, and Notices audited email dispatch.
     /dec28-2026-bugs-and-enhancements\.spec\.ts$/,
+    // Alerts, Action Links & Prepaid Wallet Billing (29 Dec 2026): NotificationBell direct action-link navigation, auto-mark-read, dismiss, /sign-in?next= preservation, and prepaid INR wallet passbook.
+    /alerts-action-links-wallet-2026-12-29\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

@@ -35847,6 +35847,10 @@ export interface components {
         };
         /** InboxRecord */
         InboxRecord: {
+            /** Action Path */
+            action_path?: string | null;
+            /** Action Url */
+            action_url?: string | null;
             /** Body */
             body: string | null;
             /**
@@ -35854,6 +35858,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Event Type */
+            event_type?: string | null;
             /** Id */
             id: string;
             /** Read At */
@@ -35877,7 +35883,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "matter" | "ip_docket";
+            kind: "matter" | "ip_docket" | "workspace";
         };
         /** IndianKanoonAttribution */
         IndianKanoonAttribution: {

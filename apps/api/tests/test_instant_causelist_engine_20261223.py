@@ -726,7 +726,10 @@ def test_instant_diff_notifications_dedupe_multichannel_and_portal_grants(
                 ).all()
             )
             assert {i.event_type for i in intents_1} == {"cause_list_listed"}
-            assert {"in_app", "email", "whatsapp"}.issubset({str(i.channel) for i in intents_1})
+            # Routine daily listing is Tier 2 (in_app + email; no paid WhatsApp).
+            channels_1 = {str(i.channel) for i in intents_1}
+            assert {"in_app", "email"}.issubset(channels_1)
+            assert "whatsapp" not in channels_1
             count_after_v1 = len(intents_1)
 
         # 2. Identical re-ingest -> ZERO new duplicate notification intents.
@@ -762,7 +765,8 @@ def test_instant_diff_notifications_dedupe_multichannel_and_portal_grants(
             )
             assert len(intents_2) == count_after_v1
 
-        # 3. Courtroom & item shift -> emits `cause_list_courtroom_changed` instantly.
+        # 3. Courtroom & item shift -> emits Tier 1 `cause_list_courtroom_changed`
+        # across in_app + email + whatsapp instantly.
         r3 = client.post(
             "/api/cause-lists/official/ingest",
             headers=auth_headers(token),
@@ -794,7 +798,13 @@ def test_instant_diff_notifications_dedupe_multichannel_and_portal_grants(
                 ).all()
             )
             assert len(intents_3) > count_after_v1
-            assert "cause_list_courtroom_changed" in {i.event_type for i in intents_3}
+            courtroom_intents = [
+                i for i in intents_3 if i.event_type == "cause_list_courtroom_changed"
+            ]
+            assert courtroom_intents
+            assert {"in_app", "email", "whatsapp"}.issubset(
+                {str(i.channel) for i in courtroom_intents}
+            )
 
         # 4. Auto-sync with `notify_portal_clients=True` enqueues portal client email too.
         monkeypatch.setenv("CASEOPS_CAUSE_LIST_LIVE_SYNC_ENABLED", "true")

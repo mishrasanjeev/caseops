@@ -346,6 +346,43 @@ def matter_receipt_targets(session, *, context, candidate_ids, intent_ids, remin
 
 
 _PUBLIC_COURT_INBOX_SOURCE_TYPES = ("official_cause_list", "display_board_alert")
+_OPERATIONAL_INBOX_SOURCE_TYPES = frozenset(
+    {
+        "matter_task",
+        "matter_deadline",
+        "matter_attachment",
+        "matter_draft",
+        "matter_hearing",
+        "matter_stay",
+        "tracked_case_update",
+        "tracked_case_provider_operation",
+        "matter_invoice",
+        "outside_counsel_task",
+        "company_notice",
+        "contract",
+        "contract_obligation",
+        "client_conflict_check",
+        "client_kyc",
+        "matter_intake",
+        "ip_deadline",
+        "ip_watch_hit",
+        "ip_rule_version",
+        "ip_renewal_term",
+        "ip_foreign_associate_instruction",
+        "billing_wallet",
+        "saas_billing",
+        "team_membership",
+        "team_matter_bulk",
+        "team_matter_grant",
+        "matter_compliance_item",
+        "matter_compliance_extraction_run",
+        "data_operation_approval",
+        "legal_hold",
+        "matter_import",
+        "legal_update_alert",
+        "self_service_test",
+    }
+)
 
 
 def causelist_receipt_targets(session, *, context, candidate_ids, intent_ids):
@@ -404,6 +441,94 @@ def causelist_receipt_targets(session, *, context, candidate_ids, intent_ids):
     )
 
 
+def operational_receipt_targets(session, *, context, candidate_ids, intent_ids):
+    """Delivered operational alerts (matter-bound, IP-bound, or workspace-level) with fresh ACLs."""
+    from caseops_api.db.models import IpDocketRecord
+    from caseops_api.services.matter_access import visible_ip_dockets_filter
+
+    if not candidate_ids or len(candidate_ids) > MAX_CANDIDATES or not intent_ids:
+        raise ValueError("Bounded operational candidates required.")
+    return (
+        select(
+            InAppNotification.id,
+            InAppNotification.matter_id,
+            Matter.title,
+            NotificationDeliveryIntent.ip_docket_id,
+            IpDocketRecord.title,
+            Company.name,
+        )
+        .join(
+            NotificationDeliveryIntent,
+            and_(
+                NotificationDeliveryIntent.in_app_notification_id == InAppNotification.id,
+                NotificationDeliveryIntent.company_id == InAppNotification.company_id,
+                NotificationDeliveryIntent.recipient_membership_id
+                == InAppNotification.recipient_membership_id,
+                NotificationDeliveryIntent.source_id == InAppNotification.source_id,
+                NotificationDeliveryIntent.source_type == InAppNotification.source_type,
+                NotificationDeliveryIntent.event_type == InAppNotification.event_type,
+                NotificationDeliveryIntent.matter_id.is_not_distinct_from(
+                    InAppNotification.matter_id
+                ),
+            ),
+        )
+        .outerjoin(
+            Matter,
+            and_(Matter.id == InAppNotification.matter_id, Matter.company_id == context.company.id),
+        )
+        .outerjoin(
+            IpDocketRecord,
+            and_(
+                IpDocketRecord.id == NotificationDeliveryIntent.ip_docket_id,
+                IpDocketRecord.company_id == context.company.id,
+            ),
+        )
+        .join(
+            CompanyMembership,
+            and_(
+                CompanyMembership.id == InAppNotification.recipient_membership_id,
+                CompanyMembership.company_id == context.company.id,
+            ),
+        )
+        .join(User, User.id == CompanyMembership.user_id)
+        .join(Company, Company.id == context.company.id)
+        .where(
+            InAppNotification.id.in_(candidate_ids),
+            NotificationDeliveryIntent.id.in_(intent_ids),
+            InAppNotification.company_id == context.company.id,
+            InAppNotification.recipient_membership_id == context.membership.id,
+            InAppNotification.status.in_(("unread", "read", "dismissed")),
+            Company.is_active.is_(True),
+            CompanyMembership.is_active.is_(True),
+            User.id == context.user.id,
+            User.is_active.is_(True),
+            NotificationDeliveryIntent.channel == "in_app",
+            NotificationDeliveryIntent.status == "delivered",
+            NotificationDeliveryIntent.delivered_at.is_not(None),
+            NotificationDeliveryIntent.neutralized_at.is_(None),
+            NotificationDeliveryIntent.superseded_by_intent_id.is_(None),
+            or_(
+                InAppNotification.matter_id.is_(None),
+                and_(
+                    Matter.id.is_not(None),
+                    Matter.is_active.is_(True),
+                    Matter.status.in_(("intake", "active", "on_hold")),
+                    visible_matters_filter(session, context=context),
+                ),
+            ),
+            or_(
+                NotificationDeliveryIntent.ip_docket_id.is_(None),
+                and_(
+                    IpDocketRecord.id.is_not(None),
+                    IpDocketRecord.is_active.is_(True),
+                    IpDocketRecord.archived_by_matter_disposal.is_(False),
+                    visible_ip_dockets_filter(session, context=context),
+                ),
+            ),
+        )
+    )
+
+
 def _inbox_copy(source_type: str, raw_title: str | None, raw_body: str | None) -> tuple[str, str]:
     if source_type in _PUBLIC_COURT_INBOX_SOURCE_TYPES:
         title = (raw_title or "").strip()[:200] or (
@@ -418,7 +543,116 @@ def _inbox_copy(source_type: str, raw_title: str | None, raw_body: str | None) -
         return title, body
     if source_type == "hearing_reminder":
         return "Hearing reminder", "Open the current record to review its details."
+    if source_type in _OPERATIONAL_INBOX_SOURCE_TYPES:
+        title = (raw_title or "").strip()[:200] or "CaseOps alert"
+        body = (raw_body or "").strip()[:480] or "Open this item in CaseOps to take action."
+        return title, body
     return "IP renewal alert", "Open the current record to review its details."
+
+
+def _build_inbox_record(
+    *,
+    note_id: str,
+    status_value: str,
+    created_at,
+    read_at,
+    source_type: str,
+    source_id: str,
+    event_type: str,
+    raw_title: str | None,
+    raw_body: str | None,
+    metadata_json: dict | None,
+    kind: str,
+    target_id: str,
+    label: str | None,
+) -> InboxRecord:
+    from caseops_api.services.notification_links import (
+        build_public_action_url,
+        resolve_notification_action_path,
+    )
+
+    title, body = _inbox_copy(source_type, raw_title, raw_body)
+    action_path = resolve_notification_action_path(
+        source_type=source_type,
+        event_type=event_type,
+        matter_id=target_id if kind == "matter" else None,
+        ip_docket_id=target_id if kind == "ip_docket" else None,
+        source_id=source_id,
+        metadata=(metadata_json if isinstance(metadata_json, dict) else None),
+    )
+    action_url = build_public_action_url(action_path)
+    return InboxRecord(
+        id=note_id,
+        title=title,
+        body=body,
+        status=status_value,
+        created_at=_utc(created_at),
+        read_at=_utc(read_at) if read_at is not None else None,
+        target=InboxTarget(kind=kind, id=target_id),
+        target_label=label,
+        action_path=action_path,
+        action_url=action_url,
+        event_type=event_type,
+    )
+
+
+_DIRECT_IN_APP_INBOX_SOURCE_TYPES = frozenset(
+    {
+        "team_membership",
+        "team_matter_bulk",
+        "team_matter_grant",
+        "matter_invoice",
+        "outside_counsel_task",
+        "document_processing",
+    }
+)
+
+
+def direct_receipt_targets(session, *, context, candidate_ids):
+    """Direct in-app team/OC/invoice receipts (no delivery intent row) with fresh ACLs."""
+    if not candidate_ids or len(candidate_ids) > MAX_CANDIDATES:
+        raise ValueError("Bounded direct receipt candidates required.")
+    return (
+        select(
+            InAppNotification.id,
+            InAppNotification.matter_id,
+            Matter.title,
+            Company.name,
+        )
+        .outerjoin(
+            Matter,
+            and_(Matter.id == InAppNotification.matter_id, Matter.company_id == context.company.id),
+        )
+        .join(
+            CompanyMembership,
+            and_(
+                CompanyMembership.id == InAppNotification.recipient_membership_id,
+                CompanyMembership.company_id == context.company.id,
+            ),
+        )
+        .join(User, User.id == CompanyMembership.user_id)
+        .join(Company, Company.id == context.company.id)
+        .where(
+            InAppNotification.id.in_(candidate_ids),
+            InAppNotification.company_id == context.company.id,
+            InAppNotification.recipient_membership_id == context.membership.id,
+            InAppNotification.status.in_(("unread", "read", "dismissed")),
+            InAppNotification.source_type.in_(_DIRECT_IN_APP_INBOX_SOURCE_TYPES),
+            Company.is_active.is_(True),
+            CompanyMembership.is_active.is_(True),
+            User.id == context.user.id,
+            User.is_active.is_(True),
+            or_(
+                InAppNotification.matter_id.is_(None),
+                and_(
+                    Matter.id.is_not(None),
+                    Matter.is_active.is_(True),
+                    Matter.status.in_(("intake", "active", "on_hold")),
+                    visible_matters_filter(session, context=context),
+                ),
+            ),
+        )
+    )
 
 
 def eligible_inbox_targets(session, context, candidate_ids):
@@ -426,7 +660,12 @@ def eligible_inbox_targets(session, context, candidate_ids):
     # More than one linked intent is an ambiguous receipt, even if only one
     # would pass a later source filter. No body/target is selected arbitrarily.
     sole = {row.id: row.first_id for row in links if row.first_id and row.second_id is None}
-    if not sole:
+    direct_ids = tuple(
+        row.id
+        for row in links
+        if row.first_id is None and row.source_type in _DIRECT_IN_APP_INBOX_SOURCE_TYPES
+    )
+    if not sole and not direct_ids:
         return {}
     ids, intents = tuple(sole), tuple(sole.values())
     # This bounded hint narrows only the PK candidate read. It grants no
@@ -461,20 +700,56 @@ def eligible_inbox_targets(session, context, candidate_ids):
         for row in links
         if row.id in sole and row.source_type in _PUBLIC_COURT_INBOX_SOURCE_TYPES
     )
+    matched_causelist_ids: set[str] = set()
     if causelist_ids:
         causelist_intents = tuple(sole[cid] for cid in causelist_ids)
-        rows.extend(
-            (row[0], "matter", row[1], row[2])
-            for row in session.execute(
-                causelist_receipt_targets(
-                    session,
-                    context=context,
-                    candidate_ids=causelist_ids,
-                    intent_ids=causelist_intents,
-                )
+        for row in session.execute(
+            causelist_receipt_targets(
+                session,
+                context=context,
+                candidate_ids=causelist_ids,
+                intent_ids=causelist_intents,
             )
-        )
-    if membership_has_capability(session, context.membership, "ip:read"):
+        ):
+            matched_causelist_ids.add(row[0])
+            rows.append((row[0], "matter", row[1], row[2]))
+    unmatched_causelist_ids = tuple(
+        cid for cid in causelist_ids if cid not in matched_causelist_ids
+    )
+    operational_ids = tuple(
+        row.id
+        for row in links
+        if row.id in sole and row.source_type in _OPERATIONAL_INBOX_SOURCE_TYPES
+    ) + unmatched_causelist_ids
+    if operational_ids:
+        operational_intents = tuple(sole[oid] for oid in operational_ids)
+        can_read_ip = membership_has_capability(session, context.membership, "ip:read")
+        for row in session.execute(
+            operational_receipt_targets(
+                session,
+                context=context,
+                candidate_ids=operational_ids,
+                intent_ids=operational_intents,
+            )
+        ):
+            note_id, matter_id, matter_title, docket_id, docket_title, company_name = row
+            if matter_id:
+                rows.append((note_id, "matter", matter_id, matter_title))
+            elif docket_id:
+                if can_read_ip:
+                    rows.append((note_id, "ip_docket", docket_id, docket_title or company_name))
+            else:
+                rows.append((note_id, "workspace", context.company.id, company_name))
+    if direct_ids:
+        for row in session.execute(
+            direct_receipt_targets(session, context=context, candidate_ids=direct_ids)
+        ):
+            note_id, matter_id, matter_title, company_name = row
+            if matter_id:
+                rows.append((note_id, "matter", matter_id, matter_title))
+            else:
+                rows.append((note_id, "workspace", context.company.id, company_name))
+    if ids and membership_has_capability(session, context.membership, "ip:read"):
         rows.extend(
             (row[0], "ip_docket", row[1], row[2])
             for row in session.execute(
@@ -515,8 +790,11 @@ def list_recipient_inbox(session, *, context, view="active", limit=25, cursor=No
                     InAppNotification.created_at,
                     InAppNotification.read_at,
                     InAppNotification.source_type,
+                    InAppNotification.source_id,
+                    InAppNotification.event_type,
                     InAppNotification.title,
                     InAppNotification.body,
+                    InAppNotification.metadata_json,
                 ).where(
                     InAppNotification.id.in_(tuple(targets)),
                     InAppNotification.company_id == context.company.id,
@@ -531,17 +809,21 @@ def list_recipient_inbox(session, *, context, view="active", limit=25, cursor=No
             if record.status not in {"unread", "read", "dismissed"}:
                 continue
             kind, target_id, label = targets[candidate.id]
-            title, body = _inbox_copy(record.source_type, record.title, record.body)
             items.append(
-                InboxRecord(
-                    id=record.id,
-                    title=title,
-                    body=body,
-                    status=record.status,
-                    created_at=_utc(record.created_at),
-                    read_at=_utc(record.read_at) if record.read_at is not None else None,
-                    target=InboxTarget(kind=kind, id=target_id),
-                    target_label=label,
+                _build_inbox_record(
+                    note_id=record.id,
+                    status_value=record.status,
+                    created_at=record.created_at,
+                    read_at=record.read_at,
+                    source_type=record.source_type,
+                    source_id=record.source_id,
+                    event_type=record.event_type,
+                    raw_title=record.title,
+                    raw_body=record.body,
+                    metadata_json=record.metadata_json,
+                    kind=kind,
+                    target_id=target_id,
+                    label=label,
                 )
             )
     more = len(candidates) > limit
@@ -572,16 +854,20 @@ def _one_inbox_record(session, context, notification_id):
     if note is None:
         raise HTTPException(404, "Notification not found.")
     kind, target_id, label = target
-    title, body = _inbox_copy(note.source_type, note.title, note.body)
-    return InboxRecord(
-        id=note.id,
-        title=title,
-        body=body,
-        status=note.status,
-        created_at=_utc(note.created_at),
-        read_at=_utc(note.read_at) if note.read_at is not None else None,
-        target=InboxTarget(kind=kind, id=target_id),
-        target_label=label,
+    return _build_inbox_record(
+        note_id=note.id,
+        status_value=note.status,
+        created_at=note.created_at,
+        read_at=note.read_at,
+        source_type=note.source_type,
+        source_id=note.source_id,
+        event_type=note.event_type,
+        raw_title=note.title,
+        raw_body=note.body,
+        metadata_json=note.metadata_json,
+        kind=kind,
+        target_id=target_id,
+        label=label,
     )
 
 
@@ -637,15 +923,16 @@ def update_inbox_record(session, *, context, notification_id, payload):
     if actor is None or not actor.is_active or actor.user is None or not actor.user.is_active:
         raise HTTPException(403, "An active membership is required.")
     context.membership, context.user = actor, actor.user
-    _get_matter_model(
-        session,
-        context=context,
-        matter_id=current.target.id,
-        lock_for_update=True,
-        load_locked_children=False,
-        commit_access_denial=False,
-        required_access_level="view",
-    )
+    if current.target.kind == "matter":
+        _get_matter_model(
+            session,
+            context=context,
+            matter_id=current.target.id,
+            lock_for_update=True,
+            load_locked_children=False,
+            commit_access_denial=False,
+            required_access_level="view",
+        )
     note = session.scalar(
         select(InAppNotification)
         .where(
@@ -673,7 +960,7 @@ def update_inbox_record(session, *, context, notification_id, payload):
             action="in_app_notification.status_changed",
             target_type="in_app_notification",
             target_id=note.id,
-            matter_id=current.target.id,
+            matter_id=current.target.id if current.target.kind == "matter" else None,
             metadata={"before": before, "after": note.status},
         )
         session.add(note)

@@ -450,6 +450,13 @@ def _notify_billing_reviewers_of_oc_invoice(
         )
     )
     recipient_ids.update(admin_ids)
+    action_path = f"/app/matters/{matter.id}/outside-counsel"
+    title = f"Outside counsel invoice submitted: {invoice.invoice_number}"
+    body = (
+        f"{portal_user.full_name} submitted invoice {invoice.invoice_number} "
+        f"on {matter.matter_code} ({matter.title}) for firm review."
+    )
+    created_recipient_ids: list[str] = []
     for membership_id in sorted(recipient_ids):
         existing = session.scalar(
             select(InAppNotification.id).where(
@@ -469,19 +476,65 @@ def _notify_billing_reviewers_of_oc_invoice(
                 source_type="matter_invoice",
                 source_id=invoice.id,
                 matter_id=matter.id,
-                title=f"Outside counsel invoice submitted: {invoice.invoice_number}",
-                body=(
-                    f"{portal_user.full_name} submitted invoice {invoice.invoice_number} "
-                    f"on {matter.matter_code} ({matter.title}) for firm review."
-                ),
+                title=title,
+                body=body,
                 status=InAppNotificationStatus.UNREAD,
                 metadata_json={
                     "invoice_id": invoice.id,
                     "invoice_number": invoice.invoice_number,
                     "portal_user_id": portal_user.id,
+                    "action_path": action_path,
                 },
             )
         )
+        created_recipient_ids.append(membership_id)
+    if created_recipient_ids:
+        from sqlalchemy.orm import selectinload
+
+        from caseops_api.db.models import Company, NotificationDeliveryChannel
+        from caseops_api.services.alert_dispatcher import enabled_tenant_channels
+        from caseops_api.services.notification_delivery import (
+            enqueue_notification_delivery_intent,
+        )
+        from caseops_api.services.session_context import SessionContext
+
+        if NotificationDeliveryChannel.EMAIL.value in enabled_tenant_channels(
+            session, company_id=company_id
+        ):
+            company = session.get(Company, company_id)
+            members = list(
+                session.scalars(
+                    select(CompanyMembership)
+                    .options(selectinload(CompanyMembership.user))
+                    .where(
+                        CompanyMembership.company_id == company_id,
+                        CompanyMembership.id.in_(created_recipient_ids),
+                        CompanyMembership.is_active.is_(True),
+                    )
+                ).all()
+            )
+            active_members = [m for m in members if m.user is not None and m.user.is_active]
+            if company is not None and active_members:
+                trigger_ctx = SessionContext(
+                    company=company,
+                    membership=active_members[0],
+                    user=active_members[0].user,
+                )
+                for member in active_members:
+                    enqueue_notification_delivery_intent(
+                        session,
+                        context=trigger_ctx,
+                        recipient_membership=member,
+                        channel=NotificationDeliveryChannel.EMAIL.value,
+                        event_type="oc_invoice_submitted",
+                        source_type="matter_invoice",
+                        source_id=invoice.id,
+                        matter=matter,
+                        title=title,
+                        body=body,
+                        action_path=action_path,
+                        confidentiality_mode="minimal",
+                    )
 
 
 def submit_oc_invoice(

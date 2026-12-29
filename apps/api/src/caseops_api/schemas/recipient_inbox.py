@@ -6,7 +6,7 @@ from caseops_api.schemas.in_app_notifications import NotificationState
 
 
 class InboxTarget(BaseModel):
-    kind: Literal["matter", "ip_docket"]
+    kind: Literal["matter", "ip_docket", "workspace"]
     id: str
 
 
@@ -19,6 +19,9 @@ class InboxRecord(BaseModel):
     read_at: AwareDatetime | None
     target: InboxTarget
     target_label: str | None
+    action_path: str | None = None
+    action_url: str | None = None
+    event_type: str | None = None
 
 
 class InboxPage(BaseModel):

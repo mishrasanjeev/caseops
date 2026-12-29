@@ -193,6 +193,11 @@ def _emit_in_app_notification(
     )
     if existing is not None:
         return False
+    enriched_metadata = dict(metadata) if metadata else {}
+    if not enriched_metadata.get("action_path"):
+        enriched_metadata["action_path"] = (
+            f"/app/matters/{matter_id}/outside-counsel" if matter_id else "/app/outside-counsel"
+        )
     session.add(
         InAppNotification(
             company_id=company_id,
@@ -204,7 +209,7 @@ def _emit_in_app_notification(
             title=title[:255],
             body=body,
             status=InAppNotificationStatus.UNREAD,
-            metadata_json=metadata,
+            metadata_json=enriched_metadata,
         )
     )
     return True
@@ -637,6 +642,8 @@ def create_oc_tasks_for_grant(
         + ")"
         for t in created
     )
+    from caseops_api.services.notification_links import build_public_action_url
+
     send_oc_portal_notification_email(
         to_email=portal_user.email,
         recipient_name=portal_user.full_name,
@@ -649,6 +656,7 @@ def create_oc_tasks_for_grant(
             "upload deliverables.\n\n"
             "— CaseOps"
         ),
+        action_url=build_public_action_url(f"/portal/oc/matters/{matter.id}"),
     )
 
     return serialize_oc_tasks(
@@ -1591,8 +1599,15 @@ def portal_submit_oc_task(
         )
         if mid
     }
+    submitted_title = f"Work product submitted: {task.title}"
+    submitted_body = (
+        f"{portal_user.full_name} submitted {task.title} (v{new_version}) "
+        f"on {matter.matter_code} ({matter.title}) for firm review."
+    )
+    submitted_action_path = f"/app/matters/{matter.id}/outside-counsel"
+    created_reviewer_ids: list[str] = []
     for recipient_id in sorted(reviewer_recipients):
-        _emit_in_app_notification(
+        emitted = _emit_in_app_notification(
             session,
             company_id=portal_user.company_id,
             recipient_membership_id=recipient_id,
@@ -1600,17 +1615,63 @@ def portal_submit_oc_task(
             source_type="outside_counsel_task",
             source_id=f"{task.id}:v{new_version}",
             matter_id=matter.id,
-            title=f"Work product submitted: {task.title}",
-            body=(
-                f"{portal_user.full_name} submitted {task.title} (v{new_version}) "
-                f"on {matter.matter_code} ({matter.title}) for firm review."
-            ),
+            title=submitted_title,
+            body=submitted_body,
             metadata={
                 "task_id": task.id,
                 "version": new_version,
                 "file_count": len(staged_files),
+                "action_path": submitted_action_path,
             },
         )
+        if emitted:
+            created_reviewer_ids.append(recipient_id)
+    if created_reviewer_ids:
+        from sqlalchemy.orm import selectinload
+
+        from caseops_api.db.models import Company, NotificationDeliveryChannel
+        from caseops_api.services.alert_dispatcher import enabled_tenant_channels
+        from caseops_api.services.notification_delivery import (
+            enqueue_notification_delivery_intent,
+        )
+
+        if NotificationDeliveryChannel.EMAIL.value in enabled_tenant_channels(
+            session, company_id=portal_user.company_id
+        ):
+            company = session.get(Company, portal_user.company_id)
+            members = list(
+                session.scalars(
+                    select(CompanyMembership)
+                    .options(selectinload(CompanyMembership.user))
+                    .where(
+                        CompanyMembership.company_id == portal_user.company_id,
+                        CompanyMembership.id.in_(created_reviewer_ids),
+                        CompanyMembership.is_active.is_(True),
+                    )
+                ).all()
+            )
+            active_members = [m for m in members if m.user is not None and m.user.is_active]
+            if company is not None and active_members:
+                trigger_ctx = SessionContext(
+                    company=company,
+                    membership=active_members[0],
+                    user=active_members[0].user,
+                )
+                for member in active_members:
+                    enqueue_notification_delivery_intent(
+                        session,
+                        context=trigger_ctx,
+                        recipient_membership=member,
+                        channel=NotificationDeliveryChannel.EMAIL.value,
+                        event_type="oc_task_submitted",
+                        source_type="outside_counsel_task",
+                        source_id=f"{task.id}:v{new_version}",
+                        matter=matter,
+                        title=submitted_title,
+                        body=submitted_body,
+                        action_path=submitted_action_path,
+                        confidentiality_mode="minimal",
+                    )
     record_audit(
         session,
         company_id=portal_user.company_id,
@@ -2060,6 +2121,8 @@ def firm_review_oc_task(
     session.commit()
 
     if portal_user is not None:
+        from caseops_api.services.notification_links import build_public_action_url
+
         decision_label = {
             "approve": "Approved",
             "request_changes": "Changes Requested",
@@ -2077,6 +2140,7 @@ def firm_review_oc_task(
                 + (f"Comments: {comment}\n" if comment else "")
                 + "\nSign in to your outside-counsel portal to view details.\n\n— CaseOps"
             ),
+            action_url=build_public_action_url(f"/portal/oc/matters/{matter.id}"),
         )
 
     today = company_today(context.company)
@@ -2332,24 +2396,28 @@ def check_overdue_oc_tasks(
             if portal_user is not None:
                 portal_emails.append((portal_user, task, is_overdue))
     session.commit()
-    for portal_user, task, is_overdue in portal_emails:
-        send_oc_portal_notification_email(
-            to_email=portal_user.email,
-            recipient_name=portal_user.full_name,
-            subject=(
-                f"Overdue task reminder: {task.title}"
-                if is_overdue
-                else f"Upcoming due date reminder: {task.title}"
-            ),
-            body_text=(
-                f"Hi {portal_user.full_name},\n\n"
-                f"Your assigned task '{task.title}' is "
-                f"{'overdue' if is_overdue else 'due soon'} "
-                f"(due date: {format_display_date(task.due_on)}).\n\n"
-                "Please upload and submit your deliverables on the outside-counsel portal.\n\n"
-                "— CaseOps"
-            ),
-        )
+    if portal_emails:
+        from caseops_api.services.notification_links import build_public_action_url
+
+        for portal_user, task, is_overdue in portal_emails:
+            send_oc_portal_notification_email(
+                to_email=portal_user.email,
+                recipient_name=portal_user.full_name,
+                subject=(
+                    f"Overdue task reminder: {task.title}"
+                    if is_overdue
+                    else f"Upcoming due date reminder: {task.title}"
+                ),
+                body_text=(
+                    f"Hi {portal_user.full_name},\n\n"
+                    f"Your assigned task '{task.title}' is "
+                    f"{'overdue' if is_overdue else 'due soon'} "
+                    f"(due date: {format_display_date(task.due_on)}).\n\n"
+                    "Please upload and submit your deliverables on the outside-counsel portal.\n\n"
+                    "— CaseOps"
+                ),
+                action_url=build_public_action_url(f"/portal/oc/matters/{task.matter_id}"),
+            )
     return OutsideCounselOverdueCheckResponse(
         checked_count=len(active_tasks),
         overdue_count=overdue_count,

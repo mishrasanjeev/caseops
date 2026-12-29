@@ -233,6 +233,24 @@ def whatsapp_request(message: PhoneTemplateMessage) -> tuple[str, dict[str, str]
                 "parameters": [{"type": "text", "text": message.variables[0]}],
             }
         )
+    elif message.action_path:
+        url_button_enabled = (
+            message.template == "hearing_reminder"
+            and settings.whatsapp_hearing_template_url_button
+        ) or (message.template == "alert" and settings.whatsapp_alert_template_url_button)
+        if url_button_enabled:
+            from caseops_api.services.notification_links import whatsapp_button_url_suffix
+
+            suffix = whatsapp_button_url_suffix(message.action_path)
+            if suffix:
+                components.append(
+                    {
+                        "type": "button",
+                        "sub_type": "url",
+                        "index": "0",
+                        "parameters": [{"type": "text", "text": suffix}],
+                    }
+                )
     url = (
         f"{settings.whatsapp_api_base_url.rstrip('/')}/{settings.whatsapp_api_version}/"
         f"{settings.whatsapp_phone_number_id}/messages"

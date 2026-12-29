@@ -1264,7 +1264,13 @@ def test_notification_external_cutover_uses_only_durable_intent_and_webhook(
         assert membership is not None
         company = session.get(Company, membership.company_id)
         user = session.get(User, membership.user_id)
+        from caseops_api.services.saas_billing import ensure_billing_account
+
         assert company is not None and user is not None
+        acct = ensure_billing_account(session, company)
+        acct.wallet_balance_minor = 100_000
+        session.add(acct)
+        session.flush()
         context = SessionContext(company=company, membership=membership, user=user)
         intent = enqueue_notification_delivery_intent(
             session,

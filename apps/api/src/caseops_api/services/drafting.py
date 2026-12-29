@@ -3685,6 +3685,106 @@ def _transition_loaded_draft(
             **(review_metadata or {}),
         },
     )
+    if action in {
+        DraftReviewAction.SUBMIT,
+        DraftReviewAction.APPROVE,
+        DraftReviewAction.REQUEST_CHANGES,
+    }:
+        from caseops_api.services.alert_dispatcher import (
+            emit_workspace_alert,
+            resolve_workspace_admin_recipients,
+        )
+
+        draft_matter = (
+            session.get(Matter, matter_id) if matter_id is not None else None
+        )
+        draft_ip_docket = (
+            session.get(IpDocketRecord, ip_docket_id) if ip_docket_id is not None else None
+        )
+        if matter_id is not None:
+            draft_action_path = f"/app/matters/{matter_id}/drafts/{draft.id}"
+        elif ip_docket_id is not None:
+            draft_action_path = f"/app/ip/{ip_docket_id}"
+        else:
+            draft_action_path = "/app/drafts"
+
+        draft_recipients: list[CompanyMembership] = []
+        if action == DraftReviewAction.SUBMIT:
+            draft_recipients = resolve_workspace_admin_recipients(
+                session,
+                company_id=context.company.id,
+                roles=("owner", "admin", "partner", "senior_associate"),
+                exclude_membership_id=context.membership.id,
+            )
+            if (
+                draft_matter is not None
+                and draft_matter.responsible_lawyer_membership_id
+                and draft_matter.responsible_lawyer_membership_id != context.membership.id
+                and all(
+                    m.id != draft_matter.responsible_lawyer_membership_id
+                    for m in draft_recipients
+                )
+            ):
+                owner_member = session.scalar(
+                    select(CompanyMembership)
+                    .options(selectinload(CompanyMembership.user))
+                    .where(
+                        CompanyMembership.id == draft_matter.responsible_lawyer_membership_id,
+                        CompanyMembership.company_id == context.company.id,
+                        CompanyMembership.is_active.is_(True),
+                    )
+                )
+                if owner_member is not None and owner_member.user is not None:
+                    draft_recipients.insert(0, owner_member)
+            ev_type = "draft_submitted_for_review"
+            alert_title = f"Draft submitted for review: {draft.title}"[:200]
+            alert_body = f"'{draft.title}' (v{current.revision}) is ready for partner review."[:480]
+        else:
+            if (
+                draft.created_by_membership_id
+                and draft.created_by_membership_id != context.membership.id
+            ):
+                author = session.scalar(
+                    select(CompanyMembership)
+                    .options(selectinload(CompanyMembership.user))
+                    .where(
+                        CompanyMembership.id == draft.created_by_membership_id,
+                        CompanyMembership.company_id == context.company.id,
+                        CompanyMembership.is_active.is_(True),
+                    )
+                )
+                if author is not None and author.user is not None:
+                    draft_recipients = [author]
+            ev_type = (
+                "draft_approved"
+                if action == DraftReviewAction.APPROVE
+                else "draft_changes_requested"
+            )
+            decision_text = (
+                "approved"
+                if action == DraftReviewAction.APPROVE
+                else "returned with changes requested"
+            )
+            alert_title = f"Draft {decision_text}: {draft.title}"[:200]
+            alert_body = f"'{draft.title}' (v{current.revision}) was {decision_text}."[:480]
+
+        if draft_recipients:
+            emit_workspace_alert(
+                session,
+                context=context,
+                recipient_memberships=draft_recipients,
+                tier="high_priority",
+                event_type=ev_type,
+                source_type="matter_draft",
+                source_id=f"{draft.id}:v{current.revision}:{action}",
+                matter=draft_matter,
+                ip_docket=draft_ip_docket,
+                title=alert_title,
+                body=alert_body,
+                action_path=draft_action_path,
+                category="drafting",
+            )
+
     session.commit()
     session.refresh(draft)
     return draft
