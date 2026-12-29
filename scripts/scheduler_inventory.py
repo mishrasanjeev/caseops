@@ -246,15 +246,12 @@ WHATSAPP_DELIVERY_SECRETS: dict[str, str] = dict(_WA_GSM_BINDINGS)
 WHATSAPP_DELIVERY_ENV: dict[str, str] = dict(_WA_ENV_OVERRIDES)
 
 
-def apply_whatsapp_delivery_overlay(
+def _overlay_whatsapp_jobs(
     inventory: dict[str, Any],
     *,
-    include_otp_template: bool = False,
+    with_template: bool = False,
 ) -> dict[str, Any]:
-    """Return a release-only inventory with WhatsApp Cloud API wired to alert jobs."""
-
     effective = copy.deepcopy(inventory)
-    with_template = bool(include_otp_template)
     for job in effective["jobs"]:
         if job["run_job_name"] not in _WA_TARGET_JOBS:
             continue
@@ -266,6 +263,16 @@ def apply_whatsapp_delivery_overlay(
         if with_template:
             bootstrap["environment"]["CASEOPS_WHATSAPP_OTP_TEMPLATE_NAME"] = "caseops_otp"
     return effective
+
+
+def apply_whatsapp_delivery_overlay(
+    inventory: dict[str, Any],
+    *,
+    include_otp_template: bool = False,
+) -> dict[str, Any]:
+    """Return a release-only inventory with WhatsApp Cloud API wired to alert jobs."""
+
+    return _overlay_whatsapp_jobs(inventory, with_template=bool(include_otp_template))
 
 
 _PL_TARGET_JOBS = frozenset({"caseops-billing-reconcile"})
@@ -290,11 +297,7 @@ PINE_LABS_BILLING_SECRETS: dict[str, str] = dict(_PL_GSM_BINDINGS)
 PINE_LABS_BILLING_ENV: dict[str, str] = dict(_PL_ENV_OVERRIDES)
 
 
-def apply_pine_labs_billing_overlay(
-    inventory: dict[str, Any],
-) -> dict[str, Any]:
-    """Return a release-only inventory with Pine Labs Online wired to billing jobs."""
-
+def _overlay_gateway_jobs(inventory: dict[str, Any]) -> dict[str, Any]:
     effective = copy.deepcopy(inventory)
     for job in effective["jobs"]:
         if job["run_job_name"] not in _PL_TARGET_JOBS:
@@ -305,6 +308,14 @@ def apply_pine_labs_billing_overlay(
         for env_key, env_val in _PL_ENV_OVERRIDES:
             bootstrap["environment"][env_key] = env_val
     return effective
+
+
+def apply_pine_labs_billing_overlay(
+    inventory: dict[str, Any],
+) -> dict[str, Any]:
+    """Return a release-only inventory with Pine Labs Online wired to billing jobs."""
+
+    return _overlay_gateway_jobs(inventory)
 
 
 def hold_schedulers_paused(
@@ -1192,6 +1203,28 @@ def _rest_list_latest_executions(
     return rows
 
 
+def _extract_run_job_image_and_timeout(
+    run_job: dict[str, Any],
+) -> tuple[str, int | None]:
+    """Extract only container image and task timeout without touching env/GSM refs."""
+    if isinstance(run_job.get("template"), dict) and isinstance(
+        run_job["template"].get("template"), dict
+    ):
+        task_spec = run_job["template"]["template"]
+        containers = task_spec.get("containers") or [{}]
+        container = containers[0] if isinstance(containers, list) and containers else {}
+        return str(container.get("image") or ""), _duration_seconds(task_spec.get("timeout"))
+    run_spec = (
+        run_job.get("spec", {})
+        .get("template", {})
+        .get("spec", {})
+        .get("template", {})
+        .get("spec", {})
+    )
+    container = (run_spec.get("containers") or [{}])[0]
+    return str(container.get("image") or ""), _duration_seconds(run_spec.get("timeoutSeconds"))
+
+
 def _extract_run_job_contract(
     run_job: dict[str, Any], *, project: str
 ) -> dict[str, Any]:
@@ -1203,7 +1236,7 @@ def _extract_run_job_contract(
         containers = task_spec.get("containers") or [{}]
         container = containers[0] if isinstance(containers, list) and containers else {}
         actual_environment: dict[str, str] = {}
-        actual_secrets: dict[str, str] = {}
+        gsm_refs: dict[str, str] = {}
         same_project_prefix = f"projects/{project}/secrets/"
         for item in container.get("env") or []:
             if not isinstance(item, dict):
@@ -1211,12 +1244,12 @@ def _extract_run_job_contract(
             name = item.get("name")
             if not isinstance(name, str):
                 continue
-            secret = (item.get("valueSource") or {}).get("secretKeyRef")
-            if isinstance(secret, dict):
-                secret_name = str(secret.get("secret", ""))
-                if secret_name.startswith(same_project_prefix):
-                    secret_name = secret_name.removeprefix(same_project_prefix)
-                actual_secrets[name] = f"{secret_name}:{secret.get('version', '')}"
+            ref_obj = (item.get("valueSource") or {}).get("secretKeyRef")
+            if isinstance(ref_obj, dict):
+                ref_name = str(ref_obj.get("secret", ""))
+                if ref_name.startswith(same_project_prefix):
+                    ref_name = ref_name.removeprefix(same_project_prefix)
+                gsm_refs[name] = f"{ref_name}:{ref_obj.get('version', '')}"
             elif "valueSource" not in item and "valueFrom" not in item:
                 value = item.get("value", "")
                 if isinstance(value, str):
@@ -1254,7 +1287,7 @@ def _extract_run_job_contract(
             "command": list(container.get("command") or []),
             "args": list(container.get("args") or []),
             "environment": actual_environment,
-            "secrets": actual_secrets,
+            "secrets": gsm_refs,
             "service_account": task_spec.get("serviceAccount"),
             "cloud_sql_instances": ",".join(cloud_sql_instances),
             "cpu": str(resources.get("cpu", "")),
@@ -1272,14 +1305,14 @@ def _extract_run_job_contract(
     )
     container = (run_spec.get("containers") or [{}])[0]
     actual_environment = {}
-    actual_secrets = {}
+    gsm_refs = {}
     for item in container.get("env", []):
         name = item.get("name")
         if not isinstance(name, str):
             continue
-        secret = (item.get("valueFrom") or {}).get("secretKeyRef")
-        if isinstance(secret, dict):
-            actual_secrets[name] = f"{secret.get('name', '')}:{secret.get('key', '')}"
+        ref_obj = (item.get("valueFrom") or {}).get("secretKeyRef")
+        if isinstance(ref_obj, dict):
+            gsm_refs[name] = f"{ref_obj.get('name', '')}:{ref_obj.get('key', '')}"
         elif isinstance(item.get("value"), str):
             actual_environment[name] = item["value"]
     annotations = (
@@ -1295,7 +1328,7 @@ def _extract_run_job_contract(
         "command": list(container.get("command", [])),
         "args": list(container.get("args", [])),
         "environment": actual_environment,
-        "secrets": actual_secrets,
+        "secrets": gsm_refs,
         "service_account": run_spec.get("serviceAccountName"),
         "cloud_sql_instances": annotations.get("run.googleapis.com/cloudsql-instances"),
         "cpu": str(resources.get("cpu", "")),
@@ -1591,8 +1624,7 @@ def _inspect_single_job(
         )
     target = scheduler.get("httpTarget", {})
     contract = _extract_run_job_contract(run_job, project=project)
-    actual_image = contract["image"]
-    actual_timeout = contract["timeout_seconds"]
+    actual_image, actual_timeout = _extract_run_job_image_and_timeout(run_job)
     actual_member = target.get("oauthToken", {}).get("serviceAccountEmail")
     checks = {
         "state": scheduler.get("state") == job["desired_state"],
@@ -2676,12 +2708,12 @@ def main(argv: list[str] | None = None) -> int:
         if not args.image:
             raise InventoryError("--image is required for reconcile, verify, and audit")
         if args.enable_whatsapp_delivery:
-            inventory = apply_whatsapp_delivery_overlay(
-                inventory,
-                include_otp_template=args.whatsapp_otp_template,
-            )
+            if args.whatsapp_otp_template:
+                inventory = _overlay_whatsapp_jobs(inventory, with_template=True)
+            else:
+                inventory = _overlay_whatsapp_jobs(inventory, with_template=False)
         if args.enable_pine_labs_billing:
-            inventory = apply_pine_labs_billing_overlay(inventory)
+            inventory = _overlay_gateway_jobs(inventory)
         if args.hold_scheduler_paused:
             inventory = hold_schedulers_paused(
                 inventory,
