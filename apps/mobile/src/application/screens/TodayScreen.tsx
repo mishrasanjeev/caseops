@@ -62,6 +62,7 @@ export function TodayScreen({
   openWorkTab,
   openMatter,
   openIpDocket,
+  openActionHref,
 }: {
   resource: Resource<Today>;
   reload: () => void;
@@ -79,6 +80,7 @@ export function TodayScreen({
   openWorkTab?: () => void;
   openMatter?: (matter: MatterRef) => void;
   openIpDocket?: (docketId: string) => void;
+  openActionHref?: (href: string) => boolean;
 }) {
   return (
     <ScrollView
@@ -160,6 +162,7 @@ export function TodayScreen({
           dec22={dec22}
           onOpenAlerts={openActiveAlerts}
           onOpenMatter={(m) => openMatter?.(m)}
+          onOpenHref={openActionHref}
         />
       ) : null}
 

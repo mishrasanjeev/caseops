@@ -3,7 +3,10 @@ import type { AuthorizedRequest } from "./repository.ts";
 
 export type InboxState = "unread" | "read" | "dismissed";
 export type InboxView = "active" | "dismissed";
-export type InboxTarget = { kind: "matter" | "ip_docket"; id: string };
+export type InboxTarget = {
+  kind: "matter" | "ip_docket" | "workspace";
+  id: string;
+};
 export type InboxRecord = {
   id: string;
   title: string;
@@ -13,6 +16,9 @@ export type InboxRecord = {
   readAt: string | null;
   target: InboxTarget;
   targetLabel: string | null;
+  actionPath: string | null;
+  actionUrl: string | null;
+  eventType: string | null;
 };
 export type InboxPage = {
   items: InboxRecord[];
@@ -50,7 +56,11 @@ function cursor(value: unknown): string {
 export function decodeInboxRecord(value: unknown): InboxRecord {
   const row = object(value, "notification");
   const target = object(row.target, "notification target");
-  if (target.kind !== "matter" && target.kind !== "ip_docket")
+  if (
+    target.kind !== "matter" &&
+    target.kind !== "ip_docket" &&
+    target.kind !== "workspace"
+  )
     throw new ContractError("notification target");
   return {
     id: identity(row.id, "notification identity"),
@@ -68,6 +78,18 @@ export function decodeInboxRecord(value: unknown): InboxRecord {
       row.target_label === null
         ? null
         : string(row.target_label, "notification target label", 255),
+    actionPath:
+      row.action_path === undefined || row.action_path === null
+        ? null
+        : string(row.action_path, "notification action path", 500),
+    actionUrl:
+      row.action_url === undefined || row.action_url === null
+        ? null
+        : string(row.action_url, "notification action url", 2000),
+    eventType:
+      row.event_type === undefined || row.event_type === null
+        ? null
+        : string(row.event_type, "notification event type", 120),
   };
 }
 export function decodeInboxPage(

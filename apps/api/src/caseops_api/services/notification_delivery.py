@@ -84,6 +84,9 @@ _PHONE_PROVIDER_KEYS = {"sms": "msg91", "whatsapp": "meta-whatsapp"}
 _PUBLIC_COURT_COORDINATE_SOURCE_TYPES = frozenset(
     {"official_cause_list", "display_board_alert", "cause_list_digest"}
 )
+_FREE_SYSTEM_EMAIL_SOURCE_TYPES = frozenset(
+    {"billing_wallet", "saas_billing", "account_security"}
+)
 NotificationDispatchClaimState = Literal[
     "none",
     "live",
@@ -198,8 +201,9 @@ def _safe_metadata(
     source_id: str,
     linked_court_order_id: str | None = None,
     triggered_by_membership_id: str | None = None,
+    action_path: str | None = None,
 ) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "notification_rule_ref": redact_identifier(notification_rule_id),
         "source_ref": redact_identifier(source_id),
         "linked_court_order_ref": redact_identifier(linked_court_order_id),
@@ -207,6 +211,9 @@ def _safe_metadata(
         "has_linked_court_order": bool(linked_court_order_id),
         "has_triggering_membership": bool(triggered_by_membership_id),
     }
+    if action_path:
+        payload["action_path"] = action_path
+    return payload
 
 
 def _bounded_body(value: str | None) -> str | None:
@@ -602,6 +609,7 @@ def enqueue_notification_delivery_intent(
     confidentiality_mode: str = "minimal",
     schedule_source_type: str | None = None,
     schedule_source_id: str | None = None,
+    action_path: str | None = None,
 ) -> NotificationDeliveryIntent | None:
     if matter is not None and ip_docket is not None:
         raise ValueError("A notification may target a Matter or an IP docket, not both.")
@@ -837,14 +845,22 @@ def enqueue_notification_delivery_intent(
     # that is explicitly enabled to dispatch from the durable queue.
     retain_content = is_in_app or external_ready
     is_public_court_notice = source_type in _PUBLIC_COURT_COORDINATE_SOURCE_TYPES
+    is_safe_system_notice = source_type in _FREE_SYSTEM_EMAIL_SOURCE_TYPES
+    from caseops_api.services.notification_links import sanitize_action_path
+
+    # Persist action_path in intent metadata only when explicitly supplied by the
+    # caller; delivery transports and recipient_inbox dynamically resolve default
+    # action paths from (source_type, event_type, matter_id, ip_docket_id, source_id)
+    # without altering legacy redacted metadata_json key contracts.
+    resolved_action_path = sanitize_action_path(action_path)
     safe_title = (
         title
-        if (is_in_app or (is_public_court_notice and retain_content))
+        if (is_in_app or ((is_public_court_notice or is_safe_system_notice) and retain_content))
         else "CaseOps notification"
     )
     safe_body = (
         body
-        if (is_in_app or (is_public_court_notice and retain_content))
+        if (is_in_app or ((is_public_court_notice or is_safe_system_notice) and retain_content))
         else "Open CaseOps to review this notification securely."
     )
     snapshot = dict(destination_snapshot or {})
@@ -918,6 +934,7 @@ def enqueue_notification_delivery_intent(
             source_id=source_id,
             linked_court_order_id=linked_court_order_id,
             triggered_by_membership_id=context.membership.id,
+            action_path=resolved_action_path,
         ),
         schedule_source_type=(
             schedule_source_type or ("notification_rule" if notification_rule_id else source_type)
@@ -998,6 +1015,7 @@ def enqueue_notification_delivery_intent(
                 escalation_membership=escalation_membership,
                 schedule_source_type=schedule_source_type,
                 schedule_source_id=schedule_source_id,
+                action_path=resolved_action_path,
             )
             if fallback_recipient is not None
             else None
@@ -1031,6 +1049,7 @@ def enqueue_notification_delivery_intent(
             escalation_membership=escalation_membership,
             schedule_source_type=schedule_source_type,
             schedule_source_id=schedule_source_id,
+            action_path=resolved_action_path,
         )
         if companion is not None:
             intent.fallback_intent_id = companion.id
@@ -1141,6 +1160,11 @@ def _ensure_in_app_fallback(
         confidentiality_mode=intent.confidentiality_mode,
         schedule_source_type=intent.schedule_source_type,
         schedule_source_id=intent.schedule_source_id,
+        action_path=(
+            str(intent.metadata_json.get("action_path"))
+            if isinstance(intent.metadata_json, dict) and intent.metadata_json.get("action_path")
+            else None
+        ),
     )
     if fallback is None:
         return
@@ -1632,6 +1656,15 @@ def process_notification_delivery_intent(
             _ensure_in_app_fallback(session, intent=intent, context=context)
             return _delivery_result(intent)
 
+        from caseops_api.services.notification_links import (
+            build_public_action_url,
+            resolve_notification_action_path,
+        )
+        from caseops_api.services.saas_wallet_and_invoicing import (
+            charge_wallet_for_alert,
+            maybe_notify_low_wallet_balance,
+            refund_wallet_for_failed_usage,
+        )
         from caseops_api.services.sendgrid_transport import _send_via_sendgrid
 
         recipient_name = (
@@ -1639,6 +1672,55 @@ def process_notification_delivery_intent(
             if recipient_user is not None
             else _recipient_name(intent)
         )
+        action_path = resolve_notification_action_path(
+            source_type=intent.source_type,
+            event_type=intent.event_type,
+            matter_id=intent.matter_id,
+            ip_docket_id=intent.ip_docket_id,
+            source_id=intent.source_id,
+            metadata=(intent.metadata_json if isinstance(intent.metadata_json, dict) else None),
+            portal_recipient=intent.recipient_portal_user_id is not None,
+        )
+        action_url = build_public_action_url(action_path)
+        wallet_charged_minor = 0
+        if intent.source_type not in _FREE_SYSTEM_EMAIL_SOURCE_TYPES:
+            _, wallet_allowed, wallet_charged_minor = charge_wallet_for_alert(
+                session,
+                company_id=intent.company_id,
+                channel="email",
+                provider_key="sendgrid",
+                event_type=intent.event_type,
+                actor_membership_id=intent.recipient_membership_id,
+                matter_id=intent.matter_id,
+                reference_code=intent.id,
+            )
+            if not wallet_allowed:
+                intent.status = NotificationDeliveryStatus.BLOCKED
+                intent.dead_letter_reason = "insufficient_wallet_balance"
+                intent.last_error_redacted = (
+                    "Insufficient prepaid wallet balance for external alert delivery."
+                )
+                intent.failed_at = _now()
+                intent.next_attempt_at = None
+                session.add(intent)
+                _record_delivery_event(
+                    session,
+                    intent=intent,
+                    event_type="delivery_blocked",
+                    status_value=str(intent.status),
+                    error="insufficient_wallet_balance",
+                    provider="sendgrid",
+                )
+                session.flush()
+                _ensure_in_app_fallback(session, intent=intent, context=context)
+                maybe_notify_low_wallet_balance(
+                    session,
+                    company_id=intent.company_id,
+                    blocked_channel="email",
+                )
+                session.flush()
+                return _delivery_result(intent)
+
         claim_marker = f"{_NOTIFICATION_DISPATCH_CLAIM_PREFIX}{uuid4().hex}"
         intent.attempts += 1
         intent.status = NotificationDeliveryStatus.SENT
@@ -1654,20 +1736,41 @@ def process_notification_delivery_intent(
             event_type="delivery_claimed",
             status_value=str(intent.status),
             provider="sendgrid",
-            metadata={"claim_lease_seconds": int(_NOTIFICATION_PROVIDER_LEASE.total_seconds())},
+            metadata={
+                "claim_lease_seconds": int(_NOTIFICATION_PROVIDER_LEASE.total_seconds()),
+                **({"action_path": action_path, "action_url": action_url} if action_path else {}),
+            },
         )
         if intent.source_type in _PUBLIC_COURT_COORDINATE_SOURCE_TYPES:
             email_subject = (intent.title or "CaseOps cause-list alert").strip()[:200]
             body_detail = (intent.body or "").strip()
+            target_url = action_url or build_public_action_url("/app/cause-list")
             email_body_text = (
-                f"{body_detail}\n\n"
-                "Open CaseOps (https://caseops.ai/app/cause-list) to view the full board."
-                if body_detail
-                else "Open CaseOps to review this cause-list update."
+                f"{body_detail}\n\nOpen directly in CaseOps: {target_url}"
+                if body_detail and target_url
+                else (
+                    f"Open directly in CaseOps: {target_url}"
+                    if target_url
+                    else "Open CaseOps to review this cause-list update."
+                )
             )
+        elif intent.source_type in _FREE_SYSTEM_EMAIL_SOURCE_TYPES:
+            email_subject = (intent.title or "CaseOps account alert").strip()[:200]
+            body_detail = (intent.body or "").strip()
+            if body_detail and action_url:
+                email_body_text = f"{body_detail}\n\nOpen directly in CaseOps: {action_url}"
+            elif action_url:
+                email_body_text = f"Open directly in CaseOps: {action_url}"
+            else:
+                email_body_text = body_detail or "Open CaseOps to review this notification."
         else:
             email_subject = "CaseOps notification"
-            email_body_text = "Open CaseOps to review this notification securely."
+            email_body_text = (
+                "Open CaseOps to review this notification securely.\n\n"
+                f"Open directly in CaseOps: {action_url}"
+                if action_url
+                else "Open CaseOps to review this notification securely."
+            )
         # This commit is the winner point against deactivation/access revoke.
         # A writer that commits first blocks the claim; a claim that commits
         # first is an authorized disclosure and cannot later be cancelled as
@@ -1742,6 +1845,20 @@ def process_notification_delivery_intent(
                 _ensure_in_app_fallback(session, intent=intent, context=context)
                 session.commit()
                 return _delivery_result(intent)
+            if wallet_charged_minor > 0:
+                refund_wallet_for_failed_usage(
+                    session,
+                    company_id=intent.company_id,
+                    amount_minor=wallet_charged_minor,
+                    narration="Email Alert Delivery Refund (not accepted)",
+                    category="email_alert",
+                    feature_key="alert_notifications",
+                    provider_key="sendgrid",
+                    actor_membership_id=intent.recipient_membership_id,
+                    matter_id=intent.matter_id,
+                    reference_code=f"{intent.id}:refund",
+                    metadata={"channel": "email", "event_type": intent.event_type},
+                )
             intent.attempts -= 1
             result = record_notification_delivery_failure(
                 session,
@@ -1767,6 +1884,8 @@ def process_notification_delivery_intent(
             provider="sendgrid",
             provider_event_id=provider_event_id,
         )
+        if wallet_charged_minor > 0:
+            maybe_notify_low_wallet_balance(session, company_id=intent.company_id)
         session.commit()
         return _delivery_result(intent)
     notification_identity = (

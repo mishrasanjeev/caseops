@@ -778,10 +778,11 @@ test('complete immutable structural config projects exactly matching mobile, web
   assert.deepEqual(Object.keys(p.apiEnvironment), ['CASEOPS_NATIVE_REDIRECT_URIS']);
   assert.deepEqual(p.appleAppSiteAssociation.applinks.details[0].appIDs, ['X9Y8Z7W6V5.ai.caseops.mobile']);
   assert.deepEqual(p.appleAppSiteAssociation.applinks.details[0].components,
-    [{ '/': '/native/oauth/callback' }, { '/': '/native/open/*' }]);
+    [{ '/': '/native/oauth/callback' }, { '/': '/native/open/*' }, { '/': '/app/*' }]);
   assert.deepEqual(config.android.intentFilters[0].data,
     [{ scheme: 'https', host: 'native.caseops.ai', path: '/native/oauth/callback' },
-      { scheme: 'https', host: 'native.caseops.ai', pathPrefix: '/native/open/' }]);
+      { scheme: 'https', host: 'native.caseops.ai', pathPrefix: '/native/open/' },
+      { scheme: 'https', host: 'native.caseops.ai', pathPrefix: '/app/' }]);
   assert.equal(p.assetlinks[0].target.package_name, config.android.package);
   assert.deepEqual(p.assetlinks[0].target.sha256_cert_fingerprints, [f.config.android.signingCertificateSha256[0].toUpperCase().match(/../g).join(':')]);
   assert.equal(config.extra.nativeLinkPolicy.configSha256, digest(f.bytes));

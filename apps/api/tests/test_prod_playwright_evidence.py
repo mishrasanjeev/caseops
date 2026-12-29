@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 936, "app-mobile": 98}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 938, "app-mobile": 98}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 919, "app-mobile": 88}
+APP_COUNTS = {"app-chromium": 921, "app-mobile": 88}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3808,6 +3808,7 @@ AISHWARYA_DEC23_FILE = "aishwarya-2026-12-23-bugs.spec.ts"
 AISHWARYA_DEC24_FILE = "aishwarya-2026-12-24-bugs.spec.ts"
 ASYNC_AI_JOBS_DEC26_FILE = "async-ai-jobs-timeout-resilience.spec.ts"
 DEC28_FILE = "dec28-2026-bugs-and-enhancements.spec.ts"
+ALERTS_DEC29_FILE = "alerts-action-links-wallet-2026-12-29.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4813,6 +4814,15 @@ APP_REQUIRED_NATIVE_CASES = (
         DEC28_FILE,
         "Notices delivery mode guidance and audited Send via email preview workflow",
     )),
+    ("app-chromium", ALERTS_DEC29_FILE, (
+        ALERTS_DEC29_FILE,
+        "Notification bell navigates directly to action-linked task alerts, marks read, and "
+        "preserves deep links through sign-in",
+    )),
+    ("app-chromium", ALERTS_DEC29_FILE, (
+        ALERTS_DEC29_FILE,
+        "Prepaid wallet passbook renders billing ledger cleanly with INR precision",
+    )),
 )
 
 
@@ -5134,7 +5144,7 @@ def test_app_capture_and_union_bind_all942_native_json_xml_progress_and_preserve
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 1007
+    assert sum(APP_COUNTS.values()) == 1009
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

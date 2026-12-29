@@ -107,7 +107,7 @@ export function WalletAndPassbookPanel({
                 className="mt-1 text-xl font-semibold text-[var(--color-ink)]"
                 data-testid="wallet-balance-value"
               >
-                {formatMoneyMinor(wallet?.wallet_balance_minor ?? 0, "INR")}
+                {formatMoneyMinor(wallet?.wallet_balance_minor ?? 0, "INR", 2)}
               </div>
               <div className="mt-1 flex items-center gap-2 text-xs text-[var(--color-mute)]">
                 <Badge tone={isLowBalance ? "warning" : "success"}>
@@ -119,13 +119,13 @@ export function WalletAndPassbookPanel({
             <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
               <div className="text-xs text-[var(--color-mute)]">Total loaded</div>
               <div className="mt-1 text-lg font-semibold text-[var(--color-ink)]">
-                {formatMoneyMinor(wallet?.total_credited_minor ?? 0, "INR")}
+                {formatMoneyMinor(wallet?.total_credited_minor ?? 0, "INR", 2)}
               </div>
             </div>
             <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
               <div className="text-xs text-[var(--color-mute)]">Total usage deducted</div>
               <div className="mt-1 text-lg font-semibold text-[var(--color-ink)]">
-                {formatMoneyMinor(wallet?.total_debited_minor ?? 0, "INR")}
+                {formatMoneyMinor(wallet?.total_debited_minor ?? 0, "INR", 2)}
               </div>
             </div>
           </div>
@@ -266,10 +266,10 @@ export function WalletAndPassbookPanel({
                     </td>
                     <td data-label="Amount" className="py-3 pr-4 whitespace-nowrap font-medium">
                       {entry.direction === "credit" ? "+" : "-"}
-                      {formatMoneyMinor(Math.abs(entry.amount_minor), entry.currency)}
+                      {formatMoneyMinor(Math.abs(entry.amount_minor), entry.currency, 2)}
                     </td>
                     <td data-label="Balance After" className="py-3 pr-4 whitespace-nowrap">
-                      {formatMoneyMinor(entry.balance_after_minor, entry.currency)}
+                      {formatMoneyMinor(entry.balance_after_minor, entry.currency, 2)}
                     </td>
                   </tr>
                 ))}

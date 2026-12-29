@@ -211,4 +211,61 @@ describe("WalletAndPassbookPanel", () => {
     await user.click(screen.getByTestId("wallet-load-submit"));
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledTimes(2));
   });
+
+  it("displays sub-rupee alert deductions and running balances with paise precision", async () => {
+    fetchBillingWalletLedgerMock.mockResolvedValueOnce({
+      ...sampleLedger,
+      wallet_balance_minor: 14973,
+      total_debited_minor: 85027,
+      entries: [
+        {
+          id: "wl-alert-wa",
+          direction: "debit",
+          amount_minor: 21,
+          balance_after_minor: 14979,
+          currency: "INR",
+          narration: "WhatsApp Alert Delivery — Hearing Reminder",
+          category: "whatsapp_alert",
+          feature_key: "alert_notifications",
+          provider_key: "meta-whatsapp",
+          quantity: 1,
+          unit: "message",
+          actor_name: "Ram Admin",
+          matter_reference: "MAT-2026-042",
+          payment_order_id: null,
+          invoice_id: null,
+          reference_code: "INTENT-WA-1",
+          created_at: "2026-12-28T06:00:00Z",
+          timestamp_ist: "28 Dec 2026, 11:30:00 AM IST",
+        },
+        {
+          id: "wl-alert-email",
+          direction: "debit",
+          amount_minor: 6,
+          balance_after_minor: 14973,
+          currency: "INR",
+          narration: "Email Alert Delivery — Cause List Change",
+          category: "email_alert",
+          feature_key: "alert_notifications",
+          provider_key: "sendgrid",
+          quantity: 1,
+          unit: "message",
+          actor_name: "Ram Admin",
+          matter_reference: "MAT-2026-042",
+          payment_order_id: null,
+          invoice_id: null,
+          reference_code: "INTENT-EM-1",
+          created_at: "2026-12-28T06:05:00Z",
+          timestamp_ist: "28 Dec 2026, 11:35:00 AM IST",
+        },
+      ],
+    });
+
+    render(withClient(<WalletAndPassbookPanel canAdmin onCheckoutCreated={vi.fn()} />));
+
+    expect(await screen.findByText("-₹0.21")).toBeInTheDocument();
+    expect(screen.getByTestId("wallet-balance-value")).toHaveTextContent("₹149.73");
+    expect(screen.getByText("-₹0.06")).toBeInTheDocument();
+    expect(screen.getByText("₹149.79")).toBeInTheDocument();
+  });
 });

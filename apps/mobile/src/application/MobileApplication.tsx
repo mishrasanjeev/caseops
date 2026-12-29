@@ -24,6 +24,7 @@ import { PrivateErrorBoundary } from "../components/PrivateErrorBoundary";
 import {
   buildRecordShareUrl,
   navigateRecordLink,
+  parseAppActionPath,
   type RecordLinkInbox,
   type RecordLinkRoute,
 } from "../domain/record-links";
@@ -183,48 +184,118 @@ type Route =
   | { type: "outside-counsel-hub" }
   | { type: "notification-prefs" };
 
-function recordLinkToAppRoute(target: RecordLinkRoute): Route {
+function recordLinkToAppRoute(
+  target: RecordLinkRoute,
+  platformOs: string,
+): { tab?: Tab; route?: Route } {
   switch (target.type) {
+    case "today":
+      return { tab: "today" };
+    case "matters":
+      return { tab: "matters" };
+    case "calendar":
+      return { tab: "calendar" };
     case "matter":
-      return { type: "matter", matterId: target.matterId, section: target.section };
+      return {
+        route: {
+          type: "matter",
+          matterId: target.matterId,
+          section: target.section,
+        },
+      };
     case "draft":
-      return { type: "draft", matterId: target.matterId, draftId: target.draftId };
+      return {
+        route: {
+          type: "draft",
+          matterId: target.matterId,
+          draftId: target.draftId,
+        },
+      };
     case "counsel":
-      return { type: "counsel", matterId: target.matterId };
+      return { route: { type: "counsel", matterId: target.matterId } };
     case "source":
-      return target.source.kind === "contract"
-        ? { type: "contracts-hub", initialContractId: target.source.id }
-        : { type: "ip-hub", initialDocketId: target.source.id };
+      return {
+        route:
+          target.source.kind === "contract"
+            ? { type: "contracts-hub", initialContractId: target.source.id }
+            : { type: "ip-hub", initialDocketId: target.source.id },
+      };
     case "vaults":
-      return { type: "vaults", initialVaultId: target.vaultId };
+      return { route: { type: "vaults", initialVaultId: target.vaultId } };
     case "research":
       return {
-        type: "research",
-        initialTab: "search",
-        initialAuthorityId: target.authorityId,
+        route: {
+          type: "research",
+          initialTab: target.tab ?? "search",
+          initialAuthorityId: target.authorityId,
+        },
       };
     case "workflows":
-      return { type: "agentic-workflows", initialWorkflowId: target.workflowId };
+      return {
+        route: {
+          type: "agentic-workflows",
+          initialWorkflowId: target.workflowId,
+        },
+      };
     case "shared-spaces":
-      return { type: "shared-spaces", initialSpaceId: target.spaceId };
+      return {
+        route: { type: "shared-spaces", initialSpaceId: target.spaceId },
+      };
     case "notices":
-      return { type: "notices", initialNoticeId: target.noticeId };
+      return { route: { type: "notices", initialNoticeId: target.noticeId } };
     case "cause-list":
-      return { type: "cause-list" };
+      return {
+        route: { type: "cause-list", initialDate: target.initialDate },
+      };
     case "assistant":
-      return { type: "assistant", initialSessionId: target.sessionId };
+      return {
+        route: { type: "assistant", initialSessionId: target.sessionId },
+      };
+    case "clients":
+      return { route: { type: "clients", initialClientId: target.clientId } };
+    case "contracts-hub":
+      return {
+        route: { type: "contracts-hub", initialContractId: target.contractId },
+      };
+    case "ip-hub":
+      return { route: { type: "ip-hub", initialDocketId: target.docketId } };
+    case "case-tracking":
+      return { route: { type: "case-tracking" } };
+    case "intake":
+      return { route: { type: "intake" } };
+    case "notification-prefs":
+      return { route: { type: "notification-prefs" } };
+    case "billing-checkout":
+      return {
+        route: isInAppCheckoutAllowedForPlatform(platformOs)
+          ? { type: "billing-checkout" }
+          : { type: "account" },
+      };
+    case "admin-hub":
+      return { route: { type: "admin-hub" } };
+    case "outside-counsel-hub":
+      return { route: { type: "outside-counsel-hub" } };
+    case "inbox":
+      return { route: { type: "inbox" } };
+    case "active-alerts":
+      return { route: { type: "active-alerts" } };
   }
 }
 
 function matterSectionToRecordLinkSection(
   section: MatterSection,
-): "Summary" | "Activity" | "Files" | "Work" {
+): "Summary" | "Activity" | "Files" | "Work" | "Hearings" | "Billing" | "Insights" {
   switch (section) {
     case "Documents":
     case "Files":
       return "Files";
-    case "Tasks":
     case "Hearings":
+      return "Hearings";
+    case "Billing":
+      return "Billing";
+    case "Insights":
+      return "Insights";
+    case "Tasks":
     case "Work":
       return "Work";
     case "Activity":
@@ -762,6 +833,30 @@ function ApplicationContent({
   const attemptedLink = useRef<{ inbox: RecordLinkInbox; id: number } | null>(
     null,
   );
+  const applyRecordLinkTarget = (target: RecordLinkRoute) => {
+    const resolved = recordLinkToAppRoute(target, Platform.OS);
+    if (resolved.tab) {
+      setTab(resolved.tab);
+      setStacks((previous) => ({
+        ...previous,
+        [resolved.tab!]: [{ type: "home" }],
+      }));
+      return;
+    }
+    if (resolved.route) {
+      setStacks((previous) => ({
+        ...previous,
+        [tab]: [...previous[tab], resolved.route!],
+      }));
+    }
+  };
+  const openActionHref = (href: string | null | undefined): boolean => {
+    if (!href) return false;
+    const parsed = parseAppActionPath(href);
+    if (!parsed) return false;
+    applyRecordLinkTarget(parsed);
+    return true;
+  };
   const openRecordLink = () => {
     if (!recordLinks) return;
     const { inbox, binding } = recordLinks;
@@ -771,13 +866,7 @@ function ApplicationContent({
       identity,
       sessionKey,
       guarded,
-      (target) => {
-        const nextRoute = recordLinkToAppRoute(target);
-        setStacks((previous) => ({
-          ...previous,
-          [tab]: [...previous[tab], nextRoute],
-        }));
-      },
+      applyRecordLinkTarget,
     );
   };
   useEffect(() => {
@@ -1486,6 +1575,7 @@ function ApplicationContent({
                 openIpDocket={(id) =>
                   push({ type: "ip-hub", initialDocketId: id })
                 }
+                openActionHref={openActionHref}
               />
             </View>
             <View
@@ -1842,18 +1932,26 @@ function ApplicationContent({
               <InboxScreen
                 request={request}
                 guard={leaveGuard}
-                openTarget={(target) =>
-                  target.kind === "matter"
-                    ? push({
-                        type: "matter",
-                        matterId: target.id,
-                        section: "Summary",
-                      })
-                    : push({
-                        type: "ip-hub",
-                        initialDocketId: target.id,
-                      })
-                }
+                openTarget={(target, record) => {
+                  if (record?.actionPath && openActionHref(record.actionPath)) {
+                    return;
+                  }
+                  if (target.kind === "matter") {
+                    push({
+                      type: "matter",
+                      matterId: target.id,
+                      section: "Summary",
+                    });
+                  } else if (target.kind === "ip_docket") {
+                    push({
+                      type: "ip-hub",
+                      initialDocketId: target.id,
+                    });
+                  } else {
+                    setTab("today");
+                    setStacks((prev) => ({ ...prev, today: [{ type: "home" }] }));
+                  }
+                }}
               />
             ) : route.type === "account" ? (
               <AccountScreen
@@ -2058,6 +2156,7 @@ function ApplicationContent({
                 dec22={dec22Parity}
                 capabilities={identity.capabilities}
                 onOpenMatter={openMatter}
+                onOpenHref={openActionHref}
                 backHandler={screenBackRef}
               />
             ) : route.type === "court-cards" ? (

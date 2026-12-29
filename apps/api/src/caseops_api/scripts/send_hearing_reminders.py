@@ -23,6 +23,7 @@ from typing import Literal
 
 from caseops_api.core.observability import configure_logging
 from caseops_api.db.session import get_session_factory
+from caseops_api.services.alert_dispatcher import sweep_critical_deadlines_and_notices
 from caseops_api.services.billing_demo import drain_demo_notifications, purge_expired_demo_leads
 from caseops_api.services.hearing_reminders import run_reminder_worker
 from caseops_api.services.matter_workflows import reconcile_all_overdue_tasks
@@ -83,6 +84,23 @@ def run(
         stage_errors.append("overdue_task_reassignment")
         overdue_tasks = {"status": "failed", "error_class": type(exc).__name__}
     report["overdue_task_reassignment"] = overdue_tasks
+
+    try:
+        if mode == "dry_run":
+            report["critical_deadlines_and_notices"] = {"mode": "dry_run"}
+        else:
+            with SessionFactory() as sweep_session:
+                report["critical_deadlines_and_notices"] = sweep_critical_deadlines_and_notices(
+                    sweep_session,
+                    limit=limit,
+                )
+    except Exception as exc:
+        logger.exception("hearing_reminders_stage_failed stage=critical_deadlines_and_notices")
+        stage_errors.append("critical_deadlines_and_notices")
+        report["critical_deadlines_and_notices"] = {
+            "status": "failed",
+            "error_class": type(exc).__name__,
+        }
 
     try:
         if mode == "dry_run":

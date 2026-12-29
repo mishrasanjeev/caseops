@@ -35,6 +35,7 @@ from caseops_api.db.models import (
     MatterTask,
     MatterTaskStatus,
 )
+from caseops_api.db.session import CaseOpsSession
 from caseops_api.services.audit import record_audit, record_from_context
 from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.email_suppression import is_suppressed
@@ -83,7 +84,7 @@ def build_task_assignment_email(
     firm_name = (company_name or "").strip() or "CaseOps"
     display_assignee = (assignee_name or "").strip() or "Team Member"
 
-    subject = "New Task Assigned"
+    subject = "Task Reassigned" if event_type == "task_reassigned" else "New Task Assigned"
     intro = (
         f"A task has been reassigned to you on {case_name}."
         if event_type == "task_reassigned"
@@ -127,10 +128,16 @@ def _dispatch_pending_task_emails(session: Session) -> None:
         return
 
     from caseops_api.services import sendgrid_transport
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        charge_wallet_for_alert,
+        maybe_notify_low_wallet_balance,
+        refund_wallet_for_failed_usage,
+    )
 
     bind = session.get_bind()
     for item in pending:
         comm_id = str(item["communication_id"])
+        company_id = str(item.get("company_id") or "")
         to_email = str(item["to_email"])
         recipient_name = item["recipient_name"]
         subject = str(item["subject"])
@@ -138,6 +145,47 @@ def _dispatch_pending_task_emails(session: Session) -> None:
         matter_id = str(item["matter_id"])
         task_id = str(item["task_id"])
         event_type = str(item["event_type"])
+        actor_membership_id = item.get("actor_membership_id")
+
+        charged_minor = 0
+        wallet_allowed = True
+        if bind is not None and company_id:
+            try:
+                with CaseOpsSession(bind=bind) as wallet_session:
+                    _, wallet_allowed, charged_minor = charge_wallet_for_alert(
+                        wallet_session,
+                        company_id=company_id,
+                        channel="email",
+                        provider_key="sendgrid",
+                        event_type=event_type,
+                        actor_membership_id=actor_membership_id,
+                        matter_id=matter_id,
+                        reference_code=comm_id,
+                    )
+                    if not wallet_allowed:
+                        comm = wallet_session.get(Communication, comm_id)
+                        if comm is not None:
+                            meta = dict(comm.metadata_json or {})
+                            comm.status = CommunicationStatus.FAILED
+                            meta["dispatch_error"] = "insufficient_wallet_balance"
+                            comm.metadata_json = meta
+                            wallet_session.add(comm)
+                        maybe_notify_low_wallet_balance(
+                            wallet_session,
+                            company_id=company_id,
+                            blocked_channel="email",
+                        )
+                    wallet_session.commit()
+            except Exception:  # noqa: BLE001
+                logger.warning(
+                    "Failed prepaid wallet check for task assignment email",
+                    extra={"communication_id": comm_id, "task_id": task_id},
+                    exc_info=True,
+                )
+                wallet_allowed = False
+        if not wallet_allowed:
+            continue
+
         try:
             ok, msg_id, err = sendgrid_transport._send_via_sendgrid(
                 to_email=to_email,
@@ -162,7 +210,7 @@ def _dispatch_pending_task_emails(session: Session) -> None:
         if bind is None:
             continue
         try:
-            with Session(bind) as update_session:
+            with CaseOpsSession(bind=bind) as update_session:
                 comm = update_session.get(Communication, comm_id)
                 if comm is not None:
                     meta = dict(comm.metadata_json or {})
@@ -175,7 +223,23 @@ def _dispatch_pending_task_emails(session: Session) -> None:
                         meta["dispatch_error"] = (err or "delivery_failed")[:240]
                     comm.metadata_json = meta
                     update_session.add(comm)
-                    update_session.commit()
+                if not ok and charged_minor > 0 and company_id:
+                    refund_wallet_for_failed_usage(
+                        update_session,
+                        company_id=company_id,
+                        amount_minor=charged_minor,
+                        narration="Email Alert Delivery Refund (not accepted)",
+                        category="email_alert",
+                        feature_key="alert_notifications",
+                        provider_key="sendgrid",
+                        actor_membership_id=actor_membership_id,
+                        matter_id=matter_id,
+                        reference_code=f"{comm_id}:refund",
+                        metadata={"channel": "email", "event_type": event_type},
+                    )
+                elif ok and charged_minor > 0 and company_id:
+                    maybe_notify_low_wallet_balance(update_session, company_id=company_id)
+                update_session.commit()
         except Exception:  # noqa: BLE001
             logger.warning(
                 "Failed to persist post-commit status for task assignment email",
@@ -332,6 +396,8 @@ def queue_task_assignment_notification(
     session.info.setdefault(_PENDING_TASK_EMAILS_KEY, []).append(
         {
             "communication_id": comm.id,
+            "company_id": matter.company_id,
+            "actor_membership_id": actor_membership_id or membership.id,
             "to_email": validated_email,
             "recipient_name": assignee_name,
             "subject": subject,
@@ -341,4 +407,44 @@ def queue_task_assignment_notification(
             "event_type": event_type,
         }
     )
+    if company is not None:
+        from caseops_api.db.models import NotificationDeliveryChannel
+        from caseops_api.services.notification_delivery import (
+            enqueue_notification_delivery_intent,
+            process_notification_delivery_intent,
+        )
+
+        trigger_ctx = context or SessionContext(
+            company=company,
+            membership=membership,
+            user=membership.user,
+        )
+        task_label = (task.title or "").strip()[:140] or "Matter task"
+        due_suffix = f" (due {format_display_date(task.due_on)})" if task.due_on else ""
+        in_app_title = (
+            f"Task reassigned: {task_label}"
+            if event_type == "task_reassigned"
+            else f"Task assigned: {task_label}"
+        )[:200]
+        in_app_body = f"{matter.matter_code}: {task_label}{due_suffix}"[:480]
+        in_app_intent = enqueue_notification_delivery_intent(
+            session,
+            context=trigger_ctx,
+            recipient_membership=membership,
+            channel=NotificationDeliveryChannel.IN_APP.value,
+            event_type=event_type,
+            source_type="matter_task",
+            source_id=f"{task.id}:{membership.id}:{event_type}",
+            matter=matter,
+            title=in_app_title,
+            body=in_app_body,
+            action_path=f"/app/matters/{matter.id}/tasks?task={task.id}",
+        )
+        if in_app_intent is not None:
+            process_notification_delivery_intent(
+                session,
+                intent_id=in_app_intent.id,
+                company_id=matter.company_id,
+                context=trigger_ctx,
+            )
     return comm

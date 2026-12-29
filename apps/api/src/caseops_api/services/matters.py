@@ -6133,6 +6133,37 @@ def create_matter_court_order(
     except Exception as exc:  # noqa: BLE001
         logger.warning("compliance extraction failed for court_order_id=%s: %s", order.id, exc)
 
+    if stay_status and stay_status != MatterStayStatus.NONE:
+        from caseops_api.services.alert_dispatcher import (
+            emit_workspace_alert,
+            resolve_matter_alert_recipients,
+        )
+
+        stay_recipients = resolve_matter_alert_recipients(
+            session,
+            company_id=context.company.id,
+            matter=matter,
+            exclude_membership_id=context.membership.id,
+        )
+        if stay_recipients:
+            emit_workspace_alert(
+                session,
+                context=context,
+                recipient_memberships=stay_recipients,
+                tier="super_critical",
+                event_type="stay_status_changed",
+                source_type="matter_stay",
+                source_id=f"stay:{order.id}:{stay_status}",
+                matter=matter,
+                title=f"Stay status ({stay_status}): {matter.matter_code}"[:200],
+                body=(
+                    f"{matter.matter_code} ({matter.title}): '{order.title}' "
+                    f"recorded stay status {stay_status}."
+                )[:480],
+                action_path=f"/app/matters/{matter.id}",
+                category="court_orders",
+            )
+
     session.commit()
     session.refresh(order)
     return _court_order_record(order)
@@ -6242,6 +6273,38 @@ def update_matter_court_order(
                 matter_id=matter.id,
                 metadata={"before": stay_before, "after": stay_after},
             )
+            if stay_after["stay_status"] != stay_before["stay_status"]:
+                from caseops_api.services.alert_dispatcher import (
+                    emit_workspace_alert,
+                    resolve_matter_alert_recipients,
+                )
+
+                stay_recipients = resolve_matter_alert_recipients(
+                    session,
+                    company_id=context.company.id,
+                    matter=matter,
+                    exclude_membership_id=context.membership.id,
+                )
+                if stay_recipients:
+                    new_stay = str(stay_after["stay_status"] or "none")
+                    emit_workspace_alert(
+                        session,
+                        context=context,
+                        recipient_memberships=stay_recipients,
+                        tier="super_critical",
+                        event_type="stay_status_changed",
+                        source_type="matter_stay",
+                        source_id=f"stay:{order.id}:{new_stay}",
+                        matter=matter,
+                        title=f"Stay status updated ({new_stay}): {matter.matter_code}"[:200],
+                        body=(
+                            f"{matter.matter_code} ({matter.title}): stay status on "
+                            f"'{order.title}' changed from "
+                            f"{stay_before['stay_status'] or 'none'} to {new_stay}."
+                        )[:480],
+                        action_path=f"/app/matters/{matter.id}",
+                        category="court_orders",
+                    )
     session.commit()
     session.refresh(order)
     return _court_order_record(order)

@@ -18,6 +18,7 @@ import {
 } from "../../domain/recipient-inbox";
 import type {
   InboxPage,
+  InboxRecord,
   InboxState,
   InboxTarget,
   InboxView,
@@ -35,7 +36,7 @@ export function InboxScreen({
   guard,
 }: {
   request: AuthorizedRequest;
-  openTarget: (target: InboxTarget) => void;
+  openTarget: (target: InboxTarget, record?: InboxRecord) => void;
   guard: RefObject<LeaveGuard | null>;
 }) {
   const repository = useMemo(() => createInboxRepository(request), [request]);
@@ -92,7 +93,7 @@ export function InboxScreen({
       <RegisterHeader
         eyebrow="ALERTS & REMINDERS"
         title="Notifications"
-        subtitle="Delivered hearing and IP renewal alerts you can currently open."
+        subtitle="Action-linked alerts and reminders you can currently open."
         testID="screen-inbox"
       />
       <NativeSegments
@@ -119,7 +120,12 @@ export function InboxScreen({
             repository={repository}
             lease={lease}
             frame={frame}
-            openTarget={(target) => navigate(() => openTarget(target))}
+            openTarget={(target, record) => {
+              if (record && record.status === "unread") {
+                void repository.change(record, "read").catch(() => undefined);
+              }
+              navigate(() => openTarget(target, record));
+            }}
             reload={reload}
             report={setMessage}
           />
@@ -199,7 +205,7 @@ function InboxPageContent({
   repository: InboxRepository;
   lease: InboxViewLease;
   frame: InboxFrame;
-  openTarget: (target: InboxTarget) => void;
+  openTarget: (target: InboxTarget, record?: InboxRecord) => void;
   reload: () => void;
   report: (message: string) => void;
 }) {
@@ -286,7 +292,7 @@ function InboxPageContent({
                 label="Open source record"
                 secondary
                 disabled={busy}
-                onPress={() => openTarget(record.target)}
+                onPress={() => openTarget(record.target, record)}
               />
               <View style={styles.row}>
                 {record.status !== "read" ? (

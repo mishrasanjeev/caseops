@@ -802,7 +802,107 @@ def _mark_job_failed(
     current.status = DocumentProcessingJobStatus.FAILED
     current.error_message = error_message
     current.completed_at = utcnow()
+    target_type = current.target_type
+    attachment_id = current.attachment_id
+    company_id = attempt.company_id
     session.commit()
+    _emit_document_processing_failed_alert(
+        session,
+        company_id=company_id,
+        job_id=attempt.id,
+        target_type=target_type,
+        attachment_id=attachment_id,
+        error_message=error_message,
+    )
+
+
+def _emit_document_processing_failed_alert(
+    session: Session,
+    *,
+    company_id: str,
+    job_id: str,
+    target_type: str,
+    attachment_id: str,
+    error_message: str,
+) -> None:
+    """Best-effort Tier 3 In-App notification when document OCR/indexing fails."""
+    try:
+        from caseops_api.db.models import InAppNotification, InAppNotificationStatus
+
+        recipient_id: str | None = None
+        matter_id: str | None = None
+        ip_docket_id: str | None = None
+        action_path = "/app/matters"
+        doc_label = "Document"
+
+        if target_type == DocumentProcessingTargetType.MATTER_ATTACHMENT:
+            att = session.get(MatterAttachment, attachment_id)
+            if att is not None:
+                matter_id = att.matter_id
+                doc_label = att.filename or "Matter document"
+                action_path = f"/app/matters/{att.matter_id}/documents"
+                recipient_id = att.uploaded_by_membership_id
+                if not recipient_id:
+                    matter = session.get(Matter, att.matter_id)
+                    if matter is not None:
+                        recipient_id = (
+                            matter.responsible_lawyer_membership_id
+                            or matter.assignee_membership_id
+                        )
+        elif target_type == DocumentProcessingTargetType.CONTRACT_ATTACHMENT:
+            att = session.get(ContractAttachment, attachment_id)
+            if att is not None:
+                doc_label = att.filename or "Contract document"
+                action_path = "/app/contracts"
+                recipient_id = att.uploaded_by_membership_id
+        elif target_type == DocumentProcessingTargetType.IP_DOCUMENT_VERSION:
+            ver = session.get(IpDocumentVersion, attachment_id)
+            if ver is not None:
+                doc = session.get(IpDocument, ver.document_id) if ver.document_id else None
+                if doc is not None:
+                    ip_docket_id = doc.docket_id
+                    doc_label = doc.title or ver.filename or "IP document"
+                    action_path = f"/app/ip/{doc.docket_id}"
+                recipient_id = getattr(ver, "uploaded_by_membership_id", None)
+
+        if not recipient_id:
+            return
+        existing = session.scalar(
+            select(InAppNotification.id).where(
+                InAppNotification.company_id == company_id,
+                InAppNotification.recipient_membership_id == recipient_id,
+                InAppNotification.event_type == "document_processing_failed",
+                InAppNotification.source_type == "document_processing",
+                InAppNotification.source_id == job_id,
+            )
+        )
+        if existing is not None:
+            return
+        session.add(
+            InAppNotification(
+                company_id=company_id,
+                recipient_membership_id=recipient_id,
+                event_type="document_processing_failed",
+                source_type="document_processing",
+                source_id=job_id,
+                matter_id=matter_id,
+                title=f"Document processing failed: {doc_label}"[:255],
+                body=(
+                    f"Processing failed for '{doc_label}'. "
+                    f"Open the document to review or retry. ({error_message[:180]})"
+                )[:480],
+                status=InAppNotificationStatus.UNREAD,
+                metadata_json={
+                    "job_id": job_id,
+                    "target_type": target_type,
+                    "ip_docket_id": ip_docket_id,
+                    "action_path": action_path,
+                },
+            )
+        )
+        session.commit()
+    except Exception:  # noqa: BLE001
+        session.rollback()
 
 
 def _attachment_has_open_job(

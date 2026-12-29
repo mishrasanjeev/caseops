@@ -1648,11 +1648,17 @@ def test_external_delivery_uses_fresh_locked_user_destination(
     old_email = str(bootstrap["user"]["email"])
     new_email = f"fresh-{uuid4()}@example.test"
     with factory() as session:
+        from caseops_api.services.saas_billing import ensure_billing_account
+
         context = _context(
             session,
             company_id=str(bootstrap["company"]["id"]),
             membership_id=str(bootstrap["membership"]["id"]),
         )
+        acct = ensure_billing_account(session, context.company)
+        acct.wallet_balance_minor = 100_000
+        session.add(acct)
+        session.flush()
         matter = session.get(Matter, matter_payload["id"])
         assert matter is not None
         intent = enqueue_notification_delivery_intent(
@@ -3223,7 +3229,15 @@ def test_postgres_legacy_and_intent_workers_emit_one_hearing_email(
     monkeypatch.setattr(settings, "sendgrid_sender_email", "sender@example.test")
 
     with Session(pg_engine, expire_on_commit=False) as seed:
+        from caseops_api.services.saas_billing import ensure_billing_account
+
         env = _seed_ip_coverage_lifecycle_fixture(seed)
+        pg_company = seed.get(Company, env["company_id"])
+        assert pg_company is not None
+        pg_acct = ensure_billing_account(seed, pg_company)
+        pg_acct.wallet_balance_minor = 100_000
+        seed.add(pg_acct)
+        seed.flush()
         hearing = MatterHearing(
             company_id=env["company_id"],
             matter_id=env["matter_id"],

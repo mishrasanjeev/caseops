@@ -512,3 +512,71 @@ test("buildRecordShareUrl refuses disabled policies, invalid company IDs and mal
   }
 });
 
+test("universal /app/* action links open exact native screens and reject unsafe paths", async () => {
+  const { parseAppActionPath } = await import("./record-links.ts");
+  assert.deepEqual(
+    parseRecordLink(`https://native.example.test/app/matters/${matter}/hearings`, https),
+    {
+      companyId: null,
+      route: { type: "matter", matterId: matter, section: "Hearings" },
+    },
+  );
+  assert.deepEqual(
+    parseRecordLink(`https://native.example.test/app/matters/${matter}/tasks?task=${record}`, https),
+    {
+      companyId: null,
+      route: { type: "matter", matterId: matter, section: "Work" },
+    },
+  );
+  assert.deepEqual(
+    parseRecordLink(`https://native.example.test/app/matters/${matter}/outside-counsel`, https),
+    {
+      companyId: null,
+      route: { type: "counsel", matterId: matter },
+    },
+  );
+  assert.deepEqual(
+    parseRecordLink(`https://native.example.test/app/matters/${matter}/drafts/${record}`, https),
+    {
+      companyId: null,
+      route: { type: "draft", matterId: matter, draftId: record },
+    },
+  );
+  assert.deepEqual(
+    parseRecordLink(`https://native.example.test/app/cause-list?date=2026-12-29`, https),
+    {
+      companyId: null,
+      route: { type: "cause-list", initialDate: "2026-12-29" },
+    },
+  );
+  assert.deepEqual(
+    parseRecordLink(`https://native.example.test/app/admin/billing`, https),
+    {
+      companyId: null,
+      route: { type: "billing-checkout" },
+    },
+  );
+  assert.deepEqual(
+    parseRecordLink(`caseops://app/matters/${matter}/billing`, local),
+    {
+      companyId: null,
+      route: { type: "matter", matterId: matter, section: "Billing" },
+    },
+  );
+  assert.deepEqual(parseAppActionPath(`/app/notices?notice=${record}`), {
+    type: "notices",
+    noticeId: record,
+  });
+  assert.deepEqual(parseAppActionPath(`/app/ip/${record}`), {
+    type: "ip-hub",
+    docketId: record,
+  });
+  assert.equal(parseAppActionPath("https://evil.example/app/matters"), null);
+  assert.equal(parseAppActionPath("//evil.example/app/matters"), null);
+  assert.equal(parseAppActionPath("/portal/matters/123"), null);
+  assert.equal(
+    parseRecordLink(`https://other.example.test/app/matters/${matter}/hearings`, https),
+    null,
+  );
+});
+

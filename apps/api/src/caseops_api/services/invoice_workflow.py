@@ -978,6 +978,8 @@ def issue_oc_or_draft_invoice(
         attempted=False, delivered=False, recipient_email=recipient_email, error=None
     )
     if recipient_email:
+        from caseops_api.services.notification_links import build_public_action_url
+
         delivered, error = send_issued_invoice_email(
             to_email=recipient_email,
             recipient_name=recipient_name,
@@ -988,6 +990,7 @@ def issue_oc_or_draft_invoice(
             total_amount_minor=refreshed.total_amount_minor,
             currency=refreshed.currency,
             pdf_bytes=pdf_bytes,
+            action_url=build_public_action_url(f"/portal/matters/{matter.id}"),
         )
         delivery = InvoiceEmailDeliveryStatus(
             attempted=True,
@@ -1094,6 +1097,8 @@ def reject_matter_invoice(
     session.commit()
 
     if recipient_email:
+        from caseops_api.services.notification_links import build_public_action_url
+
         send_oc_portal_notification_email(
             to_email=recipient_email,
             recipient_name=recipient_name,
@@ -1105,6 +1110,7 @@ def reject_matter_invoice(
                 f"Reason: {invoice.rejection_reason}\n\n"
                 "You may submit a revised invoice referencing the updated details.\n\n— CaseOps"
             ),
+            action_url=build_public_action_url(f"/portal/oc/matters/{matter.id}"),
         )
 
     refreshed = session.scalar(
@@ -1329,6 +1335,8 @@ def record_invoice_payment(
     session.commit()
 
     if recipient_email:
+        from caseops_api.services.notification_links import build_public_action_url
+
         ref_line = (
             f"Reference: {payment.payment_reference}\n" if payment.payment_reference else ""
         )
@@ -1347,6 +1355,7 @@ def record_invoice_payment(
                 f"Remaining Balance: {balance_label}\n\n"
                 "— CaseOps"
             ),
+            action_url=build_public_action_url(f"/portal/oc/matters/{matter.id}"),
         )
 
     refreshed = session.scalar(

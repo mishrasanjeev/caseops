@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 936, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 919, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 938, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 921, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -591,6 +591,12 @@ DEC28_DESKTOP_CASES = (
     (DEC28_FILE, "Case Tracking independent search criteria and non-blocking CNR hint"),
     (DEC28_FILE, "Notices delivery mode guidance and audited Send via email preview workflow"),
 )
+# Alerts, Action Links & Prepaid Wallet Billing (29 Dec 2026).
+ALERTS_DEC29_FILE = "alerts-action-links-wallet-2026-12-29.spec.ts"
+ALERTS_DEC29_DESKTOP_CASES = (
+    (ALERTS_DEC29_FILE, "Notification bell navigates directly to action-linked task alerts, marks read, and preserves deep links through sign-in"),
+    (ALERTS_DEC29_FILE, "Prepaid wallet passbook renders billing ledger cleanly with INR precision"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -1008,6 +1014,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in ASYNC_AI_JOBS_DEC26_DESKTOP_CASES),
     # Dec 28 Bugs & Enhancements (Aishwarya, Ram, Uday — 28 Dec 2026).
     *(("app-chromium", file, (file, title)) for file, title in DEC28_DESKTOP_CASES),
+    # Alerts, Action Links & Prepaid Wallet Billing (29 Dec 2026).
+    *(("app-chromium", file, (file, title)) for file, title in ALERTS_DEC29_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

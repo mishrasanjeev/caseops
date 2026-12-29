@@ -681,6 +681,37 @@ def run_conflict_check(
             "initial_status": initial_status,
         },
     )
+    if initial_status == MatterConflictCheckStatus.PENDING:
+        from caseops_api.services.alert_dispatcher import (
+            emit_workspace_alert,
+            resolve_workspace_admin_recipients,
+        )
+
+        reviewers = resolve_workspace_admin_recipients(
+            session,
+            company_id=context.company.id,
+            roles=("owner", "admin", "partner"),
+            exclude_membership_id=context.membership.id,
+        )
+        if reviewers:
+            emit_workspace_alert(
+                session,
+                context=context,
+                recipient_memberships=reviewers,
+                tier="high_priority",
+                event_type="conflict_review_required",
+                source_type="client_conflict_check",
+                source_id=check.id,
+                matter=matter,
+                title=f"Conflict review required: {matter.matter_code}"[:200],
+                body=(
+                    f"{matter.matter_code} ({matter.title}) flagged {len(deduped)} potential "
+                    "conflict match(es) requiring partner clearance."
+                )[:480],
+                action_path=f"/app/matters/{matter.id}",
+                category="compliance",
+            )
+
     session.commit()
     session.refresh(check)
     return _record(check, hidden=_hidden_from_reader(session, context=context, checks=[check]))

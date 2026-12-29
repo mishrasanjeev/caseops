@@ -170,6 +170,7 @@ def send_issued_invoice_email(
     total_amount_minor: int,
     currency: str,
     pdf_bytes: bytes,
+    action_url: str | None = None,
 ) -> tuple[bool, str | None]:
     """Email an issued invoice with its PDF attached (BUG-067).
 
@@ -186,6 +187,7 @@ def send_issued_invoice_email(
     formatted_total = format_money_minor(total_amount_minor, currency)
     greeting = f"Hi {recipient_name}," if recipient_name else "Hello,"
     subject = f"Invoice {invoice_number} issued — {matter_title}"
+    link_line = f"Open directly in CaseOps: {action_url}\n\n" if action_url else ""
     body_text = (
         f"{greeting}\n\n"
         f"{company_display_name} has approved and issued invoice {invoice_number}.\n\n"
@@ -194,6 +196,7 @@ def send_issued_invoice_email(
         f"Invoice Date: {formatted_date}\n"
         f"Total Amount: {formatted_total}\n\n"
         "A copy of the issued invoice PDF is attached to this email.\n\n"
+        f"{link_line}"
         "— CaseOps"
     )
     attachment_filename = f"invoice-{_safe_attachment_slug(invoice_number)}.pdf"
@@ -225,6 +228,7 @@ def send_oc_portal_notification_email(
     recipient_name: str | None,
     subject: str,
     body_text: str,
+    action_url: str | None = None,
 ) -> tuple[bool, str | None]:
     """Send a non-fatal workflow notification email to outside counsel."""
     settings = get_settings()
@@ -232,12 +236,17 @@ def send_oc_portal_notification_email(
         return False, "sendgrid not configured"
     if not _delivery_enabled():
         return False, "non-prod"
+    final_body = (
+        f"{body_text.rstrip()}\n\nOpen directly in CaseOps: {action_url}"
+        if action_url and action_url not in body_text
+        else body_text
+    )
     try:
         delivered, _provider_id, error = _send_via_sendgrid(
             to_email=to_email,
             recipient_name=recipient_name,
             subject=subject,
-            body_text=body_text,
+            body_text=final_body,
         )
     except httpx.HTTPError as exc:
         logger.warning("portal_mailer.oc_notification.failed", exc_info=exc)

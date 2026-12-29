@@ -134,6 +134,7 @@ _PURPOSE_LABELS: dict[str, str] = {
     "case_tracking_manual_refresh": "Manual eCourts Case Refresh",
     "whatsapp_alert": "WhatsApp Alert Notification",
     "sms_alert": "SMS Alert Notification",
+    "email_alert": "Email Alert Notification",
 }
 
 _ONES = (
@@ -2201,6 +2202,343 @@ def debit_wallet_for_usage(
     session.add(entry)
     session.flush()
     return entry
+
+
+def resolve_alert_channel_rate_minor(
+    session: Session,
+    *,
+    channel: str,
+    provider_key: str,
+) -> int:
+    """Return the tenant wallet unit rate in INR paise for one outbound alert."""
+
+    from caseops_api.db.models import ProviderCostCategory
+    from caseops_api.services.provider_costs import effective_cost_minor
+
+    settings = get_settings()
+    normalized = (channel or "").strip().lower()
+    category_map = {
+        "whatsapp": ProviderCostCategory.WHATSAPP,
+        "sms": ProviderCostCategory.SMS,
+        "email": ProviderCostCategory.EMAIL,
+    }
+    fallback_map = {
+        "whatsapp": int(settings.billing_whatsapp_alert_rate_minor),
+        "sms": int(settings.billing_sms_alert_rate_minor),
+        "email": int(settings.billing_email_alert_rate_minor),
+    }
+    category = category_map.get(normalized)
+    if category is not None:
+        unit_minor, source = effective_cost_minor(
+            session,
+            category=category,
+            provider=provider_key,
+        )
+        if source == "configured" and unit_minor > 0:
+            return (int(unit_minor) * 3 + 1) // 2
+    return max(0, fallback_map.get(normalized, 0))
+
+
+def refund_wallet_for_failed_usage(
+    session: Session,
+    *,
+    company_id: str,
+    amount_minor: int,
+    narration: str,
+    category: str,
+    feature_key: str | None = None,
+    provider_key: str | None = None,
+    quantity: int = 1,
+    unit: str = "message",
+    actor_membership_id: str | None = None,
+    matter_id: str | None = None,
+    reference_code: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> BillingWalletLedger | None:
+    """Atomically restore wallet balance when a provider confirms non-acceptance."""
+
+    if amount_minor <= 0:
+        return None
+    serialize_sqlite_writer(session)
+    account = session.scalar(
+        select(BillingAccount)
+        .where(BillingAccount.company_id == company_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if account is None:
+        return None
+    account.wallet_balance_minor = int(account.wallet_balance_minor or 0) + int(amount_minor)
+    session.add(account)
+    session.flush()
+    entry = BillingWalletLedger(
+        company_id=company_id,
+        billing_account_id=account.id,
+        entry_type=BillingWalletEntryType.REFUND_CREDIT,
+        direction="credit",
+        amount_minor=int(amount_minor),
+        balance_after_minor=account.wallet_balance_minor,
+        currency="INR",
+        narration=narration[:500],
+        category=category[:64],
+        feature_key=feature_key,
+        provider_key=provider_key,
+        quantity=max(1, int(quantity)),
+        unit=unit[:40],
+        actor_membership_id=actor_membership_id,
+        matter_id=matter_id,
+        reference_code=reference_code,
+        metadata_json=metadata,
+    )
+    session.add(entry)
+    session.flush()
+    return entry
+
+
+def charge_wallet_for_alert(
+    session: Session,
+    *,
+    company_id: str,
+    channel: str,
+    provider_key: str,
+    event_type: str,
+    actor_membership_id: str | None = None,
+    matter_id: str | None = None,
+    reference_code: str | None = None,
+) -> tuple[BillingWalletLedger | None, bool, int]:
+    """Debit prepaid wallet for one outbound alert message.
+
+    Returns ``(ledger_entry, allowed, charged_minor)``. When the wallet balance
+    is insufficient, returns ``(None, False, required_minor)`` without writing.
+    """
+
+    settings = get_settings()
+    if not settings.billing_alert_wallet_enabled:
+        return None, True, 0
+    normalized = (channel or "").strip().lower()
+    rate_minor = resolve_alert_channel_rate_minor(
+        session,
+        channel=normalized,
+        provider_key=provider_key,
+    )
+    if rate_minor <= 0:
+        return None, True, 0
+    narration = build_usage_narration(
+        session,
+        purpose_or_feature=f"{normalized}_alert",
+        quantity=1,
+        unit="message",
+        matter_id=matter_id,
+        actor_membership_id=actor_membership_id,
+    )
+    try:
+        entry = debit_wallet_for_usage(
+            session,
+            company_id=company_id,
+            amount_minor=rate_minor,
+            narration=narration,
+            category=f"{normalized}_alert",
+            feature_key="alert_notifications",
+            provider_key=provider_key,
+            quantity=1,
+            unit="message",
+            actor_membership_id=actor_membership_id,
+            matter_id=matter_id,
+            reference_code=reference_code,
+            metadata={"channel": normalized, "event_type": event_type},
+        )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_402_PAYMENT_REQUIRED:
+            return None, False, rate_minor
+        raise
+    return entry, True, rate_minor
+
+
+def maybe_notify_low_wallet_balance(
+    session: Session,
+    *,
+    company_id: str,
+    blocked_channel: str | None = None,
+) -> int:
+    """Queue a daily deduplicated in-app + email admin alert when wallet is low or empty."""
+
+    from caseops_api.db.models import NotificationDeliveryChannel
+    from caseops_api.services.notification_delivery import (
+        enqueue_notification_delivery_intent,
+        process_notification_delivery_intent,
+    )
+
+    account = session.scalar(
+        select(BillingAccount).where(BillingAccount.company_id == company_id)
+    )
+    balance_minor = int(account.wallet_balance_minor or 0) if account is not None else 0
+    threshold_minor = (
+        int(account.low_balance_alert_minor or 25_000) if account is not None else 25_000
+    )
+    if blocked_channel is None and balance_minor >= threshold_minor:
+        return 0
+    company = session.get(Company, company_id)
+    if company is None or not company.is_active:
+        return 0
+    admins = list(
+        session.scalars(
+            select(CompanyMembership)
+            .options(selectinload(CompanyMembership.user))
+            .where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.is_active.is_(True),
+                CompanyMembership.role.in_(("owner", "admin")),
+            )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
+            .limit(10)
+        ).all()
+    )
+    active_admins = [m for m in admins if m.user is not None and m.user.is_active]
+    if not active_admins:
+        return 0
+    today_iso = company_today(company).isoformat()
+    if blocked_channel:
+        severity = "insufficient"
+        event_type = "wallet_insufficient_balance"
+        channel_label = (
+            blocked_channel.upper() if blocked_channel == "sms" else blocked_channel.title()
+        )
+        title = f"Prepaid wallet balance insufficient for {channel_label} alerts"
+        body = (
+            f"Your prepaid wallet balance is {format_money_minor(balance_minor, 'INR')}. "
+            f"{channel_label} alerts are paused until funds are loaded. "
+            "Critical alerts will continue in-app."
+        )
+    else:
+        severity = "low"
+        event_type = "wallet_low_balance"
+        title = "Prepaid wallet balance is low"
+        body = (
+            f"Your prepaid wallet balance ({format_money_minor(balance_minor, 'INR')}) is below "
+            f"your alert threshold ({format_money_minor(threshold_minor, 'INR')}). "
+            "Top up your wallet to keep AI credits and critical alerts uninterrupted."
+        )
+    source_id = f"wallet_balance:{company_id}:{today_iso}:{severity}"
+    trigger_context = SessionContext(
+        company=company,
+        membership=active_admins[0],
+        user=active_admins[0].user,
+    )
+    enqueued = 0
+    for admin in active_admins:
+        for ch in (
+            NotificationDeliveryChannel.IN_APP.value,
+            NotificationDeliveryChannel.EMAIL.value,
+        ):
+            intent = enqueue_notification_delivery_intent(
+                session,
+                context=trigger_context,
+                recipient_membership=admin,
+                channel=ch,
+                event_type=event_type,
+                source_type="billing_wallet",
+                source_id=source_id,
+                title=title,
+                body=body,
+                action_path="/app/admin/billing",
+                critical=(severity == "insufficient"),
+                confidentiality_mode="minimal",
+            )
+            if intent is not None:
+                enqueued += 1
+                if ch == NotificationDeliveryChannel.IN_APP.value:
+                    process_notification_delivery_intent(
+                        session,
+                        intent_id=intent.id,
+                        company_id=company_id,
+                        context=trigger_context,
+                    )
+    return enqueued
+
+
+def notify_billing_payment_failed(
+    session: Session,
+    *,
+    order: BillingPaymentOrder,
+    checkout: BillingCheckoutSession,
+) -> int:
+    """Queue a free in-app + email admin alert when a SaaS/wallet payment fails."""
+
+    from caseops_api.db.models import NotificationDeliveryChannel
+    from caseops_api.services.notification_delivery import (
+        enqueue_notification_delivery_intent,
+        process_notification_delivery_intent,
+    )
+
+    company = session.get(Company, order.company_id)
+    if company is None or not company.is_active:
+        return 0
+    admins = list(
+        session.scalars(
+            select(CompanyMembership)
+            .options(selectinload(CompanyMembership.user))
+            .where(
+                CompanyMembership.company_id == order.company_id,
+                CompanyMembership.is_active.is_(True),
+                CompanyMembership.role.in_(("owner", "admin")),
+            )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
+            .limit(10)
+        ).all()
+    )
+    active_admins = [m for m in admins if m.user is not None and m.user.is_active]
+    if not active_admins:
+        return 0
+    amount_label = format_money_minor(
+        int(checkout.total_amount_minor or order.amount_minor or 0),
+        order.currency or "INR",
+    )
+    purpose = (
+        "prepaid wallet top-up"
+        if checkout.checkout_type == "wallet_topup"
+        else "subscription payment"
+    )
+    title = f"Payment failed for {purpose}"
+    body = (
+        f"Your {purpose} of {amount_label} could not be completed. "
+        "Open Billing to retry or update your payment method."
+    )
+    source_id = f"payment_failed:{order.id}"
+    trigger_context = SessionContext(
+        company=company,
+        membership=active_admins[0],
+        user=active_admins[0].user,
+    )
+    enqueued = 0
+    for admin in active_admins:
+        for ch in (
+            NotificationDeliveryChannel.IN_APP.value,
+            NotificationDeliveryChannel.EMAIL.value,
+        ):
+            intent = enqueue_notification_delivery_intent(
+                session,
+                context=trigger_context,
+                recipient_membership=admin,
+                channel=ch,
+                event_type="billing_payment_failed",
+                source_type="billing_wallet",
+                source_id=source_id,
+                title=title,
+                body=body,
+                action_path="/app/admin/billing",
+                critical=True,
+                confidentiality_mode="minimal",
+            )
+            if intent is not None:
+                enqueued += 1
+                if ch == NotificationDeliveryChannel.IN_APP.value:
+                    process_notification_delivery_intent(
+                        session,
+                        intent_id=intent.id,
+                        company_id=order.company_id,
+                        context=trigger_context,
+                    )
+    return enqueued
 
 
 def list_wallet_ledger(
