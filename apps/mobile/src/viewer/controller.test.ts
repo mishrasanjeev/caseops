@@ -104,7 +104,7 @@ test("native-viewer controller: denial during renewal wipes retained source, no 
   });
   await f.controller.open();
   denied = true;
-  f.clock.advance(15_000);
+  f.clock.advance(VIEWER_LIMITS.leaseMs);
   f.clear.resolve();
   await settle();
   assert.equal(f.controller.getSnapshot().phase, "blocked");
@@ -305,4 +305,44 @@ test("native-viewer controller: stale rendererFailed is ignored, rendererExpired
   assert.equal(bigTxt.controller.getSnapshot().phase, "unsupported");
   assert.deepEqual(bigTxt.calls, []);
   bigTxt.controller.dispose();
+});
+
+test("native-viewer controller: proactively extends lease silently before expiry without tearing down canvas and fails closed on revocation", async () => {
+  assert.equal(VIEWER_LIMITS.leaseMs, 300_000);
+  let revoked = false;
+  const f = fixture({
+    revalidate: async (expected) => {
+      f.calls.push("metadata");
+      if (revoked) throw Object.assign(new Error("Forbidden"), { status: 403 });
+      return { ...expected };
+    },
+  });
+  await f.controller.open();
+  const initial = f.controller.getSnapshot();
+  assert.equal(initial.phase, "ready");
+  f.calls.length = 0;
+
+  // Advance to proactive renewal threshold (60s before 5-minute lease expiry)
+  f.clock.advance(240_000);
+  await settle();
+
+  const extended = f.controller.getSnapshot();
+  assert.equal(extended.phase, "ready");
+  assert.equal(extended.revision, initial.revision);
+  assert.ok(extended.expiresAt > initial.expiresAt);
+  assert.deepEqual(f.calls, [
+    "metadata",
+    "probe:/api/matters/matter-1/attachments/file-1/download?inline=true",
+  ]);
+  assert.equal(f.calls.includes("clear-visible"), false);
+
+  // Subsequent revocation during proactive renewal fails closed and purges immediately
+  revoked = true;
+  f.calls.length = 0;
+  f.clock.advance(240_000);
+  await settle();
+  assert.equal(f.controller.getSnapshot().phase, "blocked");
+  assert.equal(f.controller.copyContent(), null);
+  assert.ok(f.issued.every((bytes) => bytes.every((byte) => byte === 0)));
+  f.controller.dispose();
 });

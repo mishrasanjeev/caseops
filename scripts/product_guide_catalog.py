@@ -56,6 +56,7 @@ PLATFORM_CAPABILITY_PATH = (
 )
 
 MAX_SECTIONS = 64
+MAX_WORKFLOWS = 64
 # UX rework rule R1 (docs/UX_REWORK_PLAN_2026-12-04.md): the sidebar shows the
 # primary group as plain links and every other group collapsed, so the primary
 # group holds at most eight commands.
@@ -222,6 +223,70 @@ def validate_document(document: dict[str, Any]) -> list[str]:
     if duplicate_hrefs:
         errors.append(f"duplicate command hrefs: {duplicate_hrefs}")
 
+    workflows = document.get("workflows", [])
+    if not isinstance(workflows, list):
+        errors.append("workflows must be a list when provided")
+        workflows = []
+    if len(workflows) > MAX_WORKFLOWS:
+        errors.append(f"workflows exceed the bounded maximum of {MAX_WORKFLOWS}")
+    section_id_set = set(section_ids)
+    workflow_ids: list[str] = []
+    for index, workflow in enumerate(workflows):
+        owner = f"workflows[{index}]"
+        if not isinstance(workflow, dict):
+            errors.append(f"{owner} must be an object")
+            continue
+        workflow_id = workflow.get("id")
+        if not isinstance(workflow_id, str) or not _ID_RE.fullmatch(workflow_id):
+            errors.append(f"{owner}.id must be a stable kebab-case identifier")
+        else:
+            workflow_ids.append(workflow_id)
+        for field in ("title", "summary"):
+            if not isinstance(workflow.get(field), str) or not workflow[field].strip():
+                errors.append(f"{owner}.{field} must be non-empty")
+        wf_section_id = workflow.get("section_id")
+        if not isinstance(wf_section_id, str) or wf_section_id not in section_id_set:
+            errors.append(f"{owner}.section_id must reference a declared section")
+        _validate_terms(workflow.get("keywords"), field="keywords", owner=owner, errors=errors)
+        _validate_terms(workflow.get("aliases"), field="aliases", owner=owner, errors=errors)
+        wf_steps = workflow.get("steps")
+        if (
+            not isinstance(wf_steps, list)
+            or not wf_steps
+            or any(not isinstance(step, str) or not step.strip() for step in wf_steps)
+        ):
+            errors.append(f"{owner}.steps must be a non-empty list of strings")
+        wf_routes = workflow.get("routes")
+        if not isinstance(wf_routes, list) or not wf_routes:
+            errors.append(f"{owner}.routes must be a non-empty list")
+        else:
+            for r_idx, route in enumerate(wf_routes):
+                r_owner = f"{owner}.routes[{r_idx}]"
+                if not isinstance(route, dict):
+                    errors.append(f"{r_owner} must be an object")
+                    continue
+                if not isinstance(route.get("label"), str) or not route["label"].strip():
+                    errors.append(f"{r_owner}.label must be non-empty")
+                r_href = route.get("href")
+                if not isinstance(r_href, str) or not r_href.startswith("/"):
+                    errors.append(f"{r_owner}.href must be an internal route")
+                else:
+                    base_href = r_href.split("?", 1)[0].split("#", 1)[0]
+                    if not _route_file(base_href).is_file():
+                        errors.append(f"{r_owner}.href has no page owner: {r_href}")
+        wf_required = workflow.get("required_capabilities", [])
+        if not isinstance(wf_required, list) or any(
+            not isinstance(item, str) for item in wf_required
+        ):
+            errors.append(f"{owner}.required_capabilities must be a string list")
+        else:
+            unknown = sorted(set(wf_required) - known_capabilities)
+            if unknown:
+                errors.append(f"{owner} names unknown capabilities: {unknown}")
+    duplicate_workflows = _duplicates(workflow_ids)
+    if duplicate_workflows:
+        errors.append(f"duplicate workflow IDs: {duplicate_workflows}")
+
     guide_source = GUIDE_CONTENT_PATH.read_text(encoding="utf-8")
     rendered = re.findall(r'<Section\s+id="([a-z0-9-]+)"', guide_source)
     if rendered != section_ids:
@@ -257,8 +322,10 @@ _SECTION_BLOCK_RE = re.compile(
     r'<Section\s+id="([a-z0-9-]+)"\s+title="([^"]+)">(.*?)</Section>',
     re.DOTALL,
 )
+_H3_BLOCK_RE = re.compile(r"<h3(?:\s[^>]*)?>(.*?)</h3>", re.DOTALL)
 _STEPS_BLOCK_RE = re.compile(r"<Steps\s+items=\{\[(.*?)\]\}\s*/>", re.DOTALL)
-_TAG_TEXT_RE = re.compile(r"<[^>]+>")
+_OL_BLOCK_RE = re.compile(r"<ol(?:\s[^>]*)?>(.*?)</ol>", re.DOTALL)
+_TAG_TEXT_RE = re.compile(r"<[^>]*>")
 _JSX_EXPR_STRING_RE = re.compile(r"\{\s*['\"]([^'\"]*)['\"]\s*\}")
 _JSX_BRACE_RE = re.compile(r"\{[^{}]*\}")
 _HTML_ENTITY_MAP = {
@@ -283,6 +350,7 @@ _HTML_ENTITY_MAP = {
 
 def _clean_jsx_text(fragment: str) -> str:
     text = fragment
+    text = text.replace("<>", " ").replace("</>", " ")
     text = _JSX_EXPR_STRING_RE.sub(r"\1", text)
     text = text.replace("{siteConfig.name}", "CaseOps")
     text = text.replace("{siteConfig.supportEmail}", "support@caseops.ai")
@@ -323,10 +391,20 @@ def _split_steps_items(raw_items: str) -> list[str]:
             buf.append(ch)
             idx += 1
             continue
+        if raw_items[idx : idx + 3] == "</>":
+            depth_angle = max(0, depth_angle - 1)
+            buf.append("</>")
+            idx += 3
+            continue
+        if raw_items[idx : idx + 2] == "<>":
+            depth_angle += 1
+            buf.append("<>")
+            idx += 2
+            continue
         if ch == "<" and nxt == "/":
             depth_angle = max(0, depth_angle - 1)
-            buf.append(ch)
-            idx += 1
+            buf.append("</")
+            idx += 2
             continue
         if ch == "<" and nxt != " " and nxt != "=":
             depth_angle += 1
@@ -361,6 +439,50 @@ def _split_steps_items(raw_items: str) -> list[str]:
     return items
 
 
+def _extract_block_parts(block_jsx: str) -> dict[str, list[str]]:
+    steps: list[str] = []
+    for steps_match in _STEPS_BLOCK_RE.finditer(block_jsx):
+        steps.extend(_split_steps_items(steps_match.group(1)))
+    body_without_steps = _STEPS_BLOCK_RE.sub(" ", block_jsx)
+    for ol_match in _OL_BLOCK_RE.finditer(body_without_steps):
+        for li_match in re.finditer(r"<li(?:\s[^>]*)?>(.*?)</li>", ol_match.group(1), re.DOTALL):
+            cleaned = _clean_jsx_text(li_match.group(1))
+            if cleaned and len(cleaned) >= 10:
+                steps.append(cleaned)
+    body_without_ordered = _OL_BLOCK_RE.sub(" ", body_without_steps)
+    paragraphs: list[str] = []
+    for p_match in re.finditer(r"<p(?:\s[^>]*)?>(.*?)</p>", body_without_ordered, re.DOTALL):
+        cleaned = _clean_jsx_text(p_match.group(1))
+        if cleaned and len(cleaned) >= 12:
+            paragraphs.append(cleaned)
+    bullets: list[str] = []
+    for li_match in re.finditer(r"<li(?:\s[^>]*)?>(.*?)</li>", body_without_ordered, re.DOTALL):
+        cleaned = _clean_jsx_text(li_match.group(1))
+        if cleaned and len(cleaned) >= 10:
+            bullets.append(cleaned)
+    callouts: list[str] = []
+    for c_match in re.finditer(
+        r'<Callout[^>]*title="([^"]+)"[^>]*>(.*?)</Callout>',
+        body_without_ordered,
+        re.DOTALL,
+    ):
+        c_title = _clean_jsx_text(c_match.group(1))
+        c_body = _clean_jsx_text(c_match.group(2))
+        if c_body:
+            callouts.append(f"{c_title}: {c_body}" if c_title else c_body)
+    return {
+        "steps": steps,
+        "paragraphs": paragraphs,
+        "bullets": bullets,
+        "callouts": callouts,
+    }
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
+    return slug or "subsection"
+
+
 def build_guide_body_document(catalog_doc: dict[str, Any]) -> dict[str, Any]:
     guide_source = GUIDE_CONTENT_PATH.read_text(encoding="utf-8")
     sections_out: list[dict[str, Any]] = []
@@ -371,39 +493,70 @@ def build_guide_body_document(catalog_doc: dict[str, Any]) -> dict[str, Any]:
     for section in catalog_doc["sections"]:
         sec_id = str(section["id"])
         title, body_jsx = by_id.get(sec_id, (str(section["title"]), ""))
-        steps: list[str] = []
-        for steps_match in _STEPS_BLOCK_RE.finditer(body_jsx):
-            steps.extend(_split_steps_items(steps_match.group(1)))
-        body_without_steps = _STEPS_BLOCK_RE.sub(" ", body_jsx)
-        paragraphs: list[str] = []
-        for p_match in re.finditer(r"<p(?:\s[^>]*)?>(.*?)</p>", body_without_steps, re.DOTALL):
-            cleaned = _clean_jsx_text(p_match.group(1))
-            if cleaned and len(cleaned) >= 12:
-                paragraphs.append(cleaned)
-        bullets: list[str] = []
-        for li_match in re.finditer(r"<li(?:\s[^>]*)?>(.*?)</li>", body_without_steps, re.DOTALL):
-            cleaned = _clean_jsx_text(li_match.group(1))
-            if cleaned and len(cleaned) >= 10:
-                bullets.append(cleaned)
-        callouts: list[str] = []
-        for c_match in re.finditer(
-            r'<Callout[^>]*title="([^"]+)"[^>]*>(.*?)</Callout>',
-            body_without_steps,
-            re.DOTALL,
-        ):
-            c_title = _clean_jsx_text(c_match.group(1))
-            c_body = _clean_jsx_text(c_match.group(2))
-            if c_body:
-                callouts.append(f"{c_title}: {c_body}" if c_title else c_body)
+        h3_matches = list(_H3_BLOCK_RE.finditer(body_jsx))
+        intro_jsx = body_jsx[: h3_matches[0].start()] if h3_matches else body_jsx
+        intro_parts = _extract_block_parts(intro_jsx)
+
+        subsections: list[dict[str, Any]] = []
+        seen_sub_ids: set[str] = set()
+        for idx, h3_match in enumerate(h3_matches):
+            heading = _clean_jsx_text(h3_match.group(1))
+            if not heading:
+                continue
+            sub_start = h3_match.end()
+            sub_end = h3_matches[idx + 1].start() if idx + 1 < len(h3_matches) else len(body_jsx)
+            sub_parts = _extract_block_parts(body_jsx[sub_start:sub_end])
+            base_sub_id = f"{sec_id}:{_slugify(heading)}"
+            sub_id = base_sub_id
+            suffix = 2
+            while sub_id in seen_sub_ids:
+                sub_id = f"{base_sub_id}-{suffix}"
+                suffix += 1
+            seen_sub_ids.add(sub_id)
+            subsections.append(
+                {
+                    "id": sub_id,
+                    "heading": heading,
+                    "steps": sub_parts["steps"][:12],
+                    "paragraphs": sub_parts["paragraphs"][:6],
+                    "bullets": sub_parts["bullets"][:12],
+                    "callouts": sub_parts["callouts"][:4],
+                }
+            )
+
+        # Keep section-level steps anchored to the section's own intro so
+        # unrelated subsections (e.g. trademark opposition steps inside the
+        # Documents section) never hijack general section queries.
+        section_steps = list(intro_parts["steps"])
+        section_paragraphs = list(intro_parts["paragraphs"])
+        section_bullets = list(intro_parts["bullets"])
+        section_callouts = list(intro_parts["callouts"])
+        if not section_paragraphs:
+            for sub in subsections:
+                section_paragraphs.extend(sub["paragraphs"])
+                if len(section_paragraphs) >= 8:
+                    break
+        if not section_bullets:
+            for sub in subsections:
+                section_bullets.extend(sub["bullets"])
+                if len(section_bullets) >= 12:
+                    break
+        if not section_callouts:
+            for sub in subsections:
+                section_callouts.extend(sub["callouts"])
+                if len(section_callouts) >= 4:
+                    break
+
         sections_out.append(
             {
                 "id": sec_id,
                 "title": _clean_jsx_text(title) or str(section["title"]),
                 "summary": str(section["summary"]),
-                "steps": steps[:12],
-                "paragraphs": paragraphs[:8],
-                "bullets": bullets[:12],
-                "callouts": callouts[:4],
+                "steps": section_steps[:12],
+                "paragraphs": section_paragraphs[:8],
+                "bullets": section_bullets[:12],
+                "callouts": section_callouts[:4],
+                "subsections": subsections,
             }
         )
     return {
@@ -459,7 +612,7 @@ def render() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("render", "validate"))
+    parser.add_argument("command", choices=("render", "validate", "check"))
     args = parser.parse_args()
     if args.command == "render":
         render()
@@ -473,6 +626,7 @@ def main() -> int:
     print(
         "Product Guide catalog valid: "
         f"{len(document['sections'])} sections, {len(document['commands'])} commands, "
+        f"{len(document.get('workflows', []))} workflows, "
         f"fingerprint {catalog_fingerprint(document)}"
     )
     return 0

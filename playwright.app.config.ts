@@ -138,6 +138,8 @@ export default defineConfig({
     /dec28-2026-bugs-and-enhancements\.spec\.ts$/,
     // Alerts, Action Links & Prepaid Wallet Billing (29 Dec 2026): NotificationBell direct action-link navigation, auto-mark-read, dismiss, /sign-in?next= preservation, and prepaid INR wallet passbook.
     /alerts-action-links-wallet-2026-12-29\.spec\.ts$/,
+    // Dec 29 Bugs & Enhancements (Ram Web, Ram Mobile & Uday Mobile): User Guide clean steps & trailing-slash mode sync, /app/court-reports Pin Cards, Case Tracking partial search & Ready to search bookmarks, and Ask Workspace matter scope continuity & async insights jobs.
+    /dec29-2026-bugs-and-enhancements\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

@@ -105,6 +105,10 @@ test("native-viewer security: generated HTML is public-only with nonce CSP, no e
     html,
     /Bearer |access_token|refresh_token|\/api\/matters\//,
   );
+  assert.match(
+    html,
+    /#page-text\{[^}]*width:1px;height:1px;[^}]*overflow:hidden/,
+  );
   assert.throws(() => createViewerHtml(`"><script`));
 });
 

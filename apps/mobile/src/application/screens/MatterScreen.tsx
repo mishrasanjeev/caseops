@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { NativeButton } from "../../components/NativeControls";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import {
   ActionChip,
   FilterChipRow,
-  FocusedInput,
   HorizontalTabStrip,
-  InlineBanner,
   RegisterHeader,
   SectionRule,
-  SheetModal,
   StatusMarker,
   SurfaceCard,
   eventKindColor,
@@ -23,8 +20,9 @@ import type { Matter, MatterRef, Workspace } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { quickEditable } from "../../domain/quick-work";
 import type { QuickTarget } from "../../domain/quick-work";
-import { mutationFailureMessage, type Repository } from "../../domain/repository";
+import { type Repository } from "../../domain/repository";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
+import type { RequestBytes } from "../../viewer/contracts";
 import { useResource } from "../useResource";
 import type { ResourceCacheAdapter } from "../useResource";
 
@@ -42,6 +40,7 @@ import {
   MatterStatutesPanel,
   MatterStrategyAiPanel,
   MatterTimelinePanel,
+  shareRenditionPdf,
 } from "./MatterExtendedTabs";
 
 function normalizeMatterSection(section: MatterSection): CanonicalMatterSection {
@@ -61,6 +60,7 @@ const MATTER_TABS: {
   { value: "Overview", label: "Overview", testID: "matter-overview" },
   { value: "Hearings", label: "Hearings", testID: "matter-hearings" },
   { value: "Documents", label: "Documents", testID: "matter-files" },
+  { value: "Drafts", label: "Drafts", testID: "matter-drafts" },
   { value: "Tasks", label: "Tasks", testID: "matter-work" },
   { value: "Billing", label: "Billing", testID: "matter-billing" },
   { value: "Insights", label: "Insights", testID: "matter-insights" },
@@ -72,6 +72,7 @@ export function MatterScreen({
   parity,
   dec22,
   asyncJobs,
+  requestBytes,
   matterId,
   initialSection,
   canWrite,
@@ -96,6 +97,7 @@ export function MatterScreen({
   parity?: WorkspaceParityRepository;
   dec22?: Dec22ParityRepository;
   asyncJobs?: AsyncAiJobsRepository;
+  requestBytes?: RequestBytes;
   matterId: string;
   initialSection: MatterSection;
   canWrite: boolean;
@@ -148,7 +150,32 @@ export function MatterScreen({
     cacheAdapter,
   );
 
+  // UDAY-12: Reloading Matter/Documents keeps FilesScreen mounted with warm cache
+  // and must never latch the leave-guard popup ("File action in progress").
+  const reloadMatter = useCallback(() => {
+    data.reload();
+  }, [data]);
+
+  const handleOpenRenditionPdf = useCallback(
+    async (payload: {
+      filename: string;
+      bytes: Uint8Array;
+      renditionId: string;
+      attachmentId: string;
+    }) => {
+      if (typeof shareRenditionPdf === "function") {
+        await shareRenditionPdf(payload);
+      } else {
+        payload.bytes.fill(0);
+      }
+    },
+    [],
+  );
+
   const selectSection = (next: CanonicalMatterSection) => {
+    // UDAY-12: Short-circuit re-tapping the active section (e.g. "Documents")
+    // so the Files leave-guard never falsely pops up.
+    if (next === section && !statutesOpen) return;
     const apply = () => {
       setStatutesOpen(false);
       setSection(next);
@@ -156,12 +183,16 @@ export function MatterScreen({
       onSectionChange(next);
       if (next !== "Documents") files.onClearSelectedFile();
     };
-    if (section === "Documents" && files.guard.current) {
+    if (section === "Documents" && next !== "Documents" && files.guard.current) {
       files.guard.current(apply);
     } else {
       apply();
     }
   };
+
+  const isRefreshing =
+    data.resource.state === "loading" ||
+    (data.resource.state === "ready" && Boolean(data.resource.refreshing));
 
   return (
     <ScrollView
@@ -169,20 +200,14 @@ export function MatterScreen({
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
-          refreshing={data.resource.state === "loading"}
-          onRefresh={() => {
-            if (section === "Documents" && files.guard.current) {
-              files.guard.current(data.reload);
-            } else {
-              data.reload();
-            }
-          }}
+          refreshing={isRefreshing}
+          onRefresh={reloadMatter}
           tintColor={colors.brand}
         />
       }
       contentContainerStyle={styles.content}
     >
-      <ResourceView resource={data.resource} reload={data.reload}>
+      <ResourceView resource={data.resource} reload={reloadMatter}>
         {(workspace) => (
           <>
             <RegisterHeader
@@ -211,15 +236,26 @@ export function MatterScreen({
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 8,
+                flexWrap: "wrap",
               }}
             >
               <Text
                 testID="matter-code"
-                style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}
+                style={[
+                  styles.mono,
+                  {
+                    color: colors.brand,
+                    fontFamily: fonts.sansBold,
+                    flex: 1,
+                    minWidth: 0,
+                  },
+                ]}
               >
                 {workspace.matter.matter_code}
               </Text>
-              <StatusMarker status={workspace.matter.status} />
+              <View style={{ flexShrink: 0 }}>
+                <StatusMarker status={workspace.matter.status} />
+              </View>
             </View>
 
             <HorizontalTabStrip
@@ -421,21 +457,25 @@ export function MatterScreen({
                 focus="hearings"
               />
             ) : section === "Documents" ? (
-              <View style={{ gap: 16 }}>
-                <FilesScreen {...files} />
-                <MatterDrafts
-                  repository={repository}
-                  parity={parity}
-                  canWrite={canWrite && canAddNote(workspace.matter)}
-                  matterId={matterId}
-                  openDraft={openDraft}
-                />
-              </View>
+              <FilesScreen
+                {...files}
+                requestBytes={files.requestBytes ?? requestBytes}
+                onOpenRenditionPdf={
+                  files.onOpenRenditionPdf ?? handleOpenRenditionPdf
+                }
+              />
+            ) : section === "Drafts" ? (
+              <MatterDrafts
+                repository={repository}
+                matterId={matterId}
+                openDraft={openDraft}
+              />
             ) : section === "Tasks" ? (
               <MatterQuickWork
                 repository={repository}
                 matterId={matterId}
                 canWrite={canWrite}
+                currentMembershipId={currentMembershipId}
                 openQuickWork={openQuickWork}
                 openHearingPack={openHearingPack}
                 focus="tasks"
@@ -447,6 +487,9 @@ export function MatterScreen({
                   parity={parity}
                   dec22={dec22}
                   canWrite={canWrite}
+                  capabilities={capabilities}
+                  requestBytes={requestBytes ?? files.requestBytes}
+                  defaultClientName={workspace.matter.client_name}
                 />
               ) : (
                 <Empty
@@ -493,6 +536,7 @@ export function MatterScreen({
                     matterId={matterId}
                     parity={parity}
                     capabilities={capabilities}
+                    requestBytes={requestBytes ?? files.requestBytes}
                     onOpenMatter={(m) => openMatter?.(m)}
                   />
                 ) : parity && activitySub === "comms" ? (
@@ -500,6 +544,7 @@ export function MatterScreen({
                     matterId={matterId}
                     parity={parity}
                     canWrite={canWrite}
+                    capabilities={capabilities}
                   />
                 ) : (
                   <>
@@ -619,13 +664,7 @@ export function MatterScreen({
             <NativeButton
               label="Reload matter"
               testID="matter-reload"
-              onPress={() => {
-                if (section === "Documents" && files.guard.current) {
-                  files.guard.current(data.reload);
-                } else {
-                  data.reload();
-                }
-              }}
+              onPress={reloadMatter}
               secondary
             />
           </>
@@ -635,10 +674,13 @@ export function MatterScreen({
   );
 }
 
+type TaskAssigneeFilter = "all" | "mine" | "unassigned";
+
 function MatterQuickWork({
   repository,
   matterId,
   canWrite,
+  currentMembershipId,
   openQuickWork,
   openHearingPack,
   focus = "all",
@@ -646,11 +688,14 @@ function MatterQuickWork({
   repository: Repository;
   matterId: string;
   canWrite: boolean;
+  currentMembershipId?: string;
   openQuickWork: (matter: Matter, target: QuickTarget) => void;
   openHearingPack: (hearingId: string) => void;
   focus?: "all" | "tasks" | "hearings";
 }) {
   const [limit, setLimit] = useState(50);
+  const [assigneeFilter, setAssigneeFilter] =
+    useState<TaskAssigneeFilter>("all");
   const current = useResource(`quick-work:${matterId}`, (signal) =>
     repository.quickWork.load(matterId, signal),
   );
@@ -660,17 +705,51 @@ function MatterQuickWork({
     <ResourceView resource={current.resource} reload={current.reload}>
       {(snapshot) => {
         const mayWrite = canWrite && canAddNote(snapshot.matter);
+        const filteredTasks = snapshot.tasks.filter((record) => {
+          if (assigneeFilter === "unassigned") {
+            return !record.owner_membership_id && !record.owner_name;
+          }
+          if (assigneeFilter === "mine") {
+            return Boolean(
+              currentMembershipId &&
+                record.owner_membership_id === currentMembershipId,
+            );
+          }
+          return true;
+        });
         return (
           <View style={{ gap: 12 }}>
             {showTasks ? (
               <>
                 <SectionRule
                   title="Matter tasks"
-                  count={snapshot.tasks.length}
+                  count={filteredTasks.length}
                   icon="checkbox-outline"
                 />
-                {snapshot.tasks.length ? (
-                  snapshot.tasks.slice(0, limit).map((record) => (
+                <FilterChipRow<TaskAssigneeFilter>
+                  testID="matter-tasks-assignee-filter"
+                  value={assigneeFilter}
+                  onChange={setAssigneeFilter}
+                  options={[
+                    {
+                      value: "all",
+                      label: `All (${snapshot.tasks.length})`,
+                      testID: "matter-tasks-filter-all",
+                    },
+                    {
+                      value: "mine",
+                      label: "Assigned to me",
+                      testID: "matter-tasks-filter-mine",
+                    },
+                    {
+                      value: "unassigned",
+                      label: "Unassigned",
+                      testID: "matter-tasks-filter-unassigned",
+                    },
+                  ]}
+                />
+                {filteredTasks.length ? (
+                  filteredTasks.slice(0, limit).map((record) => (
                     <RecordRow
                       key={record.id}
                       testID={`task-${record.id}`}
@@ -693,8 +772,16 @@ function MatterQuickWork({
                 ) : (
                   <Empty
                     icon="checkbox-outline"
-                    title="No tasks returned"
-                    message="No tasks were returned for this Matter."
+                    title={
+                      assigneeFilter === "all"
+                        ? "No tasks returned"
+                        : "No matching tasks"
+                    }
+                    message={
+                      assigneeFilter === "all"
+                        ? "No tasks were returned for this Matter."
+                        : "Try switching the assignee filter to view other tasks."
+                    }
                   />
                 )}
                 {mayWrite ? (
@@ -790,128 +877,89 @@ function MatterQuickWork({
 
 function MatterDrafts({
   repository,
-  parity,
-  canWrite,
   matterId,
   openDraft,
 }: {
   repository: Repository;
-  parity?: WorkspaceParityRepository;
-  canWrite?: boolean;
   matterId: string;
   openDraft: (id: string) => void;
 }) {
   const drafts = useResource(`matter-drafts:${matterId}`, (signal) =>
     repository.drafts(matterId, signal),
   );
-  const [createOpen, setCreateOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [draftType] = useState<"brief" | "memo" | "notice" | "reply" | "other">("brief");
-  const [body, setBody] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const handleCreateManual = async () => {
-    if (!parity) return;
-    if (title.trim().length < 3) {
-      setErr("Enter a draft title (at least 3 characters).");
-      return;
-    }
-    setSaving(true);
-    setErr(null);
-    try {
-      const created = await parity.createDraft(matterId, {
-        title: title.trim(),
-        draft_type: draftType,
-        body: body.trim() || null,
-      });
-      setCreateOpen(false);
-      setTitle("");
-      setBody("");
-      drafts.reload();
-      openDraft(created.id);
-    } catch (e) {
-      setErr(mutationFailureMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
-    <View style={{ gap: 12 }}>
+    <View testID="matter-drafts-section" style={{ gap: 12 }}>
       <SectionRule
         title="Drafts"
         count={drafts.resource.state === "ready" ? drafts.resource.data.length : undefined}
         icon="document-text-outline"
-        action={
-          parity && canWrite ? (
-            <ActionChip
-              testID="matter-new-manual-draft"
-              label="New draft"
-              icon="add-outline"
-              variant="secondary"
-              onPress={() => {
-                setErr(null);
-                setCreateOpen(true);
-              }}
-            />
-          ) : undefined
-        }
       />
       <ResourceView resource={drafts.resource} reload={drafts.reload}>
         {(value) =>
           value.length ? (
-            value.map((draft) => (
-              <RecordRow
-                key={draft.id}
-                title={draft.title}
-                accentColor={colors.brand}
-                badge={<StatusMarker status={draft.status} />}
-                meta={formatEnumLabel(draft.status)}
-                onPress={() => openDraft(draft.id)}
-              />
-            ))
+            value.map((draft) => {
+              const typeLabel = formatEnumLabel(draft.draft_type || "other");
+              const revisionLabel = draft.current
+                ? `Rev ${draft.current.revision}`
+                : "No version";
+              const updatedLabel =
+                draft.updated_at && /^\d{4}-\d{2}-\d{2}/.test(draft.updated_at)
+                  ? `Updated ${displayDay(draft.updated_at.slice(0, 10))}`
+                  : null;
+              return (
+                <SurfaceCard
+                  key={draft.id}
+                  testID={`matter-draft-${draft.id}`}
+                  accentColor={colors.brand}
+                  onPress={() => openDraft(draft.id)}
+                >
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: colors.ink,
+                        fontFamily: fonts.sansBold,
+                        fontSize: 15.5,
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
+                      {draft.title}
+                    </Text>
+                    <View style={{ flexShrink: 0 }}>
+                      <StatusMarker status={draft.status} />
+                    </View>
+                  </View>
+                  <Text style={styles.muted}>
+                    {[typeLabel, revisionLabel, updatedLabel]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                  {draft.review_required ? (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                      <StatusMarker status="warning" label="Review required" />
+                    </View>
+                  ) : null}
+                </SurfaceCard>
+              );
+            })
           ) : (
-            <Text style={styles.muted}>No drafts returned.</Text>
+            <Empty
+              icon="document-text-outline"
+              title="No generated drafts"
+              message="Drafts generated for this matter appear here for review and revision."
+            />
           )
         }
       </ResourceView>
-      <SheetModal
-        testID="matter-create-draft-sheet"
-        visible={createOpen}
-        title="Create Draft from Scratch"
-        subtitle="Start an empty draft or enter manual text immediately without AI generation."
-        onClose={() => {
-          if (!saving) setCreateOpen(false);
-        }}
-      >
-        <FocusedInput
-          testID="matter-draft-title-input"
-          label="Draft Title *"
-          value={title}
-          onChangeText={setTitle}
-          placeholder="e.g. Written Statement / Rejoinder / Legal Notice"
-        />
-        <FocusedInput
-          testID="matter-draft-body-input"
-          label="Initial Draft Body (optional)"
-          value={body}
-          onChangeText={setBody}
-          placeholder="Write manually or leave blank to draft later..."
-          multiline
-          minHeight={140}
-        />
-        {err ? <InlineBanner tone="danger" message={err} /> : null}
-        <ActionChip
-          testID="matter-draft-create-submit"
-          label={saving ? "Creating..." : "Create Draft"}
-          icon="checkmark-outline"
-          variant="primary"
-          disabled={saving}
-          fullWidth
-          onPress={() => void handleCreateManual()}
-        />
-      </SheetModal>
     </View>
   );
 }

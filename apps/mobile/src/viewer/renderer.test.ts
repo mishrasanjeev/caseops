@@ -183,6 +183,22 @@ test("native-viewer renderer: actual two-page PDF pixels, text, navigation, zoom
       await f.page.locator("#page-text").innerText(),
       /Native viewer page one/,
     );
+    const pageTextBox = await f.page
+      .locator("#page-text")
+      .evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        return {
+          width: rect.width,
+          height: rect.height,
+          overflow: style.overflow,
+        };
+      });
+    assert.ok(
+      pageTextBox.width <= 1 && pageTextBox.height <= 1,
+      `#page-text must be visually hidden (sr-only), got ${JSON.stringify(pageTextBox)}`,
+    );
+    assert.equal(pageTextBox.overflow, "hidden");
     const pixels = await f.page
       .locator("canvas")
       .evaluate((canvas: HTMLCanvasElement) => {
@@ -315,7 +331,7 @@ test("native-viewer renderer: CSP blocks remote assets and dynamic evaluation wi
       kind: "pdf",
       mime: "application/pdf",
       length: 10,
-      ttl: 20_000,
+      ttl: VIEWER_LIMITS.leaseMs + 1,
     });
     await f.page.waitForFunction(() =>
       (window as any).__events.some((event: any) => event.type === "error"),

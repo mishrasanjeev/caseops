@@ -1,11 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { ActionChip, formatEnumLabel } from "../../components/BoundRegister";
+import {
+  ActionChip,
+  FocusedInput,
+  InlineBanner,
+  RecordPickerField,
+  RecordPickerSheet,
+  SheetModal,
+  formatEnumLabel,
+  useToast,
+} from "../../components/BoundRegister";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import { NativeButton, NativeSegments } from "../../components/NativeControls";
 import { styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
+import {
+  createContractsIpOpsRepository,
+  type ContractsIpOpsRepository,
+} from "../../domain/contracts-ip-ops";
 import {
   advanceCounselPage,
   COUNSEL_PAGE_HISTORY,
@@ -19,7 +32,10 @@ import type {
   CounselCurrencyPage,
 } from "../../domain/counsel-context";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
-import type { AuthorizedRequest } from "../../domain/repository";
+import {
+  mutationFailureMessage,
+  type AuthorizedRequest,
+} from "../../domain/repository";
 import type { LeaveGuard } from "../types";
 import { useResource } from "../useResource";
 import { OutsideCounselDirectorySheet } from "./CourtIntelScreens";
@@ -31,6 +47,7 @@ export function CounselScreen({
   guard,
   backHandler,
   dec22,
+  contractsIp: contractsIpProp,
   capabilities,
 }: {
   request: AuthorizedRequest;
@@ -39,11 +56,17 @@ export function CounselScreen({
   guard: RefObject<LeaveGuard | null>;
   backHandler?: { current: (() => boolean) | null };
   dec22?: Dec22ParityRepository;
+  contractsIp?: ContractsIpOpsRepository;
   capabilities?: readonly string[];
 }) {
+  const toast = useToast();
   const repository = useMemo(
     () => createCounselContextRepository(request, companyId),
     [request, companyId],
+  );
+  const contractsIp = useMemo(
+    () => contractsIpProp ?? createContractsIpOpsRepository(request),
+    [contractsIpProp, request],
   );
   const lease = useMemo(
     () => createCounselPageLease(),
@@ -53,13 +76,23 @@ export function CounselScreen({
   const [spend, setSpend] = useState<(string | null)[]>([null]);
   const [view, setView] = useState("Assignments");
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [assignSheetOpen, setAssignSheetOpen] = useState(false);
+  const [assignPickerOpen, setAssignPickerOpen] = useState(false);
+  const [selectedCounselId, setSelectedCounselId] = useState<string | null>(
+    null,
+  );
+  const [selectedCounselLabel, setSelectedCounselLabel] = useState<
+    string | null
+  >(null);
+  const [assignRole, setAssignRole] = useState("Outside Counsel");
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignErr, setAssignErr] = useState<string | null>(null);
   const [detail, setDetail] = useState<{
     kind: "assignment" | "spend" | "currency";
     id: string;
   } | null>(null);
   const canManageCounsel = Boolean(
-    capabilities?.includes("outside_counsel:manage") ||
-      capabilities?.includes("matters:write"),
+    capabilities?.includes("outside_counsel:manage"),
   );
   const after = {
     assignment: assignments[assignments.length - 1],
@@ -117,18 +150,36 @@ export function CounselScreen({
           currency totals.
         </Text>
       </View>
-      {dec22 ? (
-        <ActionChip
-          testID="counsel-search-directory-btn"
-          label="Search Indian Directory & Assign"
-          icon="search-outline"
-          variant="primary"
-          onPress={() => setDirectoryOpen(true)}
-        />
-      ) : null}
+      <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+        {dec22 ? (
+          <ActionChip
+            testID="counsel-search-directory-btn"
+            label="Counsel Directory & Panel"
+            icon="search-outline"
+            variant="primary"
+            onPress={() => setDirectoryOpen(true)}
+          />
+        ) : null}
+        {canManageCounsel ? (
+          <ActionChip
+            testID="counsel-assign-panel-btn"
+            label="Assign from panel"
+            icon="person-add-outline"
+            variant={dec22 ? "secondary" : "primary"}
+            onPress={() => {
+              setSelectedCounselId(null);
+              setSelectedCounselLabel(null);
+              setAssignRole("Outside Counsel");
+              setAssignErr(null);
+              setAssignSheetOpen(true);
+            }}
+          />
+        ) : null}
+      </View>
       <View style={styles.surfaceInset}>
         <Text testID="counsel-read-only" style={styles.muted}>
-          Read-only Matter context. Totals cover the two selected pages.
+          Matter outside counsel assignments and spend totals cover the two
+          selected pages.
         </Text>
         <Text style={styles.label}>
           INR amounts retain rupees and paise. Other currencies show their
@@ -139,12 +190,107 @@ export function CounselScreen({
         <OutsideCounselDirectorySheet
           visible={directoryOpen}
           dec22={dec22}
+          contractsIp={contractsIp}
           matterId={matterId}
           canManage={canManageCounsel}
           onClose={() => setDirectoryOpen(false)}
           onImported={() => reload()}
         />
       ) : null}
+      <SheetModal
+        testID="counsel-assign-sheet"
+        visible={assignSheetOpen}
+        title="Assign outside counsel"
+        subtitle="Select an active counsel from your workspace panel to assign to this matter."
+        onClose={() => {
+          if (!assignBusy) setAssignSheetOpen(false);
+        }}
+      >
+        <RecordPickerField
+          testID="counsel-assign-picker-trigger"
+          clearTestID="counsel-assign-picker-clear"
+          label="Workspace counsel *"
+          valueLabel={selectedCounselLabel}
+          placeholder="Select counsel from workspace panel..."
+          onPress={() => setAssignPickerOpen(true)}
+          onClear={() => {
+            setSelectedCounselId(null);
+            setSelectedCounselLabel(null);
+          }}
+        />
+        <FocusedInput
+          testID="counsel-assign-role-input"
+          label="Role summary"
+          value={assignRole}
+          onChangeText={setAssignRole}
+          placeholder="e.g., Arguing Counsel / Local Counsel"
+        />
+        {assignErr ? <InlineBanner tone="danger" message={assignErr} /> : null}
+        <ActionChip
+          testID="counsel-assign-submit"
+          label={assignBusy ? "Assigning..." : "Assign to matter"}
+          icon="checkmark-outline"
+          variant="primary"
+          fullWidth
+          disabled={assignBusy || !selectedCounselId}
+          onPress={async () => {
+            if (!selectedCounselId) return;
+            setAssignBusy(true);
+            setAssignErr(null);
+            try {
+              await contractsIp.assignOutsideCounsel({
+                matter_id: matterId,
+                counsel_id: selectedCounselId,
+                role_summary: assignRole.trim() || "Outside Counsel",
+              });
+              setAssignSheetOpen(false);
+              toast.show("Outside counsel assigned to matter.", "success");
+              reload();
+            } catch (err) {
+              setAssignErr(mutationFailureMessage(err));
+            } finally {
+              setAssignBusy(false);
+            }
+          }}
+        />
+        <RecordPickerSheet
+          testID="counsel-assign-picker"
+          visible={assignPickerOpen}
+          title="Select counsel"
+          subtitle="Active and preferred counsel on your workspace panel."
+          searchPlaceholder="Search counsel name or city..."
+          selectedId={selectedCounselId}
+          selectedLabel={selectedCounselLabel}
+          loadPage={async (query, _cursor, signal) => {
+            const ws = await contractsIp.outsideCounselWorkspace(signal);
+            const needle = query.trim().toLowerCase();
+            const filtered = ws.profiles
+              .filter((p) => p.panel_status !== "inactive")
+              .filter(
+                (p) =>
+                  !needle ||
+                  p.name.toLowerCase().includes(needle) ||
+                  (p.firm_city ?? "").toLowerCase().includes(needle),
+              );
+            return {
+              items: filtered.map((p) => ({
+                id: p.id,
+                title: p.name,
+                subtitle: [p.firm_city, p.primary_contact_email]
+                  .filter(Boolean)
+                  .join(" · "),
+                badgeStatus: p.panel_status,
+              })),
+              nextCursor: null,
+            };
+          }}
+          onSelect={(opt) => {
+            setSelectedCounselId(opt.id);
+            setSelectedCounselLabel(opt.title);
+          }}
+          onClose={() => setAssignPickerOpen(false)}
+        />
+      </SheetModal>
       <ResourceView
         resource={lease.isActive() ? data.resource : { state: "loading" }}
         reload={reload}
@@ -153,11 +299,26 @@ export function CounselScreen({
           <>
             <View style={styles.card}>
               <Text style={styles.sectionLabel}>Matter Context</Text>
-              <View style={[styles.row, { justifyContent: "space-between" }]}>
-                <Text testID="counsel-matter-code" style={styles.mono}>
+              <View
+                style={[
+                  styles.row,
+                  {
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  },
+                ]}
+              >
+                <Text
+                  testID="counsel-matter-code"
+                  style={[styles.mono, { flex: 1, minWidth: 0 }]}
+                >
                   {page.matter_code}
                 </Text>
-                <Text style={styles.status}>{formatEnumLabel(page.matter_status)}</Text>
+                <Text style={[styles.status, { flexShrink: 0 }]}>
+                  {formatEnumLabel(page.matter_status)}
+                </Text>
               </View>
               <Text testID="counsel-matter-title" style={styles.heading}>
                 {page.matter_title}

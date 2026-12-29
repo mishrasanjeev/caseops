@@ -25,6 +25,7 @@ import {
   createCameraCache,
   createPhotoCapture,
 } from "./camera";
+import { acquireDocumentPickerLease } from "./picker-lease";
 
 const root = () => new Directory(Paths.cache, "caseops-matter-files-v1");
 const importRoot = () =>
@@ -312,13 +313,14 @@ export async function pickBoundedDocumentBytes(options: {
   if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1) {
     throw new Error("Invalid bounded upload byte limit.");
   }
-  const limit = Math.min(MAX_NATIVE_UPLOAD_BYTES, options.maxBytes);
-  const allowedTypes =
-    options.types && options.types.length > 0 ? options.types : pickerMimeTypes;
+  const releaseLease = acquireDocumentPickerLease();
   activeBoundedPickerCount += 1;
   let asset: MatterFileAsset | null = null;
   let staged: Awaited<ReturnType<typeof nativeFileStager.prepare>> | null = null;
   try {
+    const limit = Math.min(MAX_NATIVE_UPLOAD_BYTES, options.maxBytes);
+    const allowedTypes =
+      options.types && options.types.length > 0 ? options.types : pickerMimeTypes;
     asset = await pickSingleDocumentAsset(allowedTypes, limit);
     if (!asset) return null;
 
@@ -392,6 +394,7 @@ export async function pickBoundedDocumentBytes(options: {
       bytes,
     };
   } finally {
+    releaseLease();
     activeBoundedPickerCount = Math.max(0, activeBoundedPickerCount - 1);
     const stagedToDispose = staged;
     const pickedToCleanup = asset;

@@ -1,5 +1,24 @@
 import { ContractError } from "./contracts.ts";
 import type { AuthorizedRequest } from "./repository.ts";
+import { multipartFilename } from "../files/api.ts";
+import type { RequestBytes } from "../viewer/contracts.ts";
+
+export const MAX_CONTRACT_DOWNLOAD_BYTES = 20 * 1024 * 1024;
+
+export const CONTRACT_ATTACHMENT_ROLES = [
+  "primary_contract",
+  "amendment",
+  "addendum",
+  "annexure",
+  "email_approval",
+  "board_resolution",
+  "purchase_order",
+  "statement_of_work",
+  "supporting_document",
+  "other",
+] as const;
+
+export type ContractAttachmentRole = (typeof CONTRACT_ATTACHMENT_ROLES)[number];
 
 function jsonInit(method: string, body: unknown, signal?: AbortSignal): RequestInit {
   return {
@@ -128,8 +147,52 @@ export type ContractPlaybookHit = {
   expected_position: string | null;
 };
 
+export type ContractAttachmentItem = {
+  id: string;
+  contract_id: string;
+  uploaded_by_name: string | null;
+  original_filename: string;
+  content_type: string | null;
+  size_bytes: number;
+  sha256_hex: string;
+  processing_status: "pending" | "indexed" | "needs_ocr" | "failed";
+  extracted_char_count: number;
+  extraction_error: string | null;
+  attachment_role: ContractAttachmentRole | null;
+  parent_attachment_id: string | null;
+  document_date: string | null;
+  notes: string | null;
+  processed_at: string | null;
+  latest_job_status: string | null;
+  created_at: string;
+};
+
+export type ContractRedlineChange = {
+  index: number;
+  kind: string;
+  author: string | null;
+  timestamp: string | null;
+  text: string;
+  paragraph_index: number;
+  context_before: string;
+  context_after: string;
+};
+
+export type ContractRedlineResult = {
+  attachment_id: string;
+  attachment_name: string;
+  paragraph_count: number;
+  insertion_count: number;
+  deletion_count: number;
+  move_count: number;
+  uninterpreted_revision_count: number;
+  author_counts: Record<string, number>;
+  changes: ContractRedlineChange[];
+};
+
 export type ContractWorkspace = {
   contract: ContractSummary;
+  attachments: ContractAttachmentItem[];
   clauses: ContractClause[];
   obligations: ContractObligationItem[];
   term_suggestions: ContractTermSuggestion[];
@@ -259,6 +322,34 @@ export type OutsideCounselProfile = {
   panel_status: string;
   practice_areas: string[];
   jurisdictions: string[];
+  internal_notes?: string | null;
+  total_matters_count?: number;
+  active_matters_count?: number;
+  total_spend_minor?: number;
+  approved_spend_minor?: number;
+};
+
+export type OutsideCounselAssignmentItem = {
+  id: string;
+  matter_id: string;
+  matter_title: string;
+  matter_code: string;
+  counsel_id: string;
+  counsel_name: string;
+  role_summary: string | null;
+  budget_amount_minor: number | null;
+  fee_agreed_minor: number | null;
+  currency: string;
+  status: string;
+  internal_notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type OutsideCounselDetail = {
+  profile: OutsideCounselProfile;
+  assignments: OutsideCounselAssignmentItem[];
+  spend_records: OutsideCounselSpendItem[];
 };
 
 export type OutsideCounselSpendItem = {
@@ -326,6 +417,87 @@ function decodeContractSummary(raw: unknown): ContractSummary {
     summary: optStr(r.summary),
     linked_matter_id: optStr(r.linked_matter_id),
     updated_at: optStr(r.updated_at) ?? "",
+  };
+}
+
+function decodeContractAttachment(
+  raw: unknown,
+  fallbackContractId = "",
+): ContractAttachmentItem {
+  const o = asObj(raw, "contract attachment");
+  const statusRaw = optStr(o.processing_status);
+  const processingStatus: ContractAttachmentItem["processing_status"] =
+    statusRaw === "indexed" ||
+    statusRaw === "needs_ocr" ||
+    statusRaw === "failed"
+      ? statusRaw
+      : "pending";
+  const roleRaw = optStr(o.attachment_role);
+  const attachmentRole =
+    roleRaw && (CONTRACT_ATTACHMENT_ROLES as readonly string[]).includes(roleRaw)
+      ? (roleRaw as ContractAttachmentRole)
+      : null;
+  const latestJob = optObj(o.latest_job);
+  return {
+    id: reqStr(o.id, "attachment id"),
+    contract_id: optStr(o.contract_id) ?? fallbackContractId,
+    uploaded_by_name: optStr(o.uploaded_by_name),
+    original_filename: optStr(o.original_filename) ?? "document",
+    content_type: optStr(o.content_type),
+    size_bytes: optNum(o.size_bytes) ?? 0,
+    sha256_hex: optStr(o.sha256_hex) ?? "",
+    processing_status: processingStatus,
+    extracted_char_count: optNum(o.extracted_char_count) ?? 0,
+    extraction_error: optStr(o.extraction_error),
+    attachment_role: attachmentRole,
+    parent_attachment_id: optStr(o.parent_attachment_id),
+    document_date: optStr(o.document_date),
+    notes: optStr(o.notes),
+    processed_at: optStr(o.processed_at),
+    latest_job_status: latestJob ? optStr(latestJob.status) : null,
+    created_at: optStr(o.created_at) ?? "",
+  };
+}
+
+function decodeOutsideCounselProfile(raw: unknown): OutsideCounselProfile {
+  const o = asObj(raw, "counsel profile");
+  return {
+    id: reqStr(o.id, "counsel id"),
+    name: optStr(o.name) ?? "Outside counsel",
+    primary_contact_name: optStr(o.primary_contact_name),
+    primary_contact_email: optStr(o.primary_contact_email),
+    primary_contact_phone: optStr(o.primary_contact_phone),
+    firm_city: optStr(o.firm_city),
+    panel_status: optStr(o.panel_status) ?? "active",
+    practice_areas: asStrArr(o.practice_areas),
+    jurisdictions: asStrArr(o.jurisdictions),
+    internal_notes: optStr(o.internal_notes),
+    total_matters_count: optNum(o.total_matters_count) ?? 0,
+    active_matters_count: optNum(o.active_matters_count) ?? 0,
+    total_spend_minor: optNum(o.total_spend_minor) ?? 0,
+    approved_spend_minor: optNum(o.approved_spend_minor) ?? 0,
+  };
+}
+
+function decodeOutsideCounselAssignment(
+  raw: unknown,
+): OutsideCounselAssignmentItem {
+  const o = asObj(raw, "counsel assignment");
+  return {
+    id: reqStr(o.id, "assignment id"),
+    matter_id: optStr(o.matter_id) ?? "",
+    matter_title: optStr(o.matter_title) ?? "Matter",
+    matter_code: optStr(o.matter_code) ?? "",
+    counsel_id: optStr(o.counsel_id) ?? "",
+    counsel_name: optStr(o.counsel_name) ?? "Outside counsel",
+    role_summary: optStr(o.role_summary),
+    budget_amount_minor: optNum(o.budget_amount_minor),
+    fee_agreed_minor: optNum(o.fee_agreed_minor),
+    currency: optStr(o.currency) ?? "INR",
+    status: optStr(o.status) ?? "approved",
+    internal_notes: optStr(o.internal_notes),
+    created_at: optStr(o.created_at) ?? "",
+    updated_at: optStr(o.updated_at) ?? "",
   };
 }
 
@@ -435,6 +607,9 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       );
       return {
         contract: decodeContractSummary(raw.contract),
+        attachments: asArr(raw.attachments, (item) =>
+          decodeContractAttachment(item, contractId),
+        ),
         clauses: asArr(raw.clauses, (item) => {
           const o = asObj(item, "clause");
           return {
@@ -579,6 +754,183 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
         provider: optStr(raw.provider),
         model: optStr(raw.model),
       };
+    },
+
+    async uploadContractAttachment(
+      contractId: string,
+      file: { name: string; mimeType: string; bytes: Uint8Array },
+      meta?: {
+        attachment_role?: ContractAttachmentRole | null;
+        parent_attachment_id?: string | null;
+        document_date?: string | null;
+        notes?: string | null;
+      },
+      signal?: AbortSignal,
+    ): Promise<ContractAttachmentItem> {
+      const snapshot = new Uint8Array(file.bytes);
+      const body = new FormData();
+      const part = {
+        name: multipartFilename(file.name),
+        type: file.mimeType || "application/octet-stream",
+        bytes: async () => snapshot,
+      };
+      body.append("file", part as unknown as Blob);
+      if (meta?.attachment_role) {
+        body.append("attachment_role", meta.attachment_role);
+      }
+      if (meta?.parent_attachment_id?.trim()) {
+        body.append("parent_attachment_id", meta.parent_attachment_id.trim());
+      }
+      if (meta?.document_date?.trim()) {
+        body.append("document_date", meta.document_date.trim());
+      }
+      if (meta?.notes?.trim()) {
+        body.append("notes", meta.notes.trim());
+      }
+      try {
+        return decodeContractAttachment(
+          await request<unknown>(
+            `/api/contracts/${encodeURIComponent(contractId)}/attachments`,
+            { method: "POST", body, signal },
+          ),
+          contractId,
+        );
+      } finally {
+        snapshot.fill(0);
+      }
+    },
+
+    async replaceContractAttachment(
+      contractId: string,
+      attachmentId: string,
+      file: { name: string; mimeType: string; bytes: Uint8Array },
+      signal?: AbortSignal,
+    ): Promise<ContractAttachmentItem> {
+      const snapshot = new Uint8Array(file.bytes);
+      const body = new FormData();
+      const part = {
+        name: multipartFilename(file.name),
+        type: file.mimeType || "application/octet-stream",
+        bytes: async () => snapshot,
+      };
+      body.append("file", part as unknown as Blob);
+      try {
+        return decodeContractAttachment(
+          await request<unknown>(
+            `/api/contracts/${encodeURIComponent(contractId)}/attachments/${encodeURIComponent(attachmentId)}/replace`,
+            { method: "POST", body, signal },
+          ),
+          contractId,
+        );
+      } finally {
+        snapshot.fill(0);
+      }
+    },
+
+    async updateContractAttachmentMetadata(
+      contractId: string,
+      attachmentId: string,
+      payload: {
+        attachment_role?: ContractAttachmentRole | null;
+        parent_attachment_id?: string | null;
+        document_date?: string | null;
+        notes?: string | null;
+      },
+    ): Promise<ContractAttachmentItem> {
+      return decodeContractAttachment(
+        await request<unknown>(
+          `/api/contracts/${encodeURIComponent(contractId)}/attachments/${encodeURIComponent(attachmentId)}/metadata`,
+          jsonInit("PATCH", payload),
+        ),
+        contractId,
+      );
+    },
+
+    async retryContractAttachment(
+      contractId: string,
+      attachmentId: string,
+    ): Promise<ContractAttachmentItem> {
+      return decodeContractAttachment(
+        await request<unknown>(
+          `/api/contracts/${encodeURIComponent(contractId)}/attachments/${encodeURIComponent(attachmentId)}/retry`,
+          { method: "POST" },
+        ),
+        contractId,
+      );
+    },
+
+    async reindexContractAttachment(
+      contractId: string,
+      attachmentId: string,
+    ): Promise<ContractAttachmentItem> {
+      return decodeContractAttachment(
+        await request<unknown>(
+          `/api/contracts/${encodeURIComponent(contractId)}/attachments/${encodeURIComponent(attachmentId)}/reindex`,
+          { method: "POST" },
+        ),
+        contractId,
+      );
+    },
+
+    async getContractAttachmentRedline(
+      contractId: string,
+      attachmentId: string,
+      signal?: AbortSignal,
+    ): Promise<ContractRedlineResult> {
+      const raw = asObj(
+        await get(
+          `/api/contracts/${encodeURIComponent(contractId)}/attachments/${encodeURIComponent(attachmentId)}/redline`,
+          signal,
+        ),
+        "contract redline",
+      );
+      const authorCountsRaw = optObj(raw.author_counts) ?? {};
+      const authorCounts: Record<string, number> = {};
+      for (const [k, v] of Object.entries(authorCountsRaw)) {
+        if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+        const n = optNum(v);
+        if (n !== null) authorCounts[k] = n;
+      }
+      return {
+        attachment_id: optStr(raw.attachment_id) ?? attachmentId,
+        attachment_name: optStr(raw.attachment_name) ?? "document.docx",
+        paragraph_count: optNum(raw.paragraph_count) ?? 0,
+        insertion_count: optNum(raw.insertion_count) ?? 0,
+        deletion_count: optNum(raw.deletion_count) ?? 0,
+        move_count: optNum(raw.move_count) ?? 0,
+        uninterpreted_revision_count:
+          optNum(raw.uninterpreted_revision_count) ?? 0,
+        author_counts: authorCounts,
+        changes: asArr(raw.changes, (item) => {
+          const c = asObj(item, "redline change");
+          return {
+            index: optNum(c.index) ?? 0,
+            kind: optStr(c.kind) ?? "insertion",
+            author: optStr(c.author),
+            timestamp: optStr(c.timestamp),
+            text: typeof c.text === "string" ? c.text : "",
+            paragraph_index: optNum(c.paragraph_index) ?? 0,
+            context_before:
+              typeof c.context_before === "string" ? c.context_before : "",
+            context_after:
+              typeof c.context_after === "string" ? c.context_after : "",
+          };
+        }),
+      };
+    },
+
+    async downloadContractAttachment(
+      contractId: string,
+      attachmentId: string,
+      requestBytes: RequestBytes,
+      preview = false,
+      signal?: AbortSignal,
+    ) {
+      const suffix = preview ? "preview" : "download";
+      return requestBytes(
+        `/api/contracts/${encodeURIComponent(contractId)}/attachments/${encodeURIComponent(attachmentId)}/${suffix}`,
+        { maxBytes: MAX_CONTRACT_DOWNLOAD_BYTES, signal },
+      );
     },
 
     // --- IP Operations Suite ---
@@ -948,24 +1300,13 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
     // --- Outside Counsel Directory & Spend ---
     async outsideCounselWorkspace(signal?: AbortSignal): Promise<{
       profiles: OutsideCounselProfile[];
+      assignments: OutsideCounselAssignmentItem[];
       spend_records: OutsideCounselSpendItem[];
     }> {
       const raw = asObj(await get("/api/outside-counsel/workspace", signal), "outside counsel");
       return {
-        profiles: asArr(raw.profiles, (item) => {
-          const o = asObj(item, "counsel profile");
-          return {
-            id: reqStr(o.id, "counsel id"),
-            name: optStr(o.name) ?? "Outside counsel",
-            primary_contact_name: optStr(o.primary_contact_name),
-            primary_contact_email: optStr(o.primary_contact_email),
-            primary_contact_phone: optStr(o.primary_contact_phone),
-            firm_city: optStr(o.firm_city),
-            panel_status: optStr(o.panel_status) ?? "active",
-            practice_areas: asStrArr(o.practice_areas),
-            jurisdictions: asStrArr(o.jurisdictions),
-          };
-        }),
+        profiles: asArr(raw.profiles, decodeOutsideCounselProfile),
+        assignments: asArr(raw.assignments, decodeOutsideCounselAssignment),
         spend_records: asArr(raw.spend_records, (item) => {
           const o = asObj(item, "spend record");
           return {
@@ -983,17 +1324,98 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       };
     },
 
+    async getOutsideCounselDetail(
+      counselId: string,
+      signal?: AbortSignal,
+    ): Promise<OutsideCounselDetail> {
+      const raw = asObj(
+        await get(
+          `/api/outside-counsel/profiles/${encodeURIComponent(counselId)}`,
+          signal,
+        ),
+        "outside counsel detail",
+      );
+      return {
+        profile: decodeOutsideCounselProfile(raw.profile),
+        assignments: asArr(raw.assignments, decodeOutsideCounselAssignment),
+        spend_records: asArr(raw.spend_records, (item) => {
+          const o = asObj(item, "spend record");
+          return {
+            id: reqStr(o.id, "spend id"),
+            matter_id: optStr(o.matter_id) ?? "",
+            counsel_id: optStr(o.counsel_id) ?? counselId,
+            description: optStr(o.description) ?? "",
+            currency: optStr(o.currency) ?? "INR",
+            amount_minor: optNum(o.amount_minor) ?? 0,
+            status: optStr(o.status) ?? "submitted",
+            billed_on: optStr(o.billed_on),
+            invoice_reference: optStr(o.invoice_reference),
+          };
+        }),
+      };
+    },
+
     async createOutsideCounsel(payload: {
       name: string;
       primary_contact_name?: string | null;
       primary_contact_email?: string | null;
+      primary_contact_phone?: string | null;
       firm_city?: string | null;
+      practice_areas?: string[];
+      jurisdictions?: string[];
       panel_status?: "active" | "preferred" | "inactive";
-    }) {
-      return asObj(
-        await request<unknown>("/api/outside-counsel/profiles", jsonInit("POST", payload)),
-        "created counsel",
+      internal_notes?: string | null;
+    }): Promise<OutsideCounselProfile> {
+      const raw = await request<unknown>(
+        "/api/outside-counsel/profiles",
+        jsonInit("POST", payload),
       );
+      return decodeOutsideCounselProfile(raw);
+    },
+
+    async updateOutsideCounsel(
+      counselId: string,
+      payload: {
+        name?: string | null;
+        primary_contact_name?: string | null;
+        primary_contact_email?: string | null;
+        primary_contact_phone?: string | null;
+        firm_city?: string | null;
+        practice_areas?: string[] | null;
+        jurisdictions?: string[] | null;
+        panel_status?: "active" | "preferred" | "inactive";
+        internal_notes?: string | null;
+      },
+    ): Promise<OutsideCounselProfile> {
+      const raw = await request<unknown>(
+        `/api/outside-counsel/profiles/${encodeURIComponent(counselId)}`,
+        jsonInit("PATCH", payload),
+      );
+      return decodeOutsideCounselProfile(raw);
+    },
+
+    async assignOutsideCounsel(payload: {
+      matter_id: string;
+      counsel_id: string;
+      role_summary?: string | null;
+      budget_amount_minor?: number | null;
+      currency?: string;
+      status?: "proposed" | "approved" | "active" | "closed";
+      internal_notes?: string | null;
+    }): Promise<OutsideCounselAssignmentItem> {
+      const raw = await request<unknown>(
+        "/api/outside-counsel/assignments",
+        jsonInit("POST", {
+          matter_id: payload.matter_id,
+          counsel_id: payload.counsel_id,
+          role_summary: payload.role_summary?.trim() || null,
+          budget_amount_minor: payload.budget_amount_minor ?? null,
+          currency: payload.currency || "INR",
+          status: payload.status || "approved",
+          internal_notes: payload.internal_notes?.trim() || null,
+        }),
+      );
+      return decodeOutsideCounselAssignment(raw);
     },
 
     async logOutsideCounselSpend(payload: {

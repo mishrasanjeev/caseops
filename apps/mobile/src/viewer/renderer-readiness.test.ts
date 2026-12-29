@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { displayAcknowledged } from "./controller.ts";
+import { VIEWER_LIMITS } from "./contracts.ts";
 import { fixture, settle } from "./test-fixtures.ts";
 
 test("download readiness cannot enable controls before an actual renderer acknowledgement", async () => {
@@ -66,7 +67,7 @@ test("renewal requires a fresh renderer acknowledgement after visible content cl
     controller: f.controller,
     revision: f.controller.getSnapshot().revision,
   };
-  f.clock.advance(15_000);
+  f.clock.advance(VIEWER_LIMITS.leaseMs);
   await settle();
   assert.equal(f.controller.getSnapshot().phase, "renewing");
   assert.equal(displayAcknowledged(f.controller, acknowledgement), false);

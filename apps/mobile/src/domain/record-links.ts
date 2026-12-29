@@ -8,6 +8,7 @@ export type MatterRecordLinkSection =
   | "Summary"
   | "Activity"
   | "Files"
+  | "Drafts"
   | "Work"
   | "Hearings"
   | "Billing"
@@ -65,6 +66,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
 const sections = {
   files: "Files",
+  drafts: "Drafts",
   work: "Work",
   activity: "Activity",
   hearings: "Hearings",
@@ -74,6 +76,7 @@ const sections = {
 const sectionSlugs: Record<MatterRecordLinkSection, string> = {
   Summary: "",
   Files: "files",
+  Drafts: "drafts",
   Work: "work",
   Activity: "activity",
   Hearings: "hearings",
@@ -148,8 +151,11 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
       if (parts[2] === "tasks") {
         return Object.freeze({ type: "matter", matterId, section: "Work" });
       }
-      if (parts[2] === "documents" || parts[2] === "drafts") {
+      if (parts[2] === "documents") {
         return Object.freeze({ type: "matter", matterId, section: "Files" });
+      }
+      if (parts[2] === "drafts") {
+        return Object.freeze({ type: "matter", matterId, section: "Drafts" });
       }
       if (parts[2] === "billing") {
         return Object.freeze({ type: "matter", matterId, section: "Billing" });

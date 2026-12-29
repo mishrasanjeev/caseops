@@ -26,6 +26,23 @@ export type ProductGuideCommand = {
   required_capabilities: readonly Capability[];
 };
 
+export type ProductGuideWorkflowRoute = {
+  label: string;
+  href: string;
+};
+
+export type ProductGuideWorkflow = {
+  id: string;
+  title: string;
+  summary: string;
+  section_id: string;
+  keywords: readonly string[];
+  aliases: readonly string[];
+  steps: readonly string[];
+  routes: readonly ProductGuideWorkflowRoute[];
+  required_capabilities: readonly Capability[];
+};
+
 export type ProductGuideCatalog = {
   schema_version: 1;
   corpus_id: string;
@@ -37,6 +54,7 @@ export type ProductGuideCatalog = {
   navigation_groups: Record<ProductGuideNavigationGroup, string>;
   sections: readonly ProductGuideSection[];
   commands: readonly ProductGuideCommand[];
+  workflows?: readonly ProductGuideWorkflow[];
 };
 
 // The projection gate validates every field, route, capability, and section

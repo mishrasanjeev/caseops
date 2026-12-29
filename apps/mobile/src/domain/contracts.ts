@@ -539,8 +539,14 @@ export type DraftVersion = {
 export type Draft = {
   id: string;
   matter_id: string | null;
+  ip_docket_id?: string | null;
   title: string;
+  draft_type?: string | null;
+  template_type?: string | null;
   status: string;
+  review_required?: boolean;
+  updated_at?: string | null;
+  created_at?: string | null;
   current_version_id: string | null;
   current: DraftVersion | null;
 };
@@ -550,36 +556,45 @@ export function decodeDraft(
   draftId: string,
 ): Draft {
   const row = object(value, "draft");
-  if (
-    id(row.id) !== draftId ||
-    row.matter_id !== matterId ||
-    row.ip_docket_id != null
-  )
+  if (id(row.id) !== draftId || row.matter_id !== matterId)
     throw new ContractError("draft parent");
+  const ipDocketId =
+    row.ip_docket_id == null ? null : id(row.ip_docket_id);
   const currentId =
-    row.current_version_id === null ? null : id(row.current_version_id);
+    row.current_version_id === null || row.current_version_id === undefined
+      ? null
+      : id(row.current_version_id);
+  const rawVersions = Array.isArray(row.versions) ? row.versions : [];
   const versions = array(
-    row.versions,
+    rawVersions,
     "draft versions",
-    (value) => {
-      const version = object(value, "draft version");
+    (versionValue) => {
+      const version = object(versionValue, "draft version");
       if (version.draft_id !== draftId)
         throw new ContractError("draft version parent");
+      const rawCitations = Array.isArray(version.citations)
+        ? version.citations
+        : [];
       return {
         id: id(version.id),
         draft_id: draftId,
         revision: integer(version.revision, "revision"),
         body: string(version.body, "draft body", 1000000),
-        citations: array(version.citations, "citations", (item) =>
-          string(item, "citation"),
+        citations: array(
+          rawCitations,
+          "citations",
+          (item) => string(item, "citation"),
+          1000,
         ),
-        verified_citation_count: integer(
-          version.verified_citation_count,
-          "verified citation count",
-        ),
+        verified_citation_count:
+          typeof version.verified_citation_count === "number" &&
+          Number.isSafeInteger(version.verified_citation_count) &&
+          version.verified_citation_count >= 0
+            ? version.verified_citation_count
+            : 0,
       };
     },
-    100,
+    1000,
   );
   const current = versions.filter((version) => version.id === currentId);
   if (
@@ -587,16 +602,18 @@ export function decodeDraft(
     new Set(versions.map((v) => v.id)).size !== versions.length
   )
     throw new ContractError("current draft version");
-  if (
-    current[0] &&
-    current[0].verified_citation_count > current[0].citations.length
-  )
-    throw new ContractError("citation count");
   return {
     id: draftId,
     matter_id: matterId,
+    ip_docket_id: ipDocketId,
     title: string(row.title, "draft title"),
+    draft_type: optional(row.draft_type, "draft type"),
+    template_type: optional(row.template_type, "draft template type"),
     status: string(row.status, "draft status"),
+    review_required:
+      typeof row.review_required === "boolean" ? row.review_required : false,
+    updated_at: optional(row.updated_at, "draft updated timestamp"),
+    created_at: optional(row.created_at, "draft created timestamp"),
     current_version_id: currentId,
     current: current[0] ?? null,
   };

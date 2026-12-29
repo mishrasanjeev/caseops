@@ -26876,12 +26876,16 @@ export interface components {
             court_code?: string | null;
             /** Court Name */
             court_name?: string | null;
+            /** Filing Number */
+            filing_number?: string | null;
             /** Matter Id */
             matter_id?: string | null;
             /** Query */
             query?: string | null;
             /** State */
             state?: string | null;
+            /** Year */
+            year?: number | null;
         };
         /** CaseTrackingSearchResponse */
         CaseTrackingSearchResponse: {
@@ -67658,6 +67662,11 @@ export interface components {
         };
         /** TrackedCaseRecord */
         TrackedCaseRecord: {
+            /**
+             * Can Search With Available Details
+             * @default false
+             */
+            can_search_with_available_details: boolean;
             /** Case Number */
             case_number: string | null;
             /** Case Title */

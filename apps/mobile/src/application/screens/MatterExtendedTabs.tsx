@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Share, Switch, Text, View } from "react-native";
+import { Directory, File, Paths } from "expo-file-system";
 import {
   ActionChip,
   ConfirmSheet,
@@ -21,23 +22,75 @@ import {
   useToast,
 } from "../../components/BoundRegister";
 import { AsyncJobBanner } from "../../components/AsyncJobBanner";
-import { Empty } from "../../components/Content";
+import { Empty, Fact } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import { localDay } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
+import { pickBoundedDocumentBytes } from "../../files/native";
+import type { RequestBytes } from "../../viewer/contracts";
 import type {
   CommunicationRecord,
   InteractiveRecommendation,
+  MatterComposeEmailAttachment,
+  MatterComposeEmailPreview,
   MatterCreateInput,
+  MatterInvoiceExtended,
   MatterStatuteRef,
   WorkspaceParityRepository,
 } from "../../domain/workspace-parity";
 import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
+
+export async function shareRenditionPdf(payload: {
+  filename: string;
+  bytes: Uint8Array;
+  renditionId: string;
+  attachmentId: string;
+}): Promise<string> {
+  try {
+    if (!payload.bytes.byteLength) {
+      throw new Error("The downloaded PDF file was empty.");
+    }
+    const safeName = (
+      payload.filename || `rendition-${payload.renditionId}.pdf`
+    ).replace(/[^a-zA-Z0-9._-]+/g, "_");
+    const finalName = safeName.toLowerCase().endsWith(".pdf")
+      ? safeName
+      : `${safeName}.pdf`;
+    const dir = new Directory(Paths.cache, "caseops-rendition-pdfs");
+    if (!dir.exists) dir.create();
+    const targetFile = new File(dir, finalName);
+    await targetFile.write(payload.bytes);
+    const shareUri = targetFile.contentUri || targetFile.uri;
+    await Share.share({
+      title: finalName,
+      message: finalName,
+      url: shareUri,
+    });
+    return finalName;
+  } finally {
+    payload.bytes.fill(0);
+  }
+}
 import { NoticesScreen } from "./PracticeOpsScreen";
+
+const PAYMENT_MODES = [
+  "Bank transfer",
+  "UPI",
+  "Cheque",
+  "Cash",
+  "Card",
+] as const;
+
+function parseRupeesToMinor(raw: string): number | null {
+  const cleaned = raw.trim().replace(/,/g, "");
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
+  const val = Math.round(Number(cleaned) * 100);
+  return Number.isSafeInteger(val) && val > 0 ? val : null;
+}
 
 // ============================================================================
 // CREATE MATTER MODAL (live matter-code check + eCourts auto-fill + court/item)
@@ -508,20 +561,39 @@ export function CreateMatterModal({
 }
 
 // ============================================================================
-// MATTER BILLING & TIME ENTRY PANEL (No silent 30-row cap)
+// MATTER BILLING & TIME ENTRY PANEL (No silent 30-row cap + Full Invoice Workflow)
 // ============================================================================
 export function MatterBillingPanel({
   matterId,
   parity,
   dec22,
   canWrite = true,
+  capabilities,
+  requestBytes,
+  defaultClientName,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
   dec22?: Dec22ParityRepository;
   canWrite?: boolean;
+  capabilities?: readonly string[];
+  requestBytes?: RequestBytes;
+  defaultClientName?: string | null;
 }) {
   const toast = useToast();
+  const canIssueInvoice =
+    canWrite &&
+    (!capabilities ||
+      capabilities.length === 0 ||
+      capabilities.includes("invoices:issue") ||
+      capabilities.includes("billing:write"));
+  const canVoidInvoice =
+    canWrite &&
+    (!capabilities ||
+      capabilities.length === 0 ||
+      capabilities.includes("invoices:void") ||
+      capabilities.includes("billing:write"));
+
   const [logOpen, setLogOpen] = useState(false);
   const [workDate, setWorkDate] = useState(localDay());
   const [minutes, setMinutes] = useState("60");
@@ -535,8 +607,49 @@ export function MatterBillingPanel({
     invoice_number: string | null;
   } | null>(null);
 
+  // Generate invoice sheet state
+  const [genOpen, setGenOpen] = useState(false);
+  const [invIssuedOn, setInvIssuedOn] = useState(localDay());
+  const [invDueOn, setInvDueOn] = useState<string | null>(null);
+  const [invClientName, setInvClientName] = useState(defaultClientName ?? "");
+  const [invIncludeTime, setInvIncludeTime] = useState(true);
+  const [invStatus, setInvStatus] = useState<"draft" | "issued">("draft");
+  const [invNotes, setInvNotes] = useState("");
+  const [invItemDesc, setInvItemDesc] = useState("");
+  const [invItemRupees, setInvItemRupees] = useState("");
+  const [invManualItems, setInvManualItems] = useState<
+    { description: string; amount_minor: number }[]
+  >([]);
+  const [invErr, setInvErr] = useState<string | null>(null);
+
+  // Detail / PDF / Issue / Void / Record Payment state
+  const [detailInvoice, setDetailInvoice] =
+    useState<MatterInvoiceExtended | null>(null);
+  const [voidTarget, setVoidTarget] = useState<MatterInvoiceExtended | null>(
+    null,
+  );
+  const [paymentTarget, setPaymentTarget] =
+    useState<MatterInvoiceExtended | null>(null);
+  const [payRupees, setPayRupees] = useState("");
+  const [payDate, setPayDate] = useState(localDay());
+  const [payMode, setPayMode] = useState<string>("Bank transfer");
+  const [payRef, setPayRef] = useState("");
+  const [payNotes, setPayNotes] = useState("");
+  const [payErr, setPayErr] = useState<string | null>(null);
+  const [invoiceBusyId, setInvoiceBusyId] = useState<string | null>(null);
+
   const billing = useResource(`matter-billing:${matterId}`, (signal) =>
     parity.matterBilling(matterId, signal),
+  );
+  const extInvoicesRes = useResource(
+    `matter-invoices-ext:${matterId}`,
+    async (signal) => {
+      try {
+        return await parity.listMatterInvoicesExtended(matterId, signal);
+      } catch {
+        return null;
+      }
+    },
   );
   const emailLogs = useResource(
     `invoice-email-log:${matterId}:${emailLogInvoice?.id ?? ""}`,
@@ -547,6 +660,11 @@ export function MatterBillingPanel({
     Boolean(dec22 && emailLogInvoice),
   );
 
+  const reloadBilling = () => {
+    billing.reload();
+    extInvoicesRes.reload();
+  };
+
   if (billing.resource.state === "loading") return <SkeletonRows count={3} />;
   if (billing.resource.state === "error")
     return (
@@ -554,15 +672,207 @@ export function MatterBillingPanel({
         tone="danger"
         message={billing.resource.error.message}
         actionLabel="Retry"
-        onAction={billing.reload}
+        onAction={reloadBilling}
       />
     );
 
-  const { time_entries, invoices } = billing.resource.data;
+  const { time_entries, invoices: basicInvoices } = billing.resource.data;
+  const extendedList =
+    extInvoicesRes.resource.state === "ready" &&
+    Array.isArray(extInvoicesRes.resource.data) &&
+    extInvoicesRes.resource.data.length > 0
+      ? extInvoicesRes.resource.data
+      : null;
+  const invoices: MatterInvoiceExtended[] =
+    extendedList ??
+    basicInvoices.map((inv) => ({
+      ...inv,
+      subtotal_amount_minor: inv.total_amount_minor,
+      taxable_value_minor: inv.total_amount_minor,
+      cgst_amount_minor: 0,
+      sgst_amount_minor: 0,
+      igst_amount_minor: 0,
+      tax_amount_minor: 0,
+      tds_deducted_minor: 0,
+      payment_adjustment_minor: 0,
+      amount_received_minor: inv.amount_received_minor ?? inv.paid_amount_minor,
+      notes: null,
+      client_billing_name: null,
+      client_gstin: null,
+      place_of_supply: null,
+      rejection_reason: null,
+      is_superseded: false,
+      line_items: [],
+      payments: [],
+    }));
+
   const totalMinutes = time_entries.reduce((sum, e) => sum + e.duration_minutes, 0);
   const uninvoicedCount = time_entries.filter((e) => e.billable && !e.is_invoiced).length;
   const visibleEntries = time_entries.slice(0, entryLimit);
   const remainingEntries = Math.max(0, time_entries.length - visibleEntries.length);
+
+  const handleGenerateInvoice = async () => {
+    const items = [...invManualItems];
+    if (invItemDesc.trim() && invItemRupees.trim()) {
+      const minor = parseRupeesToMinor(invItemRupees);
+      if (!minor) {
+        setInvErr("Enter a valid positive amount for the line item.");
+        return;
+      }
+      items.push({ description: invItemDesc.trim(), amount_minor: minor });
+    }
+    if (!invIncludeTime && items.length === 0) {
+      setInvErr(
+        "Include uninvoiced time entries or add at least one line item.",
+      );
+      return;
+    }
+    setSaving(true);
+    setInvErr(null);
+    try {
+      await parity.createMatterInvoice(matterId, {
+        issued_on: invIssuedOn,
+        due_on: invDueOn,
+        client_name: invClientName.trim() || null,
+        status: invStatus,
+        notes: invNotes.trim() || null,
+        include_uninvoiced_time_entries: invIncludeTime,
+        manual_items: items,
+      });
+      setGenOpen(false);
+      setInvItemDesc("");
+      setInvItemRupees("");
+      setInvManualItems([]);
+      setInvNotes("");
+      setInvDueOn(null);
+      toast.show(
+        invStatus === "issued"
+          ? "Invoice generated and issued."
+          : "Draft invoice generated.",
+        "success",
+      );
+      reloadBilling();
+    } catch (e) {
+      setInvErr(mutationFailureMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleIssueInvoice = async (inv: MatterInvoiceExtended) => {
+    setInvoiceBusyId(`issue:${inv.id}`);
+    try {
+      const updated = await parity.issueMatterInvoice(matterId, inv.id);
+      if (detailInvoice?.id === inv.id) setDetailInvoice(updated);
+      toast.show("Invoice issued.", "success");
+      reloadBilling();
+    } catch (e) {
+      toast.show(mutationFailureMessage(e), "danger");
+    } finally {
+      setInvoiceBusyId(null);
+    }
+  };
+
+  const handleVoidInvoice = async () => {
+    if (!voidTarget) return;
+    setInvoiceBusyId(`void:${voidTarget.id}`);
+    try {
+      await parity.voidMatterInvoice(matterId, voidTarget.id, {
+        isDraft: voidTarget.status === "draft",
+      });
+      if (detailInvoice?.id === voidTarget.id) setDetailInvoice(null);
+      setVoidTarget(null);
+      toast.show("Invoice voided.", "success");
+      reloadBilling();
+    } catch (e) {
+      toast.show(mutationFailureMessage(e), "danger");
+    } finally {
+      setInvoiceBusyId(null);
+    }
+  };
+
+  const handleRecordPayment = async () => {
+    if (!paymentTarget) return;
+    const minor = parseRupeesToMinor(payRupees);
+    if (!minor) {
+      setPayErr("Enter a valid positive payment amount.");
+      return;
+    }
+    setInvoiceBusyId(`pay:${paymentTarget.id}`);
+    setPayErr(null);
+    try {
+      const updated = await parity.recordMatterInvoicePayment(
+        matterId,
+        paymentTarget.id,
+        {
+          amount_minor: minor,
+          paid_on: payDate,
+          payment_mode: payMode,
+          payment_reference: payRef.trim() || null,
+          notes: payNotes.trim() || null,
+        },
+      );
+      if (detailInvoice?.id === paymentTarget.id) setDetailInvoice(updated);
+      setPaymentTarget(null);
+      setPayRupees("");
+      setPayRef("");
+      setPayNotes("");
+      toast.show("Payment recorded.", "success");
+      reloadBilling();
+    } catch (e) {
+      setPayErr(mutationFailureMessage(e));
+    } finally {
+      setInvoiceBusyId(null);
+    }
+  };
+
+  const handleDownloadInvoicePdf = async (inv: MatterInvoiceExtended) => {
+    if (!requestBytes) {
+      toast.show(
+        "PDF download requires an active binary session transport.",
+        "info",
+      );
+      return;
+    }
+    setInvoiceBusyId(`pdf:${inv.id}`);
+    try {
+      const fetched = await parity.downloadMatterInvoicePdf(
+        matterId,
+        inv.id,
+        requestBytes,
+      );
+      try {
+        if (!fetched.bytes.byteLength) {
+          throw new Error("The downloaded invoice PDF was empty.");
+        }
+        const safeLabel = (inv.invoice_number || inv.id).replace(
+          /[^a-zA-Z0-9._-]+/g,
+          "_",
+        );
+        const filename = `caseops-invoice-${safeLabel}.pdf`;
+        const dir = new Directory(Paths.cache, "caseops-matter-invoices");
+        if (!dir.exists) dir.create();
+        const targetFile = new File(dir, filename);
+        await targetFile.write(fetched.bytes);
+        const shareUri = targetFile.contentUri || targetFile.uri;
+        await Share.share({
+          title: filename,
+          message: `Invoice ${inv.invoice_number || inv.id}`,
+          url: shareUri,
+        });
+        toast.show(`Invoice PDF ready (${filename}).`, "success");
+      } finally {
+        fetched.bytes.fill(0);
+      }
+    } catch (e) {
+      toast.show(
+        mutationFailureMessage(e, "Could not download invoice PDF."),
+        "danger",
+      );
+    } finally {
+      setInvoiceBusyId(null);
+    }
+  };
 
   return (
     <View style={{ gap: 12 }}>
@@ -573,17 +883,33 @@ export function MatterBillingPanel({
           { key: "inv", label: "Invoices", value: invoices.length },
         ]}
       />
-      {canWrite ? (
-        <ActionChip
-          label="Log time entry"
-          icon="time-outline"
-          variant="primary"
-          onPress={() => {
-            setErr(null);
-            setLogOpen(true);
-          }}
-        />
-      ) : null}
+      <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+        {canWrite ? (
+          <ActionChip
+            testID="billing-log-time-btn"
+            label="Log time entry"
+            icon="time-outline"
+            variant="primary"
+            onPress={() => {
+              setErr(null);
+              setLogOpen(true);
+            }}
+          />
+        ) : null}
+        {canIssueInvoice ? (
+          <ActionChip
+            testID="billing-generate-invoice-btn"
+            label="Generate invoice"
+            icon="receipt-outline"
+            variant="secondary"
+            onPress={() => {
+              setInvClientName(defaultClientName ?? "");
+              setInvErr(null);
+              setGenOpen(true);
+            }}
+          />
+        ) : null}
+      </View>
 
       <SectionRule title="Time entries" count={time_entries.length} icon="time-outline" />
       {time_entries.length === 0 ? (
@@ -596,14 +922,35 @@ export function MatterBillingPanel({
         <>
           {visibleEntries.map((e) => (
             <SurfaceCard key={e.id} accentColor={e.billable ? colors.brand : colors.muted}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.mono, { fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.ink }]}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text
+                  style={[
+                    styles.mono,
+                    {
+                      fontFamily: fonts.sansBold,
+                      fontVariant: ["tabular-nums"],
+                      color: colors.ink,
+                      flex: 1,
+                      minWidth: 0,
+                    },
+                  ]}
+                >
                   {e.duration_minutes} min · {formatShortDate(e.work_date)}
                 </Text>
-                <StatusMarker
-                  status={e.is_invoiced ? "paid" : e.billable ? "active" : "draft"}
-                  label={e.is_invoiced ? "Invoiced" : e.billable ? "Billable" : "Non-billable"}
-                />
+                <View style={{ flexShrink: 0 }}>
+                  <StatusMarker
+                    status={e.is_invoiced ? "paid" : e.billable ? "active" : "draft"}
+                    label={e.is_invoiced ? "Invoiced" : e.billable ? "Billable" : "Non-billable"}
+                  />
+                </View>
               </View>
               <Text style={styles.body}>{e.description}</Text>
               {e.total_amount_minor > 0 ? (
@@ -632,45 +979,550 @@ export function MatterBillingPanel({
           message="Invoices created for this matter appear here with payment balances."
         />
       ) : (
-        invoices.map((inv) => (
-          <SurfaceCard key={inv.id} accentColor={colors.brand}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={[styles.mono, { fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.ink }]}>
-                {inv.invoice_number || "Draft invoice"}
+        invoices.map((inv) => {
+          const canPay =
+            canIssueInvoice &&
+            (inv.status === "issued" || inv.status === "partially_paid") &&
+            inv.balance_due_minor > 0;
+          const canIssueDraft = canIssueInvoice && inv.status === "draft";
+          const canVoidThis =
+            canVoidInvoice &&
+            (inv.status === "draft" ||
+              ((inv.status === "issued" || inv.status === "needs_review") &&
+                inv.amount_received_minor === 0));
+          return (
+            <SurfaceCard
+              key={inv.id}
+              testID={`matter-invoice-${inv.id}`}
+              accentColor={colors.brand}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text
+                  style={[
+                    styles.mono,
+                    {
+                      fontFamily: fonts.sansBold,
+                      fontVariant: ["tabular-nums"],
+                      color: colors.ink,
+                      flex: 1,
+                      minWidth: 0,
+                    },
+                  ]}
+                >
+                  {inv.invoice_number || "Draft invoice"}
+                </Text>
+                <View style={{ flexShrink: 0 }}>
+                  <StatusMarker status={inv.status} />
+                </View>
+              </View>
+              <Text
+                style={[
+                  styles.mono,
+                  {
+                    fontSize: 16,
+                    fontFamily: fonts.sansBold,
+                    fontVariant: ["tabular-nums"],
+                    color: colors.ink,
+                  },
+                ]}
+              >
+                {formatMoneyMinor(inv.total_amount_minor, inv.currency)}
               </Text>
-              <StatusMarker status={inv.status} />
-            </View>
-            <Text style={[styles.mono, { fontSize: 16, fontFamily: fonts.sansBold, fontVariant: ["tabular-nums"], color: colors.ink }]}>
-              {formatMoneyMinor(inv.total_amount_minor, inv.currency)}
-            </Text>
-            <Text style={styles.muted}>
-              {[
-                inv.issued_on ? `Issued ${formatShortDate(inv.issued_on)}` : null,
-                inv.due_on ? `Due ${formatShortDate(inv.due_on)}` : null,
-                inv.balance_due_minor > 0
-                  ? `Balance ${formatMoneyMinor(inv.balance_due_minor, inv.currency)}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-            {dec22 && inv.status !== "draft" ? (
+              <Text style={styles.muted}>
+                {[
+                  inv.issued_on ? `Issued ${formatShortDate(inv.issued_on)}` : null,
+                  inv.due_on ? `Due ${formatShortDate(inv.due_on)}` : null,
+                  inv.amount_received_minor > 0
+                    ? `Received ${formatMoneyMinor(inv.amount_received_minor, inv.currency)}`
+                    : null,
+                  inv.balance_due_minor > 0
+                    ? `Balance ${formatMoneyMinor(inv.balance_due_minor, inv.currency)}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+              <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+                <ActionChip
+                  testID={`invoice-details-${inv.id}`}
+                  label="View details"
+                  icon="eye-outline"
+                  variant="outline"
+                  onPress={() => setDetailInvoice(inv)}
+                />
+                {canIssueInvoice ? (
+                  <ActionChip
+                    testID={`invoice-pdf-${inv.id}`}
+                    label={
+                      invoiceBusyId === `pdf:${inv.id}`
+                        ? "Downloading..."
+                        : "Download PDF"
+                    }
+                    icon="cloud-download-outline"
+                    variant="secondary"
+                    disabled={invoiceBusyId !== null}
+                    onPress={() => void handleDownloadInvoicePdf(inv)}
+                  />
+                ) : null}
+                {canIssueDraft ? (
+                  <ActionChip
+                    testID={`invoice-issue-${inv.id}`}
+                    label={
+                      invoiceBusyId === `issue:${inv.id}`
+                        ? "Issuing..."
+                        : "Issue draft"
+                    }
+                    icon="checkmark-circle-outline"
+                    variant="primary"
+                    disabled={invoiceBusyId !== null}
+                    onPress={() => void handleIssueInvoice(inv)}
+                  />
+                ) : null}
+                {canPay ? (
+                  <ActionChip
+                    testID={`invoice-record-payment-${inv.id}`}
+                    label="Record payment"
+                    icon="cash-outline"
+                    variant="primary"
+                    disabled={invoiceBusyId !== null}
+                    onPress={() => {
+                      setPaymentTarget(inv);
+                      setPayRupees((inv.balance_due_minor / 100).toFixed(2));
+                      setPayDate(localDay());
+                      setPayMode("Bank transfer");
+                      setPayRef("");
+                      setPayNotes("");
+                      setPayErr(null);
+                    }}
+                  />
+                ) : null}
+                {canVoidThis ? (
+                  <ActionChip
+                    testID={`invoice-void-${inv.id}`}
+                    label="Void"
+                    icon="close-circle-outline"
+                    variant="danger"
+                    disabled={invoiceBusyId !== null}
+                    onPress={() => setVoidTarget(inv)}
+                  />
+                ) : null}
+                {dec22 && inv.status !== "draft" ? (
+                  <ActionChip
+                    testID={`invoice-email-log-${inv.id}`}
+                    label="Email log"
+                    icon="mail-outline"
+                    variant="outline"
+                    onPress={() =>
+                      setEmailLogInvoice({
+                        id: inv.id,
+                        invoice_number: inv.invoice_number,
+                      })
+                    }
+                  />
+                ) : null}
+              </View>
+            </SurfaceCard>
+          );
+        })
+      )}
+
+      <SheetModal
+        testID="invoice-generate-sheet"
+        visible={genOpen}
+        title="Generate invoice"
+        subtitle="Combine uninvoiced billable time entries and fixed-fee line items."
+        onClose={() => {
+          if (!saving) setGenOpen(false);
+        }}
+      >
+        <FocusedInput
+          testID="invoice-gen-client"
+          label="Client name"
+          value={invClientName}
+          onChangeText={setInvClientName}
+          placeholder="Client or billing entity name"
+        />
+        <View style={{ gap: 6 }}>
+          <Text style={styles.fieldLabel}>Issue date</Text>
+          <NativeDatePicker
+            value={invIssuedOn}
+            onChange={setInvIssuedOn}
+            label="Pick issue date"
+            confirmLabel="Set issue date"
+            onInvalidDate={() => setInvErr("Select a valid issue date.")}
+          />
+        </View>
+        <View style={{ gap: 6 }}>
+          <Text style={styles.fieldLabel}>Due date (optional)</Text>
+          <NativeDatePicker
+            value={invDueOn}
+            onChange={setInvDueOn}
+            onClear={() => setInvDueOn(null)}
+            label="Pick due date"
+            confirmLabel="Set due date"
+            onInvalidDate={() => setInvErr("Select a valid due date.")}
+          />
+        </View>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            paddingVertical: 4,
+          }}
+        >
+          <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+            Include uninvoiced time entries ({uninvoicedCount})
+          </Text>
+          <Switch
+            testID="invoice-gen-include-time"
+            value={invIncludeTime}
+            onValueChange={setInvIncludeTime}
+            accessibilityLabel="Include uninvoiced time entries"
+            accessibilityState={{ checked: invIncludeTime }}
+          />
+        </View>
+        <View style={{ gap: 6 }}>
+          <Text style={styles.fieldLabel}>Initial status</Text>
+          <FilterChipRow<"draft" | "issued">
+            value={invStatus}
+            onChange={setInvStatus}
+            options={[
+              { value: "draft", label: "Save as draft" },
+              { value: "issued", label: "Issue immediately" },
+            ]}
+          />
+        </View>
+        <SurfaceCard padding={12}>
+          <Text style={styles.sectionLabel}>Manual line items (optional)</Text>
+          {invManualItems.map((it, idx) => (
+            <View
+              key={`mi-${idx}`}
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+                {it.description}
+              </Text>
+              <Text style={[styles.mono, { flexShrink: 0 }]}>
+                {formatMoneyMinor(it.amount_minor, "INR")}
+              </Text>
               <ActionChip
-                testID={`invoice-email-log-${inv.id}`}
-                label="Email log"
-                icon="mail-outline"
-                variant="outline"
+                label="Remove"
+                icon="close-outline"
+                variant="ghost"
                 onPress={() =>
-                  setEmailLogInvoice({
-                    id: inv.id,
-                    invoice_number: inv.invoice_number,
-                  })
+                  setInvManualItems((prev) => prev.filter((_, i) => i !== idx))
                 }
               />
+            </View>
+          ))}
+          <FocusedInput
+            testID="invoice-gen-item-desc"
+            label="Line item description"
+            value={invItemDesc}
+            onChangeText={setInvItemDesc}
+            placeholder="e.g., Fixed appearance fee — Delhi High Court"
+          />
+          <FocusedInput
+            testID="invoice-gen-item-amount"
+            label="Amount (INR)"
+            value={invItemRupees}
+            onChangeText={setInvItemRupees}
+            keyboardType="decimal-pad"
+            placeholder="e.g., 25000"
+          />
+          <ActionChip
+            testID="invoice-gen-add-item"
+            label="Add line item"
+            icon="add-outline"
+            variant="outline"
+            onPress={() => {
+              const minor = parseRupeesToMinor(invItemRupees);
+              if (invItemDesc.trim().length < 2 || !minor) {
+                setInvErr("Enter a line item description and valid amount.");
+                return;
+              }
+              setInvManualItems((prev) => [
+                ...prev,
+                { description: invItemDesc.trim(), amount_minor: minor },
+              ]);
+              setInvItemDesc("");
+              setInvItemRupees("");
+              setInvErr(null);
+            }}
+          />
+        </SurfaceCard>
+        <FocusedInput
+          label="Notes (optional)"
+          value={invNotes}
+          onChangeText={setInvNotes}
+          placeholder="Billing instructions or payment terms..."
+          multiline
+          numberOfLines={2}
+        />
+        {invErr ? <InlineBanner tone="danger" message={invErr} /> : null}
+        <ActionChip
+          testID="invoice-gen-submit"
+          label={saving ? "Generating..." : "Generate invoice"}
+          icon="checkmark-outline"
+          variant="primary"
+          fullWidth
+          disabled={saving}
+          onPress={() => void handleGenerateInvoice()}
+        />
+      </SheetModal>
+
+      <SheetModal
+        testID="invoice-detail-sheet"
+        visible={Boolean(detailInvoice)}
+        title={detailInvoice?.invoice_number || "Invoice details"}
+        subtitle={
+          detailInvoice
+            ? formatEnumLabel(detailInvoice.status)
+            : undefined
+        }
+        onClose={() => setDetailInvoice(null)}
+      >
+        {detailInvoice ? (
+          <View style={{ gap: 10 }}>
+            <SurfaceCard>
+              <Fact
+                label="Status"
+                value={formatEnumLabel(detailInvoice.status)}
+              />
+              <Fact label="Client" value={detailInvoice.client_name} />
+              <Fact
+                label="Issued on"
+                value={
+                  detailInvoice.issued_on
+                    ? formatShortDate(detailInvoice.issued_on)
+                    : null
+                }
+                mono
+              />
+              <Fact
+                label="Due on"
+                value={
+                  detailInvoice.due_on
+                    ? formatShortDate(detailInvoice.due_on)
+                    : null
+                }
+                mono
+              />
+              <Fact
+                label="Subtotal"
+                value={formatMoneyMinor(
+                  detailInvoice.subtotal_amount_minor,
+                  detailInvoice.currency,
+                )}
+                mono
+              />
+              {detailInvoice.tax_amount_minor > 0 ? (
+                <Fact
+                  label="Tax (GST)"
+                  value={formatMoneyMinor(
+                    detailInvoice.tax_amount_minor,
+                    detailInvoice.currency,
+                  )}
+                  mono
+                />
+              ) : null}
+              <Fact
+                label="Total"
+                value={formatMoneyMinor(
+                  detailInvoice.total_amount_minor,
+                  detailInvoice.currency,
+                )}
+                mono
+              />
+              <Fact
+                label="Amount received"
+                value={formatMoneyMinor(
+                  detailInvoice.amount_received_minor,
+                  detailInvoice.currency,
+                )}
+                mono
+              />
+              <Fact
+                label="Balance due"
+                value={formatMoneyMinor(
+                  detailInvoice.balance_due_minor,
+                  detailInvoice.currency,
+                )}
+                mono
+              />
+              {detailInvoice.notes ? (
+                <Fact label="Notes" value={detailInvoice.notes} />
+              ) : null}
+            </SurfaceCard>
+            {detailInvoice.line_items.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <SectionRule
+                  title="Line items"
+                  count={detailInvoice.line_items.length}
+                  icon="list-outline"
+                />
+                {detailInvoice.line_items.map((li) => (
+                  <SurfaceCard key={li.id || li.description}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+                        {li.description}
+                      </Text>
+                      <Text style={[styles.mono, { flexShrink: 0 }]}>
+                        {formatMoneyMinor(
+                          li.line_total_amount_minor,
+                          detailInvoice.currency,
+                        )}
+                      </Text>
+                    </View>
+                  </SurfaceCard>
+                ))}
+              </View>
             ) : null}
-          </SurfaceCard>
-        ))
-      )}
+            <View style={{ gap: 6 }}>
+              <SectionRule
+                title="Payment history"
+                count={detailInvoice.payments.length}
+                icon="cash-outline"
+              />
+              {detailInvoice.payments.length === 0 ? (
+                <Text style={styles.muted}>No payments recorded yet.</Text>
+              ) : (
+                detailInvoice.payments.map((pm) => (
+                  <SurfaceCard key={pm.id}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 8,
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.mono,
+                          {
+                            fontFamily: fonts.sansBold,
+                            flex: 1,
+                            minWidth: 0,
+                          },
+                        ]}
+                      >
+                        {formatMoneyMinor(pm.amount_minor, pm.currency)}
+                      </Text>
+                      <Text style={[styles.mono, { flexShrink: 0 }]}>
+                        {formatShortDate(pm.paid_on)}
+                      </Text>
+                    </View>
+                    <Text style={styles.muted}>
+                      {[pm.payment_mode, pm.payment_reference]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                  </SurfaceCard>
+                ))
+              )}
+            </View>
+          </View>
+        ) : null}
+      </SheetModal>
+
+      <SheetModal
+        testID="invoice-payment-sheet"
+        visible={Boolean(paymentTarget)}
+        title="Record payment"
+        subtitle={paymentTarget?.invoice_number || "Issued invoice"}
+        onClose={() => {
+          if (!invoiceBusyId) setPaymentTarget(null);
+        }}
+      >
+        <FocusedInput
+          testID="invoice-pay-amount"
+          label="Amount received (INR) *"
+          value={payRupees}
+          onChangeText={setPayRupees}
+          keyboardType="decimal-pad"
+          placeholder="e.g., 15000"
+        />
+        <View style={{ gap: 6 }}>
+          <Text style={styles.fieldLabel}>Payment date</Text>
+          <NativeDatePicker
+            value={payDate}
+            onChange={setPayDate}
+            label="Pick payment date"
+            confirmLabel="Set payment date"
+            onInvalidDate={() => setPayErr("Select a valid payment date.")}
+          />
+        </View>
+        <View style={{ gap: 6 }}>
+          <Text style={styles.fieldLabel}>Payment mode *</Text>
+          <FilterChipRow<string>
+            value={payMode}
+            onChange={setPayMode}
+            options={PAYMENT_MODES.map((m) => ({ value: m, label: m }))}
+          />
+        </View>
+        <FocusedInput
+          testID="invoice-pay-ref"
+          label="Reference / UTR / Cheque No."
+          value={payRef}
+          onChangeText={setPayRef}
+          placeholder="Optional transaction reference"
+        />
+        <FocusedInput
+          label="Notes (optional)"
+          value={payNotes}
+          onChangeText={setPayNotes}
+          placeholder="Optional payment note"
+        />
+        {payErr ? <InlineBanner tone="danger" message={payErr} /> : null}
+        <ActionChip
+          testID="invoice-pay-submit"
+          label={
+            invoiceBusyId?.startsWith("pay:")
+              ? "Recording..."
+              : "Record payment"
+          }
+          icon="checkmark-outline"
+          variant="primary"
+          fullWidth
+          disabled={invoiceBusyId !== null}
+          onPress={() => void handleRecordPayment()}
+        />
+      </SheetModal>
+
+      <ConfirmSheet
+        testID="invoice-void-confirm"
+        visible={Boolean(voidTarget)}
+        title="Void this invoice?"
+        message={`Void ${voidTarget?.invoice_number || "this draft invoice"}? Voided invoices remain in the audit trail and are excluded from active balances.`}
+        confirmLabel="Void invoice"
+        destructive
+        busy={invoiceBusyId !== null}
+        onCancel={() => setVoidTarget(null)}
+        onConfirm={() => void handleVoidInvoice()}
+      />
 
       <SheetModal
         testID="invoice-email-log-sheet"
@@ -698,8 +1550,18 @@ export function MatterBillingPanel({
           <View style={{ gap: 8 }}>
             {emailLogs.resource.data.map((log) => (
               <SurfaceCard key={log.id} testID={`invoice-email-row-${log.id}`}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                  <StatusMarker status={log.status} label={formatEnumLabel(log.status)} />
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <View style={{ flexShrink: 0 }}>
+                    <StatusMarker status={log.status} label={formatEnumLabel(log.status)} />
+                  </View>
                   <Text style={styles.mono}>
                     {formatShortDate(log.dispatched_at || log.created_at)}
                   </Text>
@@ -809,18 +1671,27 @@ export function MatterBillingPanel({
 }
 
 // ============================================================================
-// MATTER COMMUNICATIONS PANEL (Labeled fields + in-modal errors)
+// MATTER COMMUNICATIONS PANEL (Manual log + Compose & Send Email with Preview)
 // ============================================================================
 export function MatterCommsPanel({
   matterId,
   parity,
   canWrite = true,
+  capabilities,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
   canWrite?: boolean;
+  capabilities?: readonly string[];
 }) {
   const toast = useToast();
+  const canSendEmail =
+    canWrite &&
+    (!capabilities ||
+      capabilities.length === 0 ||
+      capabilities.includes("communications:write") ||
+      capabilities.includes("matters:write"));
+
   const [open, setOpen] = useState(false);
   const [channel, setChannel] = useState<CommunicationRecord["channel"]>("phone");
   const [direction, setDirection] = useState<CommunicationRecord["direction"]>("outbound");
@@ -830,9 +1701,147 @@ export function MatterCommsPanel({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // Compose & Send Email state
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailToName, setEmailToName] = useState("");
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [emailAttachments, setEmailAttachments] = useState<
+    MatterComposeEmailAttachment[]
+  >([]);
+  const [emailPreview, setEmailPreview] =
+    useState<MatterComposeEmailPreview | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailErr, setEmailErr] = useState<string | null>(null);
+
   const comms = useResource(`matter-comms:${matterId}`, (signal) =>
     parity.matterCommunications(matterId, signal),
   );
+  const linkedClients = useResource(
+    `matter-email-clients:${matterId}`,
+    async (signal) => {
+      try {
+        return await parity.listMatterClients(matterId, signal);
+      } catch {
+        return [];
+      }
+    },
+    emailOpen,
+  );
+  const emailTemplates = useResource(
+    `matter-email-templates:${matterId}`,
+    async (signal) => {
+      try {
+        return await parity.listMatterEmailTemplates(matterId, signal);
+      } catch {
+        return [];
+      }
+    },
+    emailOpen,
+  );
+
+  const resetPreview = () => {
+    setEmailPreview(null);
+    setEmailErr(null);
+  };
+
+  const handleAttachEmailFile = async () => {
+    setEmailBusy(true);
+    setEmailErr(null);
+    try {
+      const picked = await pickBoundedDocumentBytes({
+        maxBytes: 15 * 1024 * 1024,
+      });
+      if (!picked) return;
+      try {
+        const uploaded = await parity.uploadMatterEmailAttachment(
+          matterId,
+          picked,
+        );
+        setEmailAttachments((prev) => [...prev, uploaded]);
+        setEmailPreview(null);
+        toast.show(`Attached ${uploaded.filename}.`, "success");
+      } finally {
+        picked.bytes.fill(0);
+      }
+    } catch (e) {
+      setEmailErr(mutationFailureMessage(e));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const handlePreviewEmail = async () => {
+    const recipientEmail = emailTo.trim();
+    if (!recipientEmail || !recipientEmail.includes("@")) {
+      setEmailErr("Enter a valid recipient email address.");
+      return;
+    }
+    if (
+      !selectedTemplateId &&
+      (emailSubject.trim().length < 2 || emailBody.trim().length < 2)
+    ) {
+      setEmailErr("Enter a subject and message body, or choose a template.");
+      return;
+    }
+    setEmailBusy(true);
+    setEmailErr(null);
+    try {
+      const preview = await parity.previewMatterEmail(matterId, {
+        template_id: selectedTemplateId,
+        subject: emailSubject.trim() || null,
+        body: emailBody.trim() || null,
+        recipient_email: recipientEmail,
+        recipient_name: emailToName.trim() || null,
+        client_id: selectedClientId,
+        attachment_ids: emailAttachments.map((a) => a.attachment_id),
+      });
+      setEmailPreview(preview);
+    } catch (e) {
+      setEmailErr(mutationFailureMessage(e));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const handleSendEmail = async () => {
+    if (!emailPreview?.preview_token) {
+      setEmailErr("Preview the email before sending.");
+      return;
+    }
+    setEmailBusy(true);
+    setEmailErr(null);
+    try {
+      await parity.sendMatterEmail(matterId, {
+        template_id: selectedTemplateId,
+        subject: emailSubject.trim() || null,
+        body: emailBody.trim() || null,
+        recipient_email: emailTo.trim(),
+        recipient_name: emailToName.trim() || null,
+        client_id: selectedClientId,
+        attachment_ids: emailAttachments.map((a) => a.attachment_id),
+        preview_token: emailPreview.preview_token,
+      });
+      setEmailOpen(false);
+      setEmailTo("");
+      setEmailToName("");
+      setSelectedClientId(null);
+      setSelectedTemplateId(null);
+      setEmailSubject("");
+      setEmailBody("");
+      setEmailAttachments([]);
+      setEmailPreview(null);
+      toast.show("Email sent and logged to communications.", "success");
+      comms.reload();
+    } catch (e) {
+      setEmailErr(mutationFailureMessage(e));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
 
   if (comms.resource.state === "loading") return <SkeletonRows count={3} />;
   if (comms.resource.state === "error")
@@ -845,19 +1854,44 @@ export function MatterCommsPanel({
       />
     );
 
+  const clientContacts =
+    linkedClients.resource.state === "ready"
+      ? linkedClients.resource.data
+      : [];
+  const templates =
+    emailTemplates.resource.state === "ready"
+      ? emailTemplates.resource.data
+      : [];
+
   return (
     <View style={{ gap: 10 }}>
-      {canWrite ? (
-        <ActionChip
-          label="Log communication"
-          icon="chatbox-ellipses-outline"
-          variant="primary"
-          onPress={() => {
-            setErr(null);
-            setOpen(true);
-          }}
-        />
-      ) : null}
+      <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+        {canSendEmail ? (
+          <ActionChip
+            testID="comms-compose-email-btn"
+            label="Compose & send email"
+            icon="mail-outline"
+            variant="primary"
+            onPress={() => {
+              setEmailErr(null);
+              setEmailPreview(null);
+              setEmailOpen(true);
+            }}
+          />
+        ) : null}
+        {canWrite ? (
+          <ActionChip
+            testID="comms-log-btn"
+            label="Log communication"
+            icon="chatbox-ellipses-outline"
+            variant="secondary"
+            onPress={() => {
+              setErr(null);
+              setOpen(true);
+            }}
+          />
+        ) : null}
+      </View>
       {comms.resource.data.length === 0 ? (
         <Empty
           icon="chatbox-ellipses-outline"
@@ -867,19 +1901,39 @@ export function MatterCommsPanel({
       ) : (
         comms.resource.data.map((c) => (
           <SurfaceCard key={c.id} accentColor={colors.info}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={[styles.sectionLabel, { color: colors.info }]}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <Text
+                style={[
+                  styles.sectionLabel,
+                  { color: colors.info, flex: 1, minWidth: 0 },
+                ]}
+              >
                 {formatEnumLabel(c.channel)} · {formatEnumLabel(c.direction)}
               </Text>
-              <Text style={styles.mono}>{formatShortDate(c.occurred_at || c.created_at)}</Text>
+              <Text style={[styles.mono, { flexShrink: 0 }]}>
+                {formatShortDate(c.occurred_at || c.created_at)}
+              </Text>
             </View>
             {c.subject ? (
               <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                 {c.subject}
               </Text>
             ) : null}
-            {c.recipient_name ? (
-              <Text style={styles.label}>With: {c.recipient_name}</Text>
+            {c.recipient_name || c.recipient_email ? (
+              <Text style={styles.label}>
+                With:{" "}
+                {[c.recipient_name, c.recipient_email]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
             ) : null}
             <Text selectable style={styles.body}>
               {c.body}
@@ -887,6 +1941,225 @@ export function MatterCommsPanel({
           </SurfaceCard>
         ))
       )}
+
+      <SheetModal
+        testID="comms-compose-email-sheet"
+        visible={emailOpen}
+        title="Compose & send email"
+        subtitle="Select a linked client or enter an external email, preview the rendered message, then send."
+        onClose={() => {
+          if (!emailBusy) setEmailOpen(false);
+        }}
+      >
+        {!emailPreview ? (
+          <View style={{ gap: 10 }}>
+            {clientContacts.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Linked matter clients</Text>
+                <View style={[styles.row, { flexWrap: "wrap", gap: 6 }]}>
+                  {clientContacts.map((cl) => (
+                    <ActionChip
+                      key={cl.client_id}
+                      testID={`comms-email-client-${cl.client_id}`}
+                      label={
+                        cl.primary_contact_email
+                          ? `${cl.client_name} (${cl.primary_contact_email})`
+                          : cl.client_name
+                      }
+                      variant={
+                        selectedClientId === cl.client_id
+                          ? "selected"
+                          : "outline"
+                      }
+                      onPress={() => {
+                        setSelectedClientId(cl.client_id);
+                        if (cl.primary_contact_email) {
+                          setEmailTo(cl.primary_contact_email);
+                        }
+                        setEmailToName(
+                          cl.primary_contact_name || cl.client_name,
+                        );
+                        resetPreview();
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+            <FocusedInput
+              testID="comms-email-to"
+              label="Recipient email *"
+              value={emailTo}
+              onChangeText={(val) => {
+                setEmailTo(val);
+                resetPreview();
+              }}
+              placeholder="client@example.com"
+              autoCapitalize="none"
+              keyboardType="email-address"
+            />
+            <FocusedInput
+              testID="comms-email-name"
+              label="Recipient name (optional)"
+              value={emailToName}
+              onChangeText={(val) => {
+                setEmailToName(val);
+                resetPreview();
+              }}
+              placeholder="Client or counsel name"
+            />
+            {templates.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Email template (optional)</Text>
+                <FilterChipRow<string>
+                  value={selectedTemplateId ?? "__manual__"}
+                  onChange={(val) => {
+                    if (val === "__manual__") {
+                      setSelectedTemplateId(null);
+                    } else {
+                      const tpl = templates.find((t) => t.id === val);
+                      setSelectedTemplateId(val);
+                      if (tpl) {
+                        setEmailSubject(tpl.subject_template);
+                        setEmailBody(tpl.body_template);
+                      }
+                    }
+                    resetPreview();
+                  }}
+                  options={[
+                    { value: "__manual__", label: "Manual email" },
+                    ...templates.map((t) => ({ value: t.id, label: t.name })),
+                  ]}
+                />
+              </View>
+            ) : null}
+            <FocusedInput
+              testID="comms-email-subject"
+              label="Subject *"
+              value={emailSubject}
+              onChangeText={(val) => {
+                setEmailSubject(val);
+                resetPreview();
+              }}
+              placeholder="e.g., Update on hearing scheduled for next week"
+            />
+            <FocusedInput
+              testID="comms-email-body"
+              label="Message *"
+              value={emailBody}
+              onChangeText={(val) => {
+                setEmailBody(val);
+                resetPreview();
+              }}
+              placeholder="Write your update for the client..."
+              multiline
+              numberOfLines={5}
+            />
+            <View style={{ gap: 6 }}>
+              <ActionChip
+                testID="comms-email-attach-btn"
+                label={emailBusy ? "Uploading..." : "Attach supporting file"}
+                icon="document-attach-outline"
+                variant="outline"
+                disabled={emailBusy}
+                onPress={() => void handleAttachEmailFile()}
+              />
+              {emailAttachments.map((att) => (
+                <View
+                  key={att.attachment_id}
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <Text
+                    style={[styles.label, { flex: 1, minWidth: 0 }]}
+                    numberOfLines={1}
+                  >
+                    {att.filename}
+                  </Text>
+                  <ActionChip
+                    label="Remove"
+                    icon="close-outline"
+                    variant="ghost"
+                    onPress={() =>
+                      setEmailAttachments((prev) =>
+                        prev.filter((a) => a.attachment_id !== att.attachment_id),
+                      )
+                    }
+                  />
+                </View>
+              ))}
+            </View>
+            {emailErr ? <InlineBanner tone="danger" message={emailErr} /> : null}
+            <ActionChip
+              testID="comms-email-preview-btn"
+              label={emailBusy ? "Preparing preview..." : "Preview email"}
+              icon="eye-outline"
+              variant="primary"
+              fullWidth
+              disabled={emailBusy}
+              onPress={() => void handlePreviewEmail()}
+            />
+          </View>
+        ) : (
+          <View testID="comms-email-preview-card" style={{ gap: 10 }}>
+            <InlineBanner
+              tone="info"
+              message="Review the exact rendered email below before sending."
+            />
+            {emailPreview.missing_variables.length > 0 ? (
+              <InlineBanner
+                tone="warning"
+                message={`Unresolved template placeholders: ${emailPreview.missing_variables.join(", ")}`}
+              />
+            ) : null}
+            <SurfaceCard>
+              <Fact
+                label="To"
+                value={
+                  emailToName.trim()
+                    ? `${emailToName.trim()} <${emailTo.trim()}>`
+                    : emailTo.trim()
+                }
+              />
+              <Fact label="Subject" value={emailPreview.subject} />
+              <Text selectable style={styles.body}>
+                {emailPreview.body}
+              </Text>
+              {emailPreview.attachments.length > 0 ? (
+                <Fact
+                  label="Attachments"
+                  value={emailPreview.attachments
+                    .map((a) => a.filename)
+                    .join(", ")}
+                />
+              ) : null}
+            </SurfaceCard>
+            {emailErr ? <InlineBanner tone="danger" message={emailErr} /> : null}
+            <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+              <ActionChip
+                testID="comms-email-edit-btn"
+                label="Edit message"
+                icon="arrow-back-outline"
+                variant="outline"
+                disabled={emailBusy}
+                onPress={() => setEmailPreview(null)}
+              />
+              <ActionChip
+                testID="comms-email-send-btn"
+                label={emailBusy ? "Sending..." : "Confirm & send"}
+                icon="send-outline"
+                variant="primary"
+                disabled={emailBusy || !emailPreview.preview_token}
+                onPress={() => void handleSendEmail()}
+              />
+            </View>
+          </View>
+        )}
+      </SheetModal>
 
       <SheetModal
         visible={open}
@@ -1027,11 +2300,26 @@ export function MatterTimelinePanel({
                   : colors.info
             }
           >
-            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={[styles.sectionLabel, { color: colors.brand }]}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <Text
+                style={[
+                  styles.sectionLabel,
+                  { color: colors.brand, flex: 1, minWidth: 0 },
+                ]}
+              >
                 {formatEnumLabel(ev.event_type)}
               </Text>
-              <Text style={styles.mono}>{formatShortDate(ev.event_date)}</Text>
+              <Text style={[styles.mono, { flexShrink: 0 }]}>
+                {formatShortDate(ev.event_date)}
+              </Text>
             </View>
             <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
               {ev.title}
@@ -1157,11 +2445,29 @@ export function MatterStatutesPanel({
       ) : (
         statutes.resource.data.map((ref) => (
           <SurfaceCard key={ref.id} accentColor={colors.info}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <Text
+                style={{
+                  color: colors.ink,
+                  fontFamily: fonts.sansBold,
+                  fontSize: 15,
+                  flex: 1,
+                  minWidth: 0,
+                }}
+              >
                 {ref.statute_short_name} · Sec. {ref.section_number}
               </Text>
-              <StatusMarker status={ref.relevance} />
+              <View style={{ flexShrink: 0 }}>
+                <StatusMarker status={ref.relevance} />
+              </View>
             </View>
             {ref.section_label ? <Text style={styles.muted}>{ref.section_label}</Text> : null}
             {ref.notes ? <Text style={styles.body}>{ref.notes}</Text> : null}
@@ -1369,17 +2675,20 @@ export function MatterNoticesInline({
   matterId,
   parity,
   capabilities,
+  requestBytes,
   onOpenMatter,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
   capabilities?: string[];
+  requestBytes?: RequestBytes;
   onOpenMatter: (m: { id: string; matter_code: string; title: string }) => void;
 }) {
   return (
     <NoticesScreen
       parity={parity}
       capabilities={capabilities}
+      requestBytes={requestBytes}
       matterId={matterId}
       embedded
       onOpenMatter={onOpenMatter}
@@ -1600,11 +2909,29 @@ export function MatterStrategyAiPanel({
       ) : (
         strategy.resource.data.map((entry) => (
           <SurfaceCard key={entry.id} accentColor={colors.brand}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <Text
+                style={{
+                  color: colors.ink,
+                  fontFamily: fonts.sansBold,
+                  fontSize: 15,
+                  flex: 1,
+                  minWidth: 0,
+                }}
+              >
                 {entry.title}
               </Text>
-              <StatusMarker status={entry.status} />
+              <View style={{ flexShrink: 0 }}>
+                <StatusMarker status={entry.status} />
+              </View>
             </View>
             <Text selectable style={styles.body}>
               {entry.body}
@@ -1642,11 +2969,26 @@ export function MatterStrategyAiPanel({
           const actionable = rec.status === "proposed" || rec.status === "deferred";
           return (
             <SurfaceCard key={rec.id} accentColor={colors.brand}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.sectionLabel, { color: colors.brand }]}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text
+                  style={[
+                    styles.sectionLabel,
+                    { color: colors.brand, flex: 1, minWidth: 0 },
+                  ]}
+                >
                   {formatEnumLabel(rec.type)} · {formatEnumLabel(rec.confidence)} confidence
                 </Text>
-                <StatusMarker status={rec.status} />
+                <View style={{ flexShrink: 0 }}>
+                  <StatusMarker status={rec.status} />
+                </View>
               </View>
               <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                 {rec.title}

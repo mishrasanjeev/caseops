@@ -171,42 +171,43 @@ export function createRepository(request: AuthorizedRequest) {
         draftId,
       ),
     drafts: async (matterId: string, signal?: AbortSignal) => {
-      const basePath = `/api/matters/${encodeURIComponent(matterId)}/drafts`;
-      const results: Draft[] = [];
+      const encodedId = encodeURIComponent(matterId);
+      const collected: Draft[] = [];
       const seenIds = new Set<string>();
       const seenCursors = new Set<string>();
       let cursor: string | null = null;
-      for (let page = 0; page < 5; page += 1) {
-        const path =
-          cursor === null
-            ? basePath
-            : `${basePath}?${new URLSearchParams({ cursor })}`;
+      for (let page = 0; page < 20; page += 1) {
+        const path = cursor
+          ? `/api/matters/${encodedId}/drafts?${new URLSearchParams({ cursor })}`
+          : `/api/matters/${encodedId}/drafts`;
         const response = object(await get(path, signal), "draft list");
-        const batch = array(
+        const rows = array(
           response.drafts,
           "draft list",
           (value) => {
             const row = object(value, "draft");
             return decodeDraft(row, matterId, string(row.id, "draft identity"));
           },
-          500,
+          1000,
         );
-        for (const item of batch) {
+        for (const item of rows) {
           if (!seenIds.has(item.id)) {
             seenIds.add(item.id);
-            results.push(item);
+            collected.push(item);
           }
         }
         const nextCursor =
           typeof response.next_cursor === "string" &&
           response.next_cursor.trim().length > 0
-            ? response.next_cursor
+            ? response.next_cursor.trim()
             : null;
-        if (!nextCursor || seenCursors.has(nextCursor)) break;
+        if (!nextCursor) break;
+        if (seenCursors.has(nextCursor))
+          throw new ContractError("repeating draft continuation");
         seenCursors.add(nextCursor);
         cursor = nextCursor;
       }
-      return results;
+      return collected;
     },
     createNote: async (
       matterId: string,

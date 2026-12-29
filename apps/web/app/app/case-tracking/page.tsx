@@ -74,6 +74,52 @@ const BOOKMARK_SEARCH_MAX_LENGTH = 120;
 const SEARCH_DEBOUNCE_MS = 300;
 const BOOKMARK_SEARCH_PARAM = "bookmarkSearch";
 
+type BookmarkLookupState = {
+  status: "searching" | "empty" | "results" | "error";
+  results: MatterAwareSearchResult[];
+  error: string | null;
+};
+
+function buildBookmarkSearchInput(
+  bookmark: CaseTrackingBookmarkRecord,
+): CaseTrackingSearchInput | null {
+  const tracking = bookmark.tracked_case;
+  const partyText = (tracking.party_names ?? [])
+    .map((party) => party.trim())
+    .filter(Boolean)
+    .join(" ");
+  const titleText = (tracking.case_title || "").trim();
+  const cleanQuery =
+    partyText ||
+    (titleText && titleText.toLowerCase() !== "provider-normalized case" ? titleText : "");
+  const cleanCaseNumber = (tracking.case_number || "").trim();
+  const cleanCourtCode = (tracking.court_code || "").trim();
+  const cleanCourtName = (tracking.court_name || "").trim();
+  const cleanCnr = (tracking.cnr_number || "").trim();
+  const metaState =
+    typeof tracking.metadata?.state === "string" ? tracking.metadata.state.trim() : "";
+
+  if (
+    !cleanQuery &&
+    !cleanCaseNumber &&
+    !cleanCourtCode &&
+    !cleanCourtName &&
+    !cleanCnr &&
+    !metaState
+  ) {
+    return null;
+  }
+
+  return {
+    query: cleanQuery || null,
+    cnr_number: cleanCnr || null,
+    case_number: cleanCaseNumber || null,
+    court_code: cleanCourtCode || null,
+    ...(cleanCourtName ? { court_name: cleanCourtName } : {}),
+    ...(metaState ? { state: metaState } : {}),
+  };
+}
+
 export default function CaseTrackingPage() {
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -82,8 +128,11 @@ export default function CaseTrackingPage() {
   const [cnr, setCnr] = useState(searchParams.get("cnr") ?? "");
   const [caseNumber, setCaseNumber] = useState(searchParams.get("caseNumber") ?? "");
   const [courtCode, setCourtCode] = useState(searchParams.get("courtCode") ?? "");
+  const [courtName, setCourtName] = useState(searchParams.get("courtName") ?? "");
+  const [stateFilter, setStateFilter] = useState(searchParams.get("state") ?? "");
   const initialCourtName = searchParams.get("court");
   const [selectedBookmarkId, setSelectedBookmarkId] = useState<string | null>(null);
+  const [bookmarkLookups, setBookmarkLookups] = useState<Record<string, BookmarkLookupState>>({});
   // Aishwarya 2026-12-03 sweep: "Delete bookmark" asks first.
   const [deletingBookmark, setDeletingBookmark] = useState<CaseTrackingBookmarkRecord | null>(null);
   const [linkedCandidateToken, setLinkedCandidateToken] = useState<string | null>(null);
@@ -212,10 +261,83 @@ export default function CaseTrackingPage() {
     },
   });
 
+  async function findMatchingCaseForBookmark(bookmark: CaseTrackingBookmarkRecord) {
+    const input = buildBookmarkSearchInput(bookmark);
+    if (!input) {
+      setBookmarkLookups((current) => ({
+        ...current,
+        [bookmark.id]: {
+          status: "empty",
+          results: [],
+          error: null,
+        },
+      }));
+      return;
+    }
+    setBookmarkLookups((current) => ({
+      ...current,
+      [bookmark.id]: {
+        status: "searching",
+        results: [],
+        error: null,
+      },
+    }));
+    try {
+      let response: MatterAwareSearchResponse;
+      if (bookmark.matter_id) {
+        try {
+          response = await searchMatterCases({ matterId: bookmark.matter_id, input });
+        } catch (err) {
+          const problemCode =
+            err instanceof ApiError && err.data && typeof err.data === "object"
+              ? (err.data as { code?: unknown }).code
+              : null;
+          if (
+            err instanceof ApiError &&
+            err.status === 409 &&
+            problemCode !== "paid_provider_blocked_for_test"
+          ) {
+            response = await searchTrackedCases(input);
+          } else {
+            throw err;
+          }
+        }
+      } else {
+        response = await searchTrackedCases(input);
+      }
+      setBookmarkLookups((current) => ({
+        ...current,
+        [bookmark.id]: {
+          status: response.results.length > 0 ? "results" : "empty",
+          results: response.results,
+          error: null,
+        },
+      }));
+    } catch (err) {
+      setBookmarkLookups((current) => ({
+        ...current,
+        [bookmark.id]: {
+          status: "error",
+          results: [],
+          error: apiErrorMessage(
+            err,
+            "Could not search for matching cases right now. Try again.",
+          ),
+        },
+      }));
+    }
+  }
+
   const configured = Boolean(status.data?.enabled && status.data.configured);
   const trimmedCnr = cnr.trim();
   const cnrFormatValid = /^[A-Za-z0-9]{16}$/.test(trimmedCnr.replace(/[\s-]/g, ""));
-  const hasNonCnrCriterion = Boolean(query.trim() || caseNumber.trim() || courtCode.trim());
+  const hasNonCnrCriterion = Boolean(
+    query.trim() ||
+      caseNumber.trim() ||
+      courtCode.trim() ||
+      courtName.trim() ||
+      stateFilter.trim(),
+  );
   const hasSearchInput = Boolean(trimmedCnr || hasNonCnrCriterion);
   const showNonStandardCnrHint = Boolean(trimmedCnr && !cnrFormatValid && hasNonCnrCriterion);
   const canSearch = configured && hasSearchInput;
@@ -340,12 +462,12 @@ export default function CaseTrackingPage() {
             Search case
           </CardTitle>
           <CardDescription>
-            Enter any one of case name/party, CNR number, case number, or court code. eCourtsIndia is used only through a configured provider adapter.
+            Enter any available details such as case name or party, CNR number, case number, court code, court name, or state. eCourtsIndia is used only through a configured provider adapter.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <form
-            className="grid gap-2 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.8fr)_auto]"
+            className="grid gap-2 md:grid-cols-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.75fr)_minmax(0,1fr)_minmax(0,.85fr)_auto]"
             onSubmit={(event) => {
               event.preventDefault();
               if (!canSearch || searchMutation.isPending) return;
@@ -356,6 +478,8 @@ export default function CaseTrackingPage() {
                 cnr_number: cnr.trim() || null,
                 case_number: caseNumber.trim() || null,
                 court_code: courtCode.trim() || null,
+                ...(courtName.trim() ? { court_name: courtName.trim() } : {}),
+                ...(stateFilter.trim() ? { state: stateFilter.trim() } : {}),
               });
             }}
           >
@@ -386,6 +510,20 @@ export default function CaseTrackingPage() {
               placeholder="Court code"
               value={courtCode}
               onChange={(event) => setCourtCode(event.target.value)}
+            />
+            <Input
+              aria-label="Court name"
+              data-testid="case-tracking-court-name"
+              placeholder="Court name (optional)"
+              value={courtName}
+              onChange={(event) => setCourtName(event.target.value)}
+            />
+            <Input
+              aria-label="State"
+              data-testid="case-tracking-state"
+              placeholder="State (optional)"
+              value={stateFilter}
+              onChange={(event) => setStateFilter(event.target.value)}
             />
             <Button
               type="submit"
@@ -473,8 +611,7 @@ export default function CaseTrackingPage() {
                 className="text-sm text-[var(--color-mute)]"
                 data-testid="case-tracking-search-empty"
               >
-                No cases matched your search. Check the CNR, case number, court
-                code, or party name and try again.
+                No matching case found. No cases matched your search — check the available details and try again.
               </p>
             )
           ) : null}
@@ -573,9 +710,41 @@ export default function CaseTrackingPage() {
                       key={bookmark.id}
                       bookmark={bookmark}
                       selected={selectedBookmarkId === bookmark.id}
-                      busy={refreshMutation.isPending || updateMutation.isPending}
+                      configured={configured}
+                      busy={
+                        refreshMutation.isPending ||
+                        updateMutation.isPending ||
+                        bookmarkMutation.isPending ||
+                        matterLink.isPending
+                      }
+                      lookup={bookmarkLookups[bookmark.id] ?? null}
                       onSelect={() => setSelectedBookmarkId(bookmark.id)}
                       onRefresh={() => refreshMutation.mutate(bookmark.id)}
+                      onFindCase={() => void findMatchingCaseForBookmark(bookmark)}
+                      onConfirmCandidate={(candidate) => {
+                        if (candidate.link_token && bookmark.matter_id) {
+                          matterLink.mutate({
+                            matterId: bookmark.matter_id,
+                            linkToken: candidate.link_token,
+                          });
+                        } else {
+                          bookmarkMutation.mutate({
+                            provider: candidate.provider,
+                            cnr_number: candidate.cnr_number,
+                            case_number: candidate.case_number,
+                            court_code: candidate.court_code,
+                            court_name: candidate.court_name,
+                            case_title: candidate.case_title,
+                            party_names: candidate.party_names,
+                            current_status: candidate.current_status,
+                            current_stage: candidate.current_stage,
+                            next_hearing_on: candidate.next_hearing_on,
+                            matter_id: bookmark.matter_id,
+                            notification_enabled: bookmark.notification_enabled,
+                            metadata: {},
+                          });
+                        }
+                      }}
                       onToggleNotifications={() =>
                         updateMutation.mutate({
                           bookmarkId: bookmark.id,
@@ -806,17 +975,25 @@ function SearchResultRow({
 function BookmarkRow({
   bookmark,
   selected,
+  configured,
   busy,
+  lookup,
   onSelect,
   onRefresh,
+  onFindCase,
+  onConfirmCandidate,
   onToggleNotifications,
   onArchive,
 }: {
   bookmark: CaseTrackingBookmarkRecord;
   selected: boolean;
+  configured: boolean;
   busy: boolean;
+  lookup: BookmarkLookupState | null;
   onSelect: () => void;
   onRefresh: () => void;
+  onFindCase: () => void;
+  onConfirmCandidate: (candidate: MatterAwareSearchResult) => void;
   onToggleNotifications: () => void;
   onArchive: () => void;
 }) {
@@ -825,12 +1002,31 @@ function BookmarkRow({
   const checkedAt = tracking.last_provider_successful_at ?? tracking.last_provider_checked_at;
   const isHealthyAndFresh =
     tracking.provider_health === "healthy" && tracking.freshness_status === "fresh";
-  const statusTone = isHealthyAndFresh ? "success" : "warning";
+  const metadataCanSearch =
+    Boolean(tracking.can_search_with_available_details) ||
+    tracking.metadata?.can_search_with_available_details === true;
+  const hasAvailableDetails = Boolean(buildBookmarkSearchInput(bookmark));
+  const isReadyToSearch =
+    !tracking.manual_refresh_allowed &&
+    !checkedAt &&
+    !tracking.last_error &&
+    tracking.provider_health !== "unhealthy" &&
+    tracking.provider_health !== "disabled" &&
+    tracking.provider_health !== "quarantined" &&
+    (metadataCanSearch ||
+      (hasAvailableDetails && Boolean(tracking.manual_refresh_disabled_reason)));
+  const statusTone = isHealthyAndFresh
+    ? "success"
+    : isReadyToSearch
+      ? "neutral"
+      : "warning";
   const statusLabel = isHealthyAndFresh
     ? "Up to date"
-    : tracking.provider_health === "healthy" && !checkedAt
-      ? "Not checked yet"
-      : "Needs update";
+    : isReadyToSearch
+      ? "Ready to search"
+      : tracking.provider_health === "healthy" && !checkedAt
+        ? "Not checked yet"
+        : "Needs update";
   const checkedSummary = checkedAt
     ? `${isHealthyAndFresh ? "Checked" : "Last checked"} ${formatLegalDate(checkedAt)}`
     : tracking.last_provider_attempted_at
@@ -839,6 +1035,7 @@ function BookmarkRow({
   const title = bookmark.name || bookmark.tracked_case.case_title;
   // A bookmark linked from a Matter is named after its code: show it once.
   const matterCode = bookmark.matter_code && bookmark.matter_code !== title ? bookmark.matter_code : null;
+  const lookupBusy = lookup?.status === "searching";
   return (
     <div
       className="space-y-2.5 p-3"
@@ -864,6 +1061,19 @@ function BookmarkRow({
           ) : null}
         </button>
         <div className="flex w-full min-w-0 flex-wrap gap-2 md:w-auto">
+          {configured && isReadyToSearch ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onFindCase}
+              disabled={busy || lookupBusy}
+              data-testid={`case-tracking-bookmark-find-${bookmark.id}`}
+            >
+              <Search className="h-4 w-4" aria-hidden />
+              {lookupBusy ? "Searching…" : "Find matching case"}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -921,7 +1131,11 @@ function BookmarkRow({
           </>
         ) : null}
       </p>
-      {tracking.last_error || tracking.manual_refresh_disabled_reason ? (
+      {isReadyToSearch ? (
+        <p className="text-[13px] text-[var(--color-mute)]" role="status">
+          Use Find matching case to search eCourts with the details already on file and confirm a match before refreshing.
+        </p>
+      ) : tracking.last_error || tracking.manual_refresh_disabled_reason ? (
         <p className="flex items-start gap-1.5 text-[13px] text-[var(--color-warning-700)]" role="status">
           <StatusMarker tone="warning" className="mt-1.5" />
           <span>
@@ -929,6 +1143,67 @@ function BookmarkRow({
             use manual docketing while court sync is unavailable.
           </span>
         </p>
+      ) : null}
+      {lookup ? (
+        <div
+          className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)]/40 p-2.5 text-xs"
+          data-testid={`case-tracking-bookmark-lookup-${bookmark.id}`}
+        >
+          {lookup.status === "searching" ? (
+            <p className="text-[var(--color-mute)]">Searching eCourts with available case details…</p>
+          ) : lookup.status === "error" ? (
+            <p role="alert" className="text-[var(--color-danger)]">
+              {lookup.error}
+            </p>
+          ) : lookup.status === "empty" ? (
+            <p
+              role="status"
+              className="text-[var(--color-mute)]"
+              data-testid={`case-tracking-bookmark-no-match-${bookmark.id}`}
+            >
+              No matching case found.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <p className="font-medium text-[var(--color-ink)]">
+                Matching cases ({lookup.results.length}) — review and confirm one to track:
+              </p>
+              <div className="divide-y divide-[var(--color-line)] rounded border border-[var(--color-line)] bg-white">
+                {lookup.results.map((candidate, idx) => (
+                  <div
+                    key={`${candidate.provider}:${candidate.cnr_number ?? candidate.case_number ?? idx}`}
+                    className="flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between"
+                    data-testid={`case-tracking-bookmark-candidate-${bookmark.id}-${idx}`}
+                  >
+                    <div className="min-w-0">
+                      <CaseSummary
+                        title={candidate.case_title}
+                        court={candidate.court_name}
+                        status={candidate.current_status}
+                        stage={candidate.current_stage}
+                        nextHearing={candidate.next_hearing_on}
+                      />
+                      <p className="mt-0.5 text-xs text-[var(--color-mute)]">
+                        {candidate.cnr_number ?? candidate.case_number ?? "Candidate case"}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => onConfirmCandidate(candidate)}
+                      data-testid={`case-tracking-bookmark-confirm-${bookmark.id}-${idx}`}
+                    >
+                      <Link2 className="h-3.5 w-3.5" aria-hidden />
+                      {candidate.link_token && bookmark.matter_id ? "Link case" : "Track case"}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       ) : null}
     </div>
   );

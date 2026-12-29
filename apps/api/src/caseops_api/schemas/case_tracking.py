@@ -56,12 +56,22 @@ class CaseTrackingSearchRequest(BaseModel):
     query: str | None = Field(default=None, max_length=160)
     cnr_number: str | None = Field(default=None, max_length=32)
     case_number: str | None = Field(default=None, max_length=120)
+    filing_number: str | None = Field(default=None, max_length=120)
+    year: int | None = Field(default=None, ge=1947, le=2100)
     court_code: str | None = Field(default=None, max_length=80)
     state: str | None = Field(default=None, max_length=80)
     court_name: str | None = Field(default=None, max_length=255)
     matter_id: str | None = Field(default=None, max_length=36)
 
-    @field_validator("query", "cnr_number", "case_number", "court_code", "state", "court_name")
+    @field_validator(
+        "query",
+        "cnr_number",
+        "case_number",
+        "filing_number",
+        "court_code",
+        "state",
+        "court_name",
+    )
     @classmethod
     def _strip_optional(cls, value: str | None) -> str | None:
         if value is None:
@@ -93,11 +103,20 @@ class CaseTrackingSearchRequest(BaseModel):
 
     @model_validator(mode="after")
     def _require_identity(self) -> CaseTrackingSearchRequest:
-        has_other = bool(self.query or self.case_number or self.court_code)
+        has_other = bool(
+            self.query
+            or self.case_number
+            or self.filing_number
+            or self.court_code
+            or self.court_name
+            or self.state
+            or self.year
+        )
         normalized_cnr = _normalized_cnr(self.cnr_number)
         if not has_other and not normalized_cnr:
             raise ValueError(
-                "Provide a search query, CNR number, case number, or court code."
+                "Provide a search query, CNR number, case or filing number, court code, "
+                "court name, state, or year."
             )
         if not has_other and normalized_cnr is not None and len(normalized_cnr) < 8:
             raise ValueError("CNR number looks too short.")
@@ -257,6 +276,7 @@ class TrackedCaseRecord(BaseModel):
     )
     manual_refresh_allowed: bool = False
     manual_refresh_disabled_reason: str | None = None
+    can_search_with_available_details: bool = False
     refresh_cost_minor: int = 0
     refresh_currency: str = "INR"
     last_error: str | None

@@ -679,10 +679,11 @@ export function AgenticWorkflowsScreen({
                         flexDirection: "row",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
                         gap: 8,
                       }}
                     >
-                      <Text style={[styles.heading, { fontSize: 15, flex: 1 }]}>
+                      <Text style={[styles.heading, { fontSize: 15, flex: 1, minWidth: 0 }]}>
                         {step.title}
                       </Text>
                       <StatusMarker status={step.status} />
@@ -783,10 +784,11 @@ export function AgenticWorkflowsScreen({
                     flexDirection: "row",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    flexWrap: "wrap",
                     gap: 8,
                   }}
                 >
-                  <Text style={styles.mono}>
+                  <Text style={[styles.mono, { flex: 1, minWidth: 0 }]}>
                     [{c.timestamp_label}] {c.speaker}
                   </Text>
                   <StatusMarker status={c.severity} />
@@ -934,10 +936,11 @@ export function AgenticWorkflowsScreen({
                           flexDirection: "row",
                           justifyContent: "space-between",
                           alignItems: "flex-start",
+                          flexWrap: "wrap",
                           gap: 8,
                         }}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           <Text style={styles.sectionLabel}>
                             Custom · {formatEnumLabel(tpl.category)} ·{" "}
                             {tpl.steps.length} steps
@@ -1024,10 +1027,11 @@ export function AgenticWorkflowsScreen({
                           flexDirection: "row",
                           justifyContent: "space-between",
                           alignItems: "flex-start",
+                          flexWrap: "wrap",
                           gap: 8,
                         }}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           <Text style={styles.sectionLabel}>
                             {agent.category_label} · {agent.steps.length} steps
                           </Text>
@@ -1168,10 +1172,11 @@ export function AgenticWorkflowsScreen({
                   flexDirection: "row",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  flexWrap: "wrap",
                   gap: 8,
                 }}
               >
-                <Text style={[styles.heading, { fontSize: 15.5, flex: 1 }]}>
+                <Text style={[styles.heading, { fontSize: 15.5, flex: 1, minWidth: 0 }]}>
                   {run.workflow_name}
                 </Text>
                 <StatusMarker status={run.status} />
@@ -1307,10 +1312,11 @@ export function AgenticWorkflowsScreen({
                   flexDirection: "row",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  flexWrap: "wrap",
                   gap: 8,
                 }}
               >
-                <Text style={[styles.heading, { fontSize: 15.5, flex: 1 }]}>
+                <Text style={[styles.heading, { fontSize: 15.5, flex: 1, minWidth: 0 }]}>
                   {rec.title}
                 </Text>
                 <StatusMarker
@@ -2232,10 +2238,11 @@ export function SharedSpacesScreen({
                           flexDirection: "row",
                           justifyContent: "space-between",
                           alignItems: "center",
+                          flexWrap: "wrap",
                           gap: 8,
                         }}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           <Text
                             style={[
                               styles.body,
@@ -2296,10 +2303,11 @@ export function SharedSpacesScreen({
                             flexDirection: "row",
                             justifyContent: "space-between",
                             alignItems: "center",
+                            flexWrap: "wrap",
                             gap: 8,
                           }}
                         >
-                          <View style={{ flex: 1, gap: 2 }}>
+                          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                             <Text style={styles.sectionLabel}>
                               {formatEnumLabel(item.item_type)}
                               {item.clause_ref ? ` · ${item.clause_ref}` : ""}
@@ -2347,12 +2355,14 @@ export function SharedSpacesScreen({
                                     flexDirection: "row",
                                     justifyContent: "space-between",
                                     alignItems: "center",
+                                    flexWrap: "wrap",
+                                    gap: 8,
                                   }}
                                 >
                                   <Text
                                     style={[
                                       styles.body,
-                                      { fontFamily: fonts.sansSemiBold },
+                                      { fontFamily: fonts.sansSemiBold, flex: 1, minWidth: 0 },
                                     ]}
                                   >
                                     {cm.author_name} (
@@ -2938,10 +2948,11 @@ export function SharedSpacesScreen({
                           flexDirection: "row",
                           justifyContent: "space-between",
                           alignItems: "center",
+                          flexWrap: "wrap",
                           gap: 8,
                         }}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           {sp.matter_code || sp.client_name ? (
                             <Text style={styles.sectionLabel}>
                               {[sp.matter_code, sp.client_name]
@@ -3049,10 +3060,11 @@ export function SharedSpacesScreen({
                         flexDirection: "row",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
                         gap: 8,
                       }}
                     >
-                      <Text style={[styles.heading, { fontSize: 15, flex: 1 }]}>
+                      <Text style={[styles.heading, { fontSize: 15, flex: 1, minWidth: 0 }]}>
                         {del.title}
                       </Text>
                       <StatusMarker
@@ -3080,10 +3092,11 @@ export function SharedSpacesScreen({
                       flexDirection: "row",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      flexWrap: "wrap",
                       gap: 8,
                     }}
                   >
-                    <Text style={[styles.heading, { fontSize: 15, flex: 1 }]}>
+                    <Text style={[styles.heading, { fontSize: 15, flex: 1, minWidth: 0 }]}>
                       {firm.firm_name}
                     </Text>
                     <StatusMarker status={firm.panel_status} />
@@ -3213,10 +3226,11 @@ export function SharedSpacesScreen({
                     flexDirection: "row",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    flexWrap: "wrap",
                     gap: 8,
                   }}
                 >
-                  <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                     <Text
                       style={[styles.body, { fontFamily: fonts.sansSemiBold }]}
                     >
@@ -3245,10 +3259,11 @@ export function SharedSpacesScreen({
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: 10,
             minHeight: target,
           }}
         >
-          <Text style={styles.body}>Allow Client Uploads</Text>
+          <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>Allow Client Uploads</Text>
           <Switch
             accessibilityLabel="Allow Client Uploads"
             accessibilityState={{ checked: Boolean(allowUploads) }}
@@ -3261,10 +3276,11 @@ export function SharedSpacesScreen({
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: 10,
             minHeight: target,
           }}
         >
-          <Text style={styles.body}>Allow Space-Scoped AI Q&A</Text>
+          <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>Allow Space-Scoped AI Q&A</Text>
           <Switch
             accessibilityLabel="Allow Space-Scoped AI Q&A"
             accessibilityState={{ checked: Boolean(allowAiQa) }}
@@ -3277,10 +3293,11 @@ export function SharedSpacesScreen({
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: 10,
             minHeight: target,
           }}
         >
-          <Text style={styles.body}>Require Portal MFA</Text>
+          <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>Require Portal MFA</Text>
           <Switch
             accessibilityLabel="Require Portal MFA"
             accessibilityState={{ checked: Boolean(requireMfa) }}

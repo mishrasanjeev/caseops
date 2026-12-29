@@ -715,6 +715,27 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   corpus. Expect PDFs, DOCX, emails (EML) and scanned pages. Scanned pages
                   run through OCR before indexing.
                 </p>
+                <Steps
+                  items={[
+                    <>
+                      Open <a className="underline" href="/app/matters">Matters</a> from the
+                      left navigation.
+                    </>,
+                    <>Select the required matter to open its cockpit.</>,
+                    <>
+                      Open the <strong>Documents</strong> tab.
+                    </>,
+                    <>
+                      Click <strong>Upload</strong> (or drag and drop files onto the
+                      Documents tab).
+                    </>,
+                    <>
+                      Select the file and upload it. CaseOps scans the file, extracts text
+                      (running OCR for scanned PDFs), and updates its status to{" "}
+                      <em>Indexed</em>.
+                    </>,
+                  ]}
+                />
                 <ul className="mt-4 space-y-2 text-[15px]">
                   <li>
                     <strong>Upload.</strong> Drag and drop onto the Documents tab, or

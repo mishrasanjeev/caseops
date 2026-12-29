@@ -9,18 +9,44 @@ import { Alert, AppState, Linking, Text, View } from "react-native";
 import type { RefObject } from "react";
 import type { LeaveGuard } from "../types";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { formatEnumLabel } from "../../components/BoundRegister";
+import {
+  ActionChip,
+  FilterChipRow,
+  FocusedInput,
+  InlineBanner,
+  SectionRule,
+  SheetModal,
+  SkeletonRows,
+  StatusMarker,
+  SurfaceCard,
+  formatEnumLabel,
+} from "../../components/BoundRegister";
 import { NativeButton, NativeProgress } from "../../components/NativeControls";
 import { Fact } from "../../components/Content";
 import { colors, styles } from "../../components/theme";
 import type { AuthorizedRequest } from "../../domain/repository";
 import { createMatterFilesApi } from "../../files/api";
 import { CAMERA_PERMISSION_DENIED_MESSAGE } from "../../files/camera";
-import { matchesSelection, uploadRestriction } from "../../files/contracts";
+import {
+  MATTER_DOCUMENT_TYPES,
+  MATTER_LIFECYCLE_STAGES,
+  RENDITION_LANGUAGE_LABELS,
+  RENDITION_LANGUAGES,
+  TRANSLATION_TARGET_LANGUAGES,
+  matchesSelection,
+  uploadRestriction,
+} from "../../files/contracts";
 import type {
+  AttachmentRenditionsResponse,
   FilesScope,
+  MatterDocumentDeletionPreview,
+  MatterDocumentType,
   MatterFile,
   MatterFileSelection,
+  MatterLifecycleStage,
+  RenditionDetail,
+  RenditionLanguage,
+  RenditionSummary,
 } from "../../files/contracts";
 import { createFilesController } from "../../files/controller";
 import { createFilesInteractionActions } from "../../files/interaction-actions";
@@ -35,10 +61,27 @@ import {
   viewerFormat,
   attachmentViewerSource,
 } from "../../viewer/contracts";
-import type { ViewerSource } from "../../viewer/contracts";
+import type { RequestBytes, ViewerSource } from "../../viewer/contracts";
 import type { FileSelectionState } from "../../domain/file-picker";
 import type { WorkspaceConductRepository } from "../../domain/workspace-conduct";
 import { WorkspaceConductGate } from "../WorkspaceConductGate";
+
+function fileActionErrorMessage(err: unknown): string {
+  if (
+    err &&
+    typeof err === "object" &&
+    "detail" in err &&
+    typeof (err as { detail?: unknown }).detail === "string"
+  ) {
+    return (err as { detail: string }).detail;
+  }
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return "Action could not be completed. Try again.";
+}
+
+function formatUploadDate(iso: string): string {
+  return iso && iso.length >= 10 ? iso.slice(0, 10) : iso;
+}
 
 function safeViewerSource(
   scope: FilesScope,
@@ -71,6 +114,13 @@ export type FilesScreenProps = {
   onReportUploader?: (itemId: string, membershipId: string) => void;
   currentMembershipId?: string;
   conduct?: WorkspaceConductRepository;
+  requestBytes?: RequestBytes;
+  onOpenRenditionPdf?: (payload: {
+    filename: string;
+    bytes: Uint8Array;
+    renditionId: string;
+    attachmentId: string;
+  }) => Promise<void> | void;
   guard: RefObject<LeaveGuard | null>;
 };
 
@@ -116,20 +166,59 @@ function ScopedFilesScreen(props: FilesScreenProps) {
     () => ({ companyId, userId, sessionKey, matterId }),
     [companyId, userId, sessionKey, matterId],
   );
+  const filesApi = useMemo(
+    () =>
+      createMatterFilesApi(
+        (path, init) => requestRef.current(path, init),
+        scope,
+        nativeFileMultipart,
+      ),
+    [scope],
+  );
   const controller = useMemo(
     () =>
       createFilesController(
-        createMatterFilesApi(
-          (path, init) => requestRef.current(path, init),
-          scope,
-          nativeFileMultipart,
-        ),
+        filesApi,
         nativeFileStager,
         scope,
         () => capabilitiesRef.current,
       ),
-    [scope],
+    [filesApi, scope],
   );
+  const [actionBanner, setActionBanner] = useState<{
+    tone: "success" | "danger" | "info";
+    text: string;
+  } | null>(null);
+  const [metaTarget, setMetaTarget] = useState<MatterFile | null>(null);
+  const [metaDocType, setMetaDocType] = useState<MatterDocumentType | "">("");
+  const [metaStage, setMetaStage] = useState<MatterLifecycleStage | "">("");
+  const [metaDate, setMetaDate] = useState<string | null>(null);
+  const [metaSaving, setMetaSaving] = useState(false);
+  const [metaErr, setMetaErr] = useState<string | null>(null);
+
+  const [processingBusyId, setProcessingBusyId] = useState<string | null>(null);
+
+  const [renditionTarget, setRenditionTarget] = useState<MatterFile | null>(null);
+  const [renditionData, setRenditionData] =
+    useState<AttachmentRenditionsResponse | null>(null);
+  const [renditionLoading, setRenditionLoading] = useState(false);
+  const [renditionBusy, setRenditionBusy] = useState(false);
+  const [renditionErr, setRenditionErr] = useState<string | null>(null);
+  const [ocrSourceLang, setOcrSourceLang] = useState<RenditionLanguage>("hi");
+  const [ocrChainTarget, setOcrChainTarget] = useState<RenditionLanguage | "none">("en");
+  const [translateTargetLang, setTranslateTargetLang] =
+    useState<RenditionLanguage>("en");
+  const [activeRenditionDetail, setActiveRenditionDetail] =
+    useState<RenditionDetail | null>(null);
+  const [reviewNote, setReviewNote] = useState("");
+
+  const [deleteTarget, setDeleteTarget] = useState<MatterFile | null>(null);
+  const [deletePreview, setDeletePreview] =
+    useState<MatterDocumentDeletionPreview | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -211,6 +300,284 @@ function ScopedFilesScreen(props: FilesScreenProps) {
   }, [controller, interactions, selectionRevision, props.guard]);
   const workspace =
     snapshot.view.state === "ready" ? snapshot.view.workspace : null;
+  const matterOperational = Boolean(
+    workspace &&
+      ["intake", "active", "on_hold"].includes(workspace.matter.status),
+  );
+  const canManageDocs =
+    matterOperational && capabilities.includes("documents:manage");
+  const canUploadDocs =
+    matterOperational && capabilities.includes("documents:upload");
+  const canDeleteDocs =
+    matterOperational && capabilities.includes("documents:delete");
+
+  const openMetadataModal = (file: MatterFile) => {
+    setMetaTarget(file);
+    setMetaDocType((file.document_type as MatterDocumentType) || "");
+    setMetaStage((file.lifecycle_stage as MatterLifecycleStage) || "");
+    setMetaDate(file.document_date ?? null);
+    setMetaErr(null);
+  };
+
+  const saveMetadata = async () => {
+    if (!metaTarget || metaSaving) return;
+    setMetaSaving(true);
+    setMetaErr(null);
+    try {
+      await filesApi.updateMetadata(metaTarget.id, {
+        document_type: metaDocType || null,
+        lifecycle_stage: metaStage || null,
+        document_date: metaDate || null,
+      });
+      setMetaTarget(null);
+      setActionBanner({ tone: "success", text: "Document metadata updated." });
+      void controller.reload();
+    } catch (err) {
+      setMetaErr(fileActionErrorMessage(err));
+    } finally {
+      setMetaSaving(false);
+    }
+  };
+
+  const runProcessingAction = async (
+    file: MatterFile,
+    action: "retry" | "reindex",
+  ) => {
+    setProcessingBusyId(`${file.id}:${action}`);
+    try {
+      if (action === "retry") {
+        await filesApi.retryProcessing(file.id);
+        setActionBanner({
+          tone: "success",
+          text: "Document processing queued for retry.",
+        });
+      } else {
+        await filesApi.reindex(file.id);
+        setActionBanner({
+          tone: "success",
+          text: "Document queued for reindexing.",
+        });
+      }
+      void controller.reload();
+    } catch (err) {
+      setActionBanner({ tone: "danger", text: fileActionErrorMessage(err) });
+    } finally {
+      setProcessingBusyId(null);
+    }
+  };
+
+  const loadRenditions = async (file: MatterFile) => {
+    setRenditionLoading(true);
+    setRenditionErr(null);
+    try {
+      const res = await filesApi.listRenditions(file.id);
+      setRenditionData(res);
+    } catch (err) {
+      setRenditionErr(fileActionErrorMessage(err));
+    } finally {
+      setRenditionLoading(false);
+    }
+  };
+
+  const openRenditionsModal = (file: MatterFile) => {
+    setRenditionTarget(file);
+    setRenditionData(null);
+    setActiveRenditionDetail(null);
+    setReviewNote("");
+    setRenditionErr(null);
+    void loadRenditions(file);
+  };
+
+  const handleStartOcr = async () => {
+    if (!renditionTarget || renditionBusy) return;
+    setRenditionBusy(true);
+    setRenditionErr(null);
+    try {
+      const chainTarget =
+        ocrChainTarget === "none" || ocrChainTarget === ocrSourceLang
+          ? null
+          : ocrChainTarget;
+      const res = await filesApi.startOcrRendition(renditionTarget.id, {
+        source_language: ocrSourceLang,
+        target_language: chainTarget,
+      });
+      setActionBanner({
+        tone: "success",
+        text: res.created
+          ? "OCR job started."
+          : "An OCR run is already in progress for this document.",
+      });
+      await loadRenditions(renditionTarget);
+    } catch (err) {
+      setRenditionErr(fileActionErrorMessage(err));
+    } finally {
+      setRenditionBusy(false);
+    }
+  };
+
+  const handleStartTranslation = async (rendition: RenditionSummary) => {
+    if (!renditionTarget || renditionBusy) return;
+    setRenditionBusy(true);
+    setRenditionErr(null);
+    try {
+      await filesApi.startTranslationRendition(
+        renditionTarget.id,
+        rendition.id,
+        translateTargetLang,
+      );
+      setActionBanner({ tone: "success", text: "Translation job queued." });
+      await loadRenditions(renditionTarget);
+    } catch (err) {
+      setRenditionErr(fileActionErrorMessage(err));
+    } finally {
+      setRenditionBusy(false);
+    }
+  };
+
+  const handleRetryRendition = async (rendition: RenditionSummary) => {
+    if (!renditionTarget || renditionBusy) return;
+    setRenditionBusy(true);
+    setRenditionErr(null);
+    try {
+      await filesApi.retryRendition(renditionTarget.id, rendition.id);
+      setActionBanner({
+        tone: "success",
+        text: "Rendition queued for retry.",
+      });
+      await loadRenditions(renditionTarget);
+    } catch (err) {
+      setRenditionErr(fileActionErrorMessage(err));
+    } finally {
+      setRenditionBusy(false);
+    }
+  };
+
+  const handleViewRenditionDetail = async (rendition: RenditionSummary) => {
+    if (!renditionTarget || renditionBusy) return;
+    setRenditionBusy(true);
+    setRenditionErr(null);
+    try {
+      const detail = await filesApi.getRenditionDetail(
+        renditionTarget.id,
+        rendition.id,
+      );
+      setActiveRenditionDetail(detail);
+    } catch (err) {
+      setRenditionErr(fileActionErrorMessage(err));
+    } finally {
+      setRenditionBusy(false);
+    }
+  };
+
+  const handleReviewRendition = async (
+    rendition: RenditionSummary,
+    reviewStatus: "reviewed" | "needs_correction",
+  ) => {
+    if (!renditionTarget || renditionBusy) return;
+    setRenditionBusy(true);
+    setRenditionErr(null);
+    try {
+      await filesApi.reviewRendition(renditionTarget.id, rendition.id, {
+        review_status: reviewStatus,
+        note: reviewNote.trim() || null,
+      });
+      setActionBanner({
+        tone: "success",
+        text:
+          reviewStatus === "reviewed"
+            ? "Rendition marked reviewed."
+            : "Rendition flagged as needing correction.",
+      });
+      setReviewNote("");
+      await loadRenditions(renditionTarget);
+      if (activeRenditionDetail?.id === rendition.id) {
+        const refreshed = await filesApi.getRenditionDetail(
+          renditionTarget.id,
+          rendition.id,
+        );
+        setActiveRenditionDetail(refreshed);
+      }
+    } catch (err) {
+      setRenditionErr(fileActionErrorMessage(err));
+    } finally {
+      setRenditionBusy(false);
+    }
+  };
+
+  const handleDownloadRendition = async (rendition: RenditionSummary) => {
+    if (!renditionTarget || renditionBusy) return;
+    if (!props.requestBytes || !props.onOpenRenditionPdf) {
+      setRenditionErr(
+        "Translated PDF export is not available in this session. Use Read pages to inspect the full text.",
+      );
+      return;
+    }
+    setRenditionBusy(true);
+    setRenditionErr(null);
+    try {
+      const fetched = await filesApi.downloadRenditionPdf(
+        renditionTarget.id,
+        rendition.id,
+        props.requestBytes,
+      );
+      const baseName = renditionTarget.original_filename.replace(/\.[^.]+$/, "");
+      const langTag = rendition.target_language || rendition.source_language;
+      await props.onOpenRenditionPdf({
+        filename: `${baseName}-${langTag}-v${rendition.version}.pdf`,
+        bytes: fetched.bytes,
+        renditionId: rendition.id,
+        attachmentId: renditionTarget.id,
+      });
+    } catch (err) {
+      setRenditionErr(fileActionErrorMessage(err));
+    } finally {
+      setRenditionBusy(false);
+    }
+  };
+
+  const openDeleteModal = async (file: MatterFile) => {
+    setDeleteTarget(file);
+    setDeletePreview(null);
+    setDeleteReason("");
+    setDeleteErr(null);
+    setDeleteLoading(true);
+    try {
+      const preview = await filesApi.deletionPreview(file.id);
+      setDeletePreview(preview);
+    } catch (err) {
+      setDeleteErr(fileActionErrorMessage(err));
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  const confirmDeleteAttachment = async () => {
+    if (!deleteTarget || !deletePreview || deleteBusy) return;
+    if (deleteReason.trim().length < 3) {
+      setDeleteErr("Enter a reason of at least 3 characters.");
+      return;
+    }
+    setDeleteBusy(true);
+    setDeleteErr(null);
+    try {
+      await filesApi.deleteAttachment(deleteTarget.id, {
+        reason: deleteReason.trim(),
+        expected_dependency_fingerprint: deletePreview.dependency_fingerprint,
+      });
+      setDeleteTarget(null);
+      setDeletePreview(null);
+      setDeleteReason("");
+      setActionBanner({
+        tone: "success",
+        text: "Document deleted from active matter view.",
+      });
+      void controller.reload();
+    } catch (err) {
+      setDeleteErr(fileActionErrorMessage(err));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
   const hasProcessingAttachments = Boolean(
     workspace?.attachments.some(
       (item) => item.processing_status === "pending",
@@ -317,11 +684,27 @@ function ScopedFilesScreen(props: FilesScreenProps) {
       ) : workspace ? (
         <>
           <View style={styles.card}>
-            <View style={[styles.row, { justifyContent: "space-between" }]}>
-              <Text testID="files-matter-code" style={styles.mono}>
+            <View
+              style={[
+                styles.row,
+                {
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                },
+              ]}
+            >
+              <Text
+                testID="files-matter-code"
+                style={[styles.mono, { flex: 1, minWidth: 0 }]}
+              >
                 {workspace.matter.matter_code}
               </Text>
-              <Text testID="files-matter-status" style={styles.status}>
+              <Text
+                testID="files-matter-status"
+                style={[styles.status, { flexShrink: 0 }]}
+              >
                 {formatEnumLabel(workspace.matter.status)}
               </Text>
             </View>
@@ -518,12 +901,28 @@ function ScopedFilesScreen(props: FilesScreenProps) {
       />
       {workspace ? (
         <>
-          <View style={[styles.row, { justifyContent: "space-between" }]}>
-            <Text accessibilityRole="header" style={styles.heading}>
+          <View
+            style={[
+              styles.row,
+              {
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+              },
+            ]}
+          >
+            <Text
+              accessibilityRole="header"
+              style={[styles.heading, { flex: 1, minWidth: 0 }]}
+            >
               Attached files
             </Text>
             {workspace.attachments.length > 0 ? (
-              <Text testID="files-count" style={styles.mono}>
+              <Text
+                testID="files-count"
+                style={[styles.mono, { flexShrink: 0 }]}
+              >
                 {workspace.attachments.length}{" "}
                 {workspace.attachments.length === 1 ? "file" : "files"}
               </Text>
@@ -559,6 +958,20 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                     open={() => {
                       if (source) props.onOpenFile(source);
                     }}
+                    canManage={canManageDocs}
+                    canUpload={canUploadDocs}
+                    canDelete={canDeleteDocs}
+                    processingBusy={
+                      processingBusyId === `${file.id}:retry` ||
+                      processingBusyId === `${file.id}:reindex`
+                    }
+                    onEditMetadata={() => openMetadataModal(file)}
+                    onRetryProcessing={() =>
+                      void runProcessingAction(file, "retry")
+                    }
+                    onReindex={() => void runProcessingAction(file, "reindex")}
+                    onOpenRenditions={() => openRenditionsModal(file)}
+                    onDelete={() => void openDeleteModal(file)}
                     report={
                       props.onReportFile
                         ? () => props.onReportFile?.(file.id)
@@ -592,6 +1005,485 @@ function ScopedFilesScreen(props: FilesScreenProps) {
           )}
         </>
       ) : null}
+
+      {actionBanner && InlineBanner ? (
+        <InlineBanner tone={actionBanner.tone} message={actionBanner.text} />
+      ) : null}
+
+      {metaTarget && SheetModal ? (
+        <SheetModal
+          testID="files-metadata-sheet"
+          visible={Boolean(metaTarget)}
+          title="Edit document metadata"
+          subtitle={metaTarget?.original_filename}
+          onClose={() => {
+            if (!metaSaving) setMetaTarget(null);
+          }}
+        >
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Document type</Text>
+            <FilterChipRow<MatterDocumentType | "">
+              value={metaDocType}
+              onChange={setMetaDocType}
+              options={[
+                { value: "", label: "Not set" },
+                ...(MATTER_DOCUMENT_TYPES ?? []).map((t) => ({
+                  value: t,
+                  label: formatEnumLabel(t),
+                })),
+              ]}
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Lifecycle stage</Text>
+            <FilterChipRow<MatterLifecycleStage | "">
+              value={metaStage}
+              onChange={setMetaStage}
+              options={[
+                { value: "", label: "Not set" },
+                ...(MATTER_LIFECYCLE_STAGES ?? []).map((st) => ({
+                  value: st,
+                  label: formatEnumLabel(st),
+                })),
+              ]}
+            />
+          </View>
+          <FocusedInput
+            label="Document date (YYYY-MM-DD, optional)"
+            value={metaDate ?? ""}
+            onChangeText={(txt) => setMetaDate(txt.trim() || null)}
+            placeholder="2026-12-29"
+          />
+          {metaErr ? <InlineBanner tone="danger" message={metaErr} /> : null}
+          <ActionChip
+            testID="files-metadata-save"
+            label={metaSaving ? "Saving..." : "Save metadata"}
+            icon="checkmark-outline"
+            variant="primary"
+            fullWidth
+            disabled={metaSaving}
+            onPress={() => void saveMetadata()}
+          />
+        </SheetModal>
+      ) : null}
+
+      {renditionTarget && SheetModal ? (
+        <SheetModal
+          testID="files-renditions-sheet"
+          visible={Boolean(renditionTarget)}
+          title="OCR & Translate"
+          subtitle={renditionTarget?.original_filename}
+          onClose={() => {
+            if (!renditionBusy) {
+              setRenditionTarget(null);
+              setActiveRenditionDetail(null);
+            }
+          }}
+        >
+        {renditionErr ? (
+          <InlineBanner tone="danger" message={renditionErr} />
+        ) : null}
+        {renditionLoading ? (
+          <SkeletonRows count={3} />
+        ) : renditionData ? (
+          <View style={{ gap: 12 }}>
+            {!renditionData.providers.ocr_provider_available &&
+            renditionData.providers.ocr_unavailable_reason ? (
+              <InlineBanner
+                tone="info"
+                message={renditionData.providers.ocr_unavailable_reason}
+              />
+            ) : null}
+            {canUploadDocs ? (
+              <SurfaceCard padding={12}>
+                <Text style={styles.sectionLabel}>Start OCR / Translation</Text>
+                <View style={{ gap: 6 }}>
+                  <Text style={styles.fieldLabel}>Document language</Text>
+                  <FilterChipRow<RenditionLanguage>
+                    testID="files-ocr-source-lang"
+                    value={ocrSourceLang}
+                    onChange={setOcrSourceLang}
+                    options={RENDITION_LANGUAGES.map((code) => ({
+                      value: code,
+                      label: RENDITION_LANGUAGE_LABELS[code],
+                    }))}
+                  />
+                </View>
+                <View style={{ gap: 6 }}>
+                  <Text style={styles.fieldLabel}>
+                    Auto-translate after OCR (optional)
+                  </Text>
+                  <FilterChipRow<RenditionLanguage | "none">
+                    testID="files-ocr-target-lang"
+                    value={ocrChainTarget}
+                    onChange={setOcrChainTarget}
+                    options={[
+                      { value: "none", label: "OCR only" },
+                      ...TRANSLATION_TARGET_LANGUAGES.filter(
+                        (code) => code !== ocrSourceLang,
+                      ).map((code) => ({
+                        value: code,
+                        label: RENDITION_LANGUAGE_LABELS[code],
+                      })),
+                    ]}
+                  />
+                </View>
+                <ActionChip
+                  testID="files-ocr-start-btn"
+                  label={
+                    renditionBusy
+                      ? "Queueing..."
+                      : ocrChainTarget !== "none" &&
+                          ocrChainTarget !== ocrSourceLang
+                        ? "Run OCR & Translate"
+                        : "Run OCR"
+                  }
+                  icon="scan-outline"
+                  variant="primary"
+                  fullWidth
+                  disabled={renditionBusy}
+                  onPress={() => void handleStartOcr()}
+                />
+              </SurfaceCard>
+            ) : null}
+
+            <SectionRule
+              title="Renditions"
+              count={renditionData.renditions.length}
+              icon="document-text-outline"
+              action={
+                <ActionChip
+                  testID="files-renditions-refresh"
+                  label="Refresh"
+                  icon="refresh-outline"
+                  variant="outline"
+                  disabled={renditionBusy}
+                  onPress={() => void loadRenditions(renditionTarget)}
+                />
+              }
+            />
+
+            {renditionData.renditions.length === 0 ? (
+              <Text style={styles.muted}>
+                No OCR or translation versions yet for this document.
+              </Text>
+            ) : (
+              renditionData.renditions.map((r) => (
+                <SurfaceCard
+                  key={r.id}
+                  testID={`files-rendition-${r.id}`}
+                  accentColor={colors.info}
+                >
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: colors.ink,
+                        fontWeight: "700",
+                        fontSize: 14.5,
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
+                      {formatEnumLabel(r.kind)} v{r.version} ·{" "}
+                      {RENDITION_LANGUAGE_LABELS[r.source_language]}
+                      {r.target_language
+                        ? ` → ${RENDITION_LANGUAGE_LABELS[r.target_language]}`
+                        : ""}
+                    </Text>
+                    <View style={{ flexShrink: 0 }}>
+                      <StatusMarker status={r.status} />
+                    </View>
+                  </View>
+                  <Text style={styles.muted}>
+                    {[
+                      `${r.pages_ok}/${r.page_count} pages ok`,
+                      r.pages_failed > 0 ? `${r.pages_failed} failed` : null,
+                      `Review: ${formatEnumLabel(r.review_status)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                  {r.error_message ? (
+                    <Text style={[styles.muted, { color: colors.danger }]}>
+                      {r.error_message}
+                    </Text>
+                  ) : null}
+                  <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+                    <ActionChip
+                      testID={`files-rendition-view-${r.id}`}
+                      label="Read pages"
+                      icon="eye-outline"
+                      variant="outline"
+                      disabled={renditionBusy}
+                      onPress={() => void handleViewRenditionDetail(r)}
+                    />
+                    {r.has_output_file ? (
+                      <ActionChip
+                        testID={`files-rendition-download-${r.id}`}
+                        label="Download PDF"
+                        icon="cloud-download-outline"
+                        variant="secondary"
+                        disabled={renditionBusy}
+                        onPress={() => void handleDownloadRendition(r)}
+                      />
+                    ) : null}
+                    {canUploadDocs && r.retry_allowed ? (
+                      <ActionChip
+                        testID={`files-rendition-retry-${r.id}`}
+                        label="Retry"
+                        icon="refresh-outline"
+                        variant="outline"
+                        disabled={renditionBusy}
+                        onPress={() => void handleRetryRendition(r)}
+                      />
+                    ) : null}
+                    {canManageDocs &&
+                    (r.status === "ocr_completed" ||
+                      r.status === "translation_completed" ||
+                      r.status === "review_required") &&
+                    r.review_status !== "reviewed" ? (
+                      <ActionChip
+                        testID={`files-rendition-review-${r.id}`}
+                        label="Mark reviewed"
+                        icon="checkmark-circle-outline"
+                        variant="primary"
+                        disabled={renditionBusy}
+                        onPress={() =>
+                          void handleReviewRendition(r, "reviewed")
+                        }
+                      />
+                    ) : null}
+                  </View>
+                  {canUploadDocs &&
+                  r.kind === "ocr" &&
+                  (r.status === "ocr_completed" ||
+                    r.status === "review_required") ? (
+                    <View style={{ gap: 6, paddingTop: 6 }}>
+                      <Text style={styles.fieldLabel}>
+                        Translate this OCR version to
+                      </Text>
+                      <FilterChipRow<RenditionLanguage>
+                        value={translateTargetLang}
+                        onChange={setTranslateTargetLang}
+                        options={TRANSLATION_TARGET_LANGUAGES.filter(
+                          (code) => code !== r.source_language,
+                        ).map((code) => ({
+                          value: code,
+                          label: RENDITION_LANGUAGE_LABELS[code],
+                        }))}
+                      />
+                      <ActionChip
+                        testID={`files-rendition-translate-${r.id}`}
+                        label={
+                          renditionBusy
+                            ? "Starting translation..."
+                            : `Translate to ${RENDITION_LANGUAGE_LABELS[translateTargetLang]}`
+                        }
+                        icon="document-text-outline"
+                        variant="secondary"
+                        disabled={renditionBusy}
+                        onPress={() => void handleStartTranslation(r)}
+                      />
+                    </View>
+                  ) : null}
+                </SurfaceCard>
+              ))
+            )}
+
+            {activeRenditionDetail ? (
+              <SurfaceCard
+                testID="files-rendition-detail"
+                accentColor={colors.brand}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.heading,
+                      { flex: 1, minWidth: 0 },
+                    ]}
+                  >
+                    Page preview ({activeRenditionDetail.pages.length} pages)
+                  </Text>
+                  <ActionChip
+                    label="Close preview"
+                    icon="close-outline"
+                    variant="ghost"
+                    onPress={() => setActiveRenditionDetail(null)}
+                  />
+                </View>
+                {activeRenditionDetail.pages.slice(0, 10).map((pg) => (
+                  <View
+                    key={pg.page}
+                    style={[
+                      styles.surfaceInset,
+                      { gap: 4, minWidth: 0 },
+                    ]}
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={styles.sectionLabel}>Page {pg.page}</Text>
+                      <StatusMarker status={pg.status} />
+                    </View>
+                    {pg.paragraphs.length > 0 ? (
+                      pg.paragraphs.slice(0, 12).map((par) => (
+                        <Text key={par.index} selectable style={styles.body}>
+                          {par.translated || par.source_text}
+                        </Text>
+                      ))
+                    ) : pg.text ? (
+                      <Text selectable style={styles.body}>
+                        {pg.text}
+                      </Text>
+                    ) : (
+                      <Text style={styles.muted}>No text extracted on this page.</Text>
+                    )}
+                  </View>
+                ))}
+                {canManageDocs ? (
+                  <View style={{ gap: 8, paddingTop: 6 }}>
+                    <FocusedInput
+                      label="Review note (optional)"
+                      value={reviewNote}
+                      onChangeText={setReviewNote}
+                      placeholder="Add verification note..."
+                    />
+                    <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+                      <ActionChip
+                        label="Mark reviewed"
+                        icon="checkmark-outline"
+                        variant="primary"
+                        disabled={renditionBusy}
+                        onPress={() =>
+                          void handleReviewRendition(
+                            activeRenditionDetail,
+                            "reviewed",
+                          )
+                        }
+                      />
+                      <ActionChip
+                        label="Needs correction"
+                        icon="alert-circle-outline"
+                        variant="outline"
+                        disabled={renditionBusy}
+                        onPress={() =>
+                          void handleReviewRendition(
+                            activeRenditionDetail,
+                            "needs_correction",
+                          )
+                        }
+                      />
+                    </View>
+                  </View>
+                ) : null}
+              </SurfaceCard>
+            ) : null}
+          </View>
+        ) : null}
+        </SheetModal>
+      ) : null}
+
+      {deleteTarget && SheetModal ? (
+        <SheetModal
+          testID="files-delete-sheet"
+          visible={Boolean(deleteTarget)}
+          title="Delete document?"
+          subtitle={deleteTarget?.original_filename}
+          onClose={() => {
+            if (!deleteBusy) {
+              setDeleteTarget(null);
+              setDeletePreview(null);
+            }
+          }}
+        >
+        {deleteLoading ? (
+          <SkeletonRows count={2} />
+        ) : deletePreview ? (
+          <View style={{ gap: 10 }}>
+            <InlineBanner
+              tone={deletePreview.deletable ? "warning" : "danger"}
+              message={deletePreview.retention_note}
+            />
+            {deletePreview.blocking.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text style={[styles.sectionLabel, { color: colors.danger }]}>
+                  Blocking dependencies
+                </Text>
+                {deletePreview.blocking.map((dep, idx) => (
+                  <SurfaceCard key={`blk-${idx}`} accentColor={colors.danger}>
+                    <Text style={styles.body}>{dep.label}</Text>
+                    <Text style={styles.muted}>{dep.detail}</Text>
+                  </SurfaceCard>
+                ))}
+              </View>
+            ) : null}
+            {deletePreview.informational.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text style={styles.sectionLabel}>Related records affected</Text>
+                {deletePreview.informational.map((dep, idx) => (
+                  <SurfaceCard key={`inf-${idx}`}>
+                    <Text style={styles.body}>{dep.label}</Text>
+                    <Text style={styles.muted}>{dep.detail}</Text>
+                  </SurfaceCard>
+                ))}
+              </View>
+            ) : null}
+            {deletePreview.deletable ? (
+              <>
+                <FocusedInput
+                  testID="files-delete-reason"
+                  label="Reason for deletion *"
+                  value={deleteReason}
+                  onChangeText={setDeleteReason}
+                  placeholder="e.g., Duplicate scan uploaded in error"
+                  multiline
+                  numberOfLines={2}
+                />
+                {deleteErr ? (
+                  <InlineBanner tone="danger" message={deleteErr} />
+                ) : null}
+                <ActionChip
+                  testID="files-delete-confirm"
+                  label={deleteBusy ? "Deleting..." : "Confirm delete"}
+                  icon="trash-outline"
+                  variant="danger"
+                  fullWidth
+                  disabled={deleteBusy || deleteReason.trim().length < 3}
+                  onPress={() => void confirmDeleteAttachment()}
+                />
+              </>
+            ) : (
+              <Text style={styles.muted}>
+                Resolve the blocking dependencies above before deleting this
+                document.
+              </Text>
+            )}
+          </View>
+        ) : deleteErr ? (
+          <InlineBanner tone="danger" message={deleteErr} />
+        ) : null}
+        </SheetModal>
+      ) : null}
     </View>
   );
 }
@@ -605,12 +1497,30 @@ const processingLabels: Record<MatterFile["processing_status"], string> = {
 function FileRow({
   file,
   open,
+  canManage,
+  canUpload,
+  canDelete,
+  processingBusy,
+  onEditMetadata,
+  onRetryProcessing,
+  onReindex,
+  onOpenRenditions,
+  onDelete,
   report,
   reportUploader,
   supported,
 }: {
   file: MatterFile;
   open: () => void;
+  canManage: boolean;
+  canUpload: boolean;
+  canDelete: boolean;
+  processingBusy: boolean;
+  onEditMetadata: () => void;
+  onRetryProcessing: () => void;
+  onReindex: () => void;
+  onOpenRenditions: () => void;
+  onDelete: () => void;
   report?: () => void;
   reportUploader?: () => void;
   supported: boolean;
@@ -632,6 +1542,7 @@ function FileRow({
             backgroundColor: colors.tonal,
             alignItems: "center",
             justifyContent: "center",
+            flexShrink: 0,
           }}
         >
           <Ionicons
@@ -658,7 +1569,17 @@ function FileRow({
           <Text testID={`files-processing-${file.id}`} style={styles.status}>
             {processingLabels[file.processing_status]}
           </Text>
-          <Text style={styles.label}>Uploaded {file.created_at}</Text>
+          <Text style={styles.label}>
+            {[
+              `Uploaded ${formatUploadDate(file.created_at)}`,
+              file.document_type ? formatEnumLabel(file.document_type) : null,
+              file.lifecycle_stage
+                ? formatEnumLabel(file.lifecycle_stage)
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
         </View>
       </View>
       <NativeButton
@@ -668,6 +1589,59 @@ function FileRow({
         disabled={!supported}
         onPress={open}
       />
+      {ActionChip ? (
+        <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+          {canManage ? (
+            <ActionChip
+              testID={`files-edit-meta-${file.id}`}
+              label="Edit metadata"
+              icon="create-outline"
+              variant="outline"
+              onPress={onEditMetadata}
+            />
+          ) : null}
+          {canUpload || canManage ? (
+            <ActionChip
+              testID={`files-ocr-translate-${file.id}`}
+              label="OCR & Translate"
+              icon="scan-outline"
+              variant="secondary"
+              onPress={onOpenRenditions}
+            />
+          ) : null}
+          {canManage &&
+          (file.processing_status === "failed" ||
+            file.processing_status === "needs_ocr") ? (
+            <ActionChip
+              testID={`files-retry-${file.id}`}
+              label={processingBusy ? "Working..." : "Retry processing"}
+              icon="refresh-outline"
+              variant="outline"
+              disabled={processingBusy}
+              onPress={onRetryProcessing}
+            />
+          ) : null}
+          {canManage && file.processing_status === "indexed" ? (
+            <ActionChip
+              testID={`files-reindex-${file.id}`}
+              label={processingBusy ? "Working..." : "Reindex"}
+              icon="refresh-outline"
+              variant="outline"
+              disabled={processingBusy}
+              onPress={onReindex}
+            />
+          ) : null}
+          {canDelete ? (
+            <ActionChip
+              testID={`files-delete-${file.id}`}
+              label="Delete"
+              icon="trash-outline"
+              variant="danger"
+              onPress={onDelete}
+            />
+          ) : null}
+        </View>
+      ) : null}
       <NativeButton
         testID={`files-source-${file.id}`}
         label={expanded ? "Hide source details" : "Source details"}

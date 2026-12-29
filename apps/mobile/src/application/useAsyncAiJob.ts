@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import {
   asyncJobToMobileError,
   isActiveAsyncAiJob,
@@ -6,6 +7,22 @@ import {
   type AsyncAiJobRecord,
   type AsyncAiJobsRepository,
 } from "../domain/ai-jobs";
+
+const MAX_POLL_BACKOFF_MS = 15_000;
+const TERMINAL_POLL_STATUSES = new Set([401, 403, 404, 422]);
+
+function isTerminalPollError(err: unknown): boolean {
+  if (!err || typeof err !== "object" || !("status" in err)) return false;
+  const status = (err as { status?: unknown }).status;
+  return typeof status === "number" && TERMINAL_POLL_STATUSES.has(status);
+}
+
+function nextPollDelayMs(baseMs: number, consecutiveErrors: number): number {
+  const safeBase = Math.max(10, baseMs);
+  if (consecutiveErrors <= 0) return safeBase;
+  const multiplier = Math.min(8, 2 ** Math.min(consecutiveErrors - 1, 3));
+  return Math.min(MAX_POLL_BACKOFF_MS, safeBase * multiplier);
+}
 
 export type UseMobileAsyncAiJobOptions = {
   repo?: AsyncAiJobsRepository;
@@ -155,50 +172,102 @@ export function useMobileAsyncAiJob(
     return () => clearInterval(timer);
   }, [active, job]);
 
-  // Resilient polling while queued or running
+  // Resilient polling while queued or running with stepped backoff and AppState resume
   useEffect(() => {
     if (!activeJobId || !repoRef.current) return;
     let alive = true;
     const ctrl = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let inFlight = false;
+    let pendingResumeRefresh = false;
+
+    const scheduleNext = (delayMs: number) => {
+      if (!alive || ctrl.signal.aborted) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void tick();
+      }, delayMs);
+    };
 
     const tick = async () => {
-      if (!alive || !repoRef.current) return;
+      if (!alive || !repoRef.current || ctrl.signal.aborted) return;
+      if (inFlight) {
+        pendingResumeRefresh = true;
+        return;
+      }
+      inFlight = true;
+      let shouldReschedule = true;
+      let delayMs = pollIntervalMs;
       try {
         const fresh = await repoRef.current.getJob(activeJobId, ctrl.signal);
-        if (!alive || ctrl.signal.aborted) return;
+        if (!alive || ctrl.signal.aborted) {
+          shouldReschedule = false;
+          return;
+        }
         consecutivePollErrorsRef.current = 0;
         setPollWarning(null);
         setJob(fresh);
         if (!isActiveAsyncAiJob(fresh)) {
+          shouldReschedule = false;
           handleTerminal(fresh);
           return;
         }
-      } catch {
-        if (!alive || ctrl.signal.aborted) return;
+        delayMs = pollIntervalMs;
+      } catch (err) {
+        if (!alive || ctrl.signal.aborted) {
+          shouldReschedule = false;
+          return;
+        }
+        if (isTerminalPollError(err)) {
+          shouldReschedule = false;
+          setPollWarning(null);
+          setJob(null);
+          setError(err);
+          return;
+        }
         consecutivePollErrorsRef.current += 1;
         if (consecutivePollErrorsRef.current >= maxConsecutivePollErrors) {
           setPollWarning(
-            "Temporary connection hiccup while checking progress. The job is still running on the server — tap Check status to refresh.",
+            (prev) =>
+              prev ||
+              "Temporary connection hiccup while checking progress. Retrying automatically — tap Check status to refresh now.",
           );
-          return;
         }
+        delayMs = nextPollDelayMs(
+          pollIntervalMs,
+          consecutivePollErrorsRef.current,
+        );
+      } finally {
+        inFlight = false;
       }
-      if (alive && !ctrl.signal.aborted) {
-        timer = setTimeout(() => {
-          void tick();
-        }, pollIntervalMs);
+
+      if (!alive || ctrl.signal.aborted || !shouldReschedule) return;
+      if (pendingResumeRefresh) {
+        pendingResumeRefresh = false;
+        void tick();
+      } else {
+        scheduleNext(delayMs);
       }
     };
 
-    timer = setTimeout(() => {
-      void tick();
-    }, pollIntervalMs);
+    scheduleNext(pollIntervalMs);
+
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active" && alive && !ctrl.signal.aborted) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        void tick();
+      }
+    });
 
     return () => {
       alive = false;
       ctrl.abort();
       if (timer) clearTimeout(timer);
+      appStateSub.remove();
     };
   }, [activeJobId, pollIntervalMs, maxConsecutivePollErrors, handleTerminal]);
 
@@ -271,7 +340,12 @@ export function useMobileAsyncAiJob(
         handleTerminal(fresh);
       }
     } catch (err) {
-      if (mountedRef.current) {
+      if (!mountedRef.current) return;
+      if (isTerminalPollError(err)) {
+        setPollWarning(null);
+        setJob(null);
+        setError(err);
+      } else {
         setPollWarning(
           err instanceof Error && err.message
             ? err.message

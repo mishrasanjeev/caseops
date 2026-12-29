@@ -96,6 +96,7 @@ const MATTERS_VIEWS = [
   { key: "matters", path: "/app/matters", label: "Matters" },
   { key: "intake", path: "/app/intake", label: "Intake", requiredCapability: "intake:submit" },
   { key: "portfolio", path: "/app/portfolio", label: "Portfolio" },
+  { key: "court-reports", path: "/app/court-reports", label: "Court monitoring" },
   {
     key: "case-tracking",
     path: "/app/case-tracking",

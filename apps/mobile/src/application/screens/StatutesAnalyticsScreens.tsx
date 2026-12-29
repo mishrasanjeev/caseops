@@ -180,9 +180,11 @@ export function PointInTimeStatutesScreen({
                       flexDirection: "row",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
                     }}
                   >
-                    <Text style={styles.fieldLabel}>Legal Status</Text>
+                    <Text style={[styles.fieldLabel, { flex: 1, minWidth: 0 }]}>Legal Status</Text>
                     <StatusMarker status={c.legal_status} />
                   </View>
                   {c.summary ? (
@@ -229,12 +231,14 @@ export function PointInTimeStatutesScreen({
                           flexDirection: "row",
                           justifyContent: "space-between",
                           alignItems: "center",
+                          flexWrap: "wrap",
                           gap: 8,
                         }}
                       >
                         <Text
                           style={{
                             flex: 1,
+                            minWidth: 0,
                             fontFamily: fonts.sansMedium,
                             fontVariant: ["tabular-nums"],
                             fontSize: 12,
@@ -375,12 +379,14 @@ export function PointInTimeStatutesScreen({
                         flexDirection: "row",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
                         gap: 8,
                       }}
                     >
                       <Text
                         style={{
                           flex: 1,
+                          minWidth: 0,
                           color: colors.ink,
                           fontFamily: fonts.sansSemiBold,
                           fontSize: 15.5,
@@ -477,10 +483,14 @@ export function PointInTimeStatutesScreen({
                               flexDirection: "row",
                               justifyContent: "space-between",
                               alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 8,
                             }}
                           >
                             <Text
                               style={{
+                                flex: 1,
+                                minWidth: 0,
                                 color: colors.ink,
                                 fontFamily: fonts.sansSemiBold,
                                 fontSize: 14,
@@ -488,7 +498,7 @@ export function PointInTimeStatutesScreen({
                             >
                               {ver.version_label}
                             </Text>
-                            <Text style={[styles.mono, { fontSize: 12 }]}>
+                            <Text style={[styles.mono, { fontSize: 12, flexShrink: 0 }]}>
                               {formatShortDate(ver.effective_from)}
                             </Text>
                           </View>
@@ -549,11 +559,14 @@ export function PointInTimeStatutesScreen({
                             flexDirection: "row",
                             justifyContent: "space-between",
                             alignItems: "center",
+                            flexWrap: "wrap",
                             gap: 8,
                           }}
                         >
                           <Text
                             style={{
+                              flex: 1,
+                              minWidth: 0,
                               fontFamily: fonts.sansMedium,
                               fontVariant: ["tabular-nums"],
                               fontSize: 12,
@@ -740,12 +753,14 @@ export function LitigationAnalyticsScreen({
                             flexDirection: "row",
                             justifyContent: "space-between",
                             alignItems: "center",
+                            flexWrap: "wrap",
                             gap: 8,
                           }}
                         >
                           <Text
                             style={{
                               flex: 1,
+                              minWidth: 0,
                               color: colors.ink,
                               fontFamily: fonts.sansSemiBold,
                               fontSize: 15.5,
@@ -759,6 +774,7 @@ export function LitigationAnalyticsScreen({
                               fontVariant: ["tabular-nums"],
                               fontSize: 13,
                               color: colors.brand,
+                              flexShrink: 0,
                             }}
                           >
                             {formatPct(j.grant_rate)} grant
@@ -840,12 +856,14 @@ export function LitigationAnalyticsScreen({
                             flexDirection: "row",
                             justifyContent: "space-between",
                             alignItems: "center",
+                            flexWrap: "wrap",
                             gap: 8,
                           }}
                         >
                           <Text
                             style={{
                               flex: 1,
+                              minWidth: 0,
                               color: colors.ink,
                               fontFamily: fonts.sansSemiBold,
                               fontSize: 15.5,
@@ -859,6 +877,7 @@ export function LitigationAnalyticsScreen({
                               fontVariant: ["tabular-nums"],
                               fontSize: 13,
                               color: colors.success,
+                              flexShrink: 0,
                             }}
                           >
                             {formatPct(c.grant_rate)} grant
@@ -1047,10 +1066,14 @@ export function LitigationAnalyticsScreen({
                           flexDirection: "row",
                           justifyContent: "space-between",
                           alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 8,
                         }}
                       >
                         <Text
                           style={{
+                            flex: 1,
+                            minWidth: 0,
                             fontFamily: fonts.sansMedium,
                             fontVariant: ["tabular-nums"],
                             fontSize: 12,
@@ -1059,7 +1082,7 @@ export function LitigationAnalyticsScreen({
                         >
                           {t.code}
                         </Text>
-                        <Text style={styles.label}>
+                        <Text style={[styles.label, { flexShrink: 0 }]}>
                           {formatEnumLabel(t.practice_domain)}
                         </Text>
                       </View>

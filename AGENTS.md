@@ -5298,4 +5298,39 @@ requirements when using the fallback.
   KYC status notices when linking unverified clients, and preserve tenant,
   `visible_clients_filter`, operational-matter, and archived-client (`409`)
   fences intact.
+- Never flatten multi-topic `<Section>` blocks in `product_guide_catalog.py` or
+  skip stripping JSX fragments (`<>`/`</>`) in `_clean_jsx_text`; index `<h3>`
+  subsections and route-validated `workflows` separately so procedural User
+  Guide questions never leak literal `<>` artifacts or unrelated IP/trademark
+  steps, never duplicate structured `steps` inline inside `answer`, and
+  normalize trailing slashes on `?mode=guide/` dynamically.
+- Never let a single background worker table starve heterogeneous async AI jobs:
+  expire stale `queued` `intelligent_review` and `PENDING` `AuditExportJob`
+  rows in `recover_stale_ai_jobs`, fair-interleave `_candidates()` across job
+  kinds, log `document_dispatch` wake failures with an 8s budget, re-wake
+  stalled queued jobs on deduplicated enqueue or status poll (>20s cooldown),
+  and keep mobile `useAsyncAiJob` backing off (<=15s) with `AppState` resume
+  instead of terminating after 5 transient errors.
+- Never let a default `tenant` scope mask an explicit `matter`/`matter_document`
+  scope in `workspace_assistant.py` or send both `[tenant, matter]` from
+  mobile `AssistantScreen`; always strip English stopwords before lexical term
+  capping (`MAX_QUERY_TERMS=16`), load ACL-visible prior conversation turns
+  for follow-up retrieval and prompting, pass `query_embedding` when active,
+  and avoid false-positive legal-proposition abstention when pinned Matter
+  documents directly answer a factual query.
+- Mobile UI invariants enforced by regression tests: (a) never set toast
+  `backgroundColor` and text color to the same `colors.surface` token (assert
+  contrast across every tone); (b) visually hide `#page-text` in the PDF
+  WebView with `.sr-only` so text stays screen-reader/Playwright accessible
+  without visually duplicating pages; (c) set `VIEWER_LIMITS.leaseMs` to 5 min
+  with silent proactive `{ type: "extend" }` renewal instead of a 15s teardown
+  loop; (d) never route in-place refresh or same-tab selection through
+  `FilesScreen`'s `leaveGuard`; (e) wrap OS document pickers in a bounded
+  120s token-owned `picker-lease` (opaque privacy overlay + fail-closed TTL
+  lock) plus principal-scoped in-memory `formDrafts`; (f) apply `flex: 1,
+  minWidth: 0` on text columns and `flexShrink: 0` on badges in every React
+  Native horizontal card row to prevent Yoga overflow; and (g) keep mobile
+  binary download allowlists (`http.ts`) and RBAC payload stripping (owner-only
+  employee `role`/`employment_status`) synchronized with Web feature parity.
+
 

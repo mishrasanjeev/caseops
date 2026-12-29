@@ -5,7 +5,10 @@ import {
   NativeProgress,
   NativeSegments,
 } from "../../components/NativeControls";
-import { formatEnumLabel } from "../../components/BoundRegister";
+import {
+  RecordPickerSheet,
+  formatEnumLabel,
+} from "../../components/BoundRegister";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import { colors, styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
@@ -21,6 +24,14 @@ import type {
 import type { AuthorizedRequest } from "../../domain/repository";
 import type { Resource } from "../useResource";
 import { WorkRow } from "./WorkRow";
+
+function workErrorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "detail" in err && typeof (err as { detail?: unknown }).detail === "string") {
+    return (err as { detail: string }).detail;
+  }
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return "Could not update task assignment. Try again.";
+}
 
 type QueueEntry = {
   request: AuthorizedRequest;
@@ -200,6 +211,7 @@ function MatterTaskQueue({
   return entry && admitted(entry) ? (
     <QueuePanel
       entry={entry}
+      memberId={memberId}
       current={() => admitted(entry)}
       openMatter={openMatter}
       backHandler={backHandler}
@@ -213,15 +225,21 @@ const ownershipLabel: Record<QueueOwnership, string> = {
 };
 function QueuePanel({
   entry,
+  memberId,
   current,
   openMatter,
   backHandler,
 }: {
   entry: QueueEntry;
+  memberId: string;
   current: () => boolean;
   openMatter: (matter: MatterRef) => void;
   backHandler?: { current: (() => boolean) | null };
 }) {
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassigning, setReassigning] = useState(false);
+  const [reassignFeedback, setReassignFeedback] = useState<string | null>(null);
+
   const controller = entry.controller;
   const view = useSyncExternalStore(
     controller.subscribe,
@@ -361,7 +379,7 @@ function QueuePanel({
           >
             {view.selected.title}
           </Text>
-          <View style={styles.row}>
+          <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
             <Text style={styles.status}>
               {formatEnumLabel(view.selected.status)}
             </Text>
@@ -429,7 +447,20 @@ function QueuePanel({
               that bounded workspace may not include this task.
             </Text>
           </View>
+          {reassignFeedback ? (
+            <Text style={styles.status}>{reassignFeedback}</Text>
+          ) : null}
           <View style={{ gap: 10 }}>
+            <NativeButton
+              testID="queue-task-reassign"
+              label={reassigning ? "Reassigning..." : "Reassign task"}
+              disabled={reassigning}
+              secondary
+              onPress={() => {
+                setReassignFeedback(null);
+                setReassignOpen(true);
+              }}
+            />
             <NativeButton
               label="Open matter work"
               testID="queue-open-matter"
@@ -447,6 +478,115 @@ function QueuePanel({
               secondary
             />
           </View>
+          {reassignOpen && RecordPickerSheet ? (
+            <RecordPickerSheet
+              testID="queue-task-reassign-picker"
+              visible={reassignOpen}
+              title="Reassign task"
+              subtitle="Pick a teammate or clear to leave this task unassigned."
+              searchPlaceholder="Search teammates..."
+              allowClear
+              loadPage={async (query, _cursor, signal) => {
+                const raw = await entry.request<{
+                  users?: {
+                    membership_id?: string;
+                    full_name?: string;
+                    email?: string;
+                    role?: string;
+                    membership_active?: boolean;
+                    user_active?: boolean;
+                  }[];
+                }>("/api/companies/current/users", { method: "GET", signal });
+                const users = Array.isArray(raw?.users) ? raw.users : [];
+                const needle = query.trim().toLowerCase();
+                const activeUsers = users.filter(
+                  (u) =>
+                    typeof u.membership_id === "string" &&
+                    u.membership_id.trim().length > 0 &&
+                    u.membership_active !== false &&
+                    u.user_active !== false,
+                );
+                const filtered = needle
+                  ? activeUsers.filter(
+                      (u) =>
+                        String(u.full_name ?? "").toLowerCase().includes(needle) ||
+                        String(u.email ?? "").toLowerCase().includes(needle),
+                    )
+                  : activeUsers;
+                return {
+                  items: filtered.map((u) => {
+                    const id = String(u.membership_id);
+                    const name = String(u.full_name || u.email || "Member");
+                    return {
+                      id,
+                      title: id === memberId ? `${name} (You)` : name,
+                      subtitle: [
+                        u.role ? formatEnumLabel(u.role) : null,
+                        u.email || null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                      badgeStatus: "active",
+                    };
+                  }),
+                  nextCursor: null,
+                };
+              }}
+              onSelect={async (option) => {
+                if (!view.selected) return;
+                setReassigning(true);
+                setReassignFeedback(null);
+                try {
+                  await entry.request<unknown>(
+                    `/api/matters/${encodeURIComponent(view.selected.matter.id)}/tasks/${encodeURIComponent(view.selected.id)}`,
+                    {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        owner_membership_id: option.id,
+                        expected_updated_at: view.selected.updated_at,
+                        expected_lifecycle_version:
+                          view.selected.matter.lifecycle_version,
+                      }),
+                    },
+                  );
+                  setReassignFeedback(`Task assigned to ${option.title}.`);
+                  if (live()) void controller.firstPage(view);
+                } catch (err) {
+                  setReassignFeedback(workErrorMessage(err));
+                } finally {
+                  setReassigning(false);
+                }
+              }}
+              onClear={async () => {
+                if (!view.selected) return;
+                setReassigning(true);
+                setReassignFeedback(null);
+                try {
+                  await entry.request<unknown>(
+                    `/api/matters/${encodeURIComponent(view.selected.matter.id)}/tasks/${encodeURIComponent(view.selected.id)}`,
+                    {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        owner_membership_id: null,
+                        expected_updated_at: view.selected.updated_at,
+                        expected_lifecycle_version:
+                          view.selected.matter.lifecycle_version,
+                      }),
+                    },
+                  );
+                  setReassignFeedback("Task marked unassigned.");
+                  if (live()) void controller.firstPage(view);
+                } catch (err) {
+                  setReassignFeedback(workErrorMessage(err));
+                } finally {
+                  setReassigning(false);
+                }
+              }}
+              onClose={() => setReassignOpen(false)}
+            />
+          ) : null}
         </View>
       ) : null}
       {view.phase === "stale" ? (

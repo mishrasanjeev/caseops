@@ -19,7 +19,7 @@ from caseops_api.services.gcp_metadata import fetch_gcp_metadata_access_token
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
 
 logger = logging.getLogger(__name__)
-DISPATCH_BUDGET_SECONDS = 3.0
+DISPATCH_BUDGET_SECONDS = 8.0
 PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,61}[a-z0-9]")
 
 
@@ -42,6 +42,12 @@ async def _wake_cloud_run_queue(*, project: str, region: str, job: str) -> bool:
             ) as transport:
                 token = await fetch_gcp_metadata_access_token(transport)
                 if token is None:
+                    logger.warning(
+                        "CASEOPS_DOCUMENT_DISPATCH metadata_token_unavailable "
+                        "job=%s region=%s",
+                        job,
+                        region,
+                    )
                     return False
                 async with transport.stream(
                     "POST",
@@ -50,10 +56,25 @@ async def _wake_cloud_run_queue(*, project: str, region: str, job: str) -> bool:
                     headers={"Authorization": f"Bearer {token}"}, json={},
                 ) as response:
                     # No overrides, polling, response body or mutation retry.
-                    return response.status_code in {200, 202}
-    except Exception:
+                    if response.status_code in {200, 202}:
+                        return True
+                    logger.warning(
+                        "CASEOPS_DOCUMENT_DISPATCH wake_rejected job=%s region=%s "
+                        "status_code=%s",
+                        job,
+                        region,
+                        response.status_code,
+                    )
+                    return False
+    except Exception as exc:
         # Admission is already durable. The bounded scheduled drain also wakes
         # this queue after a timeout, denied kick, or process crash.
+        logger.warning(
+            "CASEOPS_DOCUMENT_DISPATCH wake_failed job=%s region=%s error_type=%s",
+            job,
+            region,
+            type(exc).__name__,
+        )
         return False
 
 

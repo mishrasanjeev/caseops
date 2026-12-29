@@ -66,6 +66,11 @@ import {
   parseRecordLink,
 } from "./src/domain/record-links";
 import { runPrivateFileCleanup } from "./src/files/private-imports";
+import {
+  clearDocumentPickerLeases,
+  isDocumentPickerLeaseActive,
+  remainingDocumentPickerLeaseMs,
+} from "./src/files/picker-lease";
 import { useBrandFonts } from "./src/components/brand-fonts";
 import { purgeCourtroomCache } from "./src/storage/courtroom-cache";
 
@@ -83,6 +88,8 @@ export default function App() {
     identity: SessionIdentity;
     entry: "default" | "account";
   } | null>(null);
+  const privateViewRef = useRef(privateView);
+  privateViewRef.current = privateView;
   const identity = privateView?.identity ?? null;
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +97,16 @@ export default function App() {
     AppState.currentState === "active",
   );
   const foreground = useRef(isForeground);
+  const [pickerPrivacyCover, setPickerPrivacyCover] = useState(false);
+  const pickerLeaseBackgrounded = useRef(false);
+  const pickerLeaseDeadline = useRef(0);
+  const pickerLeaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearPickerLeaseTimer = useCallback(() => {
+    if (pickerLeaseTimer.current) {
+      clearTimeout(pickerLeaseTimer.current);
+      pickerLeaseTimer.current = null;
+    }
+  }, []);
   const loginInFlight = useRef(false);
   const [welcomePrivacyOpening, setWelcomePrivacyOpening] = useState(false);
   const welcomeBrowser = useMemo(
@@ -212,7 +229,14 @@ export default function App() {
       credentialStore,
       Date.now,
       () => {
-        if (alive.current) setPrivateView(null);
+        clearPickerLeaseTimer();
+        pickerLeaseBackgrounded.current = false;
+        pickerLeaseDeadline.current = 0;
+        clearDocumentPickerLeases();
+        if (alive.current) {
+          setPickerPrivacyCover(false);
+          setPrivateView(null);
+        }
         try {
           runPrivateFileCleanup([
             retireRecordLinks,
@@ -572,6 +596,70 @@ export default function App() {
     })();
     const listener = AppState.addEventListener("change", (state) => {
       welcomeBrowser.visibility(state);
+      if (state !== "active") {
+        const unlockedNow =
+          Boolean(privateViewRef.current) &&
+          runtime.compatibility.supported &&
+          localLock.current?.allows(runtime.session.localBinding) === true;
+        const remainingLeaseMs = remainingDocumentPickerLeaseMs();
+        if (
+          (unlockedNow || pickerLeaseBackgrounded.current) &&
+          isDocumentPickerLeaseActive() &&
+          remainingLeaseMs > 0
+        ) {
+          pickerLeaseBackgrounded.current = true;
+          pickerLeaseDeadline.current = Date.now() + remainingLeaseMs;
+          foreground.current = false;
+          setIsForeground(false);
+          setPickerPrivacyCover(true);
+          viewerEvents.notify("background");
+          clearPickerLeaseTimer();
+          pickerLeaseTimer.current = setTimeout(() => {
+            pickerLeaseTimer.current = null;
+            if (
+              !alive.current ||
+              foreground.current ||
+              !pickerLeaseBackgrounded.current
+            ) {
+              return;
+            }
+            pickerLeaseBackgrounded.current = false;
+            pickerLeaseDeadline.current = 0;
+            setPickerPrivacyCover(false);
+            clearDocumentPickerLeases();
+            runtime.compatibility.visibility(false, true);
+            localLock.current?.visibility("background");
+            void coverPrivate("background").catch(() =>
+              setError(
+                "Private temporary-file cleanup could not be confirmed. Restart CaseOps.",
+              ),
+            );
+          }, remainingLeaseMs);
+          return;
+        }
+      } else if (pickerLeaseBackgrounded.current) {
+        clearPickerLeaseTimer();
+        const expiredWhileSuspended =
+          pickerLeaseDeadline.current > 0 &&
+          Date.now() >= pickerLeaseDeadline.current;
+        pickerLeaseBackgrounded.current = false;
+        pickerLeaseDeadline.current = 0;
+        setPickerPrivacyCover(false);
+        if (!expiredWhileSuspended) {
+          foreground.current = true;
+          setIsForeground(true);
+          return;
+        }
+        clearDocumentPickerLeases();
+        runtime.compatibility.visibility(false, true);
+        localLock.current?.visibility("background");
+        void coverPrivate("background").catch(() =>
+          setError(
+            "Private temporary-file cleanup could not be confirmed. Restart CaseOps.",
+          ),
+        );
+      }
+
       foreground.current = state === "active";
       setIsForeground(foreground.current);
       runtime.compatibility.visibility(
@@ -611,6 +699,9 @@ export default function App() {
     return () => {
       alive.current = false;
       disposed = true;
+      clearPickerLeaseTimer();
+      pickerLeaseBackgrounded.current = false;
+      pickerLeaseDeadline.current = 0;
       listener.remove();
       ownedLock?.invalidate();
       if (localLock.current === ownedLock) localLock.current = null;
@@ -620,6 +711,7 @@ export default function App() {
     runtime,
     picker,
     welcomeBrowser,
+    clearPickerLeaseTimer,
     coverPrivate,
     openServerSession,
     publishUnlocked,
@@ -726,6 +818,11 @@ export default function App() {
   async function signOut(command = uiCommand) {
     if (signOutInFlight.current || !currentUiCommand(command)) return;
     signOutInFlight.current = true;
+    clearPickerLeaseTimer();
+    pickerLeaseBackgrounded.current = false;
+    pickerLeaseDeadline.current = 0;
+    setPickerPrivacyCover(false);
+    clearDocumentPickerLeases();
     localLock.current?.invalidate();
     void purgeCourtroomCache();
     setPrivateView(null);
@@ -971,7 +1068,7 @@ export default function App() {
           }}
         />
       ) : identity &&
-        isForeground &&
+        (isForeground || pickerPrivacyCover) &&
         localLock.current?.allows(runtime.session.localBinding) ? (
         <View style={{ flex: 1 }}>
           {error ? (
@@ -1040,6 +1137,19 @@ export default function App() {
             }
             onSignOut={signOut}
           />
+          {pickerPrivacyCover ? (
+            <View
+              testID="app-picker-privacy-cover"
+              accessibilityLabel="CaseOps privacy cover"
+              style={styles.coverOverlay}
+            >
+              <View style={styles.coverMark}>
+                <Text style={styles.coverMonogram}>C</Text>
+              </View>
+              <Text style={styles.brand}>CaseOps</Text>
+              <Text style={styles.coverSubtitle}>Private Legal Workspace</Text>
+            </View>
+          ) : null}
         </View>
       ) : isForeground &&
         (localStoreFailed ||
@@ -1088,6 +1198,18 @@ export default function App() {
 const styles = StyleSheet.create({
   cover: {
     flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.background,
+    gap: 8,
+  },
+  coverOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 1000,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.background,

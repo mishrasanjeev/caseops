@@ -391,6 +391,8 @@ export function StatusMarker({
         alignItems: "center",
         gap: 6,
         alignSelf: "flex-start",
+        flexShrink: 0,
+        maxWidth: "100%",
       }}
     >
       <View
@@ -403,12 +405,14 @@ export function StatusMarker({
                 borderWidth: 1,
                 borderColor: palette.dot,
                 backgroundColor: "transparent",
+                flexShrink: 0,
               }
             : {
                 width: 8,
                 height: 8,
                 borderRadius: 2,
                 backgroundColor: palette.dot,
+                flexShrink: 0,
               }
         }
       />
@@ -418,6 +422,7 @@ export function StatusMarker({
           fontFamily: fonts.sansSemiBold,
           fontSize: 12,
           lineHeight: 16,
+          flexShrink: 1,
         }}
       >
         {text}
@@ -951,6 +956,7 @@ export function SectionRule({
             fontSize: 15,
             lineHeight: 20,
             letterSpacing: -0.2,
+            flexShrink: 1,
           }}
         >
           {title}
@@ -1472,18 +1478,19 @@ export function FocusedInput({
   const computedMinHeight =
     minHeight ?? (multiline ? Math.max(92, (numberOfLines ?? 3) * 24 + 20) : undefined);
   return (
-    <View style={{ gap: 5 }}>
+    <View style={{ gap: 5, flex: 1, minWidth: 0 }}>
       <View
         style={{
           flexDirection: "row",
           justifyContent: "space-between",
           alignItems: "center",
+          flexWrap: "wrap",
           gap: 8,
         }}
       >
-        <Text style={styles.fieldLabel}>{label}</Text>
+        <Text style={[styles.fieldLabel, { flex: 1, minWidth: 0 }]}>{label}</Text>
         {maxLength ? (
-          <Text style={[styles.mono, { fontSize: 12, color: colors.muted }]}>
+          <Text style={[styles.mono, { fontSize: 12, color: colors.muted, flexShrink: 0 }]}>
             {value.length}/{maxLength}
           </Text>
         ) : null}
@@ -1509,6 +1516,7 @@ export function FocusedInput({
           styles.field,
           computedMinHeight ? { minHeight: computedMinHeight } : null,
           {
+            minWidth: 0,
             borderWidth: focused ? 1.5 : 1,
             borderColor: error
               ? colors.danger
@@ -2096,6 +2104,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           }}
         >
           <Pressable
+            testID="toast-banner"
             accessibilityRole={isError ? "alert" : "button"}
             accessibilityLiveRegion="polite"
             onPress={dismiss}
@@ -2103,9 +2112,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               flexDirection: "row",
               alignItems: "center",
               gap: 9,
-              backgroundColor: colors.surface,
+              backgroundColor: palette.bg,
               borderWidth: 1,
-              borderColor: colors.line,
+              borderColor: palette.bg,
               paddingHorizontal: 15,
               paddingVertical: 12,
               borderRadius: radii.lg,
@@ -2115,6 +2124,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           >
             <ChamberIcon name={palette.icon} size={17} color={colors.surface} />
             <Text
+              testID="toast-message"
               style={{
                 color: colors.surface,
                 fontFamily: fonts.sansMedium,

@@ -95,7 +95,103 @@ PrivateEventType = Literal["source_changed", "access_changed", "revoked", "tombs
 
 MAX_PREFILTER_CANDIDATES = 200
 MAX_PRIVATE_RESULTS = 20
-MAX_QUERY_TERMS = 8
+MAX_QUERY_TERMS = 16
+_QUERY_STOPWORDS = frozenset(
+    {
+        "a",
+        "about",
+        "all",
+        "also",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "being",
+        "by",
+        "can",
+        "could",
+        "describe",
+        "did",
+        "do",
+        "does",
+        "explain",
+        "for",
+        "from",
+        "give",
+        "had",
+        "has",
+        "have",
+        "he",
+        "help",
+        "her",
+        "here",
+        "him",
+        "his",
+        "how",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "just",
+        "kindly",
+        "list",
+        "me",
+        "more",
+        "my",
+        "not",
+        "of",
+        "on",
+        "or",
+        "our",
+        "out",
+        "over",
+        "please",
+        "provide",
+        "selected",
+        "share",
+        "she",
+        "should",
+        "show",
+        "some",
+        "summarise",
+        "summarize",
+        "tell",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "to",
+        "us",
+        "very",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "whom",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    }
+)
 PRIVATE_PGVECTOR_DIMENSIONS = 1024
 _PRIVATE_PGVECTOR_HNSW_EF_SEARCH = 200
 PRIVATE_PROJECTION_EVENT_KEY_MAX_LENGTH = 120
@@ -1227,14 +1323,22 @@ def _authorized_projection_ids_statement(
 
 
 def _query_terms(query: str) -> tuple[str, ...]:
-    terms: list[str] = []
+    raw_terms: list[str] = []
+    filtered_terms: list[str] = []
+    seen_raw: set[str] = set()
     for term in _TERM_RE.findall(query.casefold()):
-        if len(term) < 2 or term in terms:
+        if len(term) < 2 or term in seen_raw:
             continue
-        terms.append(term)
-        if len(terms) == MAX_QUERY_TERMS:
-            break
-    return tuple(terms)
+        seen_raw.add(term)
+        if len(raw_terms) < MAX_QUERY_TERMS:
+            raw_terms.append(term)
+        if term not in _QUERY_STOPWORDS:
+            filtered_terms.append(term)
+            if len(filtered_terms) == MAX_QUERY_TERMS:
+                break
+    if filtered_terms:
+        return tuple(filtered_terms)
+    return tuple(raw_terms)
 
 
 def prefilter_private_projection_ids(

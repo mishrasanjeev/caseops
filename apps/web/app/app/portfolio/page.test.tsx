@@ -3,14 +3,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fetchMatterPortfolioHealthMock, listMattersMock } = vi.hoisted(() => ({
+const { fetchMatterPortfolioHealthMock, listMattersMock, fetchMatterCourtCardsMock } = vi.hoisted(() => ({
   fetchMatterPortfolioHealthMock: vi.fn(),
   listMattersMock: vi.fn(),
+  fetchMatterCourtCardsMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
   fetchMatterPortfolioHealth: fetchMatterPortfolioHealthMock,
   listMatters: listMattersMock,
+  fetchMatterCourtCards: fetchMatterCourtCardsMock,
 }));
 
 const { canCreateMatter } = vi.hoisted(() => ({ canCreateMatter: { current: false } }));
@@ -59,7 +61,9 @@ describe("PortfolioPage", () => {
   beforeEach(() => {
     fetchMatterPortfolioHealthMock.mockReset();
     listMattersMock.mockReset();
+    fetchMatterCourtCardsMock.mockReset();
     fetchMatterPortfolioHealthMock.mockResolvedValue(HEALTH);
+    fetchMatterCourtCardsMock.mockResolvedValue({ cards: [], available_courts: [] });
   });
 
   it("B4-ADJ-03 shows server counts over every visible matter, not one list page", async () => {
@@ -120,6 +124,11 @@ describe("PortfolioPage", () => {
       });
       render(withClient(<PortfolioPage />));
       expect(await screen.findByRole("link", { name: "New matter" })).toHaveAttribute("href", "/app/matters?new=1");
+      expect(screen.getByTestId("custom-court-cards-section")).toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "Court monitoring" })[0]).toHaveAttribute(
+        "href",
+        "/app/court-reports",
+      );
     } finally {
       canCreateMatter.current = false;
     }

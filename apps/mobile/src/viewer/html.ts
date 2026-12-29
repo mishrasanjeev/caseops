@@ -62,7 +62,7 @@ export function createViewerHtml(
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${id}'; style-src 'nonce-${id}'; connect-src 'none'; img-src blob: data:; font-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Private document</title><style nonce="${id}">
-html,body{margin:0;padding:0;background:#f7f8fa;color:#272934;font:16px/1.5 system-ui;letter-spacing:0}body{padding:12px}#content{width:max-content;min-width:100%;}canvas{display:block;background:white}#page-text{white-space:pre-wrap;max-width:72ch;overflow-wrap:anywhere;margin-top:20px}#status{margin:12px}*[hidden]{display:none!important}
+html,body{margin:0;padding:0;background:#f7f8fa;color:#272934;font:16px/1.5 system-ui;letter-spacing:0}body{padding:12px}#content{position:relative;width:max-content;min-width:100%;}canvas{display:block;background:white}#page-text{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;}#status{margin:12px}*[hidden]{display:none!important}
 </style></head><body><p id="status" role="status">Opening private document</p><main id="content" hidden aria-label="Document page"><canvas id="page" role="img"></canvas><section id="page-text" aria-label="Embedded page text"></section></main>
 ${pdfScripts}${script(`(${rendererRuntimeSource})(${config});`)}
 </body></html>`;

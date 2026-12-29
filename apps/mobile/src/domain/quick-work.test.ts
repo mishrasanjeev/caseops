@@ -758,3 +758,105 @@ test("COMMON_HEARING_TIMEZONES includes Asia/Kolkata first and new hearing contr
   assert.equal(x.controller.getSnapshot().fields.timezone, "Asia/Kolkata");
 });
 
+test("MOB-001 quick-work decodes available_assignees and owner_membership_id and emits exact assignee payloads", async () => {
+  const assigneeId = "03000000-0000-4000-8000-000000000003";
+  const assignee2Id = "04000000-0000-4000-8000-000000000004";
+
+  // 1. Create task without owner_membership_id omits it from payload
+  const omitted = quickPayload(
+    "task",
+    {
+      title: "Draft affidavit",
+      status: "todo",
+      priority: "high",
+      due_on: "2026-12-30",
+      description: "",
+      owner_membership_id: "",
+    },
+    null,
+  );
+  assert.equal(Object.hasOwn(omitted, "owner_membership_id"), false);
+
+  // 2. Create task with owner_membership_id includes it
+  const created = quickPayload(
+    "task",
+    {
+      title: "Draft affidavit",
+      status: "todo",
+      priority: "high",
+      due_on: "2026-12-30",
+      description: "",
+      owner_membership_id: assigneeId,
+    },
+    null,
+  );
+  assert.equal(created.owner_membership_id, assigneeId);
+
+  // 3. Edit task: reassign and unassign emit exact dirty delta
+  const baseline = decodeQuickRecord(
+    task({ owner_membership_id: assigneeId, owner_name: "Priya Sharma" }),
+    "task",
+    parent.id,
+  );
+  assert.equal(baseline.owner_membership_id, assigneeId);
+
+  const reassigned = quickPayload(
+    "task",
+    {
+      ...baseline.fields,
+      owner_membership_id: assignee2Id,
+    },
+    baseline,
+  );
+  assert.deepEqual(reassigned, { owner_membership_id: assignee2Id });
+
+  const unassigned = quickPayload(
+    "task",
+    {
+      ...baseline.fields,
+      owner_membership_id: "",
+    },
+    baseline,
+  );
+  assert.deepEqual(unassigned, { owner_membership_id: null });
+
+  // 4. Controller loads available_assignees from workspace snapshot and persists assignment
+  let lastWriteBody: Record<string, unknown> | null = null;
+  let savedOwnerId: string | null = assigneeId;
+  let savedOwnerName: string | null = "Priya Sharma";
+  let savedStamp = stamp;
+  const x = setup(
+    { kind: "task", id: taskId },
+    {
+      onLoad: () => ({
+        matter: matterFixture(),
+        tasks: [task({ owner_membership_id: savedOwnerId, owner_name: savedOwnerName, updated_at: savedStamp })],
+        hearings: [],
+        available_assignees: [
+          { membership_id: assigneeId, full_name: "Priya Sharma", role: "partner" },
+          { membership_id: assignee2Id, full_name: "Rohan Verma", role: "associate" },
+        ],
+      }),
+      onWrite: (body) => {
+        lastWriteBody = body;
+        savedOwnerId = (body.owner_membership_id as string | null) ?? null;
+        savedOwnerName = savedOwnerId === assignee2Id ? "Rohan Verma" : null;
+        savedStamp = "2026-10-27T03:05:00Z";
+        return task({
+          owner_membership_id: savedOwnerId,
+          owner_name: savedOwnerName,
+          updated_at: savedStamp,
+        });
+      },
+    },
+  );
+  await x.controller.load();
+  const snap = x.controller.getSnapshot();
+  assert.equal(snap.availableAssignees.length, 2);
+  assert.equal(snap.fields.owner_membership_id, assigneeId);
+  x.controller.change("owner_membership_id", assignee2Id);
+  await x.controller.save();
+  assert.equal(x.controller.getSnapshot().outcome?.state, "confirmed");
+  assert.equal((lastWriteBody as Record<string, unknown> | null)?.owner_membership_id, assignee2Id);
+});
+

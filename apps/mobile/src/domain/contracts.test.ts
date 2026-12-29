@@ -372,14 +372,13 @@ test("draft current identity and every version parent remain strict", () => {
       ),
     ContractError,
   );
-  assert.throws(
-    () =>
-      decodeDraft(
-        draftFixture({ ip_docket_id: "ip-test" }),
-        "matter-test",
-        "draft-test",
-      ),
-    ContractError,
+  assert.equal(
+    decodeDraft(
+      draftFixture({ ip_docket_id: "ip-test" }),
+      "matter-test",
+      "draft-test",
+    ).ip_docket_id,
+    "ip-test",
   );
   const duplicate = draftFixture();
   duplicate.versions = [duplicate.versions[0], duplicate.versions[0]];
@@ -395,6 +394,38 @@ test("draft current identity and every version parent remain strict", () => {
     ).current,
     null,
   );
+});
+test("MOB-007 decodeDraft tolerates ip_docket_id, >100 versions, and verified_citation_count exceeding citations array", () => {
+  const manyVersions = Array.from({ length: 105 }, (_, i) => ({
+    id: `ver-${i + 1}`,
+    draft_id: "draft-test",
+    revision: i + 1,
+    body: `Revision ${i + 1} content`,
+    citations: [`Citation ${i + 1}`],
+    verified_citation_count: 5,
+    created_at: "2026-12-20T00:00:00Z",
+  }));
+  const draft = decodeDraft(
+    draftFixture({
+      ip_docket_id: "ip-docket-1",
+      draft_type: "written_statement",
+      template_type: "litigation_reply",
+      review_required: true,
+      updated_at: "2026-12-28T10:00:00Z",
+      created_at: "2026-12-01T10:00:00Z",
+      current_version_id: "ver-105",
+      versions: manyVersions,
+    }),
+    "matter-test",
+    "draft-test",
+  );
+  assert.equal(draft.ip_docket_id, "ip-docket-1");
+  assert.equal(draft.draft_type, "written_statement");
+  assert.equal(draft.template_type, "litigation_reply");
+  assert.equal(draft.review_required, true);
+  assert.equal(draft.updated_at, "2026-12-28T10:00:00Z");
+  assert.equal(draft.current?.revision, 105);
+  assert.equal(draft.current?.verified_citation_count, 5);
 });
 test("agenda honors exact requested day and preserves date-only/timezone facts", () => {
   const events = decodeAgenda(

@@ -146,6 +146,7 @@ export function RecordRow({
             backgroundColor: iconBg,
             alignItems: "center",
             justifyContent: "center",
+            flexShrink: 0,
           }}
         >
           <ChamberIcon
@@ -161,6 +162,7 @@ export function RecordRow({
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
+            flexWrap: "wrap",
             gap: 8,
           }}
         >
@@ -171,6 +173,7 @@ export function RecordRow({
               fontSize: 15,
               lineHeight: 20,
               flex: 1,
+              minWidth: 0,
               letterSpacing: -0.1,
             }}
           >

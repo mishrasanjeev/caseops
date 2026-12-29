@@ -585,6 +585,8 @@ export function VaultsScreen({
                       flexDirection: "row",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
                     }}
                   >
                     <Text
@@ -593,6 +595,7 @@ export function VaultsScreen({
                         fontVariant: ["tabular-nums"],
                         fontSize: 12,
                         color: colors.brand,
+                        flexShrink: 0,
                       }}
                     >
                       Page {p.page_number}
@@ -600,7 +603,7 @@ export function VaultsScreen({
                     {p.headings.length > 0 ? (
                       <Text
                         numberOfLines={1}
-                        style={[styles.label, { flex: 1, textAlign: "right" }]}
+                        style={[styles.label, { flex: 1, minWidth: 0, textAlign: "right" }]}
                       >
                         {p.headings[0]}
                       </Text>
@@ -767,12 +770,14 @@ export function VaultsScreen({
                   flexDirection: "row",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  flexWrap: "wrap",
                   gap: 8,
                 }}
               >
                 <Text
                   style={{
                     flex: 1,
+                    minWidth: 0,
                     color: colors.ink,
                     fontFamily: fonts.sansSemiBold,
                     fontSize: 14,
@@ -1046,12 +1051,14 @@ export function VaultsScreen({
                         flexDirection: "row",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
                         gap: 8,
                       }}
                     >
                       <Text
                         style={{
                           flex: 1,
+                          minWidth: 0,
                           color: colors.ink,
                           fontFamily: fonts.sansSemiBold,
                           fontSize: 15,
@@ -1194,12 +1201,14 @@ export function VaultsScreen({
                                 flexDirection: "row",
                                 justifyContent: "space-between",
                                 alignItems: "center",
+                                flexWrap: "wrap",
                                 gap: 8,
                               }}
                             >
                               <Text
                                 style={{
                                   flex: 1,
+                                  minWidth: 0,
                                   color: colors.ink,
                                   fontFamily: fonts.sansSemiBold,
                                   fontSize: 15,
@@ -1404,7 +1413,7 @@ export function VaultsScreen({
               <View
                 style={{ flexDirection: "row", gap: 8, alignItems: "center" }}
               >
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <SearchBar
                     value={query}
                     onChangeText={setQuery}
@@ -1504,11 +1513,14 @@ export function VaultsScreen({
                   flexDirection: "row",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  flexWrap: "wrap",
                   gap: 8,
                 }}
               >
                 <Text
                   style={{
+                    flex: 1,
+                    minWidth: 0,
                     fontFamily: fonts.sansMedium,
                     fontVariant: ["tabular-nums"],
                     fontSize: 12,
@@ -2105,12 +2117,15 @@ export function KnowledgeScreen({
                           style={{
                             flexDirection: "row",
                             justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
                             gap: 8,
                           }}
                         >
                           <Text
                             style={{
                               flex: 1,
+                              minWidth: 0,
                               color: colors.ink,
                               fontFamily: fonts.sansSemiBold,
                               fontSize: 14,
@@ -2126,6 +2141,7 @@ export function KnowledgeScreen({
                               color: item.mandatory
                                 ? colors.warning
                                 : colors.muted,
+                              flexShrink: 0,
                             }}
                           >
                             {item.mandatory ? "MANDATORY" : "ADVISORY"}
@@ -2243,7 +2259,7 @@ export function KnowledgeScreen({
         {tab === "clauses" ? (
           <View style={{ gap: 12 }}>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <SearchBar
                   value={clauseQuery}
                   onChangeText={setClauseQuery}
@@ -2356,12 +2372,14 @@ export function KnowledgeScreen({
                               flexDirection: "row",
                               justifyContent: "space-between",
                               alignItems: "center",
+                              flexWrap: "wrap",
                               gap: 8,
                             }}
                           >
                             <Text
                               style={{
                                 flex: 1,
+                                minWidth: 0,
                                 color: colors.ink,
                                 fontFamily: fonts.sansSemiBold,
                                 fontSize: 15,
@@ -2440,10 +2458,13 @@ export function KnowledgeScreen({
                             flexDirection: "row",
                             justifyContent: "space-between",
                             alignItems: "center",
+                            gap: 8,
                           }}
                         >
                           <Text
                             style={{
+                              flex: 1,
+                              minWidth: 0,
                               fontFamily: fonts.sansMedium,
                               fontVariant: ["tabular-nums"],
                               fontSize: 12,
@@ -2522,12 +2543,14 @@ export function KnowledgeScreen({
                           flexDirection: "row",
                           justifyContent: "space-between",
                           alignItems: "center",
+                          flexWrap: "wrap",
                           gap: 8,
                         }}
                       >
                         <Text
                           style={{
                             flex: 1,
+                            minWidth: 0,
                             color: colors.ink,
                             fontFamily: fonts.sansSemiBold,
                             fontSize: 15,
@@ -2541,6 +2564,7 @@ export function KnowledgeScreen({
                             fontVariant: ["tabular-nums"],
                             fontSize: 12,
                             color: colors.brand,
+                            flexShrink: 0,
                           }}
                         >
                           Median {m.p50_median}
@@ -2583,13 +2607,16 @@ export function KnowledgeScreen({
                             style={{
                               flexDirection: "row",
                               justifyContent: "space-between",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 8,
                             }}
                           >
-                            <Text style={styles.body}>
+                            <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
                               {d.label}
                               {d.is_market_standard ? " (Market Standard)" : ""}
                             </Text>
-                            <Text style={styles.mono}>{d.percentage}%</Text>
+                            <Text style={[styles.mono, { flexShrink: 0 }]}>{d.percentage}%</Text>
                           </View>
                           <View
                             style={{
@@ -2774,12 +2801,14 @@ export function KnowledgeScreen({
                         flexDirection: "row",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
                         gap: 8,
                       }}
                     >
                       <Text
                         style={{
                           flex: 1,
+                          minWidth: 0,
                           color: colors.ink,
                           fontFamily: fonts.sansSemiBold,
                           fontSize: 15,

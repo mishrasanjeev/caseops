@@ -58,6 +58,9 @@ function cardDrilldownHref(card: MatterCourtCard): string {
   } else if (card.practice_area) {
     params.set("q", card.practice_area);
   }
+  if (card.forum_level) {
+    params.set("forum_level", card.forum_level);
+  }
   const qs = params.toString();
   return qs ? `/app/matters?${qs}` : "/app/matters";
 }
@@ -116,6 +119,10 @@ export function CustomCourtCardsSection() {
     },
   });
 
+  const quickPickCourts =
+    cardsQuery.data?.available_courts && cardsQuery.data.available_courts.length > 0
+      ? cardsQuery.data.available_courts
+      : COMMON_INDIAN_COURTS;
   const courtOptions = Array.from(
     new Set([...(cardsQuery.data?.available_courts ?? []), ...COMMON_INDIAN_COURTS]),
   );
@@ -127,21 +134,21 @@ export function CustomCourtCardsSection() {
         <div>
           <CardTitle as="h2">Custom court-wise cards</CardTitle>
           <CardDescription>
-            Pin courts or filter combinations you monitor regularly to track pending, disposed, and intake matters.
+            Pin courts or filter combinations you monitor regularly to track pending, disposed, intake, and total counts.
           </CardDescription>
         </div>
         {canManage ? (
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button type="button" size="sm" variant="outline" data-testid="add-court-card-open">
-                <Plus className="h-4 w-4" aria-hidden /> Add court card
+                <Plus className="h-4 w-4" aria-hidden /> Pin card
               </Button>
             </DialogTrigger>
             <DialogContent className="max-w-md" data-testid="add-court-card-dialog">
               <DialogHeader>
-                <DialogTitle>Create custom court card</DialogTitle>
+                <DialogTitle>Pin a court monitoring card</DialogTitle>
                 <DialogDescription>
-                  Track actor-visible Pending, Disposed, and Intake counts for a specific court or filter.
+                  Track actor-visible pending, disposed, intake, and total counts for a specific court or filter.
                 </DialogDescription>
               </DialogHeader>
               <form
@@ -169,6 +176,41 @@ export function CustomCourtCardsSection() {
                   });
                 }}
               >
+                {quickPickCourts.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-medium text-[var(--color-mute)]">
+                      Quick-pick courts
+                    </span>
+                    <div
+                      className="flex flex-wrap gap-1.5"
+                      data-testid="court-card-quick-picks"
+                    >
+                      {quickPickCourts.map((court) => {
+                        const isPicked = courtName.trim() === court;
+                        return (
+                          <button
+                            key={court}
+                            type="button"
+                            data-testid={`court-card-quick-pick-${court}`}
+                            onClick={() => {
+                              setCourtName(court);
+                              if (!title.trim() || quickPickCourts.includes(title.trim())) {
+                                setTitle(court);
+                              }
+                            }}
+                            className={`inline-flex min-h-8 items-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                              isPicked
+                                ? "border-[var(--color-brand-600)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
+                                : "border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)] hover:text-[var(--color-ink)]"
+                            }`}
+                          >
+                            {court}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
                 <div>
                   <Label htmlFor="court-card-title">Card title</Label>
                   <Input
@@ -272,7 +314,7 @@ export function CustomCourtCardsSection() {
           </div>
         ) : cards.length === 0 ? (
           <p className="rounded-lg border border-dashed border-[var(--color-line)] bg-[var(--color-bg-2)]/50 px-4 py-4 text-sm text-[var(--color-mute)]">
-            No custom court cards yet. Add a card for a court such as Delhi High Court to view live Pending, Disposed, and Intake counts at a glance.
+            No custom court cards yet. Pin a card for a court such as Delhi High Court to monitor live pending, disposed, intake, and total counts at a glance.
           </p>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -308,7 +350,7 @@ export function CustomCourtCardsSection() {
                   ) : null}
                 </div>
 
-                <dl className="grid grid-cols-3 gap-2 rounded-lg bg-[var(--color-bg-2)]/60 p-2.5 text-center">
+                <dl className="grid grid-cols-4 gap-2 rounded-lg bg-[var(--color-bg-2)]/60 p-2.5 text-center">
                   <div>
                     <dt className="text-xs font-medium text-[var(--color-mute)]">
                       Pending
@@ -342,15 +384,26 @@ export function CustomCourtCardsSection() {
                       {card.intake_count}
                     </dd>
                   </div>
+                  <div>
+                    <dt className="text-xs font-medium text-[var(--color-mute)]">
+                      Total
+                    </dt>
+                    <dd
+                      className="tabular text-lg font-semibold text-[var(--color-ink)]"
+                      data-testid={`court-card-total-${card.id}`}
+                    >
+                      {card.total_count}
+                    </dd>
+                  </div>
                 </dl>
 
-                <div className="flex items-center justify-between text-xs text-[var(--color-mute)]">
-                  <span>{card.total_count} total visible</span>
+                <div className="flex items-center justify-end text-xs text-[var(--color-mute)]">
                   <Link
                     href={cardDrilldownHref(card)}
+                    data-testid={`court-card-drilldown-${card.id}`}
                     className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)] hover:underline"
                   >
-                    Open matters <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                    View matching matters <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
                   </Link>
                 </div>
               </div>

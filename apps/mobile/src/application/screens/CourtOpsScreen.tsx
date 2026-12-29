@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { MutableRefObject } from "react";
-import { Linking, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Linking, RefreshControl, ScrollView, Share, Text, View } from "react-native";
+import { Directory, File, Paths } from "expo-file-system";
 import {
   ActionChip,
   FocusedInput,
@@ -25,6 +26,7 @@ import { displayDay, localDay } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage, readFailure } from "../../domain/repository";
 import { safeHttpsUrl } from "../../domain/safe-url";
+import type { RequestBytes } from "../../viewer/contracts";
 import type {
   CauseListRow,
   TrackedCaseBookmark,
@@ -442,16 +444,19 @@ export function CaseTrackingScreen({
   parity,
   dec22,
   asyncJobs,
+  requestBytes,
   onOpenMatter,
   backHandler,
 }: {
   parity: WorkspaceParityRepository;
   dec22?: Dec22ParityRepository;
   asyncJobs?: AsyncAiJobsRepository;
+  requestBytes?: RequestBytes;
   onOpenMatter: (matter: { id: string; matter_code: string; title: string }) => void;
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
+  const [openingSourceId, setOpeningSourceId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [searching, setSearching] = useState(false);
   const [trackingHitIdx, setTrackingHitIdx] = useState<number | null>(null);
@@ -568,6 +573,67 @@ export function CaseTrackingScreen({
     }
   };
 
+  const handleOpenOrderSource = async (
+    bookmarkId: string,
+    upd: TrackedCaseUpdate,
+  ) => {
+    const raw = upd.source_url?.trim();
+    if (!raw) return;
+    if (raw.startsWith("/api/")) {
+      if (!requestBytes) {
+        toast.show(
+          "Order source download requires an active binary session transport.",
+          "info",
+        );
+        return;
+      }
+      setOpeningSourceId(upd.id);
+      try {
+        const fetched = await parity.downloadTrackedCaseOrderSource(
+          bookmarkId,
+          upd.id,
+          requestBytes,
+          false,
+        );
+        try {
+          if (!fetched.bytes.byteLength) {
+            throw new Error("Order document was empty.");
+          }
+          const ext = fetched.contentType.includes("pdf") ? "pdf" : "html";
+          const safeName = `order-${upd.id}.${ext}`;
+          const dir = new Directory(Paths.cache, "caseops-court-orders");
+          if (!dir.exists) dir.create();
+          const targetFile = new File(dir, safeName);
+          await targetFile.write(fetched.bytes);
+          const shareUri = targetFile.contentUri || targetFile.uri;
+          await Share.share({
+            title: upd.title,
+            message: upd.title,
+            url: shareUri,
+          });
+          toast.show("Order source ready.", "success");
+        } finally {
+          fetched.bytes.fill(0);
+        }
+      } catch (err) {
+        toast.show(mutationFailureMessage(err), "danger");
+      } finally {
+        setOpeningSourceId(null);
+      }
+      return;
+    }
+    const safe = safeHttpsUrl(raw);
+    if (!safe) {
+      toast.show("Order link is not a valid https:// address.", "danger");
+      return;
+    }
+    try {
+      await Linking.openURL(safe);
+    } catch {
+      toast.show("Could not open order source link on this device.", "danger");
+    }
+  };
+
   if (selectedBookmark) {
     return (
       <ScrollView contentContainerStyle={styles.content}>
@@ -619,6 +685,8 @@ export function CaseTrackingScreen({
           <BulkOrderImportPanel
             dec22={dec22}
             asyncJobs={asyncJobs}
+            parity={parity}
+            requestBytes={requestBytes}
             bookmarkId={selectedBookmark.id}
           />
         ) : null}
@@ -639,25 +707,63 @@ export function CaseTrackingScreen({
             message="Tap Refresh now to check the court provider for new orders or hearing dates."
           />
         ) : (
-          updates.map((upd) => (
-            <SurfaceCard key={upd.id} accentColor={colors.info}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.sectionLabel, { color: colors.info }]}>
-                  {formatEnumLabel(upd.update_type)}
+          updates.map((upd) => {
+            const hasSafeSource = Boolean(
+              upd.source_url &&
+                (upd.source_url.startsWith("/api/") ||
+                  safeHttpsUrl(upd.source_url)),
+            );
+            return (
+              <SurfaceCard key={upd.id} accentColor={colors.info}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.sectionLabel,
+                      { color: colors.info, flex: 1, minWidth: 0 },
+                    ]}
+                  >
+                    {formatEnumLabel(upd.update_type)}
+                  </Text>
+                  <Text style={[styles.mono, { flexShrink: 0 }]}>
+                    {formatShortDate(upd.order_date ?? upd.hearing_date ?? upd.created_at)}
+                  </Text>
+                </View>
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
+                  {upd.title}
                 </Text>
-                <Text style={styles.mono}>
-                  {formatShortDate(upd.order_date ?? upd.hearing_date ?? upd.created_at)}
-                </Text>
-              </View>
-              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
-                {upd.title}
-              </Text>
-              {upd.summary ? <Text style={styles.body}>{upd.summary}</Text> : null}
-              {upd.ai_summary ? (
-                <Text style={styles.muted}>AI Summary: {upd.ai_summary}</Text>
-              ) : null}
-            </SurfaceCard>
-          ))
+                {upd.summary ? <Text style={styles.body}>{upd.summary}</Text> : null}
+                {upd.ai_summary ? (
+                  <Text style={styles.muted}>AI Summary: {upd.ai_summary}</Text>
+                ) : null}
+                {hasSafeSource ? (
+                  <View style={styles.row}>
+                    <ActionChip
+                      testID={`case-update-source-${upd.id}`}
+                      label={
+                        openingSourceId === upd.id
+                          ? "Opening..."
+                          : "Open order source"
+                      }
+                      icon="open-outline"
+                      variant="outline"
+                      disabled={openingSourceId !== null}
+                      onPress={() =>
+                        void handleOpenOrderSource(selectedBookmark.id, upd)
+                      }
+                    />
+                  </View>
+                ) : null}
+              </SurfaceCard>
+            );
+          })
         )}
       </ScrollView>
     );
@@ -788,11 +894,33 @@ export function CaseTrackingScreen({
               accentColor={colors.success}
               onPress={() => void openBookmark(bm)}
             >
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.sansBold }]}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text
+                  style={[
+                    styles.mono,
+                    {
+                      color: colors.brand,
+                      fontFamily: fonts.sansBold,
+                      flex: 1,
+                      minWidth: 0,
+                    },
+                  ]}
+                >
                   {bm.cnr_number || bm.case_number || "Tracked"}
                 </Text>
-                {bm.current_status ? <StatusMarker status={bm.current_status} /> : null}
+                {bm.current_status ? (
+                  <View style={{ flexShrink: 0 }}>
+                    <StatusMarker status={bm.current_status} />
+                  </View>
+                ) : null}
               </View>
               <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                 {bm.case_title}

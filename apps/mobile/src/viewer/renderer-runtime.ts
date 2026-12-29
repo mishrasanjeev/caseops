@@ -10,10 +10,15 @@ export function rendererMain(config: {
     maxPageTextCharacters: number;
     chunkBytes: number;
     renderMs: number;
+    leaseMs?: number;
   };
   assets: Record<string, string>;
 }) {
   const host = window as unknown as Record<string, any>;
+  const maxLeaseMs =
+    Number.isFinite(config.limits.leaseMs) && config.limits.leaseMs! > 0
+      ? config.limits.leaseMs!
+      : 300_000;
   const pdfjs = host.pdfjsLib;
   const root = document.getElementById("content")!;
   const status = document.getElementById("status")!;
@@ -393,7 +398,7 @@ export function rendererMain(config: {
           message.length > config.limits.maxBytes ||
           !Number.isFinite(message.ttl) ||
           message.ttl <= 0 ||
-          message.ttl > 15_000
+          message.ttl > maxLeaseMs
         )
           throw new Error("Invalid admission");
         expiry = Date.now() + message.ttl;
@@ -441,6 +446,22 @@ export function rendererMain(config: {
         if (!payload || offset !== payload.length)
           throw new Error("Incomplete transfer");
         void load();
+        return;
+      }
+      if (message.type === "extend") {
+        if (
+          !expiry ||
+          !Number.isFinite(message.ttl) ||
+          message.ttl <= 0 ||
+          message.ttl > maxLeaseMs
+        )
+          throw new Error("Invalid lease extension");
+        expiry = Date.now() + message.ttl;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          clear();
+          send("expired");
+        }, message.ttl);
         return;
       }
       if (message.type === "navigate") {

@@ -92,6 +92,17 @@ function render(value: ReturnType<typeof decodeToday>) {
         props: { accessibilityRole: "header", children: title },
       }),
       ActionChip: "ActionChip",
+      StatusMarker: ({ label, status }: any) => ({
+        type: "Text",
+        props: { children: label ?? status },
+      }),
+      SurfaceCard: ({ children }: any) => ({
+        type: "View",
+        props: { children },
+      }),
+      formatEnumLabel: (v: string | null | undefined) => String(v ?? ""),
+      formatMoneyMinor: (v: number | null | undefined, c = "INR") => `${c} ${v ?? 0}`,
+      formatShortDate: (v: string | null | undefined) => String(v ?? ""),
       InlineBanner: ({ title, message, actionLabel, onAction }: any) => ({
         type: "View",
         props: {
@@ -105,7 +116,7 @@ function render(value: ReturnType<typeof decodeToday>) {
         },
       }),
     },
-    "../../components/theme": { styles: {}, colors: {} },
+    "../../components/theme": { styles: {}, colors: {}, fonts: {} },
     "../../domain/contracts": { displayDay },
     "../../domain/shared-wording": { SHARED_PAGE_NAMES },
     "./CourtIntelScreens": { TodayActiveAlertsBanner: () => null },
@@ -162,6 +173,7 @@ function render(value: ReturnType<typeof decodeToday>) {
     text: nodes.filter((node) => node.type === "Text").map(text).join("\n"),
     buttons: nodes.filter((node) => node.type === "NativeButton"),
     work: nodes.filter((node) => node.type === "WorkRow"),
+    nodes,
     searches: () => searches,
     opened,
   };
@@ -251,4 +263,71 @@ test("rerendering an empty response removes the previous truncated count and act
   assert.doesNotMatch(empty.text, /Showing 2|More items exist/);
   assert.equal(empty.work.length, 0);
   assert.equal(empty.buttons.filter((node) => node.props.label.startsWith("Search matters for ")).length, 0);
+});
+
+test("Today sections with <= 3 items render without nested ScrollView and > 3 items render inside a bounded nested ScrollView", () => {
+  const makeItems = (key: (typeof streamKeys)[number], count: number) =>
+    Array.from({ length: count }, (_, idx) => row(key, idx));
+  const payload = todayFixture({
+    hearings_next_7d: makeItems("hearings_next_7d", 3),
+    tasks_due_or_overdue: makeItems("tasks_due_or_overdue", 5),
+    drafts_in_review: [],
+    deadlines_next_7d: [],
+    stream_counts: {
+      hearings_next_7d: 3,
+      tasks_due_or_overdue: 5,
+      drafts_in_review: 0,
+      deadlines_next_7d: 0,
+    },
+    stream_truncated: {
+      hearings_next_7d: false,
+      tasks_due_or_overdue: false,
+      drafts_in_review: false,
+      deadlines_next_7d: false,
+    },
+    overdue_invoices: Array.from({ length: 4 }, (_, idx) => ({
+      id: `inv-${idx}`,
+      invoice_number: `INV-2026-0${idx + 1}`,
+      due_on: "2026-10-01",
+      days_overdue: 5 + idx,
+      total_amount_minor: 500000,
+      currency: "INR",
+      matter: matterFixture(),
+    })),
+    ip_coverage_actions: Array.from({ length: 4 }, (_, idx) => ({
+      coverage_id: `cov-${idx}`,
+      docket_id: `doc-${idx}`,
+      docket_title: `Mark ${idx + 1}`,
+      kind: "renewal_due",
+      deadline_title: "Renewal",
+      due_on: "2026-10-30",
+      reason: "Action needed",
+      critical: idx === 0,
+    })),
+  });
+
+  const screen = render(decodeToday(payload));
+  const outerScroll = screen.nodes[0];
+  assert.equal(outerScroll.type, "ScrollView");
+  assert.equal(outerScroll.props.nestedScrollEnabled, true);
+
+  const hearingsList = screen.nodes.find(
+    (n) => n.props?.testID === "today-section-list-hearings_next_7d",
+  );
+  assert.ok(hearingsList);
+  assert.equal(hearingsList.type, "View");
+
+  for (const boundedId of [
+    "today-section-list-tasks_due_or_overdue",
+    "today-section-list-overdue-invoices",
+    "today-section-list-ip-coverage-actions",
+  ]) {
+    const node = screen.nodes.find((n) => n.props?.testID === boundedId);
+    assert.ok(node, `Expected section list ${boundedId}`);
+    assert.equal(node.type, "ScrollView", `${boundedId} should use nested ScrollView`);
+    assert.equal(node.props.nestedScrollEnabled, true);
+    assert.equal(node.props.showsVerticalScrollIndicator, true);
+    assert.equal(node.props.persistentScrollbar, true);
+    assert.equal(node.props.style?.maxHeight, 336);
+  }
 });

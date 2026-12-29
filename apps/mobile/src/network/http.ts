@@ -60,6 +60,21 @@ export function checkedBytesRequest(
   const isMatterAttachment = new RegExp(
     `^/api/matters/${uuid}/attachments/${uuid}/download(?:\\?inline=true)?$`,
   ).test(path);
+  const isMatterRenditionPdf = new RegExp(
+    `^/api/matters/${uuid}/attachments/${uuid}/renditions/${uuid}/download$`,
+  ).test(path);
+  const isMatterInvoicePdf = new RegExp(
+    `^/api/matters/${uuid}/invoices/${uuid}/download$`,
+  ).test(path);
+  const isCaseTrackingSource = new RegExp(
+    `^/api/case-tracking/bookmarks/${uuid}/updates/${uuid}/source(?:\\?inline=true)?$`,
+  ).test(path);
+  const isNoticeAttachment = new RegExp(
+    `^/api/notices/${uuid}/download$`,
+  ).test(path);
+  const isContractAttachment = new RegExp(
+    `^/api/contracts/${uuid}/attachments/${uuid}/(?:download|preview)$`,
+  ).test(path);
   const isBillingPdf = new RegExp(
     `^/api/billing/invoices/${uuid}/(?:download|receipt)$`,
   ).test(path);
@@ -69,9 +84,16 @@ export function checkedBytesRequest(
         "Billing invoice and receipt PDF downloads are only allowed on Android.",
       );
     }
-  } else if (!isMatterAttachment) {
+  } else if (
+    !isMatterAttachment &&
+    !isMatterRenditionPdf &&
+    !isMatterInvoicePdf &&
+    !isCaseTrackingSource &&
+    !isNoticeAttachment &&
+    !isContractAttachment
+  ) {
     throw new Error(
-      "Only an exact private Matter attachment download is allowed.",
+      "Only an exact private CaseOps download path is allowed.",
     );
   }
   if (
