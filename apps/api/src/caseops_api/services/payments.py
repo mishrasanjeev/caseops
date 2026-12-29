@@ -948,8 +948,8 @@ def handle_pine_labs_return_callback(
             .where(
                 or_(
                     BillingCheckoutSession.provider_order_id.in_(order_ref_keys),
+                    BillingCheckoutSession.provider_payment_id.in_(order_ref_keys),
                     BillingCheckoutSession.provider_subscription_id.in_(order_ref_keys),
-                    BillingCheckoutSession.merchant_reference.in_(order_ref_keys),
                 )
             )
             .order_by(BillingCheckoutSession.created_at.desc())

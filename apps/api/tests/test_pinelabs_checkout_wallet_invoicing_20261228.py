@@ -960,3 +960,90 @@ def test_return_url_pay_with_wallet_live_refund_credit_notes_coupons_and_ios_gui
         for s in web_guide.json().get("sections", [])
     )
 
+
+def test_pine_labs_return_callback_post_body_variants_and_bounds(client: TestClient) -> None:
+    """Exercise JSON dict/non-dict/malformed, empty POST, and 413 body-limit branches."""
+
+    import asyncio
+
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    from caseops_api.api.routes.payments import _read_bounded_webhook_body
+
+    # 1. JSON dict POST merges scalar fields and skips None / nested objects/lists.
+    json_dict_resp = client.post(
+        "/api/payments/pine-labs/return",
+        headers={"Content-Type": "application/json"},
+        json={
+            "checkout_session": "sess-json-1",
+            "order_id": "ord-json-1",
+            "ignored_none": None,
+            "ignored_dict": {"nested": True},
+            "ignored_list": ["a", "b"],
+        },
+        follow_redirects=False,
+    )
+    assert json_dict_resp.status_code == 303
+    assert "/app/admin/billing" in json_dict_resp.headers["location"]
+
+    # 2. JSON non-dict payload (array) is ignored safely and still redirects 303.
+    json_list_resp = client.post(
+        "/api/payments/pine-labs/return",
+        headers={"Content-Type": "application/json"},
+        content=b'["not-a-dict"]',
+        follow_redirects=False,
+    )
+    assert json_list_resp.status_code == 303
+    assert "/app/admin/billing" in json_list_resp.headers["location"]
+
+    # 3. Malformed JSON payload is ignored safely and falls back to query params.
+    bad_json_resp = client.post(
+        "/api/payments/pine-labs/return?checkout_session=sess-q-1",
+        headers={"Content-Type": "application/json"},
+        content=b"{broken-json",
+        follow_redirects=False,
+    )
+    assert bad_json_resp.status_code == 303
+    assert "/app/admin/billing" in bad_json_resp.headers["location"]
+
+    # 4. Empty POST body skips form parsing cleanly.
+    empty_post_resp = client.post(
+        "/api/payments/pine-labs/return",
+        content=b"",
+        follow_redirects=False,
+    )
+    assert empty_post_resp.status_code == 303
+    assert "/app/admin/billing" in empty_post_resp.headers["location"]
+
+    # 5. Oversized POST body (> 64 KiB) returns 413 Content Too Large.
+    oversized_resp = client.post(
+        "/api/payments/pine-labs/return",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        content=b"a=" + (b"x" * 70_000),
+        follow_redirects=False,
+    )
+    assert oversized_resp.status_code == 413
+
+    # 6. Streaming request without Content-Length that exceeds max_bytes raises 413.
+    chunks = [b"x" * 32, b"y" * 32]
+
+    async def _receive() -> dict[str, object]:
+        if chunks:
+            return {"type": "http.request", "body": chunks.pop(0), "more_body": bool(chunks)}
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    req = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/payments/pine-labs/webhook",
+            "headers": [],
+        },
+        receive=_receive,
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(_read_bounded_webhook_body(req, max_bytes=40))
+    assert exc_info.value.status_code == 413
+
+
