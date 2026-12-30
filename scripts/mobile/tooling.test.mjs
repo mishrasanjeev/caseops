@@ -6604,8 +6604,8 @@ test('iOS npm version uses the actual held public constructor and deregisters it
     try { m = await import('data:text/javascript;base64,' + held.bytes.toString('base64')); } finally { held.bytes.fill(0); }
     f.admitted.npmRuntime = await m.prepareIosNpmRuntime(f.policy);
     // Both full payload reads include the archive, registry entry and two POSIX shims.
-    // 2 * (16466387 + 8542 + 113 + 113); archive-only bytes are not the complete inventory.
-    assert.deepEqual(f.admitted.npmRuntime.inventory, { entries: 2728, observations: 8184, bytesRead: 32950310 });
+    // 2 * (16468571 + 8542 + 113 + 113); archive-only bytes are not the complete inventory.
+    assert.deepEqual(f.admitted.npmRuntime.inventory, { entries: 2728, observations: 8184, bytesRead: 32954678 });
     assert.equal(registered, 1); assert.equal(deregistered, 1);
     const command = m.iosHostCommandProjection(f.admitted, f.ref, 'npm', ['--version'], { CASEOPS_IOS_HOST_OUTER_DEADLINE: String(f.policy.deadlineEpochMs) }), hostile = path.join(f.root, 'hostile');
     fs.mkdirSync(hostile, { mode: 0o700 }); const sentinel = path.join(hostile, 'USED_GLOBAL');

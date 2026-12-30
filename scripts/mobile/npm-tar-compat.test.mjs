@@ -95,12 +95,14 @@ test('a t() filter may call concat() before it accepts the entry, as npm diff do
 test('c() returns a Node stream with concat() and keeps filter mode changes, as pacote packs', async t => {
   const tar = loadTar(t), cwd = temporary(t);
   fs.mkdirSync(path.join(cwd, 'bin')); fs.writeFileSync(path.join(cwd, 'bin/run.js'), '#!/usr/bin/env node\n'); fs.writeFileSync(path.join(cwd, 'package.json'), '{}');
-  const stream = tar.c({ cwd, prefix: 'package/', portable: true, gzip: { level: 9 }, mtime: new Date('1985-10-26T08:15:00.000Z'),
-    filter: (name, stat) => { if (name === 'bin/run.js') stat.mode |= 0o111; return true; } }, ['package.json', 'bin/run.js']);
-  assert.equal(typeof stream.pipe, 'function');
-  const modes = {};
-  tar.t({ onentry: entry => { modes[entry.path] = entry.mode & 0o111; } }).end(await stream.concat());
-  assert.deepEqual(modes, { 'package/package.json': 0, 'package/bin/run.js': 0o111 });
+  for (const extra of [{}, { bigint: true, platform: 'win32' }]) {
+    const stream = tar.c({ cwd, prefix: 'package/', portable: true, gzip: { level: 9 }, mtime: new Date('1985-10-26T08:15:00.000Z'), ...extra,
+      filter: (name, stat) => { if (name === 'bin/run.js') stat.mode |= 0o111; return true; } }, ['package.json', 'bin/run.js']);
+    assert.equal(typeof stream.pipe, 'function');
+    const modes = {};
+    tar.t({ onentry: entry => { modes[entry.path] = entry.mode & 0o111; } }).end(await stream.concat());
+    assert.deepEqual(modes, { 'package/package.json': 0, 'package/bin/run.js': 0o111 });
+  }
 });
 
 test('callbacks of the tar 7 API are refused instead of ignored', t => {

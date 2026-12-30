@@ -1,6 +1,6 @@
 {
   "kind": "exact-npm-rebundle-member-catalogue",
-  "artifactSha256": "0b16a266f4d819c36af2845ac4591c5dc5a116cd877085692db12a9198efc24a",
+  "artifactSha256": "bb05356ba11f0af8e72bbeb16c5fafab2dfe4129fb0e98adba935f512fbb2aa8",
   "members": [
     {
       "path": "package/LICENSE",
@@ -10900,8 +10900,8 @@
     },
     {
       "path": "package/node_modules/tar/caseops-v7-compat.cjs",
-      "sha256": "04e38e133ed12f6905df1bff7b04456e27bc546de2d1f437be8df74672497471",
-      "sizeBytes": 5984,
+      "sha256": "7c8d38d0b6c3fa45b3b790d27f17789fab5c6399e1a762ae163c1e57c6f2a030",
+      "sizeBytes": 8168,
       "mode": 420
     },
     {
@@ -12934,7 +12934,7 @@
     },
     {
       "path": "package/node_modules/tar/package.json",
-      "sha256": "3ff84c13b1f1d1be34a571ac23a1f7caa00cfed89d7fb8ba131c0a3f23b74432",
+      "sha256": "c5f13629f5a7d404b05f680bbfef29eb2e7f85d7c63328c52ea0fc4296526c83",
       "sizeBytes": 3450,
       "mode": 420
     },

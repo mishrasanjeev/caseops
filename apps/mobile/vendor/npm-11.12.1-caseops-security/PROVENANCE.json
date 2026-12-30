@@ -3,9 +3,9 @@
   "npmCliVersion": "11.12.1",
   "artifact": {
     "file": "npm-11.12.1-caseops-security.tgz",
-    "sha256": "0b16a266f4d819c36af2845ac4591c5dc5a116cd877085692db12a9198efc24a",
-    "sizeBytes": 4290562,
-    "integrity": "sha512-QHVpnYSiT+2TZzgXCKqvGcoBBw8cjaRr/QnPhEf9+Ubj6xYJflYbMUEczYhyLahCk4BmUf0ZYcBF9CpN5rvhaQ=="
+    "sha256": "bb05356ba11f0af8e72bbeb16c5fafab2dfe4129fb0e98adba935f512fbb2aa8",
+    "sizeBytes": 4291092,
+    "integrity": "sha512-SwvXRWJ8QT3DbKu47YFVtLkv8yUTL/J95cyjIyT/HK8cXJoNZmvlLSdq8yEyIheJXoCvei3yZuWJkkQ/b+nEUA=="
   },
   "upstreamInputs": [
     {
@@ -2321,8 +2321,8 @@
     ],
     "compatEntry": {
       "path": "tar-compat/caseops-v7-compat-8.2.3.cjs",
-      "sha256": "04e38e133ed12f6905df1bff7b04456e27bc546de2d1f437be8df74672497471",
-      "sizeBytes": 5984,
+      "sha256": "7c8d38d0b6c3fa45b3b790d27f17789fab5c6399e1a762ae163c1e57c6f2a030",
+      "sizeBytes": 8168,
       "packagedAs": "package/node_modules/tar/caseops-v7-compat.cjs"
     },
     "replacedUpstreamInputs": [

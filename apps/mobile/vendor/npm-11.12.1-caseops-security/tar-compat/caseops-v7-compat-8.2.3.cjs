@@ -9,6 +9,9 @@
 const { Writable, Readable, PassThrough } = require('node:stream')
 const { EventEmitter } = require('node:events')
 const tar = require('./dist/commonjs/index.min.js')
+const { modeFix } = require('./dist/commonjs/mode-fix.js')
+const { stripAbsolutePath } = require('./dist/commonjs/strip-absolute-path.js')
+const winchars = require('./dist/commonjs/winchars.js')
 
 const hasFile = opt => opt != null && (opt.file != null || opt.f != null)
 const refuseCallback = cb => {
@@ -183,12 +186,73 @@ const list = (opt = {}, files, cb) => {
   return hasFile(opt) ? tar.list(opt, files) : new ListStream(opt, files)
 }
 
+// tar 8.2.3 enables BigIntStats by default on win32 so 64-bit NTFS inode
+// checks remain exact, and passes a numeric copy of stat to filter().
+// Propagate filter(name, stat) mode edits (such as pacote setting 0o111 on
+// bins) onto the finalized entry without disabling BigIntStats.
+const createOptions = opt => {
+  if (!opt || typeof opt.filter !== 'function') {
+    return opt
+  }
+  const userFilter = opt.filter
+  const userOnWriteEntry = opt.onWriteEntry
+  const win32 = (opt.platform ?? process.platform) === 'win32'
+  const portable = !!opt.portable
+  const preservePaths = !!opt.preservePaths
+  const overrides = new Map()
+  const entryKey = (name, isDir) => {
+    let normalized = win32 ? winchars.decode(name) : name
+    if (!preservePaths) {
+      normalized = stripAbsolutePath(normalized)[1]
+    }
+    if (normalized === '') {
+      normalized = './'
+    }
+    if (isDir && !normalized.endsWith('/')) {
+      normalized += '/'
+    }
+    return normalized
+  }
+  return {
+    ...opt,
+    filter: (name, stat) => {
+      const before = stat && typeof stat.isDirectory === 'function' && typeof stat.mode === 'number'
+        ? stat.mode
+        : undefined
+      const keep = userFilter(name, stat)
+      if (keep && before !== undefined && typeof stat.mode === 'number' && stat.mode !== before) {
+        const isDir = stat.isDirectory()
+        const key = entryKey(name, isDir)
+        const nextMode = modeFix(stat.mode, isDir, portable)
+        const queue = overrides.get(key)
+        if (queue) {
+          queue.push(nextMode)
+        } else {
+          overrides.set(key, [nextMode])
+        }
+      }
+      return keep
+    },
+    onWriteEntry: entry => {
+      const queue = overrides.get(entry.path)
+      if (queue && queue.length > 0) {
+        entry.mode = queue.shift()
+        if (queue.length === 0) {
+          overrides.delete(entry.path)
+        }
+      }
+      return userOnWriteEntry?.(entry)
+    },
+  }
+}
+
 const create = (opt = {}, files, cb) => {
   refuseCallback(cb)
-  if (hasFile(opt)) {
-    return tar.create(opt, files)
+  const wrapped = createOptions(opt)
+  if (hasFile(wrapped)) {
+    return tar.create(wrapped, files)
   }
-  const stream = Readable.fromWeb(tar.create(opt, files))
+  const stream = Readable.fromWeb(tar.create(wrapped, files))
   stream.concat = () => concat(stream)
   return stream
 }
