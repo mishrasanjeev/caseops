@@ -1,0 +1,9 @@
+CaseOps dependency artifact repair
+
+glob 14.0.6-caseops.4 retains official glob 14.0.6 source, raw dist, types and APIs.
+Only the default CommonJS/ESM minified bundles and maps are rebuilt with official
+minimatch 11.0.31, @isaacs/nonrecursive-glob-match 1.1.14 and brace-expansion 5.1.6 inputs.
+minimatch 11.0.31 fixes GHSA-p9q2-3w37-w9wr; 14.0.6-caseops.3 embedded minimatch 11.0.10.
+Glob's upstream main and Ignore braceExpandMax guards are retained unchanged.
+Full bundled notices and immutable official input identities are retained.
+No network access or npm lifecycle is used during rebuilding.

@@ -1,4 +1,4 @@
-// tar 7 call contracts of the tar 8.0.5-caseops.1 entry inside the pinned npm.
+// tar 7 call contracts of the tar 8.2.3-caseops.1 entry inside the pinned npm.
 // npm 11.12.1, pacote 21, node-gyp 12 and libnpmdiff 8 depend on each of them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ function loadTar(t) {
     fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, row.bytes);
   }
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'tar/package.json'), 'utf8'));
-  assert.equal(manifest.version, '8.0.5-caseops.1'); assert.equal(manifest.main, './caseops-v7-compat.cjs');
+  assert.equal(manifest.version, '8.2.3-caseops.1'); assert.equal(manifest.main, './caseops-v7-compat.cjs');
   return createRequire(path.join(root, 'index.cjs'))('./tar');
 }
 
@@ -95,12 +95,14 @@ test('a t() filter may call concat() before it accepts the entry, as npm diff do
 test('c() returns a Node stream with concat() and keeps filter mode changes, as pacote packs', async t => {
   const tar = loadTar(t), cwd = temporary(t);
   fs.mkdirSync(path.join(cwd, 'bin')); fs.writeFileSync(path.join(cwd, 'bin/run.js'), '#!/usr/bin/env node\n'); fs.writeFileSync(path.join(cwd, 'package.json'), '{}');
-  const stream = tar.c({ cwd, prefix: 'package/', portable: true, gzip: { level: 9 }, mtime: new Date('1985-10-26T08:15:00.000Z'),
-    filter: (name, stat) => { if (name === 'bin/run.js') stat.mode |= 0o111; return true; } }, ['package.json', 'bin/run.js']);
-  assert.equal(typeof stream.pipe, 'function');
-  const modes = {};
-  tar.t({ onentry: entry => { modes[entry.path] = entry.mode & 0o111; } }).end(await stream.concat());
-  assert.deepEqual(modes, { 'package/package.json': 0, 'package/bin/run.js': 0o111 });
+  for (const extra of [{}, { bigint: true, platform: 'win32' }]) {
+    const stream = tar.c({ cwd, prefix: 'package/', portable: true, gzip: { level: 9 }, mtime: new Date('1985-10-26T08:15:00.000Z'), ...extra,
+      filter: (name, stat) => { if (name === 'bin/run.js') stat.mode |= 0o111; return true; } }, ['package.json', 'bin/run.js']);
+    assert.equal(typeof stream.pipe, 'function');
+    const modes = {};
+    tar.t({ onentry: entry => { modes[entry.path] = entry.mode & 0o111; } }).end(await stream.concat());
+    assert.deepEqual(modes, { 'package/package.json': 0, 'package/bin/run.js': 0o111 });
+  }
 });
 
 test('callbacks of the tar 7 API are refused instead of ignored', t => {
