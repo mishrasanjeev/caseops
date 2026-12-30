@@ -5669,6 +5669,25 @@ def test_deploy_prod_vertex_fallback_probe_activates_only_when_admitted(
     admitted_calls = (admitted_dir / "gcloud.log").read_text(encoding="utf-8")
     assert "services enable aiplatform.googleapis.com" in admitted_calls
     assert "run jobs execute caseops-probe-vertex-gemini-fallback" in admitted_calls
+    probe_job_line = next(
+        line
+        for line in admitted_calls.splitlines()
+        if "run jobs" in line
+        and "caseops-probe-vertex-gemini-fallback" in line
+        and "--args" in line
+    )
+    args_match = re.search(r"--args\s+(\S+)", probe_job_line)
+    assert args_match is not None, probe_job_line
+    raw_args = args_match.group(1)
+    assert raw_args.startswith("^|^") and not raw_args.endswith("|"), raw_args
+    tokens = [tok for tok in raw_args[3:].split("|") if tok]
+    assert tokens[:2] == ["-m", "caseops_api.scripts.probe_vertex_gemini"]
+    from caseops_api.scripts.probe_vertex_gemini import _build_parser
+
+    parsed_probe = _build_parser().parse_args(tokens[2:])
+    assert parsed_probe.project == "perfect-period-305406"
+    assert parsed_probe.location == "global"
+    assert parsed_probe.model == "gemini-3.8-flash"
     admitted_api = _api_deploy_call(admitted_dir)
     assert (
         "|CASEOPS_LLM_FALLBACK_ENABLED=true"
