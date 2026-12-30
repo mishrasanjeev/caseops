@@ -1353,8 +1353,8 @@ elif [[ "${PROBE_VERTEX_DRAFTING}" == "true" ]]; then
   set -e
   echo "  vertex probe logs (content-free):"
   gcloud logging read \
-    "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_PROBE_JOB}" \
-    --project "${PROJECT}" --limit 5 --freshness 10m \
+    "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_PROBE_JOB} AND (textPayload:* OR jsonPayload:*)" \
+    --project "${PROJECT}" --limit 10 --freshness 10m \
     --format='json(timestamp,textPayload,jsonPayload)' 2>/dev/null || true
   if [[ "${VERTEX_PROBE_RC}" -eq 0 ]]; then
     GEMINI_DRAFTING_ENV="|CASEOPS_LLM_GEMINI_PROJECT=${PROJECT}|CASEOPS_LLM_GEMINI_LOCATION=global|CASEOPS_LLM_PROVIDER_DRAFTING=gemini|CASEOPS_LLM_MODEL_DRAFTING=${LLM_DRAFTING_GEMINI_MODEL}|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
@@ -1384,7 +1384,7 @@ if [[ "${PROBE_VERTEX_FALLBACK}" == "true" ]]; then
   gcloud run jobs "${VERTEX_FALLBACK_PROBE_ACTION}" "${VERTEX_FALLBACK_PROBE_JOB}" \
     --image "${API_IMMUTABLE_IMAGE}" \
     --command python \
-    --args "^|^-m|caseops_api.scripts.probe_vertex_gemini|--project|${PROJECT}|--location|global|--model|${LLM_FALLBACK_GEMINI_MODEL}|--fallback-probe-model|" \
+    --args "^|^-m|caseops_api.scripts.probe_vertex_gemini|--project|${PROJECT}|--location|global|--model|${LLM_FALLBACK_GEMINI_MODEL}" \
     --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
     --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false" \
     --cpu 1 \
@@ -1408,8 +1408,8 @@ if [[ "${PROBE_VERTEX_FALLBACK}" == "true" ]]; then
   set -e
   echo "  vertex fallback probe logs (content-free):"
   gcloud logging read \
-    "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_FALLBACK_PROBE_JOB}" \
-    --project "${PROJECT}" --limit 5 --freshness 10m \
+    "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_FALLBACK_PROBE_JOB} AND (textPayload:* OR jsonPayload:*)" \
+    --project "${PROJECT}" --limit 10 --freshness 10m \
     --format='json(timestamp,textPayload,jsonPayload)' 2>/dev/null || true
   if [[ "${VERTEX_FALLBACK_PROBE_RC}" -eq 0 ]]; then
     if [[ "${GEMINI_DRAFTING_ENV}" == *"CASEOPS_LLM_GEMINI_PROJECT="* ]]; then

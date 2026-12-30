@@ -5363,3 +5363,9 @@ requirements when using the fallback.
   and Litigant Lookup screens all pass the full `apps/mobile` `npm test` suite
   (including `ICON_MAP`, `<Switch>` a11y props, `formatEnumLabel`, scoped 503
   redaction, and the `>=65%` combined branch coverage floor) locally before PR.
+- Never pass an empty trailing token in `gcloud run jobs --args "^|^..."` (gcloud
+  strips trailing delimiters, breaking `argparse` flags that expect a value).
+  Always parse deploy-script `--args` tokens through the real target module's
+  `argparse` parser in `test_deploy_prod_hardening.py`, and filter Cloud Run Job
+  probe log reads by `(textPayload:* OR jsonPayload:*)` so stdout/stderr JSON is
+  never crowded out by empty audit entries.
