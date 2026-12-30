@@ -5369,3 +5369,14 @@ requirements when using the fallback.
   `argparse` parser in `test_deploy_prod_hardening.py`, and filter Cloud Run Job
   probe log reads by `(textPayload:* OR jsonPayload:*)` so stdout/stderr JSON is
   never crowded out by empty audit entries.
+- OpenAI prepaid accounts that hit zero balance can transition from HTTP 429
+  `insufficient_quota` to HTTP 400/403 `billing_not_active` (`"Your account is
+  not active, please check your billing details"`). Classify all official
+  billing/quota deactivation codes (`billing_not_active`, `billing_disabled`,
+  `quota_exceeded`, `hard_limit_reached`, `usage_limit_reached`) as
+  `LLMQuotaExhaustedError` so `AvailabilityFallbackProvider` routes cleanly to
+  Vertex AI Gemini, keep non-billing 400/401/403 failures as plain
+  `LLMProviderError`, and attach content-free `failure_category` and
+  `http_status` metadata to provider errors and `workspace_assistant.question_failed`
+  audits so live diagnosis never flies blind.
+

@@ -5368,13 +5368,25 @@ def _run_assistant_ask_steps(
                     include_public_law=include_public_law,
                 )
         except LLMProviderError as exc:
+            raw_category = getattr(exc, "failure_category", None)
+            failure_category = (
+                raw_category if isinstance(raw_category, str) and raw_category else None
+            )
+            raw_http_status = getattr(exc, "http_status", None)
+            http_status = (
+                raw_http_status
+                if isinstance(raw_http_status, int) and not isinstance(raw_http_status, bool)
+                else None
+            )
             logger.warning(
                 "workspace_assistant provider failure session_id=%s provider=%s model=%s "
-                "error_type=%s has_fallback_refusal=%s",
+                "error_type=%s failure_category=%s http_status=%s has_fallback_refusal=%s",
                 assistant_session_id,
                 getattr(provider, "name", "unknown"),
                 getattr(provider, "model", "unknown"),
                 type(exc).__name__,
+                failure_category,
+                http_status,
                 bool(getattr(exc, "fallback_refusal", None)),
             )
             session.rollback()
@@ -5422,6 +5434,15 @@ def _run_assistant_ask_steps(
                 model_run=run,
             )
             locked.policy_version = locked_policy.policy_version
+            failure_metadata: dict[str, object] = {
+                "question_sha256": _content_hash(question),
+                "error_type": type(exc).__name__,
+                "model_run_id": run.id,
+            }
+            if failure_category is not None:
+                failure_metadata["failure_category"] = failure_category
+            if http_status is not None:
+                failure_metadata["http_status"] = http_status
             record_from_context(
                 session,
                 context,
@@ -5429,11 +5450,7 @@ def _run_assistant_ask_steps(
                 target_type="assistant_session",
                 target_id=locked.id,
                 result="failed",
-                metadata={
-                    "question_sha256": _content_hash(question),
-                    "error_type": type(exc).__name__,
-                    "model_run_id": run.id,
-                },
+                metadata=failure_metadata,
             )
             session.commit()
             raise ProblemHTTPException(

@@ -1360,13 +1360,30 @@ class OpenAIProvider:
 
     def _raise_call_error(self, exc: Exception) -> NoReturn:
         model_name = getattr(self, "model", None)
-        status_code = getattr(exc, "status_code", None)
+        raw_status = getattr(exc, "status_code", None)
+        status_code = (
+            raw_status if isinstance(raw_status, int) and not isinstance(raw_status, bool) else None
+        )
         body = getattr(exc, "body", None)
         error = body.get("error", body) if isinstance(body, dict) else None
-        error_code = error.get("code") if isinstance(error, dict) else None
-        error_type = (
+        raw_error_code = (
+            error.get("code")
+            if isinstance(error, dict) and error.get("code") is not None
+            else getattr(exc, "code", None)
+        )
+        error_code = (
+            str(raw_error_code).strip()
+            if isinstance(raw_error_code, str) and raw_error_code.strip()
+            else None
+        )
+        raw_error_type = (
             error.get("type")
-            if isinstance(error, dict) and error.get("type")
+            if isinstance(error, dict) and error.get("type") is not None
+            else getattr(exc, "type", None)
+        )
+        error_type = (
+            str(raw_error_type).strip()
+            if isinstance(raw_error_type, str) and raw_error_type.strip()
             else type(exc).__name__
         )
         logger.warning(
@@ -1376,11 +1393,21 @@ class OpenAIProvider:
             error_code,
             error_type,
         )
-        if _is_quota_exhausted(exc) or error_code in _QUOTA_EXHAUSTED_MARKERS:
-            raise LLMQuotaExhaustedError(
-                "OpenAI quota exhausted. Check the provider billing account.",
+        code_lower = (error_code or "").lower()
+        type_lower = (error_type or "").lower()
+        if (
+            _is_quota_exhausted(exc)
+            or code_lower in _QUOTA_EXHAUSTED_MARKERS
+            or type_lower in _QUOTA_EXHAUSTED_MARKERS
+        ):
+            raise _categorized(
+                LLMQuotaExhaustedError(
+                    "OpenAI quota exhausted. Check the provider billing account.",
+                ),
+                "quota",
+                status_code,
             ) from None
-        if status_code == 404 or error_code in {"model_not_found", "deprecated_endpoint"}:
+        if status_code == 404 or code_lower in {"model_not_found", "deprecated_endpoint"}:
             raise _categorized(
                 LLMModelNotFoundError(
                     f"OpenAI model {model_name!r} is unavailable or has been retired."
@@ -1391,9 +1418,9 @@ class OpenAIProvider:
         import httpx
 
         network_types = tuple(
-            error_type
+            err_cls
             for name in ("APIConnectionError", "APITimeoutError")
-            if isinstance(error_type := getattr(self._openai, name, None), type)
+            if isinstance(err_cls := getattr(self._openai, name, None), type)
         )
         if (
             isinstance(
@@ -1402,10 +1429,27 @@ class OpenAIProvider:
             or isinstance(exc, network_types)
             or status_code in {408, 429, 500, 502, 503, 504}
         ):
-            raise LLMTransientProviderError(
-                "OpenAI is temporarily unavailable or the request timed out."
+            raise _categorized(
+                LLMTransientProviderError(
+                    "OpenAI is temporarily unavailable or the request timed out."
+                ),
+                "transient",
+                status_code,
             ) from None
-        raise LLMProviderError("OpenAI call failed. Check provider configuration.") from None
+        category = (
+            "authentication"
+            if status_code == 401
+            else "permission_denied"
+            if status_code == 403
+            else "bad_request"
+            if status_code == 400
+            else "configuration"
+        )
+        raise _categorized(
+            LLMProviderError("OpenAI call failed. Check provider configuration."),
+            category,
+            status_code,
+        ) from None
 
     def generate(
         self,
@@ -2603,9 +2647,23 @@ _QUOTA_EXHAUSTED_MARKERS = (
     "credit balance is too low",
     "credit_balance_exhausted",
     "insufficient_quota",
+    "insufficient_credits",
+    "insufficient_balance",
     "no credits remaining",
+    "out of credits",
     "exceeded your current quota",
+    "exceeded your quota",
+    "quota_exceeded",
+    "quota exceeded",
+    "quota exhausted",
     "billing_hard_limit_reached",
+    "billing_not_active",
+    "billing_disabled",
+    "billing disabled",
+    "account is not active",
+    "check your billing details",
+    "hard_limit_reached",
+    "usage_limit_reached",
 )
 
 
