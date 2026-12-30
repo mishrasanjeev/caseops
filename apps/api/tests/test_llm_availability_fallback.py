@@ -911,3 +911,70 @@ def test_drafting_route_never_starts_a_fallback_after_the_request_deadline(
     )
     assert response.status_code == 422, response.text
     assert timeouts == [] and gemini.calls == 0
+
+
+def test_openai_billing_not_active_triggers_gemini_fallback_while_401_does_not(monkeypatch):
+    """Real OpenAIProvider error mapping for billing_not_active switches to
+    Gemini fallback; a 401 authentication failure stays fail-closed."""
+    from caseops_api.services.llm import OpenAIProvider
+
+    class _OpenAIBillingErr(Exception):
+        def __init__(self, status_code: int, code: str, message: str) -> None:
+            super().__init__(message)
+            self.status_code = status_code
+            self.body = {
+                "error": {
+                    "code": code,
+                    "type": "invalid_request_error",
+                    "message": message,
+                }
+            }
+
+    primary = OpenAIProvider(model="gpt-5.1", api_key="sk-fake", max_retries=0)
+
+    class _BillingChat:
+        class completions:
+            @staticmethod
+            def create(**_kwargs):
+                raise _OpenAIBillingErr(
+                    400,
+                    "billing_not_active",
+                    "Your account is not active, please check your billing details on our website.",
+                )
+
+            @staticmethod
+            def parse(**_kwargs):
+                raise _OpenAIBillingErr(
+                    400,
+                    "billing_not_active",
+                    "Your account is not active, please check your billing details on our website.",
+                )
+
+    monkeypatch.setattr(primary._client, "chat", _BillingChat())
+    gemini = _Gemini(text='{"ok": true}')
+    wrapped = _wrap(primary, gemini)
+    payload, completion = llm.generate_structured(
+        wrapped, schema=_Toy, messages=_messages(), context=LLMCallContext(purpose="assistant")
+    )
+    assert payload.ok is True
+    assert (completion.provider, completion.model) == ("gemini", FALLBACK_MODEL)
+    assert gemini.calls == 1
+
+    # Negative control: 401 invalid_api_key must not spend fallback budget.
+    auth_primary = OpenAIProvider(model="gpt-5.1", api_key="sk-fake", max_retries=0)
+
+    class _AuthChat:
+        class completions:
+            @staticmethod
+            def create(**_kwargs):
+                raise _OpenAIBillingErr(401, "invalid_api_key", "Incorrect API key provided.")
+
+    monkeypatch.setattr(auth_primary._client, "chat", _AuthChat())
+    unused = _Gemini(text='{"ok": true}')
+    with pytest.raises(LLMProviderError) as caught:
+        _wrap(auth_primary, unused).generate(_messages())
+    assert type(caught.value) is LLMProviderError
+    assert getattr(caught.value, "failure_category", None) == "authentication"
+    assert getattr(caught.value, "http_status", None) == 401
+    assert unused.calls == 0
+

@@ -497,7 +497,10 @@ def test_provider_construction_failure_uses_the_same_safe_audited_boundary(
 
     def fail_to_build(*, purpose: str):
         assert purpose == PURPOSE_ASSISTANT
-        raise LLMProviderError("provider configuration secret must not be persisted")
+        err = LLMProviderError("provider configuration secret must not be persisted")
+        err.failure_category = "authentication"  # type: ignore[attr-defined]
+        err.http_status = 401  # type: ignore[attr-defined]
+        raise err
 
     monkeypatch.setattr(
         "caseops_api.services.workspace_assistant.build_provider",
@@ -525,6 +528,9 @@ def test_provider_construction_failure_uses_the_same_safe_audited_boundary(
         )
         assert audit is not None
         assert "configuration secret" not in (audit.metadata_json or "")
+        metadata = json.loads(audit.metadata_json or "{}")
+        assert metadata["failure_category"] == "authentication"
+        assert metadata["http_status"] == 401
 
 
 def test_scope_search_document_policy_work_is_bounded_without_n_plus_one(
