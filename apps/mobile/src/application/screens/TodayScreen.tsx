@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { NativeButton } from "../../components/NativeControls";
 import { ResourceView } from "../../components/Content";
@@ -116,13 +116,21 @@ export function TodayScreen({
   openIpDocket?: (docketId: string) => void;
   openActionHref?: (href: string) => boolean;
 }) {
+  const [alertsReloadNonce, setAlertsReloadNonce] = useState(0);
+  const handleReload = () => {
+    setAlertsReloadNonce((n) => n + 1);
+    reload();
+  };
   return (
     <ScrollView
       nestedScrollEnabled
       refreshControl={
         <RefreshControl
-          refreshing={resource.state === "loading"}
-          onRefresh={reload}
+          refreshing={
+            resource.state === "loading" ||
+            (resource.state === "ready" && Boolean(resource.refreshing))
+          }
+          onRefresh={handleReload}
           tintColor={colors.brand}
         />
       }
@@ -195,13 +203,14 @@ export function TodayScreen({
       {dec22 && openActiveAlerts ? (
         <TodayActiveAlertsBanner
           dec22={dec22}
+          reloadNonce={alertsReloadNonce}
           onOpenAlerts={openActiveAlerts}
           onOpenMatter={(m) => openMatter?.(m)}
           onOpenHref={openActionHref}
         />
       ) : null}
 
-      <ResourceView resource={resource} reload={reload}>
+      <ResourceView resource={resource} reload={handleReload}>
         {(value) => {
           const byKey = Object.fromEntries(
             value.streams.map((s) => [s.key, s]),

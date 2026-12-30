@@ -100,3 +100,25 @@ test("shared status labels match web display-labels.ts canonical mappings", () =
     assert.match(webDisplayLabels, new RegExp(`${code}:\\s*"${label}"`));
   }
 });
+
+test("formatEnumLabel handles single-word ALL-CAPS and kebab-case enum codes while preserving acronyms, IDs, and free text", async () => {
+  const { formatEnumLabel } = await import("./display-labels.ts");
+  assert.equal(formatEnumLabel("DISPUTED"), "Disputed");
+  assert.equal(formatEnumLabel("ESCALATED"), "Escalated");
+  assert.equal(formatEnumLabel("ARCHIVED"), "Archived");
+  assert.equal(formatEnumLabel("PRE_FILING_REVIEW"), "Pre filing review");
+  assert.equal(formatEnumLabel("NDA"), "NDA");
+  assert.equal(formatEnumLabel("WIPO"), "WIPO");
+  assert.equal(formatEnumLabel("NCLT"), "NCLT");
+  assert.equal(formatEnumLabel("NCDRC"), "NCDRC");
+  assert.equal(formatEnumLabel("upi_autopay"), "UPI autopay");
+  assert.equal(formatEnumLabel("request-changes"), "Request changes");
+  assert.equal(formatEnumLabel("meta-whatsapp"), "Meta WhatsApp");
+  assert.equal(formatEnumLabel("in-progress"), "In progress");
+  assert.equal(formatEnumLabel("pre-filing"), "Pre-filing");
+  assert.equal(formatEnumLabel("IN-PROGRESS"), "In progress");
+  assert.equal(formatEnumLabel("ecourts-hc"), "eCourts (High Courts)");
+  assert.equal(formatEnumLabel("MAT-2026-042"), "MAT-2026-042");
+  assert.equal(formatEnumLabel("Show Cause Notice"), "Show Cause Notice");
+});
+

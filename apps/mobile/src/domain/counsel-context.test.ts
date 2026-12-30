@@ -361,17 +361,23 @@ test("continuations bind the actual last row and their own requested cursor", ()
     ContractError,
   );
 });
-test("INR paise and unknown currency minor units match independent literal display oracles", () => {
-  assert.equal(formatCounselMoney("INR", 0), "INR 0.00 (0 paise)");
-  assert.equal(formatCounselMoney("INR", 1), "INR 0.01 (1 paisa)");
-  assert.equal(formatCounselMoney("INR", 101), "INR 1.01 (101 paise)");
+test("INR uses Indian grouping with ₹ symbol and non-INR currencies format cleanly in major units", () => {
+  assert.equal(formatCounselMoney("INR", 0), "₹0");
+  assert.equal(formatCounselMoney("INR", 1), "₹0.01");
+  assert.equal(formatCounselMoney("INR", 101), "₹1.01");
+  assert.equal(formatCounselMoney("INR", 15_000_000), "₹1,50,000");
+  assert.equal(formatCounselMoney("INR", 15_000_050), "₹1,50,000.50");
+  assert.equal(formatCounselMoney("inr", 1), "₹0.01");
   assert.equal(
     formatCounselMoney("INR", Number.MAX_SAFE_INTEGER),
-    "INR 90071992547409.91 (9007199254740991 paise)",
+    "₹9,00,71,99,25,47,409.91",
   );
-  assert.equal(formatCounselMoney("USD", 1), "USD 1 minor unit");
-  assert.equal(formatCounselMoney("JPY", 101), "JPY 101 minor units");
-  assert.equal(formatCounselMoney("inr", 1), "inr 1 minor unit");
+  assert.equal(formatCounselMoney("USD", 1), "USD 0.01");
+  assert.equal(formatCounselMoney("USD", 500_000), "USD 5,000.00");
+  assert.equal(formatCounselMoney("EUR", 123_456), "EUR 1,234.56");
+  assert.equal(formatCounselMoney("JPY", 101), "JPY 101");
+  assert.equal(formatCounselMoney("JPY", 5_000), "JPY 5,000");
+  assert.equal(formatCounselMoney("KWD", 1_234), "KWD 1.234");
   assert.equal(formatCounselMoney("INR", null), "Not recorded");
 });
 test("repository uses only the scoped GET and keeps both cursors independent with the original abort signal", async () => {

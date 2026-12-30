@@ -1,6 +1,12 @@
 import React from "react";
 import { Text, View } from "react-native";
-import { ActionChip, InlineBanner, SurfaceCard } from "./BoundRegister";
+import {
+  ActionChip,
+  ChamberIcon,
+  InlineBanner,
+  SurfaceCard,
+  type IconName,
+} from "./BoundRegister";
 import { colors, fonts, radii, styles } from "./theme";
 import {
   classifyMobileAsyncError,
@@ -48,7 +54,7 @@ export function AsyncJobBanner({
     );
     const stageText =
       submitting
-        ? `Queuing ${subjectLabel.toLowerCase()}…`
+        ? `Queuing ${subjectLabel}…`
         : job?.stage_label ||
           (job?.status === "queued"
             ? "Queued on CaseOps worker…"
@@ -90,6 +96,7 @@ export function AsyncJobBanner({
         <Text style={styles.muted}>{stageText}</Text>
         <View
           accessibilityRole="progressbar"
+          accessibilityLabel={`${subjectLabel} progress: ${pct}%`}
           accessibilityValue={{ min: 0, max: 100, now: pct }}
           style={{
             height: 6,
@@ -145,24 +152,63 @@ export function AsyncJobBanner({
 
   if (error) {
     const info = classifyMobileAsyncError(error, subjectLabel);
-    const accent =
-      info.category === "cancelled"
-        ? colors.muted
-        : info.category === "quota" || info.category === "timeout"
-          ? colors.warning
-          : colors.danger;
+    const isCancelled = info.category === "cancelled";
+    const isWarning = info.category === "quota" || info.category === "timeout";
+    const toneColor = isCancelled
+      ? colors.muted
+      : isWarning
+        ? colors.warning
+        : colors.danger;
+    const surfaceBg = isCancelled
+      ? colors.surfaceMuted
+      : isWarning
+        ? colors.warningSurface
+        : colors.dangerSurface;
+    const borderTint = isCancelled
+      ? colors.rule
+      : isWarning
+        ? colors.warning
+        : colors.danger;
+    const iconName: IconName = isCancelled
+      ? "information-circle-outline"
+      : isWarning
+        ? "alert-circle-outline"
+        : "warning-outline";
+
     return (
-      <SurfaceCard testID={testID} accentColor={accent} padding={12}>
-        <Text
-          style={{
-            color: colors.ink,
-            fontFamily: fonts.sansBold,
-            fontSize: 14,
-          }}
-        >
-          {info.title}
-        </Text>
-        <Text style={styles.body}>{info.detail}</Text>
+      <View
+        testID={testID}
+        accessibilityRole="alert"
+        accessibilityLiveRegion="assertive"
+        style={{
+          backgroundColor: surfaceBg,
+          borderWidth: 1,
+          borderColor: borderTint,
+          borderRadius: radii.lg,
+          padding: 12,
+          gap: 8,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+          <ChamberIcon
+            name={iconName}
+            size={17}
+            color={toneColor}
+            style={{ marginTop: 2 }}
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text
+              style={{
+                color: isCancelled ? colors.ink : toneColor,
+                fontFamily: fonts.sansBold,
+                fontSize: 14,
+              }}
+            >
+              {info.title}
+            </Text>
+            <Text style={styles.body}>{info.detail}</Text>
+          </View>
+        </View>
         <View style={styles.row}>
           {info.showRefreshSaved && onRefreshSaved ? (
             <ActionChip
@@ -191,7 +237,7 @@ export function AsyncJobBanner({
             />
           ) : null}
         </View>
-      </SurfaceCard>
+      </View>
     );
   }
 

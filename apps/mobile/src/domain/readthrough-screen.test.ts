@@ -535,6 +535,7 @@ function readerHarness(loadReader: () => unknown) {
         return {
           ToastProvider: "ToastProvider",
           ChamberIcon: "ChamberIcon",
+          useSafeInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
         };
       case "../domain/source-navigation":
         return { sourceListEntries };

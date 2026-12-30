@@ -1,10 +1,12 @@
 import React from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeButton } from "./NativeControls";
-import { styles } from "./theme";
+import { colors, styles } from "./theme";
 
 type Props = {
   resetKey: string;
+  resetLabel?: string;
   onReset: () => void;
   onSignOut: () => void;
   children: React.ReactNode;
@@ -40,35 +42,45 @@ export class PrivateErrorBoundary extends React.Component<Props, State> {
 
   render() {
     if (!this.state.hasError) return this.props.children;
+    const resetLabel = this.props.resetLabel ?? "Return to Today";
     return (
-      <View
+      <SafeAreaView
         testID="private-screen-error-boundary"
-        style={[styles.content, { flex: 1, justifyContent: "center" }]}
+        style={{ flex: 1, backgroundColor: colors.paper }}
       >
-        <Text accessibilityRole="alert" style={styles.heading}>
-          This view could not be displayed
-        </Text>
-        <Text style={styles.body}>
-          An unexpected display error occurred. Return to Today or sign out to
-          continue safely.
-        </Text>
-        <NativeButton
-          testID="error-boundary-reset"
-          label="Return to Today"
-          onPress={() => {
-            this.setState({ hasError: false });
-            this.props.onReset();
-          }}
-        />
-        <NativeButton
-          testID="error-boundary-sign-out"
-          label="Sign out"
-          secondary
-          onPress={() => {
-            this.props.onSignOut();
-          }}
-        />
-      </View>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { flexGrow: 1, justifyContent: "center" },
+          ]}
+        >
+          <View style={{ gap: 14 }}>
+            <Text accessibilityRole="alert" style={styles.heading}>
+              This view could not be displayed
+            </Text>
+            <Text style={styles.body}>
+              An unexpected display error occurred. {resetLabel} or sign out to
+              continue safely.
+            </Text>
+            <NativeButton
+              testID="error-boundary-reset"
+              label={resetLabel}
+              onPress={() => {
+                this.setState({ hasError: false });
+                this.props.onReset();
+              }}
+            />
+            <NativeButton
+              testID="error-boundary-sign-out"
+              label="Sign out"
+              secondary
+              onPress={() => {
+                this.props.onSignOut();
+              }}
+            />
+          </View>
+        </ScrollView>
+      </SafeAreaView>
     );
   }
 }

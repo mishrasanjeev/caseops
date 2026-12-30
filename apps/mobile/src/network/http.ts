@@ -208,6 +208,154 @@ function cancelBody(body: ReadableStream<Uint8Array> | null): void {
 }
 
 export const MAX_MOBILE_JSON_TIMEOUT_MS = 90_000;
+const DEFAULT_MOBILE_TIMEOUT_MS = 20_000;
+const DEFAULT_PRIVATE_BYTES_TIMEOUT_MS = 120_000;
+const MAX_PROBLEM_JSON_BYTES = 4096;
+
+async function readBoundedProblemJson(
+  response: Response,
+  signal: AbortSignal,
+  deadlineAt: number,
+): Promise<Record<string, unknown> | null> {
+  const rawType = response.headers.get("Content-Type");
+  if (
+    !rawType ||
+    !rawType.split(";", 1)[0].trim().toLowerCase().includes("json")
+  ) {
+    return null;
+  }
+  const lengthHeader = response.headers.get("Content-Length");
+  if (lengthHeader !== null) {
+    if (
+      !/^(0|[1-9]\d*)$/.test(lengthHeader) ||
+      Number(lengthHeader) > MAX_PROBLEM_JSON_BYTES
+    ) {
+      return null;
+    }
+  }
+  if (!response.body) return null;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let output: Uint8Array | undefined;
+  try {
+    reader = response.body.getReader();
+    while (true) {
+      if (signal.aborted || Date.now() >= deadlineAt) return null;
+      const chunk = await abortable(reader.read(), signal, (late) => {
+        if (!late.done && late.value instanceof Uint8Array) late.value.fill(0);
+      });
+      if (chunk.done) break;
+      if (!(chunk.value instanceof Uint8Array)) return null;
+      const value = chunk.value;
+      try {
+        if (value.byteLength > MAX_PROBLEM_JSON_BYTES - total) return null;
+        const copy = new Uint8Array(value.byteLength);
+        copy.set(value);
+        chunks.push(copy);
+        total += value.byteLength;
+      } finally {
+        value.fill(0);
+      }
+    }
+    if (total === 0) return null;
+    output = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      output.set(chunk, offset);
+      offset += chunk.length;
+    }
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(output);
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  } finally {
+    output?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
+    if (reader) {
+      try {
+        void reader.cancel().catch(() => {});
+      } catch {
+        /* Already closed. */
+      }
+      try {
+        reader.releaseLock();
+      } catch {
+        /* A pending cancellation owns cleanup. */
+      }
+    }
+  }
+}
+
+function classifyPrivate403Error(
+  problem: Record<string, unknown> | null,
+  fallbackCode: "private_bytes_rejected" | "private_preview_rejected",
+): MobileApiError {
+  if (problem) {
+    const rawDetail = problem.detail;
+    const detailObj =
+      rawDetail && typeof rawDetail === "object" && !Array.isArray(rawDetail)
+        ? (rawDetail as Record<string, unknown>)
+        : null;
+    const parsedCode =
+      typeof problem.code === "string"
+        ? problem.code
+        : detailObj &&
+            typeof detailObj.code === "string" &&
+            /^[a-z0-9_]+$/.test(detailObj.code)
+          ? detailObj.code
+          : typeof problem.type === "string" &&
+              /^[a-z0-9_]+$/.test(problem.type)
+            ? problem.type
+            : null;
+    const detailText =
+      typeof rawDetail === "string" && rawDetail.trim()
+        ? rawDetail.trim()
+        : detailObj &&
+            typeof detailObj.message === "string" &&
+            detailObj.message.trim()
+          ? detailObj.message.trim()
+          : typeof problem.message === "string" && problem.message.trim()
+            ? problem.message.trim()
+            : "";
+
+    if (parsedCode === "native_mfa_required") {
+      return new MobileApiError(
+        detailText
+          ? detailText.slice(0, 600)
+          : "Multi-factor authentication is required. Sign in again.",
+        403,
+        "native_mfa_required",
+      );
+    }
+    if (
+      (parsedCode !== null && parsedCode.includes("step_up")) ||
+      /step-up/i.test(detailText) ||
+      detailText.includes("Purpose:")
+    ) {
+      const code =
+        parsedCode !== null && parsedCode.includes("step_up")
+          ? parsedCode
+          : "mfa_step_up_required";
+      return new MobileApiError(
+        detailText
+          ? detailText.slice(0, 600)
+          : "Complete MFA step-up verification to access this file.",
+        403,
+        code,
+      );
+    }
+  }
+  return new MobileApiError(
+    "You no longer have access to this file.",
+    403,
+    fallbackCode,
+  );
+}
 
 export type MobileRequestInit = RequestInit & {
   timeoutMs?: number;
@@ -337,8 +485,12 @@ export class JsonTransport {
     const forwardAbort = () => controller.abort();
     supplied?.addEventListener("abort", forwardAbort, { once: true });
     if (supplied?.aborted) controller.abort();
-    const deadline = setTimeout(() => controller.abort(), this.timeoutMs);
-    const deadlineAt = Date.now() + this.timeoutMs;
+    const byteTimeoutMs =
+      !rangeProbe && this.timeoutMs === DEFAULT_MOBILE_TIMEOUT_MS
+        ? DEFAULT_PRIVATE_BYTES_TIMEOUT_MS
+        : this.timeoutMs;
+    const deadline = setTimeout(() => controller.abort(), byteTimeoutMs);
+    const deadlineAt = Date.now() + byteTimeoutMs;
     let response: Response | undefined;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -382,12 +534,25 @@ export class JsonTransport {
           "unsafe_redirect",
         );
       if (!response.ok) {
-        if (response.status === 426) this.admission?.incompatible(null);
+        if (response.status === 426) {
+          const problem = await readBoundedProblemJson(
+            response,
+            controller.signal,
+            deadlineAt,
+          );
+          this.admission?.incompatible(problem);
+        }
+        if (response.status === 403) {
+          const problem = await readBoundedProblemJson(
+            response,
+            controller.signal,
+            deadlineAt,
+          );
+          throw classifyPrivate403Error(problem, "private_bytes_rejected");
+        }
         // Never parse an unbounded JSON/HTML error body on this private path.
         throw new MobileApiError(
-          response.status === 403
-            ? "You no longer have access to this file."
-            : "The private file could not be read. Reload its record.",
+          "The private file could not be read. Reload its record.",
           response.status,
           "private_bytes_rejected",
         );
@@ -646,11 +811,24 @@ export class JsonTransport {
           "unsafe_redirect",
         );
       if (!response.ok) {
-        if (response.status === 426) this.admission?.incompatible(null);
+        if (response.status === 426) {
+          const problem = await readBoundedProblemJson(
+            response,
+            controller.signal,
+            deadlineAt,
+          );
+          this.admission?.incompatible(problem);
+        }
+        if (response.status === 403) {
+          const problem = await readBoundedProblemJson(
+            response,
+            controller.signal,
+            deadlineAt,
+          );
+          throw classifyPrivate403Error(problem, "private_preview_rejected");
+        }
         throw new MobileApiError(
-          response.status === 403
-            ? "You no longer have access to this file."
-            : "The private DOCX preview could not be read. Reload its record.",
+          "The private DOCX preview could not be read. Reload its record.",
           response.status,
           "private_preview_rejected",
         );
@@ -899,13 +1077,13 @@ export class JsonTransport {
           mutation ? "unknown" : "rejected",
         );
       }
-      if (response.status === 426) this.admission?.incompatible(null);
-      else this.admit(path, method, true);
+      if (response.status !== 426) this.admit(path, method, true);
       if (response.status === 204) return undefined as T;
       let body: unknown;
       try {
         body = await response.json();
       } catch {
+        if (response.status === 426) this.admission?.incompatible(null);
         if (controller.signal.aborted) {
           throw new MobileApiError(
             timedOut

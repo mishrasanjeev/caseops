@@ -7,6 +7,7 @@ import { AccessibleSegments, AdaptiveSegments } from "./AccessibleSegments.tsx";
 import { AccountDeviceSessions } from "./AccountDeviceSessions.tsx";
 import { AccountHelp } from "./AccountHelp.tsx";
 import { AccountPrivacyRequests } from "./AccountPrivacyRequests.tsx";
+import { AsyncJobBanner } from "./AsyncJobBanner.tsx";
 import {
   ActionChip,
   ChamberIcon,
@@ -25,7 +26,10 @@ import {
   HeroSpotlightCard,
   HorizontalTabStrip,
   InlineBanner,
+  InlineRecordPicker,
+  RecordPickerSheet,
   RegisterHeader,
+  ScreenKeyboardScroll,
   SearchBar,
   SectionRule,
   SheetModal,
@@ -45,6 +49,7 @@ import {
 } from "./Content.tsx";
 import { ContractObligations } from "./ContractObligations.tsx";
 import { LocalLockPanel } from "./LocalLockPanel.tsx";
+import { MfaStepUpSheet } from "./MfaStepUpSheet.tsx";
 import {
   NativeButton as DefaultButton,
   NativeProgress as DefaultProgress,
@@ -73,8 +78,10 @@ import {
 } from "../application/WorkspaceConductGate.tsx";
 import { PrivateDocumentViewer } from "../viewer/PrivateDocumentViewer.tsx";
 import { CITATION_SIGNAL_META, type CitationSignalColor } from "../domain/ai-research.ts";
+import { localDay } from "../domain/contracts.ts";
+import { MobileApiError } from "../network/http.ts";
 import { citationSignalTone } from "./citation-signal.ts";
-import { colors } from "./theme.ts";
+import { colors, fonts, target } from "./theme.ts";
 
 test("BoundRegister formatters, design-system primitives, sheets, and toast provider render and interact cleanly", async () => {
   rnMockControls.reset();
@@ -1712,30 +1719,47 @@ test("formatMoneyMinor: absent values, currency scales, unknown codes", () => {
   assert.ok(formatMoneyMinor(500, "JPY").endsWith("500"));
   assert.ok(!formatMoneyMinor(500, "JPY").includes("."));
   assert.ok(formatMoneyMinor(1234, "KWD").includes("1.234"));
-  // A currency without a known minor unit is shown raw, never guessed.
-  assert.equal(formatMoneyMinor(4200, "XYZ"), "XYZ 4200");
+  // Unknown ISO currencies still scale minor units by 100 rather than inflating 100x.
+  assert.equal(formatMoneyMinor(4200, "XYZ"), "XYZ 42");
+  assert.equal(formatMoneyMinor(4250, "XYZ"), "XYZ 42.50");
+  assert.equal(formatMoneyMinor(123456, "CHF"), "CHF 1,234.56");
   // Empty currency falls back to rupees.
   assert.equal(formatMoneyMinor(25000, ""), "₹250");
 });
 
-test("formatCompactInr: crore and lakh bands, negatives, small amounts", () => {
+test("formatCompactInr: crore and lakh bands, ₹99.95L boundary, negatives, small amounts", () => {
   assert.equal(formatCompactInr(undefined), "—");
   assert.equal(formatCompactInr(Number.NaN), "—");
   assert.equal(formatCompactInr(1_50_00_000_00), "₹1.50 Cr");
+  assert.equal(formatCompactInr(9_99_50_000_00), "₹10.0 Cr");
   assert.equal(formatCompactInr(25_00_00_000_00), "₹25.0 Cr");
+  assert.equal(formatCompactInr(99_99_999_00), "₹1.00 Cr");
+  assert.equal(formatCompactInr(99_95_000_00), "₹1.00 Cr");
+  assert.equal(formatCompactInr(99_94_999_00), "₹99.9 L");
   assert.equal(formatCompactInr(-2_50_000_00), "-₹2.5 L");
   assert.equal(formatCompactInr(12_00_000_00), "₹12.0 L");
   assert.equal(formatCompactInr(99_999_00), "₹99,999");
 });
 
-test("formatShortDate and formatShortDateTime: legal dates and unparseable text", () => {
+test("formatShortDate and formatShortDateTime: UTC date-only vs local ISO timestamps and unparseable text", () => {
   assert.equal(formatShortDate(undefined), "Not recorded");
   assert.equal(formatShortDate(""), "Not recorded");
   assert.equal(formatShortDate("2026-12-19"), "19 Dec 2026");
-  // A timestamp keeps its calendar day (UTC date part), not a shifted day.
-  assert.equal(formatShortDate("2026-01-05T23:30:00+05:30"), "5 Jan 2026");
+  const prevTz = process.env.TZ;
+  try {
+    process.env.TZ = "Asia/Kolkata";
+    // Full ISO timestamp renders in local time (IST 01:30 on 6 Jan 2026, not shifted back to 5 Jan).
+    assert.equal(formatShortDate("2026-01-05T20:00:00Z"), "6 Jan 2026");
+    assert.equal(formatShortDate("2026-01-05T23:30:00+05:30"), "5 Jan 2026");
+    // Exact YYYY-MM-DD date-only string stays UTC date-only.
+    assert.equal(formatShortDate("2026-01-05"), "5 Jan 2026");
+  } finally {
+    if (prevTz === undefined) delete process.env.TZ;
+    else process.env.TZ = prevTz;
+  }
   // Text that is not a date is shown as given rather than invented.
   assert.equal(formatShortDate("next week"), "next week");
+  assert.equal(formatShortDate("2026-01-05Tbad"), "2026-01-05Tbad");
   assert.equal(formatShortDateTime(null), "Not recorded");
   assert.equal(formatShortDateTime("next week"), "next week");
   assert.ok(formatShortDateTime("2026-12-19T09:30:00Z").includes("2026"));
@@ -1978,3 +2002,809 @@ test("ToastProvider renders visible high-contrast text and distinct semantic bac
   }
   tree.unmount();
 });
+
+test("NativeDatePicker validates impossible dates safely, uses ActionChip for null iOS dates, supports custom testIDs, and forwards accessibilityLabel", async () => {
+  rnMockControls.reset();
+  const today = localDay();
+
+  // 1) iOS: value=null renders ActionChip instead of SwiftUI DatePicker; tapping sets today and mounts DatePicker + Clear
+  rnMockControls.setPlatformOS("ios");
+  let iosDate: string | null = null;
+  let cleared = 0;
+  function IosHarness() {
+    const [val, setVal] = React.useState<string | null>(iosDate);
+    return (
+      <NativeDatePicker
+        testID="start-date-picker"
+        label="Start date"
+        accessibilityLabel="Hearing start date"
+        value={val}
+        onChange={(next) => {
+          iosDate = next;
+          setVal(next);
+        }}
+        onClear={() => {
+          cleared += 1;
+          iosDate = null;
+          setVal(null);
+        }}
+      />
+    );
+  }
+  const iosTree = renderTree(<IosHarness />);
+  assert.equal(iosTree.findAllByType("SwiftUIDatePicker").length, 0);
+  const chip = iosTree.findByTestId("start-date-picker");
+  assert.equal(chip.props.accessibilityLabel, "Hearing start date");
+  assert.match(iosTree.textContent(chip), /Start date/);
+  await iosTree.press("start-date-picker");
+  assert.equal(iosDate, today);
+  const swiftPickers = iosTree.findAllByType("SwiftUIDatePicker");
+  assert.equal(swiftPickers.length, 1);
+  assert.equal(swiftPickers[0].props.testID, "start-date-picker");
+  await iosTree.press("start-date-picker-clear");
+  assert.equal(cleared, 1);
+  assert.equal(iosDate, null);
+  assert.equal(iosTree.findAllByType("SwiftUIDatePicker").length, 0);
+  iosTree.unmount();
+
+  // 2) iOS: impossible calendar date like 2026-02-31 never crashes render
+  const iosBadTree = renderTree(
+    <>
+      <NativeDatePicker
+        testID="picker-a"
+        value="2026-02-31"
+        onChange={() => {}}
+      />
+      <NativeDatePicker
+        testID="picker-b"
+        value="2026-06-15"
+        onChange={() => {}}
+      />
+    </>,
+  );
+  const mounted = iosBadTree.findAllByType("SwiftUIDatePicker");
+  assert.equal(mounted.length, 2);
+  assert.deepEqual(
+    mounted.map((p: Node) => p.props.testID),
+    ["picker-a", "picker-b"],
+  );
+  iosBadTree.unmount();
+
+  // 3) Android: impossible date doesn't crash or roll over to March; forwards accessibilityLabel and custom testID
+  rnMockControls.setPlatformOS("android");
+  let androidCleared = 0;
+  const androidTree = renderTree(
+    <NativeDatePicker
+      testID="filing-date"
+      label="Filing date"
+      accessibilityLabel="Pick filing date"
+      value="2026-02-31"
+      onChange={() => {}}
+      onClear={() => {
+        androidCleared += 1;
+      }}
+    />,
+  );
+  const androidChip = androidTree.findByTestId("filing-date");
+  assert.equal(androidChip.props.accessibilityLabel, "Pick filing date");
+  assert.match(androidTree.textContent(androidChip), /Filing date/);
+  assert.doesNotMatch(androidTree.textContent(androidChip), /Mar/);
+  await androidTree.press("filing-date");
+  assert.equal(androidTree.findAllByType("ComposeDatePickerDialog").length, 1);
+  await androidTree.press("filing-date-clear");
+  assert.equal(androidCleared, 1);
+  androidTree.unmount();
+});
+
+test("ToastProvider modal overlay, live regions, tablet offset, SheetModal closeDisabled/landscape/orientations, ConfirmSheet error, and touch targets", async () => {
+  rnMockControls.reset();
+  let toastApi: ReturnType<typeof useToast> | null = null;
+  let closed = 0;
+
+  // Phone portrait + visible SheetModal with active toast rendered INSIDE modal
+  rnMockControls.windowDimensions = { width: 393, height: 852, scale: 3, fontScale: 1 };
+  function ModalToastProbe({ closeDisabled = false }: { closeDisabled?: boolean }) {
+    toastApi = useToast();
+    return (
+      <SheetModal
+        visible
+        title="Edit Matter"
+        subtitle="MAT-1"
+        closeDisabled={closeDisabled}
+        onClose={() => {
+          closed += 1;
+        }}
+        testID="modal-toast-sheet"
+      >
+        <ActionChip
+          testID="chip-outline"
+          label="Outline"
+          accessibilityLabel="Outline action"
+          onPress={() => {}}
+        />
+        <FilterChipRow
+          testID="filter-row"
+          value="a"
+          onChange={() => {}}
+          options={[
+            { value: "a", label: "Active", testID: "fc-a" },
+            { value: "b", label: "Draft", testID: "fc-b" },
+          ]}
+        />
+        <SearchBar
+          value="q"
+          onChangeText={() => {}}
+          onSubmit={() => {}}
+          onClear={() => {}}
+          placeholder="Search"
+          submitTestID="sb-submit"
+          clearTestID="sb-clear"
+        />
+      </SheetModal>
+    );
+  }
+
+  const tree = renderTree(
+    <ToastProvider>
+      <ModalToastProbe />
+    </ToastProvider>,
+  );
+
+  // Trigger error toast while modal is open -> assertive live region + modal overlay visible!
+  toastApi!.show("Validation failed", "error");
+  await tree.flush(2);
+  assert.equal(toastApi!.activeToast?.message, "Validation failed");
+  const rootBanner = tree.findByTestId("toast-banner") as Node;
+  assert.equal(rootBanner.props.accessibilityLiveRegion, "assertive");
+  assert.equal(rootBanner.props.accessibilityHint, "Double tap to dismiss");
+  const modalBanner = tree.findByTestId("modal-toast-banner") as Node;
+  assert.equal(modalBanner.props.accessibilityLiveRegion, "assertive");
+  assert.equal(modalBanner.props.accessibilityHint, "Double tap to dismiss");
+  assert.equal(tree.textContent(tree.findByTestId("modal-toast-message")), "Validation failed");
+
+  // Dismiss via modal banner clears activeToast
+  await tree.press("modal-toast-banner");
+  await tree.flush(2);
+  assert.equal(toastApi!.activeToast, null);
+  assert.equal(tree.queryByTestId("modal-toast-banner"), null);
+
+  // Info toast uses polite live region
+  toastApi!.show("Saved", "success");
+  await tree.flush(2);
+  assert.equal(tree.findByTestId("toast-banner").props.accessibilityLiveRegion, "polite");
+  toastApi!.dismiss();
+  await tree.flush(2);
+
+  // Modal orientations, KeyboardAvoidingView padding, accessibilityViewIsModal, touch targets & WCAG contrast
+  const modal = tree.findAllByType("Modal")[0] as Node;
+  assert.deepEqual(modal.props.supportedOrientations, [
+    "portrait",
+    "portrait-upside-down",
+    "landscape",
+    "landscape-left",
+    "landscape-right",
+  ]);
+  const kav = tree.findAllByType("KeyboardAvoidingView")[0] as Node;
+  assert.equal(kav.props.behavior, "padding");
+  assert.equal(kav.props.style.paddingTop, 44);
+  const sheet = tree.findByTestId("modal-toast-sheet") as Node;
+  assert.equal(sheet.props.accessibilityViewIsModal, true);
+  assert.equal(typeof sheet.props.onAccessibilityEscape, "function");
+
+  const outlineChip = tree.findByTestId("chip-outline") as Node;
+  assert.equal(outlineChip.props.accessibilityLabel, "Outline action");
+  const outlineStyle = outlineChip.props.style({ pressed: false });
+  assert.equal(outlineStyle.borderColor, colors.borderInteractive);
+  assert.ok(outlineStyle.minHeight >= target && outlineStyle.minWidth >= target);
+
+  const unselectedFilter = tree.findByTestId("fc-b") as Node;
+  const filterStyle = unselectedFilter.props.style({ pressed: false });
+  assert.equal(filterStyle.borderColor, colors.borderInteractive);
+  assert.ok(filterStyle.minHeight >= target);
+
+  const submitBtn = tree.findByTestId("sb-submit") as Node;
+  const submitStyle = submitBtn.props.style({ pressed: false });
+  assert.ok(submitStyle.minHeight >= target && submitStyle.minWidth >= target);
+  const clearBtn = tree.findByTestId("sb-clear") as Node;
+  assert.ok(clearBtn.props.style.minHeight >= target && clearBtn.props.style.minWidth >= target);
+
+  // closeDisabled dims/disables close button, backdrop, onRequestClose, and onAccessibilityEscape
+  tree.rerender(
+    <ToastProvider>
+      <ModalToastProbe closeDisabled />
+    </ToastProvider>,
+  );
+  const disabledSheet = tree.findByTestId("modal-toast-sheet") as Node;
+  assert.equal(disabledSheet.props.onAccessibilityEscape, undefined);
+  const closeBtn = tree.findAll(
+    (n: Node) => n.type === "Pressable" && n.props?.accessibilityLabel === "Close",
+  )[0] as Node;
+  assert.ok(closeBtn);
+  assert.equal(closeBtn.props.disabled, true);
+  assert.equal(closeBtn.props.onPress, undefined);
+  const closeStyle = closeBtn.props.style({ pressed: false });
+  assert.equal(closeStyle.opacity, 0.4);
+  assert.ok(closeStyle.minHeight >= target && closeStyle.minWidth >= target);
+  const backdrop = tree.findAll(
+    (n: Node) => n.type === "Pressable" && n.props?.accessibilityLabel === "Dismiss sheet",
+  )[0] as Node;
+  assert.ok(backdrop);
+  assert.equal(backdrop.props.accessibilityRole, "button");
+  assert.equal(backdrop.props.disabled, true);
+  assert.equal(backdrop.props.onPress, undefined);
+  (tree.findAllByType("Modal")[0] as Node).props.onRequestClose();
+  assert.equal(closed, 0);
+  tree.unmount();
+
+  // Landscape phone (852x393) MUST remain a bottom sheet, NOT a centered tablet dialog
+  rnMockControls.windowDimensions = { width: 852, height: 393, scale: 3, fontScale: 1 };
+  const landscapeTree = renderTree(
+    <ToastProvider>
+      <SheetModal visible title="Landscape" onClose={() => {}} testID="land-sheet">
+        <Fact label="Mode" value="Phone landscape" />
+      </SheetModal>
+    </ToastProvider>,
+  );
+  const landKav = landscapeTree.findAllByType("KeyboardAvoidingView")[0] as Node;
+  assert.equal(landKav.props.style.justifyContent, "flex-end");
+  landscapeTree.unmount();
+
+  // Tablet layout (1024x768) uses smaller tablet bottom offset for ToastProvider
+  rnMockControls.windowDimensions = { width: 1024, height: 768, scale: 2, fontScale: 1 };
+  let tabToast: ReturnType<typeof useToast> | null = null;
+  function TabProbe() {
+    tabToast = useToast();
+    return null;
+  }
+  const tabTree = renderTree(
+    <ToastProvider>
+      <TabProbe />
+    </ToastProvider>,
+  );
+  tabToast!.show("Tablet toast", "info");
+  await tabTree.flush(2);
+  const tabBanner = tabTree.findByTestId("toast-banner") as Node;
+  const tabWrapper = tabTree.findAll((n: Node) => n.props?.pointerEvents === "box-none")[0] as Node;
+  assert.equal(tabWrapper.props.style.bottom, Math.max(34 + 24, 28));
+  assert.ok(tabBanner);
+  tabTree.unmount();
+
+  // ScreenKeyboardScroll uses behavior="padding" on Android too; ConfirmSheet shows inline error and disables close when busy
+  rnMockControls.setPlatformOS("android");
+  const skTree = renderTree(
+    <ToastProvider>
+      <ScreenKeyboardScroll testID="sk-android">
+        <ConfirmSheet
+          visible
+          busy
+          error="Could not archive while hearings remain active."
+          title="Archive matter"
+          message="Confirm archiving"
+          confirmLabel="Archive"
+          onConfirm={() => {}}
+          onCancel={() => {
+            closed += 1;
+          }}
+          testID="confirm-err"
+        />
+      </ScreenKeyboardScroll>
+    </ToastProvider>,
+  );
+  const skKavs = skTree.findAllByType("KeyboardAvoidingView") as Node[];
+  assert.ok(skKavs.every((k) => k.props.behavior === "padding"));
+  assert.match(
+    skTree.textContent(skTree.findByTestId("confirm-err-error")),
+    /Could not archive while hearings remain active/,
+  );
+  assert.equal(skTree.findByTestId("confirm-err").props.onAccessibilityEscape, undefined);
+  skTree.unmount();
+});
+
+test("InlineRecordPicker and RecordPickerSheet inline/clear/UUID-safety render without Modal and never expose raw UUIDs", async () => {
+  rnMockControls.reset();
+  const sampleItems = [
+    { id: "11111111-1111-4111-8111-111111111111", title: "Asha Mehta", subtitle: "Senior Counsel" },
+    { id: "22222222-2222-4222-8222-222222222222", title: "Rohan Verma", subtitle: "Associate" },
+  ];
+  let backed = 0;
+  let cleared = 0;
+  let pickedId = "";
+
+  // 1) InlineRecordPicker renders inline WITHOUT <Modal>, exposes Clear even when unselected ("Leave unassigned")
+  const inlineTree = renderTree(
+    <InlineRecordPicker
+      testID="irp"
+      title="Select assignee"
+      subtitle="Workspace members"
+      allowClear
+      debounceMs={0}
+      loadPage={async () => ({ items: sampleItems, nextCursor: null })}
+      onSelect={(opt) => {
+        pickedId = opt.id;
+      }}
+      onClear={() => {
+        cleared += 1;
+      }}
+      onBack={() => {
+        backed += 1;
+      }}
+      onClose={() => {}}
+    />,
+  );
+  await inlineTree.flush(6);
+  assert.equal(inlineTree.findAllByType("Modal").length, 0);
+  const clearUnselected = inlineTree.findByTestId("irp-clear");
+  assert.match(inlineTree.textContent(clearUnselected), /Leave unassigned/);
+  await inlineTree.press("irp-back");
+  assert.equal(backed, 1);
+  await inlineTree.press("irp-clear");
+  assert.equal(cleared, 1);
+  await inlineTree.press("irp-option-22222222-2222-4222-8222-222222222222");
+  assert.equal(pickedId, "22222222-2222-4222-8222-222222222222");
+  inlineTree.unmount();
+
+  // 2) selectedId without selectedLabel NEVER prints the raw UUID, while still offering "Clear selection"
+  const rawUuid = "11111111-1111-4111-8111-111111111111";
+  const uuidTree = renderTree(
+    <RecordPickerSheet
+      testID="uuid-rp"
+      visible
+      inline
+      title="Select client"
+      selectedId={rawUuid}
+      allowClear
+      debounceMs={0}
+      loadPage={async () => ({ items: sampleItems, nextCursor: null })}
+      onSelect={() => {}}
+      onClear={() => {
+        cleared += 1;
+      }}
+      onClose={() => {}}
+    />,
+  );
+  await uuidTree.flush(6);
+  assert.doesNotMatch(uuidTree.textContent(), new RegExp(rawUuid));
+  assert.match(uuidTree.textContent(uuidTree.findByTestId("uuid-rp-clear")), /Clear selection/);
+  uuidTree.unmount();
+
+  // 3) allowClearWhenUnselected={false} hides clear button when nothing selected; inline visible={false} renders null
+  const noClearTree = renderTree(
+    <RecordPickerSheet
+      testID="nc-rp"
+      visible
+      inline
+      title="Select client"
+      allowClear
+      allowClearWhenUnselected={false}
+      debounceMs={0}
+      loadPage={async () => ({ items: sampleItems, nextCursor: null })}
+      onSelect={() => {}}
+      onClear={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  await noClearTree.flush(6);
+  assert.equal(noClearTree.queryByTestId("nc-rp-clear"), null);
+  noClearTree.rerender(
+    <RecordPickerSheet
+      testID="nc-rp"
+      visible={false}
+      inline
+      title="Select client"
+      loadPage={async () => ({ items: sampleItems, nextCursor: null })}
+      onSelect={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  assert.equal(noClearTree.queryByTestId("nc-rp"), null);
+  noClearTree.unmount();
+});
+
+test("StatusMarker maps disputed, dead_letter, retry_scheduled, delete_pending, partially_approved, and unpaid to semantic danger/warning tones", () => {
+  const expected: Record<string, string> = {
+    disputed: colors.danger,
+    dead_letter: colors.danger,
+    retry_scheduled: colors.warning,
+    delete_pending: colors.warning,
+    partially_approved: colors.warning,
+    unpaid: colors.warning,
+  };
+  for (const [status, expectedColor] of Object.entries(expected)) {
+    const tree = renderTree(<StatusMarker status={status} testID={`sm-${status}`} />);
+    const root = tree.findByTestId(`sm-${status}`) as Node;
+    let textColor: unknown;
+    walk(root, (n) => {
+      if (n.type === "Text") textColor = flatStyle(n.props.style).color;
+    });
+    assert.equal(textColor, expectedColor, `${status} should map to ${expectedColor}`);
+    tree.unmount();
+  }
+});
+
+test("MfaStepUpSheet supports TOTP and recovery code switching, validation, error banner, busy lock, and reset on close", async () => {
+  rnMockControls.reset();
+  const submissions: Array<{ code: string; method: string }> = [];
+  let closed = 0;
+
+  const tree = renderTree(
+    <ToastProvider>
+      <MfaStepUpSheet
+        visible
+        purpose="Confirm revoking all API tokens for this workspace."
+        error="Code expired. Try a new code."
+        onSubmit={(code, method) => {
+          submissions.push({ code, method });
+        }}
+        onClose={() => {
+          closed += 1;
+        }}
+      />
+    </ToastProvider>,
+  );
+
+  assert.match(tree.textContent(), /Verify your identity/);
+  assert.match(tree.textContent(), /Confirm revoking all API tokens/);
+  assert.match(tree.textContent(tree.findByTestId("mfa-step-up-sheet-error")), /Code expired/);
+
+  // Submit disabled until 6 numeric digits entered; non-digits stripped in TOTP mode
+  assert.equal(tree.findByTestId("mfa-step-up-sheet-submit").props.disabled, true);
+  await tree.changeText("mfa-step-up-sheet-code-input", "12a34b56");
+  assert.equal(tree.findByTestId("mfa-step-up-sheet-code-input").props.value, "123456");
+  assert.equal(tree.findByTestId("mfa-step-up-sheet-submit").props.disabled, false);
+  await tree.press("mfa-step-up-sheet-submit");
+  assert.deepEqual(submissions, [{ code: "123456", method: "totp" }]);
+
+  // Switch to recovery code mode -> clears input and submits recovery_code
+  await tree.press("mfa-step-up-sheet-method-recovery");
+  assert.equal(tree.findByTestId("mfa-step-up-sheet-code-input").props.value, "");
+  await tree.changeText("mfa-step-up-sheet-code-input", "  ABCD-EFGH-1234  ");
+  await tree.press("mfa-step-up-sheet-submit");
+  assert.deepEqual(submissions[1], { code: "ABCD-EFGH-1234", method: "recovery_code" });
+
+  // Busy disables cancel, submit, method toggle, and modal close
+  tree.rerender(
+    <ToastProvider>
+      <MfaStepUpSheet
+        visible
+        busy
+        purpose="Confirm revoking all API tokens for this workspace."
+        onSubmit={(code, method) => {
+          submissions.push({ code, method });
+        }}
+        onClose={() => {
+          closed += 1;
+        }}
+      />
+    </ToastProvider>,
+  );
+  assert.equal(tree.findByTestId("mfa-step-up-sheet-cancel").props.disabled, true);
+  assert.equal(tree.findByTestId("mfa-step-up-sheet-submit").props.disabled, true);
+  assert.match(tree.textContent(tree.findByTestId("mfa-step-up-sheet-submit")), /Verifying…/);
+  assert.equal(tree.findByTestId("mfa-step-up-sheet").props.onAccessibilityEscape, undefined);
+
+  // Cancel when not busy calls onClose, and closing resets method back to totp
+  tree.rerender(
+    <ToastProvider>
+      <MfaStepUpSheet
+        visible
+        purpose="Confirm action"
+        onSubmit={() => {}}
+        onClose={() => {
+          closed += 1;
+        }}
+      />
+    </ToastProvider>,
+  );
+  await tree.press("mfa-step-up-sheet-cancel");
+  assert.equal(closed, 1);
+
+  tree.rerender(
+    <ToastProvider>
+      <MfaStepUpSheet
+        visible={false}
+        purpose="Confirm action"
+        onSubmit={() => {}}
+        onClose={() => {}}
+      />
+    </ToastProvider>,
+  );
+  tree.rerender(
+    <ToastProvider>
+      <MfaStepUpSheet
+        visible
+        purpose="Confirm action"
+        onSubmit={() => {}}
+        onClose={() => {}}
+      />
+    </ToastProvider>,
+  );
+  assert.equal(tree.findByTestId("mfa-step-up-sheet-code-input").props.value, "");
+  assert.equal(tree.findByTestId("mfa-step-up-sheet-code-input").props.keyboardType, "number-pad");
+  tree.unmount();
+});
+
+test("NativeControls (iOS/default), AccessibleSegments, AsyncJobBanner, Content, PrivateErrorBoundary, ContractObligations, LocalLockPanel, AccountDeviceSessions, AccountPrivacyRequests, and PrivacyPolicyLink polish", async () => {
+  rnMockControls.reset();
+
+  // 1) NativeControls.ios fullWidth=true renders SwiftUIText with maxWidth Infinity; fullWidth=false keeps matchContents vertical-only
+  const iosBtnTree = renderTree(
+    <>
+      <IosButton label="Full Action" fullWidth onPress={() => {}} testID="ios-full" />
+      <IosButton label="Inline Action" fullWidth={false} secondary onPress={() => {}} testID="ios-inline" />
+    </>,
+  );
+  const hosts = iosBtnTree.findAllByType("SwiftUIHost") as Node[];
+  assert.deepEqual(hosts[0].props.matchContents, { vertical: true });
+  assert.deepEqual(hosts[1].props.matchContents, { vertical: true });
+  const fullBtn = iosBtnTree.findByTestId("ios-full") as Node;
+  assert.equal(fullBtn.props.label, undefined);
+  const innerTexts = iosBtnTree.findAllByType("SwiftUIText") as Node[];
+  assert.equal(innerTexts.length, 1);
+  assert.equal(iosBtnTree.textContent(innerTexts[0]), "Full Action");
+  const inlineBtn = iosBtnTree.findByTestId("ios-inline") as Node;
+  assert.equal(inlineBtn.props.label, "Inline Action");
+  iosBtnTree.unmount();
+
+  // 2) NativeControls.tsx uses fonts.sansSemiBold without fontWeight 600
+  const defBtnTree = renderTree(<DefaultButton label="Confirm" onPress={() => {}} testID="def-font-btn" />);
+  const defText = defBtnTree.findAllByType("Text")[0] as Node;
+  const defTextStyle = flatStyle(defText.props.style);
+  assert.equal(defTextStyle.fontFamily, fonts.sansSemiBold);
+  assert.equal(defTextStyle.fontWeight, undefined);
+  defBtnTree.unmount();
+
+  // 3) AccessibleSegments tablist role + AdaptiveSegments null initial width (no Frame-1 flash)
+  rnMockControls.windowDimensions = { width: 393, height: 852, scale: 3, fontScale: 1 };
+  const segTree = renderTree(
+    <AdaptiveSegments
+      label="Filter"
+      value="a"
+      options={[{ value: "a", label: "Active Matters" }, { value: "b", label: "Archived Matters" }]}
+      onChange={() => {}}
+    >
+      <Fact label="Native" value="NativeSegmented" />
+    </AdaptiveSegments>,
+  );
+  // Frame 1 (available === null): renders native child, no flash to fallback
+  assert.match(segTree.textContent(), /NativeSegmented/);
+  const layoutHost = segTree.findAll((n: Node) => typeof n.props?.onLayout === "function")[0] as Node;
+  layoutHost.props.onLayout({ nativeEvent: { layout: { width: 120 } } });
+  await segTree.flush(2);
+  // Narrow layout -> switches to AccessibleSegments with accessibilityRole="tablist"
+  const tablist = segTree.findAll((n: Node) => n.props?.accessibilityRole === "tablist")[0] as Node;
+  assert.ok(tablist);
+  layoutHost.props.onLayout({ nativeEvent: { layout: { width: 600 } } });
+  await segTree.flush(2);
+  assert.match(segTree.textContent(), /NativeSegmented/);
+  segTree.unmount();
+
+  // 4) AsyncJobBanner preserves acronyms, labels progressbar, and renders alert + assertive + tinted surface/border on error
+  const jobTree = renderTree(
+    <>
+      <AsyncJobBanner
+        testID="job-active"
+        subjectLabel="AI Brief"
+        job={null}
+        submitting
+      />
+      <AsyncJobBanner
+        testID="job-err"
+        subjectLabel="AI Brief"
+        job={null}
+        error={new MobileApiError("Provider error", 503, "provider_unavailable")}
+        onRetry={() => {}}
+      />
+      <AsyncJobBanner
+        testID="job-quota"
+        subjectLabel="GST OCR"
+        job={null}
+        error={new MobileApiError("Quota reached", 429, "quota_exhausted")}
+      />
+    </>,
+  );
+  assert.match(jobTree.textContent(jobTree.findByTestId("job-active")), /Queuing AI Brief…/);
+  const progressBar = jobTree.findAll((n: Node) => n.props?.accessibilityRole === "progressbar")[0] as Node;
+  assert.equal(progressBar.props.accessibilityLabel, "AI Brief progress: 10%");
+  const errCard = jobTree.findByTestId("job-err") as Node;
+  assert.equal(errCard.props.accessibilityRole, "alert");
+  assert.equal(errCard.props.accessibilityLiveRegion, "assertive");
+  assert.equal(errCard.props.style.backgroundColor, colors.dangerSurface);
+  assert.equal(errCard.props.style.borderColor, colors.danger);
+  assert.equal(errCard.props.style.borderWidth, 1);
+  const quotaCard = jobTree.findByTestId("job-quota") as Node;
+  assert.equal(quotaCard.props.style.backgroundColor, colors.warningSurface);
+  assert.equal(quotaCard.props.style.borderColor, colors.warning);
+  jobTree.unmount();
+
+  // 5) Content.tsx: RecordRow brand icon sits on colors.tonal, title uses flexShrink: 1; ResourceView has no duplicate nested live regions
+  const rowTree = renderTree(
+    <>
+      <ResourceView resource={{ state: "loading" }} reload={() => {}}>
+        {() => null}
+      </ResourceView>
+      <RecordRow
+        testID="brand-row"
+        title="Long Cause Title"
+        leadingIcon="briefcase-outline"
+        accentColor={colors.brand}
+        badge={<StatusMarker status="active" />}
+      />
+    </>,
+  );
+  const liveNodes = rowTree.findAll((n: Node) => Boolean(n.props?.accessibilityLiveRegion));
+  assert.equal(liveNodes.length, 1);
+  const brandRow = rowTree.findByTestId("brand-row") as Node;
+  let iconBgFound: unknown;
+  const titleStyleBox: { style: Record<string, unknown> | null } = { style: null };
+  walk(brandRow, (n) => {
+    const s = flatStyle(n.props.style);
+    if (s.width === 38 && s.height === 38) iconBgFound = s.backgroundColor;
+    if (n.type === "Text" && n.children?.includes("Long Cause Title")) titleStyleBox.style = s;
+  });
+  assert.equal(iconBgFound, colors.tonal);
+  assert.equal(titleStyleBox.style?.flexShrink, 1);
+  assert.equal(titleStyleBox.style?.flex, undefined);
+  rowTree.unmount();
+
+  // 6) PrivateErrorBoundary: SafeAreaView + ScrollView + colors.paper + custom resetLabel
+  function Crash() {
+    throw new Error("boom");
+    return null;
+  }
+  const pebTree = renderTree(
+    <PrivateErrorBoundary
+      resetKey="r1"
+      resetLabel="Return to Matters"
+      onReset={() => {}}
+      onSignOut={() => {}}
+    >
+      <Crash />
+    </PrivateErrorBoundary>,
+  );
+  const safeRoot = pebTree.findByTestId("private-screen-error-boundary") as Node;
+  assert.equal(safeRoot.type, "SafeAreaView");
+  assert.equal(safeRoot.props.style.backgroundColor, colors.paper);
+  assert.equal(pebTree.findAllByType("ScrollView").length, 1);
+  assert.match(pebTree.textContent(), /Return to Matters/);
+  pebTree.unmount();
+
+  // 7) ContractObligations: sentence-case heading, formatted timestamps, and E2E contract facts
+  const rawOblId = "00000000-0000-4000-8000-000000000101";
+  const rawMemberId = "00000000-0000-4000-8000-000000000202";
+  const oblTree = renderTree(
+    <ContractObligations
+      contractId="ct-1"
+      repository={{
+        companyId: "co-1",
+        obligations: async () => ({
+          company_id: "co-1",
+          contract_id: "ct-1",
+          limit: 10,
+          ordering: "id_ascending",
+          next_after: null,
+          obligations: [
+            {
+              id: rawOblId,
+              contract_id: "ct-1",
+              title: "File annual compliance",
+              description: "Submit board filing",
+              description_truncated: false,
+              due_on: "2026-12-30",
+              status: "pending",
+              priority: "high",
+              owner_membership_id: rawMemberId,
+              owner_name: null,
+              created_at: "2026-12-10T09:30:00Z",
+              completed_at: "2026-12-15T14:00:00Z",
+            },
+          ],
+        }),
+      } as any}
+    />,
+  );
+  await oblTree.press("source-open-obligations");
+  await oblTree.flush(6);
+  assert.match(oblTree.textContent(), /Contract obligations/);
+  await oblTree.press(`obligation-row-${rawOblId}`);
+  await oblTree.flush(2);
+  const detailText = oblTree.textContent(oblTree.findByTestId(`obligation-detail-${rawOblId}`));
+  assert.doesNotMatch(detailText, /2026-12-10T09:30:00Z/);
+  assert.match(detailText, /File annual compliance/);
+  assert.match(detailText, new RegExp(rawOblId));
+  assert.match(detailText, new RegExp(rawMemberId));
+  assert.match(detailText, /Dec 2026/);
+  oblTree.unmount();
+
+  // 8) LocalLockPanel: sentence-case eyebrow, header role, polite live region on busy text
+  const lockTree = renderTree(
+    <LocalLockPanel
+      biometric
+      available
+      busy
+      message=""
+      onUnlock={() => {}}
+      onSignOut={() => {}}
+    />,
+  );
+  assert.match(lockTree.textContent(), /Protected workspace/);
+  const lockHeading = lockTree.findAll(
+    (n: Node) => n.type === "Text" && n.props?.accessibilityRole === "header",
+  )[0] as Node;
+  assert.equal(lockTree.textContent(lockHeading), "CaseOps locked");
+  assert.equal(lockTree.findByTestId("local-lock-busy").props.accessibilityLiveRegion, "polite");
+  lockTree.unmount();
+
+  // 9) AccountDeviceSessions: confirmation Modal sets supportedOrientations
+  const devTree = renderTree(
+    <AccountDeviceSessions
+      request={async <T,>() =>
+        ({
+          sessions: [
+            {
+              id: "s-1",
+              platform: "ios",
+              current: true,
+              created_at: "2026-12-18T10:00:00Z",
+              last_used_at: "2026-12-19T10:00:00Z",
+              expires_at: "2027-01-18T10:00:00Z",
+              revoked_at: null,
+            },
+          ],
+        }) as T
+      }
+      onCurrentSessionRevoked={async () => {}}
+      onBusyChange={() => {}}
+    />,
+  );
+  await devTree.flush(6);
+  await devTree.press("account-session-current-revoke");
+  await devTree.flush(2);
+  const devModal = devTree.findAllByType("Modal")[0] as Node;
+  assert.deepEqual(devModal.props.supportedOrientations, [
+    "portrait",
+    "portrait-upside-down",
+    "landscape",
+    "landscape-left",
+    "landscape-right",
+  ]);
+  devTree.unmount();
+
+  // 10) AccountPrivacyRequests: phase status text has accessibilityLiveRegion="polite"
+  const aprTree = renderTree(
+    <AccountPrivacyRequests
+      available={() => true}
+      subjectKey="u-1:co-1"
+      request={async <T,>() => ({ request: null }) as T}
+    />,
+  );
+  await aprTree.flush(6);
+  assert.equal(aprTree.findByTestId("privacy-request-state").props.accessibilityLiveRegion, "polite");
+  aprTree.unmount();
+
+  // 11) PrivacyPolicyLink: disabled/opening/pressed opacity while preserving style.minHeight === 48
+  rnMockControls.constantsConfig = {
+    ...rnMockControls.constantsConfig,
+    extra: {
+      ...rnMockControls.constantsConfig.extra,
+      privacyPolicy: {
+        url: "https://caseops.ai/privacy",
+        version: "2026-12-01",
+        sha256: "a".repeat(64),
+      },
+    },
+  };
+  const pplTree = renderTree(<PrivacyPolicyLink openUrl={async () => {}} />);
+  const pplBtn = pplTree.findByTestId("privacy-policy-open") as Node;
+  assert.equal(pplBtn.props.style.minHeight, 48);
+  assert.equal(pplBtn.props.style.opacity, 1);
+  pplBtn.props.onPressIn();
+  await pplTree.flush(1);
+  assert.equal(pplTree.findByTestId("privacy-policy-open").props.style.opacity, 0.72);
+  pplTree.findByTestId("privacy-policy-open").props.onPressOut();
+  await pplTree.flush(1);
+  assert.equal(pplTree.findByTestId("privacy-policy-open").props.style.opacity, 1);
+  pplTree.rerender(<PrivacyPolicyLink disabled openUrl={async () => {}} />);
+  assert.equal(pplTree.findByTestId("privacy-policy-open").props.style.opacity, 0.5);
+  pplTree.unmount();
+});
+

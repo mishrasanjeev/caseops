@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -18,12 +18,14 @@ import {
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
+  InlineRecordPicker,
   RecordPickerField,
   RecordPickerSheet,
   RegisterHeader,
   ScreenKeyboardScroll,
   SearchBar,
   SectionRule,
+  SheetModal,
   StatusMarker,
   SurfaceCard,
   formatEnumLabel,
@@ -175,15 +177,17 @@ export function VaultsScreen({
   const [vaultFormError, setVaultFormError] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletingVault, setDeletingVault] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Vault upload & import from matter state
   const [uploadingVaultFile, setUploadingVaultFile] = useState(false);
-  const [importMatterPickerOpen, setImportMatterPickerOpen] = useState(false);
+  const [importSheetOpen, setImportSheetOpen] = useState(false);
+  const [importStep, setImportStep] = useState<"matter" | "attachment">(
+    "matter",
+  );
   const [importMatter, setImportMatter] = useState<MatterPickerRef | null>(
     null,
   );
-  const [importAttachmentPickerOpen, setImportAttachmentPickerOpen] =
-    useState(false);
   const [importingMatterFile, setImportingMatterFile] = useState(false);
 
   // Create review table form
@@ -202,6 +206,7 @@ export function VaultsScreen({
   const [asking, setAsking] = useState(false);
   const [askAnswer, setAskAnswer] = useState<VaultAskAnswer | null>(null);
   const [askError, setAskError] = useState<string | null>(null);
+  const askEpochRef = useRef(0);
 
   const vaultsRes = useResource("vaults-list", (signal) =>
     repo.listVaults(signal),
@@ -235,6 +240,19 @@ export function VaultsScreen({
   }, [initialVaultId]);
 
   useEffect(() => {
+    askEpochRef.current += 1;
+    setAskAnswer(null);
+    setAskError(null);
+    setAskQuestion("");
+    setShowCreateTable(false);
+    setDeleteConfirmOpen(false);
+    setDeleteError(null);
+    setImportSheetOpen(false);
+    setImportStep("matter");
+    setImportMatter(null);
+  }, [selectedVaultId]);
+
+  useEffect(() => {
     setMatrixOverride(null);
     setRiskFilter("all");
   }, [selectedVaultId, selectedTableId]);
@@ -254,6 +272,8 @@ export function VaultsScreen({
         setSelectedVaultId(null);
         setAskAnswer(null);
         setAskError(null);
+        setAskQuestion("");
+        setShowCreateTable(false);
         return true;
       }
       return false;
@@ -335,24 +355,27 @@ export function VaultsScreen({
   async function handleDeleteVault() {
     if (!selectedVaultId || deletingVault) return;
     setDeletingVault(true);
+    setDeleteError(null);
     try {
       const res = await repo.deleteVault(selectedVaultId);
       setDeleteConfirmOpen(false);
+      setDeleteError(null);
       setSelectedVaultId(null);
       setSelectedDocId(null);
       setSelectedTableId(null);
       setAskAnswer(null);
       setAskError(null);
+      setAskQuestion("");
+      setShowCreateTable(false);
       vaultsRes.reload();
       toast.show(
         `Vault "${res.vault_name}" deleted. Linked matter preserved.`,
         "success",
       );
     } catch (error) {
-      toast.show(
-        mutationFailureMessage(error, "Could not delete vault."),
-        "danger",
-      );
+      const msg = mutationFailureMessage(error, "Could not delete vault.");
+      setDeleteError(msg);
+      toast.show(msg, "danger");
     } finally {
       setDeletingVault(false);
     }
@@ -546,12 +569,15 @@ export function VaultsScreen({
 
   async function handleAskVault() {
     if (!selectedVaultId || !askQuestion.trim() || asking) return;
+    const epoch = ++askEpochRef.current;
     setAsking(true);
     setAskError(null);
     try {
       const res = await repo.askVault(selectedVaultId, askQuestion.trim());
+      if (askEpochRef.current !== epoch) return;
       setAskAnswer(res);
     } catch (error) {
+      if (askEpochRef.current !== epoch) return;
       setAskError(
         mutationFailureMessage(error, "Could not query vault documents."),
       );
@@ -945,7 +971,10 @@ export function VaultsScreen({
                   icon="trash-outline"
                   variant="danger"
                   disabled={deletingVault}
-                  onPress={() => setDeleteConfirmOpen(true)}
+                  onPress={() => {
+                    setDeleteError(null);
+                    setDeleteConfirmOpen(true);
+                  }}
                 />
               ) : null}
             </View>
@@ -959,8 +988,15 @@ export function VaultsScreen({
                   : "This archives the diligence vault and removes it from your active workspace list. Audit history will be preserved."
               }
               confirmLabel="Delete Vault"
+              destructive
               busy={deletingVault}
-              onCancel={() => setDeleteConfirmOpen(false)}
+              error={deleteError}
+              onCancel={() => {
+                if (!deletingVault) {
+                  setDeleteConfirmOpen(false);
+                  setDeleteError(null);
+                }
+              }}
               onConfirm={() => void handleDeleteVault()}
             />
             <HorizontalTabStrip
@@ -1032,7 +1068,11 @@ export function VaultsScreen({
                           icon="folder-open-outline"
                           variant="secondary"
                           disabled={uploadingVaultFile || importingMatterFile}
-                          onPress={() => setImportMatterPickerOpen(true)}
+                          onPress={() => {
+                            setImportMatter(null);
+                            setImportStep("matter");
+                            setImportSheetOpen(true);
+                          }}
                         />
                       ) : null}
                     </View>
@@ -1319,68 +1359,96 @@ export function VaultsScreen({
           </ScreenKeyboardScroll>
         )}
 
-        <RecordPickerSheet<Matter>
-          testID="vault-import-matter-picker"
-          visible={importMatterPickerOpen}
-          title="Import From Matter"
-          subtitle="Choose a matter to inspect its uploaded attachments"
-          searchPlaceholder="Search matters by title, code, or CNR…"
-          loadPage={(q, cursor, signal) =>
-            loadMatterPickerOptions(repository, q, cursor, signal)
-          }
-          onSelect={(opt) => {
-            setImportMatter({
-              id: opt.id,
-              title: opt.title,
-              subtitle: opt.subtitle ?? undefined,
-            });
-            setImportMatterPickerOpen(false);
-            setImportAttachmentPickerOpen(true);
-          }}
-          onClose={() => setImportMatterPickerOpen(false)}
-        />
-
-        <RecordPickerSheet<Attachment>
-          testID="vault-import-attachment-picker"
-          visible={importAttachmentPickerOpen}
+        <SheetModal
+          testID="vault-import-sheet"
+          visible={importSheetOpen}
           title={
-            importMatter
+            importStep === "attachment" && importMatter
               ? `Files in ${importMatter.title}`
-              : "Select Matter File"
+              : "Import From Matter"
           }
-          subtitle="Downloads authorized bytes (max 25 MiB) and indexes into vault"
-          searchPlaceholder="Filter attachments by filename…"
-          emptyTitle="No attachments in this matter"
-          emptyMessage="Upload documents in the Matter Files tab first."
-          loadPage={async (q, _cursor, signal) => {
-            if (!repository || !importMatter) {
-              return { items: [], nextCursor: null };
-            }
-            const ws = await repository.workspace(importMatter.id, signal);
-            const needle = q.trim().toLowerCase();
-            const filtered = needle
-              ? ws.attachments.filter((a) =>
-                  (a.filename ?? "").toLowerCase().includes(needle),
-                )
-              : ws.attachments;
-            return {
-              items: filtered.map((att) => ({
-                id: att.id,
-                title: att.filename || "Attachment",
-                subtitle: formatShortDate(att.created_at),
-                badgeStatus: att.processing_status ?? "indexed",
-                data: att,
-              })),
-              nextCursor: null,
-            };
-          }}
-          onSelect={(opt) => {
-            if (importMatter && opt.data) {
-              void handleImportMatterAttachment(importMatter.id, opt.data);
+          subtitle={
+            importStep === "attachment"
+              ? "Downloads authorized bytes (max 25 MiB) and indexes into vault"
+              : "Choose a matter to inspect its uploaded attachments"
+          }
+          closeDisabled={importingMatterFile}
+          onClose={() => {
+            if (!importingMatterFile) {
+              setImportSheetOpen(false);
+              setImportStep("matter");
             }
           }}
-          onClose={() => setImportAttachmentPickerOpen(false)}
-        />
+        >
+          {importStep === "matter" ? (
+            <InlineRecordPicker<Matter>
+              testID="vault-import-matter-picker"
+              title="Import From Matter"
+              searchPlaceholder="Search matters by title, code, or CNR…"
+              loadPage={(q, cursor, signal) =>
+                loadMatterPickerOptions(repository, q, cursor, signal)
+              }
+              onSelect={(opt) => {
+                setImportMatter({
+                  id: opt.id,
+                  title: opt.title,
+                  subtitle: opt.subtitle ?? undefined,
+                });
+                setImportStep("attachment");
+              }}
+              onBack={() => {
+                setImportSheetOpen(false);
+                setImportStep("matter");
+              }}
+              onClose={() => {}}
+            />
+          ) : (
+            <InlineRecordPicker<Attachment>
+              key={`att-${importMatter?.id ?? "none"}`}
+              testID="vault-import-attachment-picker"
+              title={
+                importMatter
+                  ? `Files in ${importMatter.title}`
+                  : "Select Matter File"
+              }
+              searchPlaceholder="Filter attachments by filename…"
+              emptyTitle="No attachments in this matter"
+              emptyMessage="Upload documents in the Matter Files tab first."
+              loadPage={async (q, _cursor, signal) => {
+                if (!repository || !importMatter) {
+                  return { items: [], nextCursor: null };
+                }
+                const ws = await repository.workspace(importMatter.id, signal);
+                const needle = q.trim().toLowerCase();
+                const filtered = needle
+                  ? ws.attachments.filter((a) =>
+                      (a.filename ?? "").toLowerCase().includes(needle),
+                    )
+                  : ws.attachments;
+                return {
+                  items: filtered.map((att) => ({
+                    id: att.id,
+                    title: att.filename || "Attachment",
+                    subtitle: formatShortDate(att.created_at),
+                    badgeStatus: att.processing_status ?? "indexed",
+                    data: att,
+                  })),
+                  nextCursor: null,
+                };
+              }}
+              onSelect={(opt) => {
+                if (importMatter && opt.data) {
+                  void handleImportMatterAttachment(importMatter.id, opt.data);
+                }
+              }}
+              onBack={() => setImportStep("matter")}
+              onClose={() => {
+                setImportSheetOpen(false);
+                setImportStep("matter");
+              }}
+            />
+          )}
+        </SheetModal>
       </View>
     );
   };
@@ -1505,6 +1573,10 @@ export function VaultsScreen({
                 setSelectedDocId(null);
                 setSelectedTableId(null);
                 setDetailTab("documents");
+                setAskAnswer(null);
+                setAskError(null);
+                setAskQuestion("");
+                setShowCreateTable(false);
               }}
               testID={`vault-card-${v.id}`}
             >
@@ -1921,10 +1993,8 @@ export function KnowledgeScreen({
       setRedlineDocxFilename(picked.name);
       setRedlineDocxSize(picked.size);
       setRedlineResult(null);
-      if (!importDraftTitle.trim()) {
-        const stem = picked.name.replace(/\.[^.]+$/, "").trim();
-        if (stem) setImportDraftTitle(stem);
-      }
+      const stem = picked.name.replace(/\.[^.]+$/, "").trim();
+      setImportDraftTitle(stem);
       toast.show(`Staged ${picked.name}`, "success");
     } catch (error) {
       setRedlineError(
@@ -2702,6 +2772,9 @@ export function KnowledgeScreen({
                         setRedlineDocxBase64(null);
                         setRedlineDocxFilename(null);
                         setRedlineDocxSize(0);
+                        setRedlineResult(null);
+                        setImportDraftTitle("");
+                        setRedlineError(null);
                       }}
                     />
                   </>

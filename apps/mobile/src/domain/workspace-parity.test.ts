@@ -984,3 +984,355 @@ test("workspace-parity sparse/fallback decoder branches across search, timeline,
   await assert.rejects(() => badParity.noticeSummary());
 });
 
+test("workspace-parity passes 90s timeoutMs on sync AI/court endpoints and forwards court_rules_reviewed on draft finalize", async () => {
+  const seen: Array<{ path: string; timeoutMs?: number; body?: Record<string, unknown> }> = [];
+  const repo = createWorkspaceParityRepository(
+    async <T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> => {
+      const body =
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as Record<string, unknown>)
+          : undefined;
+      seen.push({ path, timeoutMs: init?.timeoutMs, body });
+      if (path.endsWith("/recommendations")) {
+        return { id: "rec-90", matter_id: "m-1", title: "Forum strategy" } as T;
+      }
+      if (path.endsWith("/refresh")) {
+        return { bookmark: { id: "bm-90", tracked_case: { case_title: "Refreshed" } } } as T;
+      }
+      return { ok: true } as T;
+    },
+  );
+
+  await repo.generateRecommendation("m-1", { type: "forum" });
+  await repo.generateDraftVersion("m-1", "dr-1", "Focus on limitation");
+  await repo.refreshTrackedCaseBookmark("bm-90");
+  await repo.transitionDraft("m-1", "dr-1", "finalize", "Checked court rules", true);
+  await repo.transitionDraft("m-1", "dr-1", "finalize", "Via options", {
+    courtRulesReviewed: false,
+  });
+  await repo.transitionDraft("m-1", "dr-1", "approve", "Approved", true);
+
+  assert.equal(seen[0].timeoutMs, 90_000);
+  assert.equal(seen[1].timeoutMs, 90_000);
+  assert.equal(seen[2].timeoutMs, 90_000);
+  assert.deepEqual(seen[3].body, {
+    notes: "Checked court rules",
+    court_rules_reviewed: true,
+  });
+  assert.deepEqual(seen[4].body, {
+    notes: "Via options",
+    court_rules_reviewed: false,
+  });
+  assert.deepEqual(seen[5].body, { notes: "Approved" });
+});
+
+test("workspace-parity covers all remaining CRUD methods, optional query filters, multipart byte streams, and fallback branches", async () => {
+  const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+  const uploadedPaths: string[] = [];
+  let codeCall = 0;
+  let metaCall = 0;
+
+  const repo = createWorkspaceParityRepository(async <T>(path: string, init?: RequestInit): Promise<T> => {
+    const method = init?.method ?? "GET";
+    if (init?.body instanceof FormData) {
+      uploadedPaths.push(path);
+      calls.push({ method, path });
+      if (path.includes("/email-attachments")) {
+        return { attachment_id: "ea-1", filename: "memo.pdf", size_bytes: 3, sha256_hex: "hex" } as T;
+      }
+      return { id: "n-up", subject: "Uploaded Notice" } as T;
+    }
+    const parsedBody =
+      typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
+    calls.push({ method, path, body: parsedBody });
+
+    if (path.startsWith("/api/matters/code-available?")) {
+      codeCall++;
+      if (codeCall === 1) {
+        return { available: true, normalised: "MAT-01" } as T;
+      }
+      return { available: false, suggestion: "MAT-02-A", reason: "Already exists" } as T;
+    }
+    if (path === "/api/matters/m-1" && method === "GET") {
+      metaCall++;
+      if (metaCall === 1) {
+        return {
+          id: "m-1",
+          updated_at: "2026-12-30T00:00:00Z",
+          practice_area: "Arbitration",
+          forum_level: "tribunal",
+          opposing_party: "Beta Ltd",
+          opposing_counsel: "Adv. Rao",
+          judge_name: "Hon. Tribunal",
+          court_forum_number: "Court 3",
+          item_number: "14",
+          filing_date: "2026-01-10",
+          has_stay: true,
+          has_interim_order: true,
+          conflict_status: "cleared",
+        } as T;
+      }
+      return { id: "m-1", updated_at: "2026-12-30T00:00:00Z" } as T;
+    }
+    if (path === "/api/matters/m-1" && method === "PATCH") {
+      return { id: "m-1", title: "Updated Matter" } as T;
+    }
+    if (path === "/api/matters/m-1/communications" && method === "GET") {
+      return {
+        communications: [{ id: "cm-in", direction: "inbound", channel: "phone", body: "Client called" }],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/communications" && method === "POST") {
+      return { id: "cm-new" } as T;
+    }
+    if (path === "/api/matters/m-1/statute-references" && method === "POST") {
+      return { id: "ref-new" } as T;
+    }
+    if (path === "/api/matters/m-1/statute-references/ref-1" && method === "DELETE") {
+      return {} as T;
+    }
+    if (path === "/api/matters/m-1/strategy-entries" && method === "POST") {
+      return { id: "se-new" } as T;
+    }
+    if (path === "/api/matters/m-1/drafts/dr-1" && method === "PATCH") {
+      return { id: "dr-1", body: "Revised body" } as T;
+    }
+    if (path === "/api/matters/m-1/drafts/dr-1/generate" && method === "POST") {
+      return { id: "dr-1", version: 2 } as T;
+    }
+    if (path === "/api/matters/m-1/drafts/dr-1/submit" && method === "POST") {
+      return { id: "dr-1", status: "submitted" } as T;
+    }
+    if (path === "/api/matters/m-1/recommendations" && method === "GET") {
+      return {
+        recommendations: [
+          {
+            id: "rec-noid",
+            matter_id: "m-1",
+            options: [{ rank: 2 }, {}],
+            decisions: [{}],
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/invoices-ext" && method === "GET") {
+      return {
+        invoices: [
+          {
+            id: "inv-ext-1",
+            line_items: [{}],
+            payments: [{}],
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/workspace" && method === "GET") {
+      return {
+        time_entries: [],
+        invoices: [
+          { id: "inv-sub", subtotal_amount_minor: 5000, paid_amount_minor: 2000 },
+          { id: "inv-zero" },
+        ],
+      } as T;
+    }
+    if (path === "/api/matters/m-1/invoices" && method === "POST") {
+      return { id: "inv-created" } as T;
+    }
+    if (path === "/api/matters/m-1/invoices/inv-1/payments" && method === "POST") {
+      return { id: "inv-1" } as T;
+    }
+    if (path === "/api/matters/m-1/communications/preview-email") {
+      return { subject: "S", body: "B", preview_token: "tok-m" } as T;
+    }
+    if (path === "/api/matters/m-1/communications/send-email") {
+      return { sent: true } as T;
+    }
+    if (path === "/api/authorities/search") {
+      return { results: [{ authority_document_id: "auth-min" }] } as T;
+    }
+    if (path.startsWith("/api/matters/?q=")) return { matters: [] } as T;
+    if (path.startsWith("/api/clients/?")) return { clients: [] } as T;
+    if (path.startsWith("/api/contracts/?q=")) return { contracts: [] } as T;
+    if (path.startsWith("/api/notices/?")) return { notices: [] } as T;
+    if (path.startsWith("/api/courts/")) {
+      return {
+        courts: [
+          { id: "c-1", name: "National Company Law Tribunal", short_name: "NCLT", jurisdiction: "West", seat_city: "Mumbai" },
+          { id: "c-2", name: "Bare Court" },
+        ],
+      } as T;
+    }
+    if (path === "/api/cause-lists/preview") {
+      return { rows: [] } as T;
+    }
+    if (path.startsWith("/api/case-tracking/bookmarks?")) {
+      return { bookmarks: [] } as T;
+    }
+    if (path === "/api/case-tracking/bookmarks" && method === "POST") {
+      return { id: "bm-new", tracked_case: { case_title: "Acme v Beta" } } as T;
+    }
+    if (path === "/api/clients/" && method === "POST") {
+      return { id: "cli-new", name: "Acme Corp", client_type: "corporate" } as T;
+    }
+    if (path.startsWith("/api/notices/summary?")) {
+      return { received_count: 2 } as T;
+    }
+    if (path === "/api/notices/n-1" && method === "GET") {
+      return { id: "n-1", subject: "Loaded Notice" } as T;
+    }
+    if (path === "/api/notices/" && method === "POST") {
+      return { id: "n-new", subject: "Demand Notice" } as T;
+    }
+    if (path === "/api/notices/n-1/preview-email") {
+      return { preview_token: "tok-n" } as T;
+    }
+    if (path === "/api/notices/n-1/send-email") {
+      return { status: "sent" } as T;
+    }
+    if (path.startsWith("/api/intake/requests?")) {
+      return { requests: [] } as T;
+    }
+    if (path === "/api/intake/requests" && method === "POST") {
+      return { id: "in-new", title: "New NDA" } as T;
+    }
+    if (path === "/api/intake/requests/in-1" && method === "PATCH") {
+      return { id: "in-1", title: "New NDA", status: "triaging" } as T;
+    }
+    throw new Error(`Unexpected ${method} ${path}`);
+  });
+
+  // checkMatterCode (available + unavailable fallback normalisation)
+  const avail = await repo.checkMatterCode("mat-01");
+  assert.equal(avail.available, true);
+  assert.equal(avail.normalised, "MAT-01");
+  const taken = await repo.checkMatterCode("mat-02");
+  assert.equal(taken.available, false);
+  assert.equal(taken.normalised, "MAT-02");
+  assert.equal(taken.suggestion, "MAT-02-A");
+
+  // matterExtendedMeta (full + sparse) & updateMatter
+  const fullMeta = await repo.matterExtendedMeta("m-1");
+  assert.equal(fullMeta.has_stay, true);
+  assert.equal(fullMeta.conflict_status, "cleared");
+  const sparseMeta = await repo.matterExtendedMeta("m-1");
+  assert.equal(sparseMeta.practice_area, "Litigation");
+  assert.equal(sparseMeta.has_stay, false);
+  await repo.updateMatter("m-1", { expected_updated_at: "2026-12-30T00:00:00Z", title: "Updated Matter" });
+
+  // Communications (inbound direction + createCommunication)
+  const comms = await repo.matterCommunications("m-1");
+  assert.equal(comms[0].direction, "inbound");
+  await repo.createCommunication("m-1", {
+    channel: "email",
+    direction: "outbound",
+    subject: "Hearing update",
+    recipient_name: "Client",
+    body: "Adjourned to next month.",
+  });
+
+  // Matter statutes add & remove, strategy entry create, draft body update, no-note generate/submit
+  await repo.addMatterStatute("m-1", { section_id: "sec-1", relevance: "cited", notes: "Key section" });
+  await repo.removeMatterStatute("m-1", "ref-1");
+  await repo.createStrategyEntry("m-1", {
+    title: "Stay application",
+    body: "File IA tomorrow",
+    entry_type: "plan",
+    status: "active",
+  });
+  await repo.updateDraftBody("m-1", "dr-1", "Revised body");
+  await repo.generateDraftVersion("m-1", "dr-1");
+  await repo.transitionDraft("m-1", "dr-1", "submit");
+
+  // Recommendations missing option/decision IDs
+  const recs = await repo.matterRecommendations("m-1");
+  assert.equal(recs[0].options[0].id, "2");
+  assert.equal(recs[0].options[1].id, "0");
+  assert.equal(recs[0].decisions[0].id, "");
+
+  // Invoices extended missing line_item/payment IDs, billing fallbacks, invoice & payment notes
+  const exts = await repo.listMatterInvoicesExtended("m-1");
+  assert.equal(exts[0].line_items[0].id, "");
+  assert.equal(exts[0].payments[0].id, "");
+  const billing = await repo.matterBilling("m-1");
+  assert.equal(billing.invoices[0].total_amount_minor, 5000);
+  assert.equal(billing.invoices[0].paid_amount_minor, 2000);
+  assert.equal(billing.invoices[1].total_amount_minor, 0);
+  assert.equal(billing.invoices[1].paid_amount_minor, 0);
+  await repo.createMatterInvoice("m-1", { issued_on: "2026-12-30", notes: "  Note  " });
+  await repo.recordMatterInvoicePayment("m-1", "inv-1", {
+    amount_minor: 1000,
+    paid_on: "2026-12-30",
+    payment_mode: "NEFT",
+    notes: "  Paid  ",
+  });
+
+  // Matter & notice email with trimmed recipient_name + multipart file bytes() execution
+  await repo.uploadMatterEmailAttachment("m-1", {
+    name: "memo.pdf",
+    mimeType: "application/pdf",
+    bytes: new Uint8Array([1, 2, 3]),
+  });
+  await repo.uploadNoticeFile("n-1", "2026-12-30T00:00:00Z", {
+    name: "notice.pdf",
+    mimeType: "application/pdf",
+    bytes: new Uint8Array([7, 8]),
+  });
+  assert.deepEqual(uploadedPaths, [
+    "/api/matters/m-1/communications/email-attachments",
+    "/api/notices/n-1/file",
+  ]);
+  await repo.previewMatterEmail("m-1", { recipient_email: "a@b.in", recipient_name: "  Alice  " });
+  await repo.sendMatterEmail("m-1", { recipient_email: "a@b.in", recipient_name: "  Alice  ", preview_token: "tok-m" });
+  await repo.previewNoticeEmail("n-1", { recipient_email: "b@c.in", recipient_name: "  Bob  " });
+  await repo.sendNoticeEmail("n-1", { recipient_email: "b@c.in", recipient_name: "  Bob  ", preview_token: "tok-n" });
+
+  // Global search authority fallback title/court_name
+  const gs = await repo.globalSearch("xy");
+  assert.equal(gs.authorities[0].title, "Authority");
+  assert.equal(gs.authorities[0].court_name, "");
+
+  // listCourts filter matching short_name, jurisdiction, seat_city, non-match, and forumLevel fallback
+  assert.equal((await repo.listCourts("tribunal", "nclt")).length, 1);
+  assert.equal((await repo.listCourts("tribunal", "west")).length, 1);
+  assert.equal((await repo.listCourts("tribunal", "mumbai")).length, 1);
+  assert.equal((await repo.listCourts("tribunal", "nomatch")).length, 0);
+  const allCourts = await repo.listCourts("tribunal");
+  assert.equal(allCourts[1].forum_level, "tribunal");
+
+  // Cause list preview with court filter, bookmarks with q & cursor, createTrackedCaseBookmark
+  await repo.causeListPreview("2026-12-30", "Delhi High Court");
+  await repo.listCaseTrackingBookmarks("acme", "cur-1");
+  const bm = await repo.createTrackedCaseBookmark({ case_title: "Acme v Beta", cnr_number: "DLHC010123452026" });
+  assert.equal(bm.id, "bm-new");
+
+  // Clients list with q & cursor + createClient
+  await repo.listClients("acme", "cur-1");
+  const cli = await repo.createClient({ name: "Acme Corp", client_type: "corporate" });
+  assert.equal(cli.id, "cli-new");
+
+  // Notices with all filters, summary with matterId, getNotice, createNotice
+  await repo.listNotices({
+    query: "tax",
+    direction: "received",
+    matter_id: "m-1",
+    reply_status: "pending",
+    cursor: "cur-1",
+  });
+  assert.equal((await repo.noticeSummary("m-1")).received_count, 2);
+  assert.equal((await repo.getNotice("n-1")).subject, "Loaded Notice");
+  assert.equal((await repo.createNotice({ subject: "Demand Notice", direction: "received" })).id, "n-new");
+
+  // Intake list with status & assignedToMe, createIntake, updateIntake
+  await repo.listIntake("new", true);
+  assert.equal(
+    (await repo.createIntake({ title: "New NDA", requester_name: "Priya", description: "Review NDA" })).id,
+    "in-new",
+  );
+  assert.equal((await repo.updateIntake("in-1", { status: "triaging", triage_notes: "Assigned" })).status, "triaging");
+
+  assert.ok(calls.some((c) => c.path.includes("assigned_to_me=true") && c.path.includes("status=new")));
+  assert.ok(calls.some((c) => c.path.includes("reply_status=pending") && c.path.includes("cursor=cur-1")));
+});
+
+
+

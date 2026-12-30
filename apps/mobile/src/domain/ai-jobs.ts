@@ -1,3 +1,4 @@
+import { ContractError, object } from "./contracts.ts";
 import type { AuthorizedRequest } from "./repository.ts";
 import { errorStatus, isTimeoutError } from "./repository.ts";
 import { MobileApiError } from "../network/http.ts";
@@ -23,6 +24,25 @@ export type AsyncAiJobStatus =
   | "completed"
   | "failed"
   | "cancelled";
+
+export type MatterFileQaAnalysisLanguage =
+  | "en"
+  | "hi"
+  | "mr"
+  | "gu"
+  | "ta"
+  | "te"
+  | "kn"
+  | "bn";
+
+export type OfficialCauseListAutoSyncType =
+  | "daily"
+  | "supplementary"
+  | "advance"
+  | "urgent"
+  | "revised"
+  | "civil"
+  | "criminal";
 
 export type AsyncAiJobRecord = {
   id: string;
@@ -69,6 +89,82 @@ export type MobileAsyncErrorPresentation = {
   retryable: boolean;
 };
 
+const VALID_ASYNC_JOB_STATUSES = new Set<AsyncAiJobStatus>([
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+const GENERIC_JOB_ERROR_CODES = new Set([
+  "async_job_failed",
+  "internal_error",
+  "server_error",
+]);
+
+function optStr(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v : null;
+}
+
+function optNum(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function optObj(v: unknown, label: string): Record<string, unknown> | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "object" || Array.isArray(v)) {
+    throw new ContractError(label);
+  }
+  return v as Record<string, unknown>;
+}
+
+export function decodeAsyncAiJob(raw: unknown): AsyncAiJobRecord {
+  const o = object(raw, "async AI job");
+  const id = optStr(o.id);
+  if (!id) throw new ContractError("async AI job id");
+  const kind = optStr(o.kind);
+  if (!kind) throw new ContractError("async AI job kind");
+  const status = typeof o.status === "string" ? o.status : "";
+  if (!VALID_ASYNC_JOB_STATUSES.has(status as AsyncAiJobStatus)) {
+    throw new ContractError("async AI job status");
+  }
+  const pct = optNum(o.progress_pct) ?? 0;
+  return {
+    id,
+    kind,
+    status: status as AsyncAiJobStatus,
+    matter_id: optStr(o.matter_id),
+    resource_id: optStr(o.resource_id),
+    progress_stage: optStr(o.progress_stage),
+    progress_pct: Math.max(0, Math.min(100, Math.round(pct))),
+    stage_label: optStr(o.stage_label),
+    attempt_count: optNum(o.attempt_count) ?? 0,
+    deduplicated: typeof o.deduplicated === "boolean" ? o.deduplicated : false,
+    result_resource_type: optStr(o.result_resource_type),
+    result_resource_id: optStr(o.result_resource_id),
+    result: optObj(o.result, "async AI job result"),
+    error_http_status: optNum(o.error_http_status),
+    error_code: optStr(o.error_code),
+    error_problem_type: optStr(o.error_problem_type),
+    error_detail: optStr(o.error_detail),
+    created_at: typeof o.created_at === "string" ? o.created_at : "",
+    started_at: optStr(o.started_at),
+    updated_at: typeof o.updated_at === "string" ? o.updated_at : "",
+    completed_at: optStr(o.completed_at),
+  };
+}
+
+export function decodeAsyncAiJobList(raw: unknown): AsyncAiJobListResponse {
+  const o = object(raw, "async AI job list");
+  if (!Array.isArray(o.jobs)) {
+    throw new ContractError("async AI job list");
+  }
+  return {
+    jobs: o.jobs.slice(0, 200).map(decodeAsyncAiJob),
+  };
+}
+
 export function isActiveAsyncAiJob(
   job: Pick<AsyncAiJobRecord, "status"> | null | undefined,
 ): boolean {
@@ -76,12 +172,18 @@ export function isActiveAsyncAiJob(
 }
 
 export function asyncJobToMobileError(job: AsyncAiJobRecord): MobileApiError {
-  const httpStatus = job.error_http_status ?? (job.error_code === "timed_out" ? 504 : 500);
-  const code = job.error_code || "async_job_failed";
+  const rawCode = job.error_code?.trim() || "";
+  const problemType = job.error_problem_type?.trim() || "";
+  const code =
+    rawCode && !GENERIC_JOB_ERROR_CODES.has(rawCode)
+      ? rawCode
+      : problemType || rawCode || "async_job_failed";
+  const isTimedOutCode = code === "timed_out" || code === "job_timed_out";
+  const httpStatus = job.error_http_status ?? (isTimedOutCode ? 504 : 500);
   const detail =
     job.error_detail?.trim() ||
     "The background operation could not be completed. Try again.";
-  const timedOut = code === "timed_out" || httpStatus === 504 || httpStatus === 408;
+  const timedOut = isTimedOutCode || httpStatus === 504 || httpStatus === 408;
   return new MobileApiError(detail, httpStatus, code, "rejected", timedOut);
 }
 
@@ -109,7 +211,7 @@ export function classifyMobileAsyncError(
       retryable: true,
     };
   }
-  if (isTimeoutError(error) || code === "timed_out") {
+  if (isTimeoutError(error) || code === "timed_out" || code === "job_timed_out") {
     return {
       category: "timeout",
       title: `${subjectLabel} timed out`,
@@ -189,20 +291,26 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
       if (params.activeOnly) qs.set("active_only", "true");
       if (params.limit) qs.set("limit", String(params.limit));
       const suffix = qs.toString() ? `?${qs.toString()}` : "";
-      return request<AsyncAiJobListResponse>(`/api/ai-jobs${suffix}`, { signal });
+      return decodeAsyncAiJobList(
+        await request<unknown>(`/api/ai-jobs${suffix}`, { signal }),
+      );
     },
 
     async getJob(jobId: string, signal?: AbortSignal): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/ai-jobs/${encodeURIComponent(jobId)}`,
-        { signal },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/ai-jobs/${encodeURIComponent(jobId)}`,
+          { signal },
+        ),
       );
     },
 
     async cancelJob(jobId: string): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/ai-jobs/${encodeURIComponent(jobId)}/cancel`,
-        { method: "POST" },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/ai-jobs/${encodeURIComponent(jobId)}/cancel`,
+          { method: "POST" },
+        ),
       );
     },
 
@@ -220,12 +328,14 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
         lawyer_thinking?: string;
       },
     ): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/matters/${encodeURIComponent(matterId)}/recommendations/async`,
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/recommendations/async`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        ),
       );
     },
 
@@ -238,12 +348,14 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
         court_profile?: string | null;
       } = {},
     ): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/matters/${encodeURIComponent(matterId)}/drafts/${encodeURIComponent(draftId)}/generate/async`,
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/drafts/${encodeURIComponent(draftId)}/generate/async`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        ),
       );
     },
 
@@ -251,9 +363,11 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
       matterId: string,
       hearingId: string,
     ): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/matters/${encodeURIComponent(matterId)}/hearings/${encodeURIComponent(hearingId)}/pack/async`,
-        { method: "POST" },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/hearings/${encodeURIComponent(hearingId)}/pack/async`,
+          { method: "POST" },
+        ),
       );
     },
 
@@ -270,16 +384,18 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
           | "evidence"
           | "chronology"
           | "gaps";
-        analysis_language?: "en" | "hi";
+        analysis_language?: MatterFileQaAnalysisLanguage;
         limit?: number;
       },
     ): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/ai/matters/${encodeURIComponent(matterId)}/file-qa/async`,
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/ai/matters/${encodeURIComponent(matterId)}/file-qa/async`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        ),
       );
     },
 
@@ -293,30 +409,36 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
         represented_party: "first" | "second";
       },
     ): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/ai/contracts/${encodeURIComponent(contractId)}/clauses/extract/async`,
-        {
-          method: "POST",
-          ...(payload ? { body: JSON.stringify(payload) } : {}),
-        },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/ai/contracts/${encodeURIComponent(contractId)}/clauses/extract/async`,
+          {
+            method: "POST",
+            ...(payload ? { body: JSON.stringify(payload) } : {}),
+          },
+        ),
       );
     },
 
     async enqueueContractObligationsExtract(
       contractId: string,
     ): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/ai/contracts/${encodeURIComponent(contractId)}/obligations/extract/async`,
-        { method: "POST" },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/ai/contracts/${encodeURIComponent(contractId)}/obligations/extract/async`,
+          { method: "POST" },
+        ),
       );
     },
 
     async enqueueContractPlaybookCompare(
       contractId: string,
     ): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/ai/contracts/${encodeURIComponent(contractId)}/playbook/compare/async`,
-        { method: "POST" },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/ai/contracts/${encodeURIComponent(contractId)}/playbook/compare/async`,
+          { method: "POST" },
+        ),
       );
     },
 
@@ -327,38 +449,45 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
       matter_id?: string | null;
       forum_level?: string | null;
     }): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        "/api/research/brief-analysis/analyze/async",
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          "/api/research/brief-analysis/analyze/async",
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        ),
       );
     },
 
     async enqueueMatterSummaryRegenerate(
       matterId: string,
     ): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        `/api/matters/${encodeURIComponent(matterId)}/summary/regenerate/async`,
-        { method: "POST" },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/matters/${encodeURIComponent(matterId)}/summary/regenerate/async`,
+          { method: "POST" },
+        ),
       );
     },
 
     async enqueueOfficialCauseListAutoSync(payload: {
-      listing_date: string;
-      list_type?: "daily" | "supplementary" | "weekly" | "advance" | "mentioning";
+      listing_date?: string | null;
+      court_name?: string | null;
+      list_type?: OfficialCauseListAutoSyncType;
       include_supplementary?: boolean;
       include_ecourtsindia_batch?: boolean;
       include_public_feeds?: boolean;
       notify_portal_clients?: boolean;
-    }): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        "/api/cause-lists/official/auto-sync/async",
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        },
+    } = {}): Promise<AsyncAiJobRecord> {
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          "/api/cause-lists/official/auto-sync/async",
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        ),
       );
     },
 
@@ -366,12 +495,14 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
       court_name: string;
       bench_name?: string;
       listing_date: string;
-      list_type?: string;
+      list_type?: OfficialCauseListAutoSyncType | string;
     }): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>("/api/cause-lists/official/sync/async", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      return decodeAsyncAiJob(
+        await request<unknown>("/api/cause-lists/official/sync/async", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }),
+      );
     },
 
     async enqueueIpOfficialFeedsSync(payload: {
@@ -380,12 +511,14 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
       include_gi_journal?: boolean;
       force?: boolean;
     } = {}): Promise<AsyncAiJobRecord> {
-      return request<AsyncAiJobRecord>(
-        "/api/ip/registry/sync-official-feeds/async",
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          "/api/ip/registry/sync-official-feeds/async",
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        ),
       );
     },
 
@@ -397,12 +530,14 @@ export function createAsyncAiJobsRepository(request: AuthorizedRequest) {
       const qs = retryJobId
         ? `?retry_job_id=${encodeURIComponent(retryJobId)}`
         : "";
-      return request<AsyncAiJobRecord>(
-        `/api/case-tracking/bookmarks/${encodeURIComponent(bookmarkId)}/bulk-order-import/async${qs}`,
-        {
-          method: "POST",
-          ...(payload ? { body: JSON.stringify(payload) } : {}),
-        },
+      return decodeAsyncAiJob(
+        await request<unknown>(
+          `/api/case-tracking/bookmarks/${encodeURIComponent(bookmarkId)}/bulk-order-import/async${qs}`,
+          {
+            method: "POST",
+            ...(payload ? { body: JSON.stringify(payload) } : {}),
+          },
+        ),
       );
     },
   };

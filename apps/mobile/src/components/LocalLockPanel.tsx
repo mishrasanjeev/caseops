@@ -73,8 +73,10 @@ export function LocalLockPanel(props: {
               <Text style={styles.monogramText}>C</Text>
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={styles.sectionLabel}>Protected Workspace</Text>
-              <Text style={styles.title}>CaseOps locked</Text>
+              <Text style={styles.sectionLabel}>Protected workspace</Text>
+              <Text accessibilityRole="header" style={styles.title}>
+                CaseOps locked
+              </Text>
             </View>
           </View>
           <Text style={styles.body}>
@@ -96,7 +98,11 @@ export function LocalLockPanel(props: {
           {props.busy ? (
             <View style={[styles.surfaceInset, { gap: 8 }]}>
               <NativeProgress />
-              <Text style={styles.muted}>
+              <Text
+                testID="local-lock-busy"
+                accessibilityLiveRegion="polite"
+                style={styles.muted}
+              >
                 Checking access. Finish or cancel any device prompt before
                 trying again.
               </Text>

@@ -459,7 +459,11 @@ function componentHost() {
     "../application/useResource": resource,
     "../domain/contracts": { displayDay: (value: string) => value },
     "../domain/contract-obligations": obligations,
-    "./BoundRegister": { formatEnumLabel },
+    "./BoundRegister": {
+      formatEnumLabel,
+      formatShortDateTime: (value: string | null | undefined) =>
+        value ? String(value) : "Not recorded",
+    },
     "./Content": content,
     "./NativeControls": { NativeButton: "NativeButton" },
     "./theme": { styles: {} },

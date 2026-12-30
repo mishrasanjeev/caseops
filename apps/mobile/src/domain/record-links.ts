@@ -40,7 +40,11 @@ export type RecordLinkRoute =
   | Readonly<{ type: "case-tracking" }>
   | Readonly<{ type: "intake" }>
   | Readonly<{ type: "notification-prefs" }>
-  | Readonly<{ type: "billing-checkout" }>
+  | Readonly<{
+      type: "billing-checkout";
+      checkoutSessionId?: string;
+      returnStatus?: string;
+    }>
   | Readonly<{ type: "admin-hub" }>
   | Readonly<{ type: "outside-counsel-hub" }>
   | Readonly<{ type: "inbox" }>
@@ -64,6 +68,8 @@ export type PendingRecordLink = Readonly<{
 }>;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+const checkoutSessionRe = /^[A-Za-z0-9_-]{4,80}$/;
+const returnStatusRe = /^[a-z0-9_-]{1,32}$/;
 const sections = {
   files: "Files",
   drafts: "Drafts",
@@ -254,7 +260,9 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
       return Object.freeze({ type: "brief-analyzer" });
     }
     const authorityId =
-      parts[1] === "authorities" ? validLowerUuid(parts[2]) : validLowerUuid(parts[1]);
+      parts[1] === "authorities"
+        ? validLowerUuid(parts[2])
+        : validLowerUuid(parts[1]) || validLowerUuid(search.get("doc"));
     return Object.freeze(
       authorityId ? { type: "research", authorityId, tab: "search" } : { type: "research", tab: "search" },
     );
@@ -297,7 +305,19 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
   }
   if (parts[0] === "admin") {
     if (parts[1] === "billing") {
-      return Object.freeze({ type: "billing-checkout" });
+      const rawSession = (search.get("checkout_session") ?? "").trim();
+      const rawStatus = (search.get("return_status") ?? "").trim().toLowerCase();
+      const checkoutSessionId = checkoutSessionRe.test(rawSession)
+        ? rawSession
+        : undefined;
+      const returnStatus = returnStatusRe.test(rawStatus)
+        ? rawStatus
+        : undefined;
+      return Object.freeze({
+        type: "billing-checkout",
+        ...(checkoutSessionId ? { checkoutSessionId } : {}),
+        ...(returnStatus ? { returnStatus } : {}),
+      });
     }
     return Object.freeze({ type: "admin-hub" });
   }

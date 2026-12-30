@@ -166,6 +166,15 @@ const ENUM_SHAPE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 /** Uppercase snake_case code such as AWAITING_CLIENT_REVIEW. */
 const UPPER_CODE_SHAPE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
 
+/** Single-word ALL-CAPS enum code such as DISPUTED, ESCALATED, or ARCHIVED. */
+const SINGLE_UPPER_CODE_SHAPE = /^[A-Z]{4,}$/;
+
+/** Lowercase kebab-case code such as request-changes or meta-whatsapp. */
+const KEBAB_CODE_SHAPE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
+
+/** Uppercase pure-alphabetic kebab-case code such as IN-PROGRESS (excludes IDs like MAT-2026-042). */
+const UPPER_KEBAB_CODE_SHAPE = /^[A-Z]{2,}(?:-[A-Z]{2,})+$/;
+
 /** Legal and domain acronyms preserved in uppercase inside formatted labels. */
 const ACRONYMS = new Set([
   "ai",
@@ -176,6 +185,7 @@ const ACRONYMS = new Set([
   "cnr",
   "cpc",
   "csv",
+  "docx",
   "drat",
   "drt",
   "fema",
@@ -194,6 +204,7 @@ const ACRONYMS = new Set([
   "kyc",
   "mfa",
   "msa",
+  "ncdrc",
   "nclat",
   "nclt",
   "nda",
@@ -205,6 +216,7 @@ const ACRONYMS = new Set([
   "pdf",
   "pil",
   "pmla",
+  "pptx",
   "rti",
   "sac",
   "saml",
@@ -218,6 +230,7 @@ const ACRONYMS = new Set([
   "tat",
   "tds",
   "uat",
+  "upi",
   "url",
   "vc",
   "wipo",
@@ -257,8 +270,7 @@ const PROPER_NOUN_PHRASES: Array<[RegExp, string]> = [
   [/\bin app\b/gi, "in-app"],
 ];
 
-function wordsOf(code: string): string {
-  const rawParts = code.split("_");
+function formatParts(rawParts: string[]): string {
   const words = rawParts.map((word) => {
     if (Object.prototype.hasOwnProperty.call(MIXED_CASE_TOKENS, word)) {
       return MIXED_CASE_TOKENS[word];
@@ -280,6 +292,10 @@ function wordsOf(code: string): string {
   return result;
 }
 
+function wordsOf(code: string): string {
+  return formatParts(code.split("_"));
+}
+
 /**
  * Formats a stored enum/code into acronym-aware Sentence Case for mobile UI.
  * Looks up explicit STATUS_LABELS first, preserves domain acronyms and proper
@@ -296,8 +312,15 @@ export function formatEnumLabel(value: string | null | undefined): string {
   if (ENUM_SHAPE.test(trimmed)) {
     return wordsOf(trimmed);
   }
-  if (UPPER_CODE_SHAPE.test(trimmed)) {
+  if (UPPER_CODE_SHAPE.test(trimmed) || SINGLE_UPPER_CODE_SHAPE.test(trimmed)) {
     return wordsOf(key);
+  }
+  if (KEBAB_CODE_SHAPE.test(trimmed) || UPPER_KEBAB_CODE_SHAPE.test(trimmed)) {
+    const snakeKey = key.replace(/-/g, "_");
+    if (Object.prototype.hasOwnProperty.call(STATUS_LABELS, snakeKey)) {
+      return STATUS_LABELS[snakeKey];
+    }
+    return formatParts(key.split("-"));
   }
   return trimmed;
 }

@@ -23,6 +23,13 @@ import {
   purgeMatterFileTemps,
 } from "../files/native.ts";
 import {
+  LEGACY_EXPORT_DIRS,
+  PRIVATE_EXPORT_DIR,
+  openPrivateExportFile,
+  purgePrivateExportTemps,
+  sanitizeExportFilename,
+} from "../files/private-export.ts";
+import {
   BRAND_FONT_FAMILIES,
   resetBrandFontsForTest,
   useBrandFonts,
@@ -301,7 +308,14 @@ test("files/native handles Android & iOS picking, staging, multipart encoding, c
     } as any;
     const res = await pickBoundedDocumentBytes({
       maxBytes: 1024 * 1024,
-      types: ["application/pdf", "text/plain"],
+      types: [
+        "application/pdf",
+        "text/plain",
+        "text/vtt",
+        "text/csv",
+        "text/markdown",
+        "application/x-subrip",
+      ],
     });
     assert.ok(res);
     assert.equal(res.name, name);
@@ -335,6 +349,79 @@ test("files/native handles Android & iOS picking, staging, multipart encoding, c
     /File preparation ended|cancelled|canceled|aborted/i,
   );
   assert.equal(isBoundedDocumentPickerActive(), false);
+});
+
+test("files/private-export sanitizes names, hands off via iOS Share/Android preview, and purges current plus legacy export dirs", async () => {
+  rnMockControls.reset();
+  assert.equal(sanitizeExportFilename("../secret/file.pdf"), "file.pdf");
+  assert.equal(sanitizeExportFilename("..", "pdf"), "document.pdf");
+
+  const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+  await assert.rejects(
+    () =>
+      openPrivateExportFile({
+        bytes: new Uint8Array(0),
+        filename: "empty.pdf",
+        mimeType: "application/pdf",
+      }),
+    /empty/i,
+  );
+
+  // iOS uses Quick Look preview when MockFile.preview succeeds, and falls back to Share.share when preview fails
+  rnMockControls.setPlatformOS("ios");
+  const iosPreviewRes = await openPrivateExportFile({
+    bytes: pdfBytes,
+    filename: "Notice Copy",
+    mimeType: "application/pdf",
+    title: "Notice Copy",
+  });
+  assert.deepEqual(iosPreviewRes, { filename: "Notice_Copy.pdf", method: "preview" });
+  assert.equal(rnMockControls.filePreviewCalls.length, 1);
+
+  rnMockControls.filePreviewFail = true;
+  const iosShareRes = await openPrivateExportFile({
+    bytes: pdfBytes,
+    filename: "Notice Copy",
+    mimeType: "application/pdf",
+    title: "Notice Copy",
+  });
+  rnMockControls.filePreviewFail = false;
+  assert.deepEqual(iosShareRes, { filename: "Notice_Copy.pdf", method: "share" });
+  assert.equal(rnMockControls.shareCalls.length, 1);
+
+  // Android preview via injected createFile succeeds; throwing preview surfaces actionable error
+  let previewed = 0;
+  const androidRes = await openPrivateExportFile(
+    { bytes: pdfBytes, filename: "order.pdf", mimeType: "application/pdf" },
+    {
+      platformOS: "android",
+      createFile: (_dir, name) => ({
+        uri: `file:///mock-sandbox/Library/Caches/${PRIVATE_EXPORT_DIR}/${name}`,
+        exists: true,
+        write: async () => {},
+        delete: () => {},
+        preview: async () => {
+          previewed += 1;
+        },
+      }),
+    },
+  );
+  assert.deepEqual(androidRes, { filename: "order.pdf", method: "preview" });
+  assert.equal(previewed, 1);
+
+  // Seed legacy dirs and purge everything cleanly
+  for (const dirName of [PRIVATE_EXPORT_DIR, ...LEGACY_EXPORT_DIRS]) {
+    const dirUri = `file:///mock-sandbox/Library/Caches/${dirName}`;
+    rnMockControls.fsDirs.add(dirUri);
+    rnMockControls.seedFile(`${dirUri}/stale.pdf`, pdfBytes);
+  }
+  purgePrivateExportTemps();
+  for (const dirName of [PRIVATE_EXPORT_DIR, ...LEGACY_EXPORT_DIRS]) {
+    assert.equal(
+      rnMockControls.fsDirs.has(`file:///mock-sandbox/Library/Caches/${dirName}`),
+      false,
+    );
+  }
 });
 
 test("brand-fonts hook loads vendored faces, settles cleanly on expo-font failure, and theme helpers resolve tones", async () => {

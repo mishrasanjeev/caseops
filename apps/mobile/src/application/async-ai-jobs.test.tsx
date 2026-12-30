@@ -1165,3 +1165,103 @@ test("AssistantScreen strips default tenant scope when matter scope is selected,
   tree.unmount();
 });
 
+test("useMobileAsyncAiJob discards stale start/refresh/cancel across reset & scope changes, guards double start/cancel via refs, and skips handleTerminal when cancel returns still-active job", async () => {
+  rnMockControls.reset();
+
+  let resolveStart1!: (job: AsyncAiJobRecord) => void;
+  let resolveCancel1!: (job: AsyncAiJobRecord) => void;
+  let enqueueCount = 0;
+  let cancelCount = 0;
+  const terminalEvents: string[] = [];
+
+  const mockRepo = createAsyncAiJobsRepository(async <T,>(path: string, init: MobileRequestInit = {}) => {
+    const method = (init.method || "GET").toUpperCase();
+    if (path.startsWith("/api/ai-jobs?")) return { jobs: [] } as T;
+    if (path.endsWith("/recommendations/async") && method === "POST") {
+      enqueueCount += 1;
+      if (enqueueCount === 1) {
+        return await new Promise<T>((resolve) => {
+          resolveStart1 = (job) => resolve(job as T);
+        });
+      }
+      return makeJob({ id: `job-start-${enqueueCount}`, status: "running" }) as T;
+    }
+    if (path.endsWith("/cancel") && method === "POST") {
+      cancelCount += 1;
+      if (cancelCount === 1) {
+        return await new Promise<T>((resolve) => {
+          resolveCancel1 = (job) => resolve(job as T);
+        });
+      }
+      return makeJob({ id: "job-start-2", status: "running", progress_pct: 55 }) as T;
+    }
+    return makeJob({ id: "job-start-2", status: "running", progress_pct: 60 }) as T;
+  });
+
+  const hookBox: { current: ReturnType<typeof useMobileAsyncAiJob> | null } = {
+    current: null,
+  };
+  const getHook = (): ReturnType<typeof useMobileAsyncAiJob> => {
+    if (!hookBox.current) throw new Error("hook not mounted");
+    return hookBox.current;
+  };
+  function EpochHarness({ matterId }: { matterId: string }) {
+    const h = useMobileAsyncAiJob({
+      repo: mockRepo,
+      autoResume: { matterId, kind: "recommendation_generate", enabled: false },
+      pollIntervalMs: 5000,
+      onCompleted: (j) => {
+        terminalEvents.push(`completed:${j.id}`);
+      },
+      onFailed: (j) => {
+        terminalEvents.push(`failed:${j.id}`);
+      },
+    });
+    hookBox.current = h;
+    return <AsyncJobBanner subjectLabel="Forum" job={h.job} submitting={h.submitting} />;
+  }
+
+  const tree = renderTree(wrap(<EpochHarness matterId="m-scope-1" />));
+  await tree.flush(2);
+
+  // 1. Synchronous startBusyRef blocks concurrent double-tap before React re-renders
+  const pStartA = getHook().start((r) => r.enqueueRecommendation("m-scope-1", { type: "forum" }));
+  const pStartB = getHook().start((r) => r.enqueueRecommendation("m-scope-1", { type: "forum" }));
+  assert.equal(await pStartB, null);
+  assert.equal(enqueueCount, 1, "startBusyRef must block duplicate start synchronously");
+
+  // 2. Calling reset() increments scopeEpochRef so late pStartA completion is discarded
+  getHook().reset();
+  resolveStart1(makeJob({ id: "job-stale-1", status: "completed" }));
+  const staleRes = await pStartA;
+  await tree.flush(4);
+  assert.equal(staleRes, null);
+  assert.equal(getHook().job, null);
+  assert.equal(terminalEvents.length, 0, "Stale start after reset must never invoke onCompleted");
+
+  // 3. Start a live job, trigger double-cancel (blocked by cancelBusyRef), and verify still-active cancel response does NOT trigger terminal callbacks
+  await getHook().start((r) => r.enqueueRecommendation("m-scope-1", { type: "forum" }));
+  await tree.flush(4);
+  assert.equal(getHook().job?.id, "job-start-2");
+
+  const pCancelA = getHook().cancel();
+  const pCancelB = getHook().cancel();
+  await pCancelB;
+  assert.equal(cancelCount, 1, "cancelBusyRef must block concurrent cancel calls");
+
+  // Resolve cancel with still-active status ("running") -> handleTerminal MUST NOT fire
+  resolveCancel1(makeJob({ id: "job-start-2", status: "running", progress_pct: 55 }));
+  await pCancelA;
+  await tree.flush(4);
+  assert.equal(getHook().job?.status, "running");
+  assert.equal(terminalEvents.length, 0, "Active job returned by cancel must not trigger terminal handlers");
+
+  // 4. Changing autoResume scope (matterId) increments scopeEpochRef and clears prior matter's job
+  tree.rerender(wrap(<EpochHarness matterId="m-scope-2" />));
+  await tree.flush(4);
+  assert.equal(getHook().job, null, "Scope change must clear previous scope's active job");
+
+  tree.unmount();
+});
+
+

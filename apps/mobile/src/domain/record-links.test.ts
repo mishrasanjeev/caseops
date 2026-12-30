@@ -661,5 +661,72 @@ test("universal /app/* action links open exact native screens and reject unsafe 
   assert.equal(parseAppActionPath("/app/matters/../escape"), null);
   assert.equal(parseAppActionPath("/app/matters#frag"), null);
   assert.equal(parseAppActionPath(123), null);
+
+  // Billing checkout deep link with optional validated checkout_session and return_status
+  assert.deepEqual(parseAppActionPath("/app/admin/billing"), {
+    type: "billing-checkout",
+  });
+  assert.deepEqual(
+    parseAppActionPath(
+      "/app/admin/billing?checkout_session=chk_session-2026_01&return_status=completed",
+    ),
+    {
+      type: "billing-checkout",
+      checkoutSessionId: "chk_session-2026_01",
+      returnStatus: "completed",
+    },
+  );
+  assert.deepEqual(
+    parseAppActionPath(
+      "/app/admin/billing?checkout_session=chk_only_1&return_status=FAILED",
+    ),
+    {
+      type: "billing-checkout",
+      checkoutSessionId: "chk_only_1",
+      returnStatus: "failed",
+    },
+  );
+  // Invalid session IDs (<4 chars, >80 chars, bad chars) and invalid statuses are stripped
+  assert.deepEqual(
+    parseAppActionPath("/app/admin/billing?checkout_session=abc&return_status=bad!status"),
+    { type: "billing-checkout" },
+  );
+  assert.deepEqual(
+    parseAppActionPath(
+      `/app/admin/billing?checkout_session=${"a".repeat(81)}&return_status=${"s".repeat(33)}`,
+    ),
+    { type: "billing-checkout" },
+  );
+  assert.deepEqual(
+    parseRecordLink(
+      "https://native.example.test/app/admin/billing?checkout_session=chk_return_9&return_status=cancelled",
+      https,
+    ),
+    {
+      companyId: null,
+      route: {
+        type: "billing-checkout",
+        checkoutSessionId: "chk_return_9",
+        returnStatus: "cancelled",
+      },
+    },
+  );
+
+  // Research ?doc=<uuid> query deep link alongside path forms
+  assert.deepEqual(parseAppActionPath(`/app/research?doc=${record}`), {
+    type: "research",
+    authorityId: record,
+    tab: "search",
+  });
+  assert.deepEqual(parseAppActionPath(`/app/research?doc=${record.toUpperCase()}`), {
+    type: "research",
+    authorityId: record,
+    tab: "search",
+  });
+  assert.deepEqual(parseAppActionPath("/app/research?doc=not-a-uuid"), {
+    type: "research",
+    tab: "search",
+  });
 });
+
 

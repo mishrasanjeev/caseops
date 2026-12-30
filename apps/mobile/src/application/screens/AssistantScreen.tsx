@@ -163,6 +163,9 @@ export function AssistantScreen({
   const [extraSessions, setExtraSessions] = useState<AssistantSessionSummary[]>([]);
   const [sessionsCursor, setSessionsCursor] = useState<string | null>(null);
   const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
+  const sessionsEpochRef = useRef(0);
+  const loadingMoreSessionsRef = useRef(false);
+  const loadMoreSessionsAbortRef = useRef<AbortController | null>(null);
 
   const [activeSession, setActiveSession] = useState<AssistantSessionSummary | null>(null);
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
@@ -171,12 +174,14 @@ export function AssistantScreen({
   const [loadingEarlierTurns, setLoadingEarlierTurns] = useState(false);
   const [loadingTurns, setLoadingTurns] = useState(false);
   const [turnsError, setTurnsError] = useState<string | null>(null);
+  const [initialRetryNonce, setInitialRetryNonce] = useState(0);
   const [question, setQuestion] = useState("");
   const [includePublicLaw, setIncludePublicLaw] = useState(false);
   const [optimisticPrompt, setOptimisticPrompt] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const sessionEpochRef = useRef(0);
@@ -212,6 +217,17 @@ export function AssistantScreen({
 
   useEffect(() => {
     if (!backHandler) return;
+    if (confirmArchive) {
+      backHandler.current = () => {
+        if (archiving) return true;
+        setConfirmArchive(false);
+        setArchiveError(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
     if (activeSession) {
       backHandler.current = () => {
         sessionEpochRef.current += 1;
@@ -219,6 +235,9 @@ export function AssistantScreen({
         sessionAbortRef.current = null;
         askAbortRef.current?.abort();
         askAbortRef.current = null;
+        setConfirmArchive(false);
+        setArchiveError(null);
+        setArchiving(false);
         setActiveSession(null);
         setTurns([]);
         setTurnsCursor(null);
@@ -234,18 +253,23 @@ export function AssistantScreen({
       };
     }
     backHandler.current = null;
-  }, [backHandler, activeSession]);
+  }, [backHandler, activeSession, confirmArchive, archiving]);
 
   const sessions = useResource(
     `assistant-sessions:${statusFilter}`,
     (signal) => repo.listAssistantSessions(statusFilter, null, signal),
   );
   useEffect(() => {
+    sessionsEpochRef.current += 1;
+    loadMoreSessionsAbortRef.current?.abort();
+    loadMoreSessionsAbortRef.current = null;
+    loadingMoreSessionsRef.current = false;
+    setLoadingMoreSessions(false);
     if (sessions.resource.state === "ready") {
       setExtraSessions([]);
       setSessionsCursor(sessions.resource.data.next_cursor);
     }
-  }, [sessions.resource]);
+  }, [statusFilter, sessions.resource]);
 
   const openSession = async (session: AssistantSessionSummary) => {
     const epoch = ++sessionEpochRef.current;
@@ -254,6 +278,9 @@ export function AssistantScreen({
     askAbortRef.current = null;
     const ctrl = new AbortController();
     sessionAbortRef.current = ctrl;
+    setConfirmArchive(false);
+    setArchiveError(null);
+    setArchiving(false);
     setActiveSession(session);
     setLoadingTurns(true);
     setSending(false);
@@ -288,6 +315,7 @@ export function AssistantScreen({
   useEffect(() => {
     if (!initialSessionId || openedInitialSession.current === initialSessionId) return;
     openedInitialSession.current = initialSessionId;
+    let settled = false;
     const epoch = ++sessionEpochRef.current;
     sessionAbortRef.current?.abort();
     const ctrl = new AbortController();
@@ -300,6 +328,7 @@ export function AssistantScreen({
     ])
       .then(([fresh, loaded]) => {
         if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        settled = true;
         setActiveSession(fresh);
         setTurns(loaded.items);
         setTurnsCursor(loaded.next_cursor);
@@ -307,6 +336,7 @@ export function AssistantScreen({
       })
       .catch((err) => {
         if (sessionEpochRef.current === epoch && !ctrl.signal.aborted) {
+          settled = true;
           setTurnsError(readFailure(err).message);
         }
       })
@@ -318,8 +348,11 @@ export function AssistantScreen({
       });
     return () => {
       ctrl.abort();
+      if (!settled && openedInitialSession.current === initialSessionId) {
+        openedInitialSession.current = null;
+      }
     };
-  }, [initialSessionId, repo]);
+  }, [initialSessionId, initialRetryNonce, repo]);
 
   const loadEarlierTurns = async () => {
     if (!activeSession || !turnsCursor || loadingEarlierTurns) return;
@@ -356,6 +389,9 @@ export function AssistantScreen({
       sessionAbortRef.current = null;
       askAbortRef.current?.abort();
       askAbortRef.current = null;
+      sessionsEpochRef.current += 1;
+      loadMoreSessionsAbortRef.current?.abort();
+      loadMoreSessionsAbortRef.current = null;
     };
   }, []);
 
@@ -477,10 +513,15 @@ export function AssistantScreen({
             </View>
             {activeSession.status === "active" ? (
               <ActionChip
+                testID="assistant-archive-btn"
                 label="Archive"
                 icon="archive-outline"
                 variant="outline"
-                onPress={() => setConfirmArchive(true)}
+                disabled={sending || archiving}
+                onPress={() => {
+                  setArchiveError(null);
+                  setConfirmArchive(true);
+                }}
               />
             ) : null}
           </View>
@@ -897,28 +938,44 @@ export function AssistantScreen({
         ) : null}
 
         <ConfirmSheet
+          testID="assistant-archive-confirm"
           visible={confirmArchive}
           title="Archive this conversation?"
           message="Archived conversations remain readable for audit history, but new questions cannot be posted to them."
           confirmLabel="Archive conversation"
           busy={archiving}
-          onCancel={() => setConfirmArchive(false)}
+          error={archiveError}
+          onCancel={() => {
+            if (!archiving) {
+              setConfirmArchive(false);
+              setArchiveError(null);
+            }
+          }}
           onConfirm={async () => {
+            if (archiving || sending || !activeSession) return;
+            const epoch = sessionEpochRef.current;
+            const targetSessionId = activeSession.id;
+            const targetSessionVersion = activeSession.version;
             setArchiving(true);
+            setArchiveError(null);
             try {
               const archived = await repo.archiveAssistantSession(
-                activeSession.id,
-                activeSession.version,
+                targetSessionId,
+                targetSessionVersion,
               );
+              if (sessionEpochRef.current !== epoch) return;
               setActiveSession(archived);
               setConfirmArchive(false);
+              setArchiveError(null);
               toast.show("Conversation archived.", "success");
               sessions.reload();
             } catch (err) {
-              setTurnsError(mutationFailureMessage(err));
-              setConfirmArchive(false);
+              if (sessionEpochRef.current !== epoch) return;
+              setArchiveError(mutationFailureMessage(err));
             } finally {
-              setArchiving(false);
+              if (sessionEpochRef.current === epoch) {
+                setArchiving(false);
+              }
             }
           }}
         />
@@ -926,14 +983,71 @@ export function AssistantScreen({
     );
   }
 
-  const allSessions =
-    sessions.resource.state === "ready"
-      ? [...sessions.resource.data.items, ...extraSessions]
-      : [];
+  const primarySessions =
+    sessions.resource.state === "ready" ? sessions.resource.data.items : [];
+  const allSessions: AssistantSessionSummary[] = [];
+  {
+    const seen = new Set<string>();
+    for (const s of [...primarySessions, ...extraSessions]) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        allSessions.push(s);
+      }
+    }
+  }
   const filteredSessions = allSessions.filter((s) => {
     const q = sessionSearch.trim().toLowerCase();
     return !q || s.title.toLowerCase().includes(q);
   });
+
+  const loadMoreSessions = async () => {
+    if (!sessionsCursor || loadingMoreSessions || loadingMoreSessionsRef.current) return;
+    const epoch = sessionsEpochRef.current;
+    const filterAtCall = statusFilter;
+    const cursorAtCall = sessionsCursor;
+    const primaryIds = new Set(primarySessions.map((s) => s.id));
+    loadMoreSessionsAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    loadMoreSessionsAbortRef.current = ctrl;
+    loadingMoreSessionsRef.current = true;
+    setLoadingMoreSessions(true);
+    try {
+      const page = await repo.listAssistantSessions(
+        filterAtCall,
+        cursorAtCall,
+        ctrl.signal,
+      );
+      if (
+        sessionsEpochRef.current !== epoch ||
+        filterAtCall !== statusFilter ||
+        ctrl.signal.aborted
+      ) {
+        return;
+      }
+      setExtraSessions((prev) => {
+        const seen = new Set(primaryIds);
+        for (const item of prev) seen.add(item.id);
+        const fresh = page.items.filter((item) => {
+          if (seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        });
+        return fresh.length ? [...prev, ...fresh] : prev;
+      });
+      setSessionsCursor(page.next_cursor);
+    } catch (err) {
+      if (sessionsEpochRef.current !== epoch || ctrl.signal.aborted) return;
+      toast.show(mutationFailureMessage(err), "danger");
+    } finally {
+      if (sessionsEpochRef.current === epoch) {
+        loadingMoreSessionsRef.current = false;
+        setLoadingMoreSessions(false);
+        if (loadMoreSessionsAbortRef.current === ctrl) {
+          loadMoreSessionsAbortRef.current = null;
+        }
+      }
+    }
+  };
 
   return (
     <ScrollView
@@ -983,6 +1097,23 @@ export function AssistantScreen({
           { value: "archived", label: "Archived" },
         ]}
       />
+
+      {turnsError ? (
+        <InlineBanner
+          testID="assistant-deeplink-error"
+          tone="danger"
+          message={turnsError}
+          actionLabel={initialSessionId ? "Retry" : undefined}
+          onAction={
+            initialSessionId
+              ? () => {
+                  openedInitialSession.current = null;
+                  setInitialRetryNonce((n) => n + 1);
+                }
+              : undefined
+          }
+        />
+      ) : null}
 
       {sessions.resource.state === "loading" ? (
         <SkeletonRows count={3} />
@@ -1052,23 +1183,12 @@ export function AssistantScreen({
           ))}
           {sessionsCursor ? (
             <ActionChip
+              testID="assistant-load-more-sessions"
               label={loadingMoreSessions ? "Loading..." : "Load more conversations"}
               variant="outline"
               fullWidth
               disabled={loadingMoreSessions}
-              onPress={async () => {
-                if (!sessionsCursor || loadingMoreSessions) return;
-                setLoadingMoreSessions(true);
-                try {
-                  const page = await repo.listAssistantSessions(statusFilter, sessionsCursor);
-                  setExtraSessions((prev) => [...prev, ...page.items]);
-                  setSessionsCursor(page.next_cursor);
-                } catch (err) {
-                  toast.show(mutationFailureMessage(err), "danger");
-                } finally {
-                  setLoadingMoreSessions(false);
-                }
-              }}
+              onPress={() => void loadMoreSessions()}
             />
           ) : null}
         </View>
@@ -1078,6 +1198,7 @@ export function AssistantScreen({
         visible={createOpen}
         title="New Ask Workspace chat"
         subtitle="Choose a title and scope the conversation to your workspace or specific records."
+        closeDisabled={creating}
         onClose={() => {
           if (!creating) setCreateOpen(false);
         }}

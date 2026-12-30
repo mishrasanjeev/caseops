@@ -49,6 +49,14 @@ function projectAndroidSecurityManifest(manifest) {
   const app = apps[0];
   app.$ = app.$ || {};
   app.$['android:usesCleartextTraffic'] = 'false';
+  const existingReplace = String(app.$['tools:replace'] || '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (!existingReplace.includes('android:usesCleartextTraffic')) {
+    existingReplace.push('android:usesCleartextTraffic');
+  }
+  app.$['tools:replace'] = existingReplace.join(',');
   app.$['android:dataExtractionRules'] = '@xml/caseops_data_extraction_rules';
   app.$['android:fullBackupContent'] = '@xml/caseops_backup_rules';
 

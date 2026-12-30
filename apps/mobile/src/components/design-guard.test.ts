@@ -47,7 +47,15 @@ const RULES: Record<string, Rule> = {
   },
   tinyText: {
     why: "Nothing below 12pt; use the five-step scale (13/15/17/20/26).",
-    count: (source) => countMatches(/fontSize:\s*([\d.]+)/g, source, (m) => Number(m[1]) < 12),
+    count: (source) =>
+      countMatches(
+        /fontSize:\s*(?:([\d.]+)|[^,\n}?]+\?\s*([\d.]+)\s*:\s*([\d.]+))/g,
+        source,
+        (m) => {
+          const vals = [m[1], m[2], m[3]].filter(Boolean).map(Number);
+          return vals.some((n) => Number.isFinite(n) && n < 12);
+        },
+      ),
   },
   hexColour: {
     why: "Every colour comes from theme.ts.",

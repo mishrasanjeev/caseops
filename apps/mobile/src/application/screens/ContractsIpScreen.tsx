@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import {
   FlatList,
@@ -6,12 +6,10 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  Share,
   Switch,
   Text,
   View,
 } from "react-native";
-import { Directory, File, Paths } from "expo-file-system";
 import {
   ActionChip,
   ChamberIcon,
@@ -21,8 +19,8 @@ import {
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
+  InlineRecordPicker,
   RecordPickerField,
-  RecordPickerSheet,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -42,13 +40,16 @@ import { colors, fonts, radii, styles, target } from "../../components/theme";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import {
   CONTRACT_ATTACHMENT_ROLES,
+  PHONE_CONSENT_TEXT_VERSION,
   decodePlaybookHit,
   type ContractAttachmentItem,
   type ContractAttachmentRole,
   type ContractPlaybookHit,
+  type ContractPlaybookRule,
   type ContractRedlineResult,
   type ContractSummary,
   type ContractTermSuggestion,
+  type ContractWorkspace,
   type ContractsIpOpsRepository,
   type IpPortfolioItem,
   type IpWatchHitItem,
@@ -64,6 +65,7 @@ import { mutationFailureMessage } from "../../domain/repository";
 import { safeHttpsUrl } from "../../domain/safe-url";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { pickBoundedDocumentBytes } from "../../files/native";
+import { openPrivateExportFile } from "../../files/private-export";
 import type { RequestBytes } from "../../viewer/contracts";
 import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
@@ -72,6 +74,77 @@ import { OutsideCounselDirectorySheet } from "./CourtIntelScreens";
 function hasAnyCap(capabilities: string[] | undefined, required: string[]): boolean {
   if (!capabilities || capabilities.length === 0) return false;
   return required.some((cap) => capabilities.includes(cap));
+}
+
+function dedupeByKey<T>(items: T[], getKey: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    const key = getKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+type IpPortfolioRowWithAppId = IpPortfolioItem & {
+  application_id?: string | null;
+};
+
+function ipPortfolioRowKey(row: IpPortfolioRowWithAppId): string {
+  const appId =
+    typeof row.application_id === "string" ? row.application_id.trim() : "";
+  if (appId) return appId;
+  const appNum = row.application_number || row.application_numbers[0] || "";
+  const geo = [row.jurisdiction, row.office].filter(Boolean).join("|");
+  const classes = row.nice_classes.join(",");
+  return `${row.docket_id}::${appNum}::${geo}::${classes}`;
+}
+
+function deriveContractAiKind(
+  jobKind: string | undefined,
+  fallback: "clauses" | "obligations" | "playbook",
+): "clauses" | "obligations" | "playbook" {
+  if (jobKind === "contract_obligations_extract") return "obligations";
+  if (jobKind === "contract_playbook_compare") return "playbook";
+  if (jobKind === "contract_clauses_extract") return "clauses";
+  return fallback;
+}
+
+function enrichPlaybookHits(
+  hits: ContractPlaybookHit[],
+  rules: ContractPlaybookRule[],
+): ContractPlaybookHit[] {
+  if (hits.length === 0 || rules.length === 0) return hits;
+  const expectedByRuleId = new Map<string, string>();
+  for (const rule of rules) {
+    if (rule.id && rule.expected_position) {
+      expectedByRuleId.set(rule.id, rule.expected_position);
+    }
+  }
+  if (expectedByRuleId.size === 0) return hits;
+  return hits.map((hit) => {
+    if (hit.expected_position) return hit;
+    const expected = expectedByRuleId.get(hit.rule_id);
+    return expected ? { ...hit, expected_position: expected } : hit;
+  });
+}
+
+async function openVerifiedHttpsUrl(
+  rawUrl: string | null | undefined,
+  toast: ReturnType<typeof useToast>,
+): Promise<void> {
+  const safe = safeHttpsUrl(rawUrl);
+  if (!safe) {
+    toast.show("Blocked unsafe or unsupported external URL.", "danger");
+    return;
+  }
+  try {
+    await Linking.openURL(safe);
+  } catch (err) {
+    toast.show(mutationFailureMessage(err, "Could not open link."), "danger");
+  }
 }
 
 const PHONE_BLOCK_COPY: Record<string, string> = {
@@ -194,6 +267,17 @@ export function ContractsHubScreen({
 
   // Confirm reject term suggestion
   const [rejectTarget, setRejectTarget] = useState<ContractTermSuggestion | null>(null);
+  const [rejectErr, setRejectErr] = useState<string | null>(null);
+
+  // Retain last ready workspace so 4s attachment polling never unmounts detail or open modals
+  const [lastReadyWs, setLastReadyWs] = useState<{
+    id: string;
+    data: ContractWorkspace;
+  } | null>(null);
+  const playbookRulesRef = useRef<ContractPlaybookRule[]>([]);
+  const contractsPageEpochRef = useRef(0);
+  const loadingMoreContractsRef = useRef(false);
+  const actionBusyRef = useRef(false);
 
   // Wire unified top-bar & hardware back when inside a contract detail view
   useEffect(() => {
@@ -218,6 +302,7 @@ export function ContractsHubScreen({
     !selectedId,
   );
   useEffect(() => {
+    contractsPageEpochRef.current += 1;
     if (list.resource.state === "ready") {
       setExtraContracts([]);
       setNextCursor(list.resource.data.next_cursor);
@@ -232,7 +317,25 @@ export function ContractsHubScreen({
   useEffect(() => {
     setFreshFindings(null);
     setBanner(null);
+    setLastReadyWs(null);
+    setRejectTarget(null);
+    setRejectErr(null);
+    playbookRulesRef.current = [];
   }, [selectedId]);
+
+  useEffect(() => {
+    if (selectedId && workspace.resource.state === "ready") {
+      setLastReadyWs({ id: selectedId, data: workspace.resource.data });
+      playbookRulesRef.current = workspace.resource.data.playbook_rules;
+    }
+  }, [selectedId, workspace.resource]);
+
+  const effectiveWs: ContractWorkspace | null =
+    workspace.resource.state === "ready"
+      ? workspace.resource.data
+      : lastReadyWs && lastReadyWs.id === selectedId
+        ? lastReadyWs.data
+        : null;
 
   // MOB-008: 4s polling while any contract attachment is pending/processing
   const hasPendingContractAttachments = Boolean(
@@ -245,24 +348,40 @@ export function ContractsHubScreen({
           att.latest_job_status === "running",
       ),
   );
+  const showPendingAttachmentsBanner = Boolean(
+    effectiveWs?.attachments.some(
+      (att) =>
+        att.processing_status === "pending" ||
+        att.latest_job_status === "queued" ||
+        att.latest_job_status === "running",
+    ),
+  );
   useEffect(() => {
     if (!hasPendingContractAttachments) return undefined;
     const timer = setTimeout(() => {
       workspace.reload();
     }, 4000);
     return () => clearTimeout(timer);
-  }, [hasPendingContractAttachments, workspace]);
+  }, [hasPendingContractAttachments, workspace.reload]);
 
   const loadMoreContracts = async () => {
-    if (!nextCursor || loadingMore) return;
+    if (!nextCursor || loadingMore || loadingMoreContractsRef.current) return;
+    const epoch = contractsPageEpochRef.current;
+    const querySnapshot = appliedQuery;
+    loadingMoreContractsRef.current = true;
     setLoadingMore(true);
     try {
-      const page = await repo.listContracts(appliedQuery || undefined, nextCursor);
-      setExtraContracts((prev) => [...prev, ...page.contracts]);
+      const page = await repo.listContracts(querySnapshot || undefined, nextCursor);
+      if (contractsPageEpochRef.current !== epoch) return;
+      setExtraContracts((prev) =>
+        dedupeByKey([...prev, ...page.contracts], (item) => item.id),
+      );
       setNextCursor(page.next_cursor);
     } catch (err) {
+      if (contractsPageEpochRef.current !== epoch) return;
       toast.show(mutationFailureMessage(err), "danger");
     } finally {
+      loadingMoreContractsRef.current = false;
       setLoadingMore(false);
     }
   };
@@ -291,8 +410,9 @@ export function ContractsHubScreen({
             // Skip malformed finding item cleanly
           }
         }
-        setFreshFindings(findings);
-        const msg = `Playbook compared (${findings.length} finding${findings.length === 1 ? "" : "s"}).`;
+        const enriched = enrichPlaybookHits(findings, playbookRulesRef.current);
+        setFreshFindings(enriched);
+        const msg = `Playbook compared (${enriched.length} finding${enriched.length === 1 ? "" : "s"}).`;
         setBanner({ tone: "success", text: msg });
         toast.show(msg, "success");
       } else {
@@ -307,13 +427,18 @@ export function ContractsHubScreen({
     },
   });
 
+  const effectiveContractAiKind = deriveContractAiKind(
+    contractAiJob.job?.kind,
+    lastContractAiKind,
+  );
+
   const contractAiBusy =
     Boolean(busyAction) || contractAiJob.submitting || contractAiJob.isActive;
 
   const contractAiSubject =
-    lastContractAiKind === "obligations"
+    effectiveContractAiKind === "obligations"
       ? "Obligation extraction"
-      : lastContractAiKind === "playbook"
+      : effectiveContractAiKind === "playbook"
         ? "Playbook comparison"
         : "Clause extraction";
 
@@ -321,7 +446,7 @@ export function ContractsHubScreen({
     contractId: string,
     kind: "clauses" | "obligations" | "playbook",
   ) => {
-    if (contractAiBusy) return;
+    if (contractAiBusy || actionBusyRef.current) return;
     setLastContractAiKind(kind);
     setBanner(null);
     if (asyncJobs) {
@@ -352,22 +477,32 @@ export function ContractsHubScreen({
       );
       return;
     }
+    actionBusyRef.current = true;
     setBusyAction("pb");
     try {
       const res = await repo.compareContractPlaybook(contractId);
-      setFreshFindings(res.findings);
-      const msg = `Playbook compared (${res.findings.length} finding${res.findings.length === 1 ? "" : "s"}).`;
+      const enriched = enrichPlaybookHits(res.findings, playbookRulesRef.current);
+      setFreshFindings(enriched);
+      const msg = `Playbook compared (${enriched.length} finding${enriched.length === 1 ? "" : "s"}).`;
       setBanner({ tone: "success", text: msg });
       toast.show(msg, "success");
       workspace.reload();
     } catch (err) {
       setBanner({ tone: "danger", text: mutationFailureMessage(err) });
     } finally {
+      actionBusyRef.current = false;
       setBusyAction(null);
     }
   };
 
-  const runAction = async (label: string, fn: () => Promise<unknown>, successMsg: string): Promise<boolean> => {
+  const runAction = async (
+    label: string,
+    fn: () => Promise<unknown>,
+    successMsg: string,
+    onError?: (msg: string) => void,
+  ): Promise<boolean> => {
+    if (busyAction || actionBusyRef.current) return false;
+    actionBusyRef.current = true;
     setBusyAction(label);
     setBanner(null);
     try {
@@ -379,39 +514,45 @@ export function ContractsHubScreen({
     } catch (err) {
       const msg = mutationFailureMessage(err);
       setBanner({ tone: "danger", text: msg });
+      onError?.(msg);
       return false;
     } finally {
+      actionBusyRef.current = false;
       setBusyAction(null);
     }
   };
 
   if (selectedId) {
+    const activeContract = effectiveWs?.contract ?? null;
     return (
       <ScrollView
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
-            refreshing={workspace.resource.state === "loading"}
+            refreshing={workspace.resource.state === "loading" && !effectiveWs}
             onRefresh={workspace.reload}
             tintColor={colors.brand}
           />
         }
         contentContainerStyle={styles.content}
       >
-        {workspace.resource.state === "loading" ? (
+        {!effectiveWs && workspace.resource.state === "loading" ? (
           <SkeletonRows count={4} />
-        ) : workspace.resource.state === "error" ? (
+        ) : !effectiveWs && workspace.resource.state === "error" ? (
           <InlineBanner
             tone="danger"
             message={workspace.resource.error.message}
             actionLabel="Retry"
             onAction={workspace.reload}
           />
-        ) : (
+        ) : effectiveWs ? (
           (() => {
-            const ws = workspace.resource.data;
+            const ws = effectiveWs;
             const c = ws.contract;
-            const activeHits = freshFindings ?? ws.playbook_hits;
+            const activeHits = enrichPlaybookHits(
+              freshFindings ?? ws.playbook_hits,
+              ws.playbook_rules,
+            );
             return (
               <>
                 <RegisterHeader
@@ -464,7 +605,7 @@ export function ContractsHubScreen({
                     contractAiJob.reset();
                     workspace.reload();
                   }}
-                  onRetry={() => void triggerContractAi(c.id, lastContractAiKind)}
+                  onRetry={() => void triggerContractAi(c.id, effectiveContractAiKind)}
                   onDismiss={contractAiJob.reset}
                 />
 
@@ -481,7 +622,7 @@ export function ContractsHubScreen({
                   </SurfaceCard>
                 ) : tab === "documents" ? (
                   <View testID="contract-documents-panel" style={{ gap: 10 }}>
-                    {hasPendingContractAttachments ? (
+                    {showPendingAttachmentsBanner ? (
                       <InlineBanner
                         tone="info"
                         message="Processing uploaded contract documents — refreshing automatically."
@@ -517,6 +658,7 @@ export function ContractsHubScreen({
                               att.content_type.toLowerCase().includes("wordprocessingml"),
                           );
                         const handleDownloadAtt = async (preview: boolean) => {
+                          if (busyAction || actionBusyRef.current) return;
                           if (!requestBytes) {
                             toast.show(
                               "File download requires an active binary session transport.",
@@ -524,6 +666,7 @@ export function ContractsHubScreen({
                             );
                             return;
                           }
+                          actionBusyRef.current = true;
                           setBusyAction(`dl:${att.id}`);
                           try {
                             const fetched = await repo.downloadContractAttachment(
@@ -536,31 +679,25 @@ export function ContractsHubScreen({
                               if (!fetched.bytes.byteLength) {
                                 throw new Error("Downloaded contract file was empty.");
                               }
-                              const safeName = att.original_filename.replace(
-                                /[^a-zA-Z0-9._-]+/g,
-                                "_",
-                              );
-                              const dir = new Directory(
-                                Paths.cache,
-                                "caseops-contract-files",
-                              );
-                              if (!dir.exists) dir.create();
-                              const targetFile = new File(dir, safeName);
-                              await targetFile.write(fetched.bytes);
-                              const shareUri =
-                                targetFile.contentUri || targetFile.uri;
-                              await Share.share({
-                                title: safeName,
-                                message: att.original_filename,
-                                url: shareUri,
+                              const saved = await openPrivateExportFile({
+                                bytes: fetched.bytes,
+                                filename:
+                                  att.original_filename || `contract-${att.id}.pdf`,
+                                mimeType:
+                                  fetched.contentType ||
+                                  att.content_type ||
+                                  "application/pdf",
+                                title: att.original_filename || "Contract document",
+                                message: att.original_filename || "Contract document",
                               });
-                              toast.show(`File ready (${safeName}).`, "success");
+                              toast.show(`File ready (${saved.filename}).`, "success");
                             } finally {
                               fetched.bytes.fill(0);
                             }
                           } catch (err) {
                             toast.show(mutationFailureMessage(err), "danger");
                           } finally {
+                            actionBusyRef.current = false;
                             setBusyAction(null);
                           }
                         };
@@ -778,7 +915,7 @@ export function ContractsHubScreen({
                         testID="contract-extract-clauses-btn"
                         label={
                           busyAction === "clauses" ||
-                          (contractAiBusy && lastContractAiKind === "clauses")
+                          (contractAiBusy && effectiveContractAiKind === "clauses")
                             ? "Extracting..."
                             : "AI extract clauses"
                         }
@@ -860,7 +997,7 @@ export function ContractsHubScreen({
                           testID="contract-extract-obligations-btn"
                           label={
                             busyAction === "obl" ||
-                            (contractAiBusy && lastContractAiKind === "obligations")
+                            (contractAiBusy && effectiveContractAiKind === "obligations")
                               ? "Extracting..."
                               : "AI extract"
                           }
@@ -986,7 +1123,10 @@ export function ContractsHubScreen({
                                   icon="close-outline"
                                   variant="danger"
                                   disabled={Boolean(busyAction)}
-                                  onPress={() => setRejectTarget(ts)}
+                                  onPress={() => {
+                                    setRejectErr(null);
+                                    setRejectTarget(ts);
+                                  }}
                                 />
                               </View>
                             ) : null}
@@ -1007,7 +1147,7 @@ export function ContractsHubScreen({
                           testID="contract-compare-playbook-btn"
                           label={
                             busyAction === "pb" ||
-                            (contractAiBusy && lastContractAiKind === "playbook")
+                            (contractAiBusy && effectiveContractAiKind === "playbook")
                               ? "Comparing..."
                               : "Compare against playbook"
                           }
@@ -1133,373 +1273,397 @@ export function ContractsHubScreen({
                     ) : null}
                   </View>
                 )}
-
-                <SheetModal
-                  testID="contract-upload-doc-sheet"
-                  visible={uploadDocOpen}
-                  title="Upload contract document"
-                  subtitle="Choose the document role and pick a PDF, Word, or image file."
-                  onClose={() => {
-                    if (busyAction !== "upload-doc") setUploadDocOpen(false);
-                  }}
-                >
-                  <View style={{ gap: 6 }}>
-                    <Text style={styles.fieldLabel}>Document role</Text>
-                    <FilterChipRow<ContractAttachmentRole>
-                      value={uploadRole}
-                      onChange={setUploadRole}
-                      options={CONTRACT_ATTACHMENT_ROLES.map((role) => ({
-                        value: role,
-                        label: formatEnumLabel(role),
-                      }))}
-                    />
-                  </View>
-                  <View style={{ gap: 6 }}>
-                    <Text style={styles.fieldLabel}>
-                      Document date (optional)
-                    </Text>
-                    <NativeDatePicker
-                      value={uploadDocDate}
-                      onChange={setUploadDocDate}
-                      onClear={() => setUploadDocDate(null)}
-                      label="Pick document date"
-                      confirmLabel="Set document date"
-                    />
-                  </View>
-                  <FocusedInput
-                    testID="contract-upload-notes"
-                    label="Notes (optional)"
-                    value={uploadNotes}
-                    onChangeText={setUploadNotes}
-                    placeholder="e.g., Executed copy signed by both parties"
-                    multiline
-                    numberOfLines={2}
-                  />
-                  {uploadErr ? (
-                    <InlineBanner tone="danger" message={uploadErr} />
-                  ) : null}
-                  <ActionChip
-                    testID="contract-upload-doc-pick"
-                    label={
-                      busyAction === "upload-doc"
-                        ? "Uploading..."
-                        : "Choose & upload file"
-                    }
-                    icon="cloud-upload-outline"
-                    variant="primary"
-                    fullWidth
-                    disabled={busyAction === "upload-doc"}
-                    onPress={async () => {
-                      setBusyAction("upload-doc");
-                      setUploadErr(null);
-                      try {
-                        const picked = await pickBoundedDocumentBytes({
-                          maxBytes: 25 * 1024 * 1024,
-                        });
-                        if (!picked) return;
-                        try {
-                          await repo.uploadContractAttachment(c.id, picked, {
-                            attachment_role: uploadRole,
-                            document_date: uploadDocDate,
-                            notes: uploadNotes.trim() || null,
-                          });
-                          setUploadDocOpen(false);
-                          setUploadNotes("");
-                          setUploadDocDate(null);
-                          toast.show(
-                            `Uploaded ${picked.name} to contract.`,
-                            "success",
-                          );
-                          workspace.reload();
-                        } finally {
-                          picked.bytes.fill(0);
-                        }
-                      } catch (err) {
-                        setUploadErr(mutationFailureMessage(err));
-                      } finally {
-                        setBusyAction(null);
-                      }
-                    }}
-                  />
-                </SheetModal>
-
-                <SheetModal
-                  testID="contract-doc-meta-sheet"
-                  visible={Boolean(editAttTarget)}
-                  title="Edit document metadata"
-                  subtitle={editAttTarget?.original_filename}
-                  onClose={() => {
-                    if (busyAction !== "edit-att") setEditAttTarget(null);
-                  }}
-                >
-                  <View style={{ gap: 6 }}>
-                    <Text style={styles.fieldLabel}>Document role</Text>
-                    <FilterChipRow<ContractAttachmentRole>
-                      value={editAttRole}
-                      onChange={setEditAttRole}
-                      options={CONTRACT_ATTACHMENT_ROLES.map((role) => ({
-                        value: role,
-                        label: formatEnumLabel(role),
-                      }))}
-                    />
-                  </View>
-                  <View style={{ gap: 6 }}>
-                    <Text style={styles.fieldLabel}>
-                      Document date (optional)
-                    </Text>
-                    <NativeDatePicker
-                      value={editAttDate}
-                      onChange={setEditAttDate}
-                      onClear={() => setEditAttDate(null)}
-                      label="Pick document date"
-                      confirmLabel="Set document date"
-                    />
-                  </View>
-                  <FocusedInput
-                    testID="contract-doc-meta-notes"
-                    label="Notes (optional)"
-                    value={editAttNotes}
-                    onChangeText={setEditAttNotes}
-                    placeholder="Version notes or review comments..."
-                    multiline
-                    numberOfLines={2}
-                  />
-                  {editAttErr ? (
-                    <InlineBanner tone="danger" message={editAttErr} />
-                  ) : null}
-                  <ActionChip
-                    testID="contract-doc-meta-save"
-                    label={
-                      busyAction === "edit-att" ? "Saving..." : "Save metadata"
-                    }
-                    icon="checkmark-outline"
-                    variant="primary"
-                    fullWidth
-                    disabled={busyAction === "edit-att"}
-                    onPress={async () => {
-                      if (!editAttTarget) return;
-                      setBusyAction("edit-att");
-                      setEditAttErr(null);
-                      try {
-                        await repo.updateContractAttachmentMetadata(
-                          c.id,
-                          editAttTarget.id,
-                          {
-                            attachment_role: editAttRole,
-                            document_date: editAttDate,
-                            notes: editAttNotes.trim() || null,
-                          },
-                        );
-                        setEditAttTarget(null);
-                        toast.show("Document metadata updated.", "success");
-                        workspace.reload();
-                      } catch (err) {
-                        setEditAttErr(mutationFailureMessage(err));
-                      } finally {
-                        setBusyAction(null);
-                      }
-                    }}
-                  />
-                </SheetModal>
-
-                <SheetModal
-                  testID="contract-redline-sheet"
-                  visible={Boolean(redlineTarget)}
-                  title="Redline tracked changes"
-                  subtitle={redlineTarget?.original_filename}
-                  onClose={() => setRedlineTarget(null)}
-                >
-                  {redlineLoading ? (
-                    <SkeletonRows count={3} />
-                  ) : redlineErr ? (
-                    <InlineBanner tone="danger" message={redlineErr} />
-                  ) : redlineData ? (
-                    <View style={{ gap: 10 }}>
-                      <CounterStrip
-                        items={[
-                          {
-                            key: "ins",
-                            label: "Insertions",
-                            value: redlineData.insertion_count,
-                            tone: "success",
-                          },
-                          {
-                            key: "del",
-                            label: "Deletions",
-                            value: redlineData.deletion_count,
-                            tone: "danger",
-                          },
-                          {
-                            key: "mov",
-                            label: "Moves",
-                            value: redlineData.move_count,
-                            tone: "info",
-                          },
-                        ]}
-                      />
-                      {redlineData.changes.length === 0 ? (
-                        <Text style={styles.muted}>
-                          No tracked changes found in this Word document.
-                        </Text>
-                      ) : (
-                        redlineData.changes.slice(0, 50).map((ch) => (
-                          <SurfaceCard
-                            key={`${ch.index}-${ch.paragraph_index}`}
-                            accentColor={
-                              ch.kind === "deletion"
-                                ? colors.danger
-                                : ch.kind === "insertion"
-                                  ? colors.success
-                                  : colors.info
-                            }
-                          >
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                justifyContent: "space-between",
-                                alignItems: "flex-start",
-                                gap: 8,
-                                flexWrap: "wrap",
-                              }}
-                            >
-                              <Text
-                                style={[
-                                  styles.label,
-                                  { flex: 1, minWidth: 0 },
-                                ]}
-                              >
-                                {[
-                                  `Para ${ch.paragraph_index + 1}`,
-                                  ch.author,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </Text>
-                              <View style={{ flexShrink: 0 }}>
-                                <StatusMarker status={ch.kind} />
-                              </View>
-                            </View>
-                            <Text selectable style={styles.body}>
-                              {ch.text}
-                            </Text>
-                          </SurfaceCard>
-                        ))
-                      )}
-                    </View>
-                  ) : null}
-                </SheetModal>
-
-                <SheetModal
-                  visible={oblOpen}
-                  title="Add contract obligation"
-                  onClose={() => {
-                    if (!busyAction) setOblOpen(false);
-                  }}
-                >
-                  <FocusedInput
-                    label="Obligation title *"
-                    value={oblTitle}
-                    onChangeText={setOblTitle}
-                    placeholder="e.g., Annual insurance certificate delivery"
-                  />
-                  <FocusedInput
-                    label="Notes"
-                    value={oblDesc}
-                    onChangeText={setOblDesc}
-                    placeholder="Details or deliverables..."
-                    multiline
-                    numberOfLines={3}
-                  />
-                  <View style={{ gap: 6 }}>
-                    <Text style={styles.fieldLabel}>Due date (optional)</Text>
-                    <NativeDatePicker
-                      value={oblDueOn}
-                      onChange={setOblDueOn}
-                      onClear={() => setOblDueOn(null)}
-                      label="Pick due date"
-                      confirmLabel="Set due date"
-                    />
-                  </View>
-                  <View style={{ gap: 6 }}>
-                    <Text style={styles.fieldLabel}>Priority</Text>
-                    <FilterChipRow<"low" | "medium" | "high">
-                      value={oblPriority}
-                      onChange={setOblPriority}
-                      options={[
-                        { value: "low", label: "Low" },
-                        { value: "medium", label: "Medium" },
-                        { value: "high", label: "High" },
-                      ]}
-                    />
-                  </View>
-                  {oblErr ? <InlineBanner tone="danger" message={oblErr} /> : null}
-                  <ActionChip
-                    label={busyAction === "add-obl" ? "Saving..." : "Save obligation"}
-                    icon="checkmark-outline"
-                    variant="primary"
-                    fullWidth
-                    disabled={!oblTitle.trim() || Boolean(busyAction)}
-                    onPress={async () => {
-                      setBusyAction("add-obl");
-                      setOblErr(null);
-                      try {
-                        await repo.createContractObligation(c.id, {
-                          title: oblTitle.trim(),
-                          description: oblDesc.trim() || null,
-                          due_on: oblDueOn,
-                          priority: oblPriority,
-                        });
-                        setOblOpen(false);
-                        setOblTitle("");
-                        setOblDesc("");
-                        setOblDueOn(null);
-                        setOblPriority("medium");
-                        toast.show("Obligation added.", "success");
-                        workspace.reload();
-                      } catch (err) {
-                        setOblErr(mutationFailureMessage(err));
-                      } finally {
-                        setBusyAction(null);
-                      }
-                    }}
-                  />
-                </SheetModal>
-
-                <ConfirmSheet
-                  visible={Boolean(rejectTarget)}
-                  title="Reject term suggestion?"
-                  message="This marks the extracted dates as rejected and leaves the contract's current dates unchanged."
-                  confirmLabel="Reject suggestion"
-                  destructive
-                  busy={Boolean(busyAction)}
-                  onCancel={() => setRejectTarget(null)}
-                  onConfirm={async () => {
-                    if (!rejectTarget) return;
-                    const ok = await runAction(
-                      rejectTarget.id,
-                      () =>
-                        repo.decideContractTerm(
-                          c.id,
-                          rejectTarget.id,
-                          "reject",
-                          c.updated_at || rejectTarget.updated_at,
-                        ),
-                      "Term suggestion rejected.",
-                    );
-                    if (ok) setRejectTarget(null);
-                  }}
-                />
               </>
             );
           })()
-        )}
+        ) : null}
+
+        <SheetModal
+          testID="contract-upload-doc-sheet"
+          visible={uploadDocOpen}
+          title="Upload contract document"
+          subtitle="Choose the document role and pick a PDF, Word, or image file."
+          closeDisabled={busyAction === "upload-doc"}
+          onClose={() => {
+            if (busyAction !== "upload-doc") setUploadDocOpen(false);
+          }}
+        >
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Document role</Text>
+            <FilterChipRow<ContractAttachmentRole>
+              value={uploadRole}
+              onChange={setUploadRole}
+              options={CONTRACT_ATTACHMENT_ROLES.map((role) => ({
+                value: role,
+                label: formatEnumLabel(role),
+              }))}
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Document date (optional)</Text>
+            <NativeDatePicker
+              testID="contract-upload-doc-date-picker"
+              value={uploadDocDate}
+              onChange={setUploadDocDate}
+              onClear={() => setUploadDocDate(null)}
+              label="Pick document date"
+              confirmLabel="Set document date"
+            />
+          </View>
+          <FocusedInput
+            testID="contract-upload-notes"
+            label="Notes (optional)"
+            value={uploadNotes}
+            onChangeText={setUploadNotes}
+            placeholder="e.g., Executed copy signed by both parties"
+            multiline
+            numberOfLines={2}
+          />
+          {uploadErr ? (
+            <InlineBanner tone="danger" message={uploadErr} />
+          ) : null}
+          <ActionChip
+            testID="contract-upload-doc-pick"
+            label={
+              busyAction === "upload-doc"
+                ? "Uploading..."
+                : "Choose & upload file"
+            }
+            icon="cloud-upload-outline"
+            variant="primary"
+            fullWidth
+            disabled={busyAction === "upload-doc"}
+            onPress={async () => {
+              if (!selectedId || busyAction === "upload-doc" || actionBusyRef.current) return;
+              actionBusyRef.current = true;
+              setBusyAction("upload-doc");
+              setUploadErr(null);
+              try {
+                const picked = await pickBoundedDocumentBytes({
+                  maxBytes: 25 * 1024 * 1024,
+                });
+                if (!picked) return;
+                try {
+                  await repo.uploadContractAttachment(selectedId, picked, {
+                    attachment_role: uploadRole,
+                    document_date: uploadDocDate,
+                    notes: uploadNotes.trim() || null,
+                  });
+                  setUploadDocOpen(false);
+                  setUploadNotes("");
+                  setUploadDocDate(null);
+                  toast.show(
+                    `Uploaded ${picked.name} to contract.`,
+                    "success",
+                  );
+                  workspace.reload();
+                } finally {
+                  picked.bytes.fill(0);
+                }
+              } catch (err) {
+                setUploadErr(mutationFailureMessage(err));
+              } finally {
+                actionBusyRef.current = false;
+                setBusyAction(null);
+              }
+            }}
+          />
+        </SheetModal>
+
+        <SheetModal
+          testID="contract-doc-meta-sheet"
+          visible={Boolean(editAttTarget)}
+          title="Edit document metadata"
+          subtitle={editAttTarget?.original_filename}
+          closeDisabled={busyAction === "edit-att"}
+          onClose={() => {
+            if (busyAction !== "edit-att") setEditAttTarget(null);
+          }}
+        >
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Document role</Text>
+            <FilterChipRow<ContractAttachmentRole>
+              value={editAttRole}
+              onChange={setEditAttRole}
+              options={CONTRACT_ATTACHMENT_ROLES.map((role) => ({
+                value: role,
+                label: formatEnumLabel(role),
+              }))}
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Document date (optional)</Text>
+            <NativeDatePicker
+              testID="contract-edit-doc-date-picker"
+              value={editAttDate}
+              onChange={setEditAttDate}
+              onClear={() => setEditAttDate(null)}
+              label="Pick document date"
+              confirmLabel="Set document date"
+            />
+          </View>
+          <FocusedInput
+            testID="contract-doc-meta-notes"
+            label="Notes (optional)"
+            value={editAttNotes}
+            onChangeText={setEditAttNotes}
+            placeholder="Version notes or review comments..."
+            multiline
+            numberOfLines={2}
+          />
+          {editAttErr ? (
+            <InlineBanner tone="danger" message={editAttErr} />
+          ) : null}
+          <ActionChip
+            testID="contract-doc-meta-save"
+            label={busyAction === "edit-att" ? "Saving..." : "Save metadata"}
+            icon="checkmark-outline"
+            variant="primary"
+            fullWidth
+            disabled={busyAction === "edit-att"}
+            onPress={async () => {
+              if (!selectedId || !editAttTarget || busyAction === "edit-att" || actionBusyRef.current) return;
+              actionBusyRef.current = true;
+              setBusyAction("edit-att");
+              setEditAttErr(null);
+              try {
+                await repo.updateContractAttachmentMetadata(
+                  selectedId,
+                  editAttTarget.id,
+                  {
+                    attachment_role: editAttRole,
+                    document_date: editAttDate,
+                    notes: editAttNotes.trim() || null,
+                  },
+                );
+                setEditAttTarget(null);
+                toast.show("Document metadata updated.", "success");
+                workspace.reload();
+              } catch (err) {
+                setEditAttErr(mutationFailureMessage(err));
+              } finally {
+                actionBusyRef.current = false;
+                setBusyAction(null);
+              }
+            }}
+          />
+        </SheetModal>
+
+        <SheetModal
+          testID="contract-redline-sheet"
+          visible={Boolean(redlineTarget)}
+          title="Redline tracked changes"
+          subtitle={redlineTarget?.original_filename}
+          onClose={() => setRedlineTarget(null)}
+        >
+          {redlineLoading ? (
+            <SkeletonRows count={3} />
+          ) : redlineErr ? (
+            <InlineBanner tone="danger" message={redlineErr} />
+          ) : redlineData ? (
+            <View style={{ gap: 10 }}>
+              <CounterStrip
+                items={[
+                  {
+                    key: "ins",
+                    label: "Insertions",
+                    value: redlineData.insertion_count,
+                    tone: "success",
+                  },
+                  {
+                    key: "del",
+                    label: "Deletions",
+                    value: redlineData.deletion_count,
+                    tone: "danger",
+                  },
+                  {
+                    key: "mov",
+                    label: "Moves",
+                    value: redlineData.move_count,
+                    tone: "info",
+                  },
+                ]}
+              />
+              {redlineData.changes.length === 0 ? (
+                <Text style={styles.muted}>
+                  No tracked changes found in this Word document.
+                </Text>
+              ) : (
+                redlineData.changes.slice(0, 50).map((ch) => (
+                  <SurfaceCard
+                    key={`${ch.index}-${ch.paragraph_index}`}
+                    accentColor={
+                      ch.kind === "deletion"
+                        ? colors.danger
+                        : ch.kind === "insertion"
+                          ? colors.success
+                          : colors.info
+                    }
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.label,
+                          { flex: 1, minWidth: 0 },
+                        ]}
+                      >
+                        {[
+                          `Para ${ch.paragraph_index + 1}`,
+                          ch.author,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                      <View style={{ flexShrink: 0 }}>
+                        <StatusMarker status={ch.kind} />
+                      </View>
+                    </View>
+                    <Text selectable style={styles.body}>
+                      {ch.text}
+                    </Text>
+                  </SurfaceCard>
+                ))
+              )}
+            </View>
+          ) : null}
+        </SheetModal>
+
+        <SheetModal
+          testID="contract-obligation-sheet"
+          visible={oblOpen}
+          title="Add contract obligation"
+          closeDisabled={Boolean(busyAction)}
+          onClose={() => {
+            if (!busyAction) setOblOpen(false);
+          }}
+        >
+          <FocusedInput
+            label="Obligation title *"
+            value={oblTitle}
+            onChangeText={setOblTitle}
+            placeholder="e.g., Annual insurance certificate delivery"
+          />
+          <FocusedInput
+            label="Notes"
+            value={oblDesc}
+            onChangeText={setOblDesc}
+            placeholder="Details or deliverables..."
+            multiline
+            numberOfLines={3}
+          />
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Due date (optional)</Text>
+            <NativeDatePicker
+              testID="contract-obligation-due-date-picker"
+              value={oblDueOn}
+              onChange={setOblDueOn}
+              onClear={() => setOblDueOn(null)}
+              label="Pick due date"
+              confirmLabel="Set due date"
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Priority</Text>
+            <FilterChipRow<"low" | "medium" | "high">
+              value={oblPriority}
+              onChange={setOblPriority}
+              options={[
+                { value: "low", label: "Low" },
+                { value: "medium", label: "Medium" },
+                { value: "high", label: "High" },
+              ]}
+            />
+          </View>
+          {oblErr ? <InlineBanner tone="danger" message={oblErr} /> : null}
+          <ActionChip
+            label={busyAction === "add-obl" ? "Saving..." : "Save obligation"}
+            icon="checkmark-outline"
+            variant="primary"
+            fullWidth
+            disabled={!oblTitle.trim() || Boolean(busyAction)}
+            onPress={async () => {
+              if (!selectedId || busyAction || actionBusyRef.current) return;
+              actionBusyRef.current = true;
+              setBusyAction("add-obl");
+              setOblErr(null);
+              try {
+                await repo.createContractObligation(selectedId, {
+                  title: oblTitle.trim(),
+                  description: oblDesc.trim() || null,
+                  due_on: oblDueOn,
+                  priority: oblPriority,
+                });
+                setOblOpen(false);
+                setOblTitle("");
+                setOblDesc("");
+                setOblDueOn(null);
+                setOblPriority("medium");
+                toast.show("Obligation added.", "success");
+                workspace.reload();
+              } catch (err) {
+                setOblErr(mutationFailureMessage(err));
+              } finally {
+                actionBusyRef.current = false;
+                setBusyAction(null);
+              }
+            }}
+          />
+        </SheetModal>
+
+        <ConfirmSheet
+          testID="contract-term-reject-confirm"
+          visible={Boolean(rejectTarget)}
+          title="Reject term suggestion?"
+          message="This marks the extracted dates as rejected and leaves the contract's current dates unchanged."
+          confirmLabel="Reject suggestion"
+          destructive
+          busy={Boolean(busyAction)}
+          error={rejectErr}
+          onCancel={() => {
+            if (!busyAction) {
+              setRejectTarget(null);
+              setRejectErr(null);
+            }
+          }}
+          onConfirm={async () => {
+            if (!rejectTarget || !selectedId) return;
+            setRejectErr(null);
+            const ok = await runAction(
+              rejectTarget.id,
+              () =>
+                repo.decideContractTerm(
+                  selectedId,
+                  rejectTarget.id,
+                  "reject",
+                  activeContract?.updated_at || rejectTarget.updated_at,
+                ),
+              "Term suggestion rejected.",
+              (msg) => setRejectErr(msg),
+            );
+            if (ok) {
+              setRejectTarget(null);
+              setRejectErr(null);
+            }
+          }}
+        />
       </ScrollView>
     );
   }
 
   const allContracts =
     list.resource.state === "ready"
-      ? [...list.resource.data.contracts, ...extraContracts]
+      ? dedupeByKey(
+          [...list.resource.data.contracts, ...extraContracts],
+          (item) => item.id,
+        )
       : [];
 
   return (
@@ -1614,6 +1778,7 @@ export function ContractsHubScreen({
           ))}
           {nextCursor ? (
             <ActionChip
+              testID="contracts-load-more"
               label={loadingMore ? "Loading..." : "Load more contracts"}
               variant="outline"
               fullWidth
@@ -1627,6 +1792,7 @@ export function ContractsHubScreen({
       <SheetModal
         visible={createOpen}
         title="New contract"
+        closeDisabled={busyAction === "create"}
         onClose={() => {
           if (busyAction !== "create") setCreateOpen(false);
         }}
@@ -1664,10 +1830,12 @@ export function ContractsHubScreen({
           fullWidth
           disabled={busyAction === "create"}
           onPress={async () => {
+            if (busyAction === "create" || actionBusyRef.current) return;
             if (!cTitle.trim() || !cCode.trim()) {
               setCErr("Enter both a contract title and contract code.");
               return;
             }
+            actionBusyRef.current = true;
             setBusyAction("create");
             setCErr(null);
             try {
@@ -1687,6 +1855,7 @@ export function ContractsHubScreen({
             } catch (err) {
               setCErr(mutationFailureMessage(err));
             } finally {
+              actionBusyRef.current = false;
               setBusyAction(null);
             }
           }}
@@ -1725,21 +1894,25 @@ export function IpSuiteScreen({
 
   // Native IP Docket detail state
   const [selectedDocketId, setSelectedDocketId] = useState<string | null>(initialDocketId ?? null);
+  const [selectedApplicationId, setSelectedApplicationId] = useState<string | null>(null);
   const [selectedDocketSnapshot, setSelectedDocketSnapshot] = useState<IpPortfolioItem | null>(null);
 
   useEffect(() => {
     if (initialDocketId) {
       setSelectedDocketId(initialDocketId);
+      setSelectedApplicationId(null);
     }
   }, [initialDocketId]);
 
-  const openDocket = (docketId: string, snapshot?: IpPortfolioItem) => {
+  const openDocket = (docketId: string, snapshot?: IpPortfolioRowWithAppId) => {
     setSelectedDocketId(docketId);
-    if (snapshot) setSelectedDocketSnapshot(snapshot);
+    setSelectedApplicationId(snapshot ? ipPortfolioRowKey(snapshot) : null);
+    setSelectedDocketSnapshot(snapshot ?? null);
   };
 
   const closeDocket = () => {
     setSelectedDocketId(null);
+    setSelectedApplicationId(null);
     setSelectedDocketSnapshot(null);
   };
 
@@ -1749,6 +1922,7 @@ export function IpSuiteScreen({
     if (selectedDocketId && !initialDocketId) {
       const handleBack = () => {
         setSelectedDocketId(null);
+        setSelectedApplicationId(null);
         setSelectedDocketSnapshot(null);
         return true;
       };
@@ -1767,6 +1941,8 @@ export function IpSuiteScreen({
   const [extraPortfolio, setExtraPortfolio] = useState<IpPortfolioItem[]>([]);
   const [portfolioCursor, setPortfolioCursor] = useState<string | null>(null);
   const [loadingMorePortfolio, setLoadingMorePortfolio] = useState(false);
+  const portfolioPageEpochRef = useRef(0);
+  const loadingMorePortfolioRef = useRef(false);
 
   useEffect(() => {
     const trimmed = portfolioSearch.trim();
@@ -1789,6 +1965,8 @@ export function IpSuiteScreen({
   const [patentCursor, setPatentCursor] = useState<string | null>(null);
   const [loadingMorePatents, setLoadingMorePatents] = useState(false);
   const [selectedPatent, setSelectedPatent] = useState<PatentFamilyItem | null>(null);
+  const patentsPageEpochRef = useRef(0);
+  const loadingMorePatentsRef = useRef(false);
 
   // Watch pagination & legal-compliant review sheet
   const [extraWatchHits, setExtraWatchHits] = useState<IpWatchHitItem[]>([]);
@@ -1800,6 +1978,8 @@ export function IpSuiteScreen({
   const [sourceConfirmed, setSourceConfirmed] = useState(false);
   const [watchBusy, setWatchBusy] = useState(false);
   const [watchErr, setWatchErr] = useState<string | null>(null);
+  const watchPageEpochRef = useRef(0);
+  const loadingMoreWatchRef = useRef(false);
 
   const portfolio = useResource(
     `ip-portfolio:${portfolioQuery}`,
@@ -1807,6 +1987,7 @@ export function IpSuiteScreen({
     tab === "portfolio" || Boolean(selectedDocketId),
   );
   useEffect(() => {
+    portfolioPageEpochRef.current += 1;
     if (portfolio.resource.state === "ready") {
       setExtraPortfolio([]);
       setPortfolioCursor(portfolio.resource.data.next_cursor);
@@ -1829,6 +2010,7 @@ export function IpSuiteScreen({
     tab === "patents",
   );
   useEffect(() => {
+    patentsPageEpochRef.current += 1;
     if (patents.resource.state === "ready") {
       setExtraPatents([]);
       setPatentCursor(patents.resource.data.next_cursor);
@@ -1841,6 +2023,7 @@ export function IpSuiteScreen({
     tab === "watch",
   );
   useEffect(() => {
+    watchPageEpochRef.current += 1;
     if (watch.resource.state === "ready") {
       setExtraWatchHits([]);
       setWatchCursor(watch.resource.data.next_hits_cursor);
@@ -1857,29 +2040,58 @@ export function IpSuiteScreen({
 
   const allPortfolioRows =
     portfolio.resource.state === "ready"
-      ? [...portfolio.resource.data.rows, ...extraPortfolio]
+      ? dedupeByKey(
+          [...portfolio.resource.data.rows, ...extraPortfolio],
+          (row) => ipPortfolioRowKey(row as IpPortfolioRowWithAppId),
+        )
       : [];
   const allPatents =
     patents.resource.state === "ready"
-      ? [...patents.resource.data.families, ...extraPatents]
+      ? dedupeByKey(
+          [...patents.resource.data.families, ...extraPatents],
+          (fam) => fam.id,
+        )
       : [];
   const allWatchHits =
     watch.resource.state === "ready"
-      ? [...watch.resource.data.hits, ...extraWatchHits]
+      ? dedupeByKey(
+          [...watch.resource.data.hits, ...extraWatchHits],
+          (hit) => hit.id,
+        )
       : [];
+
+  const markByDocketId = new Map<string, string>();
+  for (const row of allPortfolioRows) {
+    if (row.docket_id && row.mark_name && !markByDocketId.has(row.docket_id)) {
+      markByDocketId.set(row.docket_id, row.mark_name);
+    }
+  }
+  if (renewals.resource.state === "ready") {
+    for (const item of renewals.resource.data.items) {
+      if (item.docket_id && item.title && !markByDocketId.has(item.docket_id)) {
+        markByDocketId.set(item.docket_id, item.title);
+      }
+    }
+  }
 
   // --- Sub-view: Native IP Docket Detail ---
   if (selectedDocketId) {
     const activeDocket =
+      (selectedApplicationId
+        ? allPortfolioRows.find(
+            (r) => ipPortfolioRowKey(r as IpPortfolioRowWithAppId) === selectedApplicationId,
+          )
+        : undefined) ??
       allPortfolioRows.find((r) => r.docket_id === selectedDocketId) ??
       (selectedDocketSnapshot?.docket_id === selectedDocketId ? selectedDocketSnapshot : null);
+    const activeDocketId = activeDocket?.docket_id ?? selectedDocketId;
     const matchingRenewals =
       renewals.resource.state === "ready"
-        ? renewals.resource.data.items.filter((item) => item.docket_id === selectedDocketId)
+        ? renewals.resource.data.items.filter((item) => item.docket_id === activeDocketId)
         : [];
     const matchingEscalations =
       dailyDocket.resource.state === "ready"
-        ? dailyDocket.resource.data.escalations.filter((esc) => esc.docket_id === selectedDocketId)
+        ? dailyDocket.resource.data.escalations.filter((esc) => esc.docket_id === activeDocketId)
         : [];
     const isRefreshingDetail =
       portfolio.resource.state === "loading" ||
@@ -2136,7 +2348,13 @@ export function IpSuiteScreen({
                         />
                       </View>
                     </View>
-                    <Text style={styles.mono}>Coverage {esc.coverage_id}</Text>
+                    <Text style={styles.muted}>
+                      {activeDocket?.mark_name
+                        ? [activeDocket.mark_name, appNumbers ? `App #${appNumbers}` : null]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : "Linked docket"}
+                    </Text>
                   </SurfaceCard>
                 ))
               ) : (
@@ -2151,7 +2369,7 @@ export function IpSuiteScreen({
                 icon="open-outline"
                 variant="secondary"
                 fullWidth
-                onPress={() => onOpenIpDocket(selectedDocketId)}
+                onPress={() => onOpenIpDocket(activeDocketId)}
               />
             ) : null}
           </>
@@ -2184,15 +2402,26 @@ export function IpSuiteScreen({
   );
 
   const loadMorePortfolio = async () => {
-    if (!portfolioCursor || loadingMorePortfolio) return;
+    if (!portfolioCursor || loadingMorePortfolio || loadingMorePortfolioRef.current) return;
+    const epoch = portfolioPageEpochRef.current;
+    const querySnapshot = portfolioQuery;
+    loadingMorePortfolioRef.current = true;
     setLoadingMorePortfolio(true);
     try {
-      const page = await repo.ipPortfolio(portfolioQuery || undefined, portfolioCursor);
-      setExtraPortfolio((prev) => [...prev, ...page.rows]);
+      const page = await repo.ipPortfolio(querySnapshot || undefined, portfolioCursor);
+      if (portfolioPageEpochRef.current !== epoch) return;
+      setExtraPortfolio((prev) =>
+        dedupeByKey(
+          [...prev, ...page.rows],
+          (row) => ipPortfolioRowKey(row as IpPortfolioRowWithAppId),
+        ),
+      );
       setPortfolioCursor(page.next_cursor);
     } catch (err) {
+      if (portfolioPageEpochRef.current !== epoch) return;
       toast.show(mutationFailureMessage(err), "danger");
     } finally {
+      loadingMorePortfolioRef.current = false;
       setLoadingMorePortfolio(false);
     }
   };
@@ -2264,7 +2493,7 @@ export function IpSuiteScreen({
     return (
       <FlatList<IpPortfolioItem>
         data={portfolioReady ? allPortfolioRows : []}
-        keyExtractor={(row) => row.docket_id}
+        keyExtractor={(row) => ipPortfolioRowKey(row as IpPortfolioRowWithAppId)}
         initialNumToRender={12}
         windowSize={7}
         keyboardShouldPersistTaps="handled"
@@ -2289,6 +2518,7 @@ export function IpSuiteScreen({
         ListFooterComponent={
           portfolioReady && portfolioCursor ? (
             <ActionChip
+              testID="ip-portfolio-load-more"
               label={loadingMorePortfolio ? "Loading..." : "Load more dockets"}
               variant="outline"
               fullWidth
@@ -2297,18 +2527,21 @@ export function IpSuiteScreen({
             />
           ) : undefined
         }
-        renderItem={({ item: row }) => (
-          <SurfaceCard
-            testID={`ip-portfolio-row-${row.docket_id}`}
-            accentColor={
-              row.overdue_deadline_count > 0
-                ? colors.danger
-                : row.unconfirmed_deadline_count > 0
-                  ? colors.warning
-                  : colors.brand
-            }
-            onPress={() => openDocket(row.docket_id, row)}
-          >
+        renderItem={({ item: row }) => {
+          const rowWithApp = row as IpPortfolioRowWithAppId;
+          const rowTestSuffix = rowWithApp.application_id?.trim() || row.docket_id;
+          return (
+            <SurfaceCard
+              testID={`ip-portfolio-row-${rowTestSuffix}`}
+              accentColor={
+                row.overdue_deadline_count > 0
+                  ? colors.danger
+                  : row.unconfirmed_deadline_count > 0
+                    ? colors.warning
+                    : colors.brand
+              }
+              onPress={() => openDocket(row.docket_id, rowWithApp)}
+            >
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
               <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1, minWidth: 0 }}>
                 {row.mark_name}
@@ -2352,7 +2585,8 @@ export function IpSuiteScreen({
               </View>
             ) : null}
           </SurfaceCard>
-        )}
+          );
+        }}
       />
     );
   }
@@ -2499,7 +2733,9 @@ export function IpSuiteScreen({
                         />
                       </View>
                     </View>
-                    <Text style={styles.mono}>Docket {esc.docket_id.slice(0, 8)}…</Text>
+                    <Text style={styles.muted}>
+                      {markByDocketId.get(esc.docket_id) || "Linked docket"}
+                    </Text>
                   </SurfaceCard>
                 ))}
               </View>
@@ -2639,24 +2875,34 @@ export function IpSuiteScreen({
               ))}
               {patentCursor ? (
                 <ActionChip
+                  testID="ip-patents-load-more"
                   label={loadingMorePatents ? "Loading..." : "Load more patent families"}
                   variant="outline"
                   fullWidth
                   disabled={loadingMorePatents}
                   onPress={async () => {
-                    if (!patentCursor || loadingMorePatents) return;
+                    if (!patentCursor || loadingMorePatents || loadingMorePatentsRef.current) return;
+                    const epoch = patentsPageEpochRef.current;
+                    const querySnapshot = patentQuery;
+                    const scopeSnapshot = patentScope;
+                    loadingMorePatentsRef.current = true;
                     setLoadingMorePatents(true);
                     try {
                       const page = await repo.ipPatentFamilies(
-                        patentQuery || undefined,
-                        patentScope,
+                        querySnapshot || undefined,
+                        scopeSnapshot,
                         patentCursor,
                       );
-                      setExtraPatents((prev) => [...prev, ...page.families]);
+                      if (patentsPageEpochRef.current !== epoch) return;
+                      setExtraPatents((prev) =>
+                        dedupeByKey([...prev, ...page.families], (fam) => fam.id),
+                      );
                       setPatentCursor(page.next_cursor);
                     } catch (err) {
+                      if (patentsPageEpochRef.current !== epoch) return;
                       toast.show(mutationFailureMessage(err), "danger");
                     } finally {
+                      loadingMorePatentsRef.current = false;
                       setLoadingMorePatents(false);
                     }
                   }}
@@ -2742,20 +2988,28 @@ export function IpSuiteScreen({
               ))}
               {watchCursor ? (
                 <ActionChip
+                  testID="ip-watch-load-more"
                   label={loadingMoreWatch ? "Loading..." : "Load more journal hits"}
                   variant="outline"
                   fullWidth
                   disabled={loadingMoreWatch}
                   onPress={async () => {
-                    if (!watchCursor || loadingMoreWatch) return;
+                    if (!watchCursor || loadingMoreWatch || loadingMoreWatchRef.current) return;
+                    const epoch = watchPageEpochRef.current;
+                    loadingMoreWatchRef.current = true;
                     setLoadingMoreWatch(true);
                     try {
                       const page = await repo.ipWatchWorkspace(watchCursor);
-                      setExtraWatchHits((prev) => [...prev, ...page.hits]);
+                      if (watchPageEpochRef.current !== epoch) return;
+                      setExtraWatchHits((prev) =>
+                        dedupeByKey([...prev, ...page.hits], (hit) => hit.id),
+                      );
                       setWatchCursor(page.next_hits_cursor);
                     } catch (err) {
+                      if (watchPageEpochRef.current !== epoch) return;
                       toast.show(mutationFailureMessage(err), "danger");
                     } finally {
+                      loadingMoreWatchRef.current = false;
                       setLoadingMoreWatch(false);
                     }
                   }}
@@ -3016,6 +3270,12 @@ export function OutsideCounselHubScreen({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailErr, setDetailErr] = useState<string | null>(null);
 
+  // Confirm deactivate counsel
+  const [deactivateTarget, setDeactivateTarget] =
+    useState<OutsideCounselProfile | null>(null);
+  const [deactivateErr, setDeactivateErr] = useState<string | null>(null);
+  const savingRef = useRef(false);
+
   const ws = useResource("outside-counsel-hub", (signal) =>
     repo.outsideCounselWorkspace(signal),
   );
@@ -3039,6 +3299,7 @@ export function OutsideCounselHubScreen({
     setCreateMatterId(null);
     setCreateMatterLabel(null);
     setCreateMatterRole("Outside Counsel");
+    setCreateMatterPickerOpen(false);
     setErr(null);
     setAddOpen(true);
   };
@@ -3053,6 +3314,10 @@ export function OutsideCounselHubScreen({
     setPracticeAreas(p.practice_areas.join(", "));
     setJurisdictions(p.jurisdictions.join(", "));
     setNotes(p.internal_notes ?? "");
+    setCreateMatterId(null);
+    setCreateMatterLabel(null);
+    setCreateMatterRole("Outside Counsel");
+    setCreateMatterPickerOpen(false);
     setErr(null);
     setAddOpen(true);
   };
@@ -3071,8 +3336,10 @@ export function OutsideCounselHubScreen({
     }
   };
 
-  const toggleProfileActive = async (p: OutsideCounselProfile) => {
+  const toggleProfileActive = async (p: OutsideCounselProfile): Promise<boolean> => {
+    if (saving || savingRef.current) return false;
     const nextStatus = p.panel_status === "inactive" ? "active" : "inactive";
+    savingRef.current = true;
     setSaving(true);
     try {
       await repo.updateOutsideCounsel(p.id, { panel_status: nextStatus });
@@ -3083,9 +3350,16 @@ export function OutsideCounselHubScreen({
         "success",
       );
       ws.reload();
+      return true;
     } catch (e) {
-      toast.show(mutationFailureMessage(e), "danger");
+      const msg = mutationFailureMessage(e);
+      if (nextStatus === "inactive") {
+        setDeactivateErr(msg);
+      }
+      toast.show(msg, "danger");
+      return false;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -3223,6 +3497,7 @@ export function OutsideCounselHubScreen({
                         setAssignProfile(p);
                         setAssignMatterId(null);
                         setAssignMatterLabel(null);
+                        setAssignMatterPickerOpen(false);
                         setAssignRole("Outside Counsel");
                         setAssignErr(null);
                       }}
@@ -3248,7 +3523,14 @@ export function OutsideCounselHubScreen({
                         }
                         variant={isInactive ? "secondary" : "danger"}
                         disabled={saving}
-                        onPress={() => void toggleProfileActive(p)}
+                        onPress={() => {
+                          if (isInactive) {
+                            void toggleProfileActive(p);
+                          } else {
+                            setDeactivateErr(null);
+                            setDeactivateTarget(p);
+                          }
+                        }}
                       />
                     </>
                   ) : null}
@@ -3309,155 +3591,30 @@ export function OutsideCounselHubScreen({
       <SheetModal
         testID="outside-counsel-form-sheet"
         visible={addOpen}
-        title={editProfile ? "Edit outside counsel" : "Add outside counsel"}
+        title={
+          createMatterPickerOpen
+            ? "Select matter"
+            : editProfile
+              ? "Edit outside counsel"
+              : "Add outside counsel"
+        }
+        subtitle={
+          createMatterPickerOpen
+            ? "Optionally assign this counsel immediately."
+            : undefined
+        }
+        closeDisabled={saving}
         onClose={() => {
-          if (!saving) setAddOpen(false);
+          if (!saving) {
+            setCreateMatterPickerOpen(false);
+            setAddOpen(false);
+          }
         }}
       >
-        <FocusedInput
-          testID="outside-counsel-name-input"
-          label="Advocate or firm name *"
-          value={name}
-          onChangeText={setName}
-          placeholder="Full name or firm"
-        />
-        <FocusedInput
-          label="Primary contact"
-          value={contact}
-          onChangeText={setContact}
-          placeholder="Contact name"
-        />
-        <FocusedInput
-          label="Email"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="advocate@chambers.in"
-          autoCapitalize="none"
-          keyboardType="email-address"
-        />
-        <FocusedInput
-          label="Phone"
-          value={phone}
-          onChangeText={setPhone}
-          placeholder="+91 ..."
-          keyboardType="phone-pad"
-        />
-        <FocusedInput
-          label="City"
-          value={city}
-          onChangeText={setCity}
-          placeholder="New Delhi / Mumbai / Chennai"
-        />
-        <FocusedInput
-          label="Practice areas (comma-separated)"
-          value={practiceAreas}
-          onChangeText={setPracticeAreas}
-          placeholder="Commercial Litigation, Arbitration"
-        />
-        <FocusedInput
-          label="Courts / Jurisdictions (comma-separated)"
-          value={jurisdictions}
-          onChangeText={setJurisdictions}
-          placeholder="Delhi High Court, Supreme Court"
-        />
-        <FocusedInput
-          label="Internal notes (optional)"
-          value={notes}
-          onChangeText={setNotes}
-          placeholder="Panel fee terms or engagement notes..."
-          multiline
-          numberOfLines={2}
-        />
-        {!editProfile && parity ? (
-          <View style={{ gap: 8 }}>
-            <RecordPickerField
-              testID="outside-counsel-create-matter-trigger"
-              clearTestID="outside-counsel-create-matter-clear"
-              label="Assign to matter immediately (optional)"
-              valueLabel={createMatterLabel}
-              placeholder="Pick a matter to assign on save..."
-              onPress={() => setCreateMatterPickerOpen(true)}
-              onClear={() => {
-                setCreateMatterId(null);
-                setCreateMatterLabel(null);
-              }}
-            />
-            {createMatterId ? (
-              <FocusedInput
-                label="Assignment role"
-                value={createMatterRole}
-                onChangeText={setCreateMatterRole}
-                placeholder="Outside Counsel / Arguing Counsel"
-              />
-            ) : null}
-          </View>
-        ) : null}
-        {err ? <InlineBanner tone="danger" message={err} /> : null}
-        <ActionChip
-          testID="outside-counsel-form-save"
-          label={
-            saving
-              ? "Saving..."
-              : editProfile
-                ? "Save changes"
-                : "Save counsel"
-          }
-          icon="checkmark-outline"
-          variant="primary"
-          fullWidth
-          disabled={saving || name.trim().length < 2}
-          onPress={async () => {
-            setSaving(true);
-            setErr(null);
-            try {
-              const payload = {
-                name: name.trim(),
-                primary_contact_name: contact.trim() || null,
-                primary_contact_email: email.trim() || null,
-                primary_contact_phone: phone.trim() || null,
-                firm_city: city.trim() || null,
-                practice_areas: splitCsv(practiceAreas),
-                jurisdictions: splitCsv(jurisdictions),
-                internal_notes: notes.trim() || null,
-              };
-              if (editProfile) {
-                await repo.updateOutsideCounsel(editProfile.id, payload);
-                toast.show("Outside counsel updated.", "success");
-              } else {
-                const created = await repo.createOutsideCounsel({
-                  ...payload,
-                  panel_status: "active",
-                });
-                if (createMatterId) {
-                  await repo.assignOutsideCounsel({
-                    matter_id: createMatterId,
-                    counsel_id: created.id,
-                    role_summary: createMatterRole.trim() || "Outside Counsel",
-                  });
-                  toast.show(
-                    "Outside counsel saved and assigned to matter.",
-                    "success",
-                  );
-                } else {
-                  toast.show("Outside counsel saved.", "success");
-                }
-              }
-              setAddOpen(false);
-              setEditProfile(null);
-              ws.reload();
-            } catch (e) {
-              setErr(mutationFailureMessage(e));
-            } finally {
-              setSaving(false);
-            }
-          }}
-        />
-        {parity ? (
-          <RecordPickerSheet
+        {createMatterPickerOpen && parity ? (
+          <InlineRecordPicker
             testID="outside-counsel-create-matter-picker"
-            visible={createMatterPickerOpen}
             title="Select matter"
-            subtitle="Optionally assign this counsel immediately."
             searchPlaceholder="Search matters..."
             selectedId={createMatterId}
             selectedLabel={createMatterLabel}
@@ -3482,79 +3639,205 @@ export function OutsideCounselHubScreen({
               setCreateMatterId(null);
               setCreateMatterLabel(null);
             }}
+            onBack={() => setCreateMatterPickerOpen(false)}
             onClose={() => setCreateMatterPickerOpen(false)}
           />
-        ) : null}
+        ) : (
+          <>
+            <FocusedInput
+              testID="outside-counsel-name-input"
+              label="Advocate or firm name *"
+              value={name}
+              onChangeText={setName}
+              placeholder="Full name or firm"
+            />
+            <FocusedInput
+              label="Primary contact"
+              value={contact}
+              onChangeText={setContact}
+              placeholder="Contact name"
+            />
+            <FocusedInput
+              label="Email"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="advocate@chambers.in"
+              autoCapitalize="none"
+              keyboardType="email-address"
+            />
+            <FocusedInput
+              label="Phone"
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="+91 ..."
+              keyboardType="phone-pad"
+            />
+            <FocusedInput
+              label="City"
+              value={city}
+              onChangeText={setCity}
+              placeholder="New Delhi / Mumbai / Chennai"
+            />
+            <FocusedInput
+              label="Practice areas (comma-separated)"
+              value={practiceAreas}
+              onChangeText={setPracticeAreas}
+              placeholder="Commercial Litigation, Arbitration"
+            />
+            <FocusedInput
+              label="Courts / Jurisdictions (comma-separated)"
+              value={jurisdictions}
+              onChangeText={setJurisdictions}
+              placeholder="Delhi High Court, Supreme Court"
+            />
+            <FocusedInput
+              label="Internal notes (optional)"
+              value={notes}
+              onChangeText={setNotes}
+              placeholder="Panel fee terms or engagement notes..."
+              multiline
+              numberOfLines={2}
+            />
+            {(!editProfile || Boolean(createMatterId)) && parity ? (
+              <View style={{ gap: 8 }}>
+                <RecordPickerField
+                  testID="outside-counsel-create-matter-trigger"
+                  clearTestID="outside-counsel-create-matter-clear"
+                  label="Assign to matter immediately (optional)"
+                  valueLabel={createMatterLabel}
+                  placeholder="Pick a matter to assign on save..."
+                  onPress={() => setCreateMatterPickerOpen(true)}
+                  onClear={() => {
+                    setCreateMatterId(null);
+                    setCreateMatterLabel(null);
+                  }}
+                />
+                {createMatterId ? (
+                  <FocusedInput
+                    label="Assignment role"
+                    value={createMatterRole}
+                    onChangeText={setCreateMatterRole}
+                    placeholder="Outside Counsel / Arguing Counsel"
+                  />
+                ) : null}
+              </View>
+            ) : null}
+            {err ? <InlineBanner tone="danger" message={err} /> : null}
+            <ActionChip
+              testID="outside-counsel-form-save"
+              label={
+                saving
+                  ? "Saving..."
+                  : editProfile
+                    ? createMatterId
+                      ? "Retry save & assign"
+                      : "Save changes"
+                    : "Save counsel"
+              }
+              icon="checkmark-outline"
+              variant="primary"
+              fullWidth
+              disabled={saving || name.trim().length < 2}
+              onPress={async () => {
+                if (saving || savingRef.current) return;
+                savingRef.current = true;
+                setSaving(true);
+                setErr(null);
+                try {
+                  const payload = {
+                    name: name.trim(),
+                    primary_contact_name: contact.trim() || null,
+                    primary_contact_email: email.trim() || null,
+                    primary_contact_phone: phone.trim() || null,
+                    firm_city: city.trim() || null,
+                    practice_areas: splitCsv(practiceAreas),
+                    jurisdictions: splitCsv(jurisdictions),
+                    internal_notes: notes.trim() || null,
+                  };
+                  if (editProfile) {
+                    await repo.updateOutsideCounsel(editProfile.id, payload);
+                    if (createMatterId) {
+                      await repo.assignOutsideCounsel({
+                        matter_id: createMatterId,
+                        counsel_id: editProfile.id,
+                        role_summary:
+                          createMatterRole.trim() || "Outside Counsel",
+                      });
+                      toast.show(
+                        "Outside counsel saved and assigned to matter.",
+                        "success",
+                      );
+                    } else {
+                      toast.show("Outside counsel updated.", "success");
+                    }
+                  } else {
+                    const created = await repo.createOutsideCounsel({
+                      ...payload,
+                      panel_status: "active",
+                    });
+                    // Bind modal immediately to the persisted profile so any retry after
+                    // an assignment error updates/assigns created.id instead of duplicating.
+                    setEditProfile(created);
+                    ws.reload();
+                    if (createMatterId) {
+                      await repo.assignOutsideCounsel({
+                        matter_id: createMatterId,
+                        counsel_id: created.id,
+                        role_summary:
+                          createMatterRole.trim() || "Outside Counsel",
+                      });
+                      toast.show(
+                        "Outside counsel saved and assigned to matter.",
+                        "success",
+                      );
+                    } else {
+                      toast.show("Outside counsel saved.", "success");
+                    }
+                  }
+                  setCreateMatterPickerOpen(false);
+                  setCreateMatterId(null);
+                  setCreateMatterLabel(null);
+                  setAddOpen(false);
+                  setEditProfile(null);
+                  ws.reload();
+                } catch (e) {
+                  setErr(mutationFailureMessage(e));
+                } finally {
+                  savingRef.current = false;
+                  setSaving(false);
+                }
+              }}
+            />
+          </>
+        )}
       </SheetModal>
 
       <SheetModal
         testID="outside-counsel-assign-sheet"
         visible={Boolean(assignProfile)}
-        title="Assign counsel to matter"
-        subtitle={assignProfile?.name}
+        title={
+          assignMatterPickerOpen
+            ? "Select matter"
+            : "Assign counsel to matter"
+        }
+        subtitle={
+          assignMatterPickerOpen
+            ? "Pick a matter to assign this counsel."
+            : assignProfile?.name
+        }
+        closeDisabled={saving}
         onClose={() => {
-          if (!saving) setAssignProfile(null);
+          if (!saving) {
+            setAssignMatterPickerOpen(false);
+            setAssignProfile(null);
+          }
         }}
       >
         {parity ? (
-          <>
-            <RecordPickerField
-              testID="outside-counsel-assign-matter-trigger"
-              clearTestID="outside-counsel-assign-matter-clear"
-              label="Matter *"
-              valueLabel={assignMatterLabel}
-              placeholder="Select a matter..."
-              onPress={() => setAssignMatterPickerOpen(true)}
-              onClear={() => {
-                setAssignMatterId(null);
-                setAssignMatterLabel(null);
-              }}
-            />
-            <FocusedInput
-              testID="outside-counsel-assign-role"
-              label="Role summary"
-              value={assignRole}
-              onChangeText={setAssignRole}
-              placeholder="Arguing Counsel / Local Counsel"
-            />
-            {assignErr ? (
-              <InlineBanner tone="danger" message={assignErr} />
-            ) : null}
-            <ActionChip
-              testID="outside-counsel-assign-submit"
-              label={saving ? "Assigning..." : "Assign to matter"}
-              icon="checkmark-outline"
-              variant="primary"
-              fullWidth
-              disabled={saving || !assignMatterId}
-              onPress={async () => {
-                if (!assignProfile || !assignMatterId) return;
-                setSaving(true);
-                setAssignErr(null);
-                try {
-                  await repo.assignOutsideCounsel({
-                    matter_id: assignMatterId,
-                    counsel_id: assignProfile.id,
-                    role_summary: assignRole.trim() || "Outside Counsel",
-                  });
-                  setAssignProfile(null);
-                  toast.show(
-                    `${assignProfile.name} assigned to matter.`,
-                    "success",
-                  );
-                  ws.reload();
-                } catch (e) {
-                  setAssignErr(mutationFailureMessage(e));
-                } finally {
-                  setSaving(false);
-                }
-              }}
-            />
-            <RecordPickerSheet
+          assignMatterPickerOpen ? (
+            <InlineRecordPicker
               testID="outside-counsel-assign-matter-picker"
-              visible={assignMatterPickerOpen}
               title="Select matter"
-              subtitle="Pick a matter to assign this counsel."
               searchPlaceholder="Search matters..."
               selectedId={assignMatterId}
               selectedLabel={assignMatterLabel}
@@ -3574,11 +3857,100 @@ export function OutsideCounselHubScreen({
                 setAssignMatterId(opt.id);
                 setAssignMatterLabel(opt.title);
               }}
+              onBack={() => setAssignMatterPickerOpen(false)}
               onClose={() => setAssignMatterPickerOpen(false)}
             />
-          </>
+          ) : (
+            <>
+              <RecordPickerField
+                testID="outside-counsel-assign-matter-trigger"
+                clearTestID="outside-counsel-assign-matter-clear"
+                label="Matter *"
+                valueLabel={assignMatterLabel}
+                placeholder="Select a matter..."
+                onPress={() => setAssignMatterPickerOpen(true)}
+                onClear={() => {
+                  setAssignMatterId(null);
+                  setAssignMatterLabel(null);
+                }}
+              />
+              <FocusedInput
+                testID="outside-counsel-assign-role"
+                label="Role summary"
+                value={assignRole}
+                onChangeText={setAssignRole}
+                placeholder="Arguing Counsel / Local Counsel"
+              />
+              {assignErr ? (
+                <InlineBanner tone="danger" message={assignErr} />
+              ) : null}
+              <ActionChip
+                testID="outside-counsel-assign-submit"
+                label={saving ? "Assigning..." : "Assign to matter"}
+                icon="checkmark-outline"
+                variant="primary"
+                fullWidth
+                disabled={saving || !assignMatterId}
+                onPress={async () => {
+                  if (!assignProfile || !assignMatterId || saving || savingRef.current) return;
+                  savingRef.current = true;
+                  setSaving(true);
+                  setAssignErr(null);
+                  try {
+                    await repo.assignOutsideCounsel({
+                      matter_id: assignMatterId,
+                      counsel_id: assignProfile.id,
+                      role_summary: assignRole.trim() || "Outside Counsel",
+                    });
+                    setAssignMatterPickerOpen(false);
+                    setAssignProfile(null);
+                    toast.show(
+                      `${assignProfile.name} assigned to matter.`,
+                      "success",
+                    );
+                    ws.reload();
+                  } catch (e) {
+                    setAssignErr(mutationFailureMessage(e));
+                  } finally {
+                    savingRef.current = false;
+                    setSaving(false);
+                  }
+                }}
+              />
+            </>
+          )
         ) : null}
       </SheetModal>
+
+      <ConfirmSheet
+        testID="outside-counsel-deactivate-confirm"
+        visible={Boolean(deactivateTarget)}
+        title={
+          deactivateTarget
+            ? `Deactivate ${deactivateTarget.name}?`
+            : "Deactivate outside counsel?"
+        }
+        message="Deactivated outside counsel cannot be assigned to new matters until reactivated. Existing assignments and spend history remain preserved."
+        confirmLabel="Deactivate"
+        destructive
+        busy={saving}
+        error={deactivateErr}
+        onCancel={() => {
+          if (!saving) {
+            setDeactivateTarget(null);
+            setDeactivateErr(null);
+          }
+        }}
+        onConfirm={async () => {
+          if (!deactivateTarget) return;
+          setDeactivateErr(null);
+          const ok = await toggleProfileActive(deactivateTarget);
+          if (ok) {
+            setDeactivateTarget(null);
+            setDeactivateErr(null);
+          }
+        }}
+      />
 
       <SheetModal
         testID="outside-counsel-detail-sheet"
@@ -3707,6 +4079,8 @@ export function NotificationPrefsScreen({
   const toast = useToast();
   const [saving, setSaving] = useState(false);
   const [banner, setBanner] = useState<{ tone: "info" | "success" | "danger"; text: string } | null>(null);
+  const [lastReadyPrefs, setLastReadyPrefs] =
+    useState<NotificationPreferencesState | null>(null);
 
   // Phone verification & consent state
   const [phoneState, setPhoneState] = useState<PhoneContactStatus | null>(null);
@@ -3716,10 +4090,19 @@ export function NotificationPrefsScreen({
   const [otpCode, setOtpCode] = useState("");
   const [editingPhone, setEditingPhone] = useState(false);
   const [confirmRemovePhone, setConfirmRemovePhone] = useState(false);
+  const [removePhoneErr, setRemovePhoneErr] = useState<string | null>(null);
+  const [inboundChallenge, setInboundChallenge] = useState<{
+    token: string | null;
+    whatsappUrl: string | null;
+    displayNumber: string | null;
+  } | null>(null);
   const [agreed, setAgreed] = useState<Record<PhoneChannel, boolean>>({
     sms: false,
     whatsapp: false,
   });
+
+  const savingRef = useRef(false);
+  const phoneBusyRef = useRef(false);
 
   const prefs = useResource("notification-prefs", (signal) =>
     repo.getNotificationPreferences(signal),
@@ -3728,8 +4111,16 @@ export function NotificationPrefsScreen({
     repo.getPhoneContact(signal),
   );
   useEffect(() => {
+    if (prefs.resource.state === "ready") {
+      setLastReadyPrefs(prefs.resource.data);
+    }
+  }, [prefs.resource]);
+  useEffect(() => {
     if (phone.resource.state === "ready") {
       setPhoneState(phone.resource.data);
+      if (phone.resource.data.verified || !phone.resource.data.verification_pending) {
+        setInboundChallenge(null);
+      }
     }
   }, [phone.resource]);
 
@@ -3737,6 +4128,8 @@ export function NotificationPrefsScreen({
     patch: Parameters<ContractsIpOpsRepository["updateNotificationPreferences"]>[0],
     confirmMsg: string,
   ) => {
+    if (saving || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setBanner(null);
     try {
@@ -3747,9 +4140,13 @@ export function NotificationPrefsScreen({
     } catch (err) {
       setBanner({ tone: "danger", text: mutationFailureMessage(err) });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
+
+  const effectivePrefs =
+    prefs.resource.state === "ready" ? prefs.resource.data : lastReadyPrefs;
 
   const phoneStatus =
     phoneState ?? (phone.resource.state === "ready" ? phone.resource.data : null);
@@ -3762,12 +4159,41 @@ export function NotificationPrefsScreen({
     ? codeChannel
     : codeChannels[0];
 
+  const pendingInboundEntry = phoneStatus?.contacts?.find(
+    (entry) =>
+      entry.verification_pending && entry.verification_mode === "inbound_whatsapp",
+  );
+  const isInboundWhatsappVerification = Boolean(
+    phoneStatus?.verification_pending &&
+      (phoneStatus.verification_mode === "inbound_whatsapp" ||
+        Boolean(pendingInboundEntry)),
+  );
+  const inboundToken =
+    phoneStatus?.verification_inbound_code ??
+    pendingInboundEntry?.verification_inbound_code ??
+    inboundChallenge?.token ??
+    null;
+  const inboundWhatsappUrl =
+    phoneStatus?.verification_whatsapp_url ??
+    pendingInboundEntry?.verification_whatsapp_url ??
+    inboundChallenge?.whatsappUrl ??
+    null;
+  const inboundDisplayNumber =
+    phoneStatus?.verification_whatsapp_display_number ??
+    pendingInboundEntry?.verification_whatsapp_display_number ??
+    inboundChallenge?.displayNumber ??
+    null;
+  const inboundVerifyCommand = inboundToken ? `VERIFY ${inboundToken}` : null;
+
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
-          refreshing={prefs.resource.state === "loading" || phone.resource.state === "loading"}
+          refreshing={
+            (prefs.resource.state === "loading" && !effectivePrefs) ||
+            (phone.resource.state === "loading" && !phoneStatus)
+          }
           onRefresh={() => {
             prefs.reload();
             phone.reload();
@@ -3786,18 +4212,18 @@ export function NotificationPrefsScreen({
 
       {banner ? <InlineBanner tone={banner.tone} message={banner.text} /> : null}
 
-      {prefs.resource.state === "loading" ? (
+      {!effectivePrefs && prefs.resource.state === "loading" ? (
         <SkeletonRows count={3} />
-      ) : prefs.resource.state === "error" ? (
+      ) : !effectivePrefs && prefs.resource.state === "error" ? (
         <InlineBanner
           tone="danger"
           message={prefs.resource.error.message}
           actionLabel="Retry"
           onAction={prefs.reload}
         />
-      ) : (
+      ) : effectivePrefs ? (
         (() => {
-          const data = prefs.resource.data;
+          const data = effectivePrefs;
           const categoryEntries = Object.entries(data.event_categories);
           return (
             <>
@@ -3806,12 +4232,13 @@ export function NotificationPrefsScreen({
                 <FilterChipRow<NotificationPreferencesState["digest_frequency"]>
                   value={data.digest_frequency}
                   disabled={saving}
-                  onChange={(freq) =>
+                  onChange={(freq) => {
+                    if (freq === data.digest_frequency) return;
                     void savePatch(
                       { digest_frequency: freq },
                       `Digest cadence set to ${formatEnumLabel(freq)}.`,
-                    )
-                  }
+                    );
+                  }}
                   options={[
                     { value: "immediate", label: "Immediate" },
                     { value: "daily", label: "Daily" },
@@ -3959,10 +4386,14 @@ export function NotificationPrefsScreen({
                             onPress={() => setEditingPhone(true)}
                           />
                           <ActionChip
+                            testID="phone-remove-open"
                             label="Remove number"
                             variant="danger"
                             disabled={phoneBusy}
-                            onPress={() => setConfirmRemovePhone(true)}
+                            onPress={() => {
+                              setRemovePhoneErr(null);
+                              setConfirmRemovePhone(true);
+                            }}
                           />
                         </View>
                       </View>
@@ -3977,6 +4408,7 @@ export function NotificationPrefsScreen({
                       ) : (
                         <View style={{ gap: 10 }}>
                           <FocusedInput
+                            testID="phone-verify-number-input"
                             label="Mobile number"
                             value={phoneNumber}
                             onChangeText={setPhoneNumber}
@@ -3999,11 +4431,13 @@ export function NotificationPrefsScreen({
                           ) : null}
                           <View style={styles.row}>
                             <ActionChip
+                              testID="phone-verify-send-btn"
                               label={phoneBusy ? "Sending..." : "Send code"}
                               variant="primary"
                               disabled={phoneBusy || !phoneNumber.trim() || !selectedCodeChannel}
                               onPress={async () => {
-                                if (!selectedCodeChannel) return;
+                                if (!selectedCodeChannel || phoneBusy || phoneBusyRef.current) return;
+                                phoneBusyRef.current = true;
                                 setPhoneBusy(true);
                                 setBanner(null);
                                 try {
@@ -4013,10 +4447,41 @@ export function NotificationPrefsScreen({
                                   );
                                   setPhoneState(next);
                                   setOtpCode("");
-                                  toast.show("Verification code sent.", "success");
+                                  const nextPendingInbound = next.contacts?.find(
+                                    (entry) =>
+                                      entry.verification_pending &&
+                                      entry.verification_mode === "inbound_whatsapp",
+                                  );
+                                  if (
+                                    next.verification_mode === "inbound_whatsapp" ||
+                                    Boolean(nextPendingInbound)
+                                  ) {
+                                    setInboundChallenge({
+                                      token:
+                                        next.verification_inbound_code ??
+                                        nextPendingInbound?.verification_inbound_code ??
+                                        null,
+                                      whatsappUrl:
+                                        next.verification_whatsapp_url ??
+                                        nextPendingInbound?.verification_whatsapp_url ??
+                                        null,
+                                      displayNumber:
+                                        next.verification_whatsapp_display_number ??
+                                        nextPendingInbound?.verification_whatsapp_display_number ??
+                                        null,
+                                    });
+                                    toast.show(
+                                      "Send the verification message on WhatsApp to finish.",
+                                      "info",
+                                    );
+                                  } else {
+                                    setInboundChallenge(null);
+                                    toast.show("Verification code sent.", "success");
+                                  }
                                 } catch (err) {
                                   setBanner({ tone: "danger", text: mutationFailureMessage(err) });
                                 } finally {
+                                  phoneBusyRef.current = false;
                                   setPhoneBusy(false);
                                 }
                               }}
@@ -4034,48 +4499,157 @@ export function NotificationPrefsScreen({
                     ) : null}
 
                     {phoneStatus.verification_pending ? (
-                      <View
-                        style={{
-                          gap: 10,
-                          padding: 12,
-                          borderRadius: radii.md,
-                          borderWidth: 1,
-                          borderColor: colors.brand,
-                          backgroundColor: colors.tonal,
-                        }}
-                      >
-                        <FocusedInput
-                          label={`Enter 6-digit code sent to ${phoneStatus.phone_masked ?? "your phone"}`}
-                          value={otpCode}
-                          onChangeText={(txt) => setOtpCode(txt.replace(/\D/g, "").slice(0, 6))}
-                          placeholder="000000"
-                          keyboardType="number-pad"
-                        />
-                        <ActionChip
-                          label={phoneBusy ? "Verifying..." : "Verify code"}
-                          icon="checkmark-outline"
-                          variant="primary"
-                          fullWidth
-                          disabled={phoneBusy || otpCode.length !== 6}
-                          onPress={async () => {
-                            setPhoneBusy(true);
-                            setBanner(null);
-                            try {
-                              const next = await repo.confirmPhoneVerification(otpCode);
-                              setPhoneState(next);
-                              setEditingPhone(false);
-                              setPhoneNumber("");
-                              setOtpCode("");
-                              toast.show("Mobile number verified.", "success");
-                              prefs.reload();
-                            } catch (err) {
-                              setBanner({ tone: "danger", text: mutationFailureMessage(err) });
-                            } finally {
-                              setPhoneBusy(false);
-                            }
+                      isInboundWhatsappVerification ? (
+                        <View
+                          testID="phone-verify-inbound-whatsapp-card"
+                          style={{
+                            gap: 10,
+                            padding: 12,
+                            borderRadius: radii.md,
+                            borderWidth: 1,
+                            borderColor: colors.brand,
+                            backgroundColor: colors.tonal,
                           }}
-                        />
-                      </View>
+                        >
+                          <Text
+                            style={{
+                              color: colors.ink,
+                              fontFamily: fonts.sansSemiBold,
+                              fontSize: 15,
+                            }}
+                          >
+                            Verify on WhatsApp
+                          </Text>
+                          {inboundVerifyCommand ? (
+                            <Text style={styles.body}>
+                              Send{" "}
+                              <Text style={{ fontFamily: fonts.sansBold }}>
+                                {inboundVerifyCommand}
+                              </Text>{" "}
+                              from {phoneStatus.phone_masked ?? "your registered phone"}
+                              {inboundDisplayNumber
+                                ? ` to ${inboundDisplayNumber} on WhatsApp.`
+                                : " on WhatsApp."}
+                            </Text>
+                          ) : (
+                            <Text style={styles.body}>
+                              Open WhatsApp from {phoneStatus.phone_masked ?? "your registered phone"}
+                              {inboundDisplayNumber
+                                ? ` and send your verification message to ${inboundDisplayNumber}.`
+                                : " and send your verification message."}{" "}
+                              If you need a new verification message, tap Send code again.
+                            </Text>
+                          )}
+                          <View style={{ gap: 8 }}>
+                            {inboundWhatsappUrl ? (
+                              <ActionChip
+                                testID="phone-verify-open-whatsapp"
+                                label="Open WhatsApp to verify"
+                                icon="open-outline"
+                                variant="primary"
+                                fullWidth
+                                disabled={phoneBusy}
+                                onPress={() =>
+                                  void openVerifiedHttpsUrl(inboundWhatsappUrl, toast)
+                                }
+                              />
+                            ) : null}
+                            <ActionChip
+                              testID="phone-verify-check-status"
+                              label={
+                                phoneBusy
+                                  ? "Checking..."
+                                  : "Check verification status"
+                              }
+                              icon="refresh-outline"
+                              variant={inboundWhatsappUrl ? "secondary" : "primary"}
+                              fullWidth
+                              disabled={phoneBusy}
+                              onPress={async () => {
+                                if (phoneBusy || phoneBusyRef.current) return;
+                                phoneBusyRef.current = true;
+                                setPhoneBusy(true);
+                                setBanner(null);
+                                try {
+                                  const refreshed = await repo.getPhoneContact();
+                                  setPhoneState(refreshed);
+                                  if (refreshed.verified) {
+                                    setInboundChallenge(null);
+                                    setEditingPhone(false);
+                                    setPhoneNumber("");
+                                    setOtpCode("");
+                                    toast.show("Mobile number verified.", "success");
+                                    prefs.reload();
+                                  } else {
+                                    const msg =
+                                      "Still waiting for your WhatsApp verification message.";
+                                    setBanner({ tone: "info", text: msg });
+                                    toast.show(msg, "info");
+                                  }
+                                } catch (err) {
+                                  setBanner({
+                                    tone: "danger",
+                                    text: mutationFailureMessage(err),
+                                  });
+                                } finally {
+                                  phoneBusyRef.current = false;
+                                  setPhoneBusy(false);
+                                }
+                              }}
+                            />
+                          </View>
+                        </View>
+                      ) : (
+                        <View
+                          testID="phone-verify-outbound-otp-card"
+                          style={{
+                            gap: 10,
+                            padding: 12,
+                            borderRadius: radii.md,
+                            borderWidth: 1,
+                            borderColor: colors.brand,
+                            backgroundColor: colors.tonal,
+                          }}
+                        >
+                          <FocusedInput
+                            testID="phone-verify-otp-input"
+                            label={`Enter 6-digit code sent to ${phoneStatus.phone_masked ?? "your phone"}`}
+                            value={otpCode}
+                            onChangeText={(txt) => setOtpCode(txt.replace(/\D/g, "").slice(0, 6))}
+                            placeholder="000000"
+                            keyboardType="number-pad"
+                          />
+                          <ActionChip
+                            testID="phone-verify-otp-submit"
+                            label={phoneBusy ? "Verifying..." : "Verify code"}
+                            icon="checkmark-outline"
+                            variant="primary"
+                            fullWidth
+                            disabled={phoneBusy || otpCode.length !== 6}
+                            onPress={async () => {
+                              if (phoneBusy || phoneBusyRef.current) return;
+                              phoneBusyRef.current = true;
+                              setPhoneBusy(true);
+                              setBanner(null);
+                              try {
+                                const next = await repo.confirmPhoneVerification(otpCode);
+                                setPhoneState(next);
+                                setInboundChallenge(null);
+                                setEditingPhone(false);
+                                setPhoneNumber("");
+                                setOtpCode("");
+                                toast.show("Mobile number verified.", "success");
+                                prefs.reload();
+                              } catch (err) {
+                                setBanner({ tone: "danger", text: mutationFailureMessage(err) });
+                              } finally {
+                                phoneBusyRef.current = false;
+                                setPhoneBusy(false);
+                              }
+                            }}
+                          />
+                        </View>
+                      )
                     ) : null}
 
                     {/* Per-channel consent controls */}
@@ -4114,6 +4688,8 @@ export function NotificationPrefsScreen({
                               variant="outline"
                               disabled={phoneBusy}
                               onPress={async () => {
+                                if (phoneBusy || phoneBusyRef.current) return;
+                                phoneBusyRef.current = true;
                                 setPhoneBusy(true);
                                 setBanner(null);
                                 try {
@@ -4127,6 +4703,7 @@ export function NotificationPrefsScreen({
                                 } catch (err) {
                                   setBanner({ tone: "danger", text: mutationFailureMessage(err) });
                                 } finally {
+                                  phoneBusyRef.current = false;
                                   setPhoneBusy(false);
                                 }
                               }}
@@ -4134,6 +4711,7 @@ export function NotificationPrefsScreen({
                           ) : canOptIn ? (
                             <View style={{ gap: 8 }}>
                               <Pressable
+                                testID={`phone-consent-check-${ch}`}
                                 accessibilityRole="checkbox"
                                 accessibilityState={{ checked: agreed[ch] }}
                                 onPress={() =>
@@ -4156,17 +4734,20 @@ export function NotificationPrefsScreen({
                                 </Text>
                               </Pressable>
                               <ActionChip
+                                testID={`phone-consent-optin-${ch}`}
                                 label={phoneBusy ? "Saving..." : `Turn on ${formatEnumLabel(ch)}`}
                                 variant="primary"
                                 disabled={phoneBusy || !agreed[ch]}
                                 onPress={async () => {
+                                  if (phoneBusy || phoneBusyRef.current) return;
+                                  phoneBusyRef.current = true;
                                   setPhoneBusy(true);
                                   setBanner(null);
                                   try {
                                     const next = await repo.setPhoneConsent({
                                       channel: ch,
                                       optedIn: true,
-                                      consentTextVersion: phoneStatus.consent_text_version,
+                                      consentTextVersion: PHONE_CONSENT_TEXT_VERSION,
                                     });
                                     setPhoneState(next);
                                     setAgreed((prev) => ({ ...prev, [ch]: false }));
@@ -4175,6 +4756,7 @@ export function NotificationPrefsScreen({
                                   } catch (err) {
                                     setBanner({ tone: "danger", text: mutationFailureMessage(err) });
                                   } finally {
+                                    phoneBusyRef.current = false;
                                     setPhoneBusy(false);
                                   }
                                 }}
@@ -4194,6 +4776,8 @@ export function NotificationPrefsScreen({
                 variant="secondary"
                 disabled={saving}
                 onPress={async () => {
+                  if (saving || savingRef.current) return;
+                  savingRef.current = true;
                   setSaving(true);
                   setBanner(null);
                   try {
@@ -4204,33 +4788,48 @@ export function NotificationPrefsScreen({
                   } catch (err) {
                     setBanner({ tone: "danger", text: mutationFailureMessage(err) });
                   } finally {
+                    savingRef.current = false;
                     setSaving(false);
                   }
                 }}
               />
 
               <ConfirmSheet
+                testID="phone-remove-confirm"
                 visible={confirmRemovePhone}
                 title="Remove verified mobile number?"
                 message="This stops all SMS and WhatsApp reminders immediately until you verify a number again."
                 confirmLabel="Remove number"
                 destructive
                 busy={phoneBusy}
-                onCancel={() => setConfirmRemovePhone(false)}
+                error={removePhoneErr}
+                onCancel={() => {
+                  if (!phoneBusy) {
+                    setConfirmRemovePhone(false);
+                    setRemovePhoneErr(null);
+                  }
+                }}
                 onConfirm={async () => {
+                  if (phoneBusy || phoneBusyRef.current) return;
+                  phoneBusyRef.current = true;
                   setPhoneBusy(true);
+                  setRemovePhoneErr(null);
                   setBanner(null);
                   try {
                     const next = await repo.removePhoneContact();
                     setPhoneState(next);
+                    setInboundChallenge(null);
                     setConfirmRemovePhone(false);
+                    setRemovePhoneErr(null);
                     setEditingPhone(false);
                     toast.show("Mobile number removed.", "success");
                     prefs.reload();
                   } catch (err) {
-                    setBanner({ tone: "danger", text: mutationFailureMessage(err) });
-                    setConfirmRemovePhone(false);
+                    const msg = mutationFailureMessage(err);
+                    setRemovePhoneErr(msg);
+                    setBanner({ tone: "danger", text: msg });
                   } finally {
+                    phoneBusyRef.current = false;
                     setPhoneBusy(false);
                   }
                 }}
@@ -4238,7 +4837,7 @@ export function NotificationPrefsScreen({
             </>
           );
         })()
-      )}
+      ) : null}
     </ScrollView>
   );
 }

@@ -265,22 +265,29 @@ test("pickBoundedDocumentBytes resolves text/csv/md/vtt/srt/pdf MIME types, trac
     return mod.exports as typeof import("./native.ts");
   };
 
-  const cases: Array<[string, string | undefined, string]> = [
-    ["transcript.vtt", "application/octet-stream", "text/vtt"],
-    ["matters.csv", "application/octet-stream", "text/csv"],
-    ["notes.md", "application/octet-stream", "text/markdown"],
-    ["captions.srt", "application/octet-stream", "text/plain"],
-    ["brief.pdf", "application/pdf; charset=utf-8", "application/pdf"],
-    ["scan.pdf", "application/octet-stream", "application/pdf"],
+  const cases: Array<[string, string | undefined, string, string[]]> = [
+    ["transcript.vtt", "application/octet-stream", "text/vtt", ["text/vtt", "text/plain"]],
+    ["matters.csv", "application/octet-stream", "text/csv", ["text/csv", "text/plain"]],
+    ["notes.md", "application/octet-stream", "text/markdown", ["text/markdown"]],
+    ["captions.srt", "application/octet-stream", "text/plain", ["application/x-subrip", "text/plain"]],
+    ["brief.pdf", "application/pdf; charset=utf-8", "application/pdf", ["application/pdf"]],
+    ["scan.pdf", "application/octet-stream", "application/pdf", ["application/pdf"]],
+    [
+      "agreement.docx",
+      "application/zip",
+      "application/zip",
+      ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ],
+    ["photo.jpg", "application/octet-stream", "application/pdf", ["image/*"]],
   ];
-  for (const [name, mimeType, expectedMime] of cases) {
+  for (const [name, mimeType, expectedMime, requestedTypes] of cases) {
     const mod = loadWithStager(async () => ({
       canceled: false,
       assets: [{ uri: `file:///tmp/${name}`, name, mimeType, size: 3 }],
     }));
     const picked = await mod.pickBoundedDocumentBytes({
       maxBytes: 1024,
-      types: ["application/pdf"],
+      types: requestedTypes,
     });
     assert.ok(picked);
     assert.equal(picked.name, name);
@@ -288,6 +295,44 @@ test("pickBoundedDocumentBytes resolves text/csv/md/vtt/srt/pdf MIME types, trac
     assert.equal(mod.isBoundedDocumentPickerActive(), false);
   }
   assert.ok(preparedName.length > 0);
+
+  // Narrowed options.types rejects disallowed extensions and mismatched explicit MIMEs
+  const docxOnlyMod = loadWithStager(async () => ({
+    canceled: false,
+    assets: [{ uri: "file:///tmp/brief.pdf", name: "brief.pdf", mimeType: "application/pdf", size: 3 }],
+  }));
+  await assert.rejects(
+    () =>
+      docxOnlyMod.pickBoundedDocumentBytes({
+        maxBytes: 1024,
+        types: [
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ],
+      }),
+    /not allowed for this action/i,
+  );
+  // Including application/octet-stream alongside caption types must NOT allow PDFs
+  await assert.rejects(
+    () =>
+      docxOnlyMod.pickBoundedDocumentBytes({
+        maxBytes: 1024,
+        types: ["text/plain", "text/vtt", "application/x-subrip", "application/octet-stream"],
+      }),
+    /not allowed for this action/i,
+  );
+  // Mismatched explicit MIME on an allowed extension is also rejected
+  const spoofedMimeMod = loadWithStager(async () => ({
+    canceled: false,
+    assets: [{ uri: "file:///tmp/brief.pdf", name: "brief.pdf", mimeType: "text/html", size: 3 }],
+  }));
+  await assert.rejects(
+    () =>
+      spoofedMimeMod.pickBoundedDocumentBytes({
+        maxBytes: 1024,
+        types: ["application/pdf"],
+      }),
+    /does not match the requested format/i,
+  );
 
   // Invalid maxBytes, path separators, wrong byte length, and aborted signal
   const badMod = loadWithStager(async () => ({
@@ -320,3 +365,36 @@ test("pickBoundedDocumentBytes resolves text/csv/md/vtt/srt/pdf MIME types, trac
     /File preparation ended/,
   );
 });
+
+test("pickBoundedDocumentBytes rejects concurrent calls without invoking picker or purging active temp files", async () => {
+  clearDocumentPickerLeases();
+  let pickCalls = 0;
+  let releasePick!: (value: any) => void;
+  const nativeMod = loadNativeModule(() => {
+    pickCalls += 1;
+    return new Promise((resolve) => {
+      releasePick = resolve;
+    });
+  });
+
+  const first = nativeMod.pickBoundedDocumentBytes({ maxBytes: 1024 });
+  assert.equal(nativeMod.isBoundedDocumentPickerActive(), true);
+  assert.equal(pickCalls, 1);
+
+  await assert.rejects(
+    () => nativeMod.pickBoundedDocumentBytes({ maxBytes: 1024 }),
+    /Finish the current file selection first/,
+  );
+  assert.equal(
+    pickCalls,
+    1,
+    "Concurrent pick must fail fast before calling DocumentPicker or purging temps",
+  );
+  assert.equal(nativeMod.isBoundedDocumentPickerActive(), true);
+
+  releasePick({ canceled: true, assets: [] });
+  assert.equal(await first, null);
+  assert.equal(nativeMod.isBoundedDocumentPickerActive(), false);
+  assert.equal(isDocumentPickerLeaseActive(), false);
+});
+

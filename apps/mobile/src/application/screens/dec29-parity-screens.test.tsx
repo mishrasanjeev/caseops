@@ -735,15 +735,20 @@ test("MOB-002: FilesScreen edit metadata, retry, reindex, OCR/translate renditio
   await fullTree.press(fullTree.findByTestId(`files-rendition-view-${renId}`));
   await fullTree.flush(6);
   assert.ok(fullTree.findByTestId("files-rendition-detail"));
-  await fullTree.press(fullTree.findByTestId(`files-rendition-download-${renId}`));
-  await fullTree.flush(6);
-  assert.ok(openedPdfName.length > 0);
   await fullTree.press(fullTree.findByTestId(`files-rendition-review-${renId}`));
   await fullTree.flush(6);
   await fullTree.press(fullTree.findByTestId(`files-rendition-translate-${renId}`));
   await fullTree.flush(6);
   await fullTree.press(fullTree.findByTestId(`files-rendition-retry-${renId}`));
   await fullTree.flush(6);
+  await fullTree.press(fullTree.findByTestId(`files-rendition-download-${renId}`));
+  await fullTree.flush(6);
+  assert.ok(openedPdfName.length > 0);
+  // Downloading closes the renditions modal before native PDF handoff (iOS UIKit safety).
+  assert.equal(
+    fullTree.findAll((n: any) => n.props?.testID === `files-rendition-review-${renId}`).length,
+    0,
+  );
 
   // Delete with preview & mandatory reason
   await fullTree.press(fullTree.findByTestId(`files-delete-${attId}`));
@@ -935,7 +940,13 @@ test("MOB-003, MOB-004, & UDAY-4: MatterBillingPanel invoices/PDF/payment/void, 
   await billTree.press(billTree.findByTestId("invoice-pdf-inv-draft-1"));
   await billTree.flush(6);
   assert.equal(bytePaths[0], `/api/matters/${TEST_MATTER_ID}/invoices/inv-draft-1/download`);
-  assert.ok(rnMockControls.shareCalls.length >= 1);
+  assert.ok(
+    rnMockControls.filePreviewCalls.some(
+      (call) =>
+        call.options?.mimeType === "application/pdf" &&
+        call.uri.includes("caseops-invoice-INV-2026-101.pdf"),
+    ),
+  );
 
   // Issue draft
   await billTree.press(billTree.findByTestId("invoice-issue-inv-draft-1"));
@@ -1430,6 +1441,8 @@ test("UDAY-3 & UDAY-9: OutsideCounselDirectorySheet, CounselScreen, and OutsideC
   assert.ok(hubTree.findByTestId("outside-counsel-detail-sheet"));
 
   await hubTree.press(hubTree.findByTestId("outside-counsel-toggle-oc-1"));
+  await hubTree.flush(4);
+  await hubTree.press(hubTree.findByTestId("outside-counsel-deactivate-confirm-confirm"));
   await hubTree.flush(6);
   assert.ok(
     calls.some(
@@ -1478,6 +1491,8 @@ test("UDAY-3 & UDAY-9: OutsideCounselDirectorySheet, CounselScreen, and OutsideC
   await dirTree.press(dirTree.findByTestId("oc-ws-form-save"));
   await dirTree.flush(6);
   await dirTree.press(dirTree.findByTestId("oc-dir-ws-toggle-oc-1"));
+  await dirTree.flush(4);
+  await dirTree.press(dirTree.findByTestId("oc-dir-ws-deactivate-confirm-oc-1"));
   await dirTree.flush(6);
   dirTree.unmount();
 

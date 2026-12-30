@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, type MutableRefObject } from "react";
+import React, { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import {
   Linking,
   RefreshControl,
@@ -8,7 +8,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { Directory, File, Paths } from "expo-file-system";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
 import type { MatterRef } from "../../domain/contracts";
 import type { ContractsIpOpsRepository } from "../../domain/contracts-ip-ops";
@@ -37,6 +36,7 @@ import {
 } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import { safeHttpsUrl } from "../../domain/safe-url";
+import { openPrivateExportFile } from "../../files/private-export";
 import { AsyncJobBanner } from "../../components/AsyncJobBanner";
 import {
   ActionChip,
@@ -47,8 +47,8 @@ import {
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
+  InlineRecordPicker,
   RecordPickerField,
-  RecordPickerSheet,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -89,16 +89,18 @@ async function openVerifiedHttpsUrl(
 
 export function TodayActiveAlertsBanner({
   dec22,
+  reloadNonce = 0,
   onOpenAlerts,
   onOpenMatter,
   onOpenHref,
 }: {
   dec22: Dec22ParityRepository;
+  reloadNonce?: number;
   onOpenAlerts: () => void;
   onOpenMatter: (matter: MatterRef) => void;
   onOpenHref?: (href: string) => boolean;
 }) {
-  const { resource } = useResource("today:active-alerts", (signal) =>
+  const { resource } = useResource(`today:active-alerts:${reloadNonce}`, (signal) =>
     dec22.listActiveAlerts({ limit: 5, read_state: "unread" }, signal),
   );
 
@@ -230,14 +232,23 @@ export function ActiveAlertsScreen({
   const [eventType, setEventType] = useState<string>("all");
   const [includeDismissed, setIncludeDismissed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [muteTarget, setMuteTarget] = useState<WorkspaceActiveAlert | null>(null);
+  const [muteError, setMuteError] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [ruleKind, setRuleKind] = useState<"alias" | "muted">("alias");
   const [canonicalParty, setCanonicalParty] = useState("");
   const [aliasName, setAliasName] = useState("");
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [savingRule, setSavingRule] = useState(false);
+  const [pendingDeleteRuleId, setPendingDeleteRuleId] = useState<string | null>(null);
+  const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null);
+  const deletingRuleRef = useRef(false);
+  const [ruleDeleteError, setRuleDeleteError] = useState<string | null>(null);
   const [extraAlerts, setExtraAlerts] = useState<WorkspaceActiveAlert[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const alertsEpochRef = useRef(0);
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
   const [hasMoreOverride, setHasMoreOverride] = useState<boolean | null>(null);
   const [unreadOverride, setUnreadOverride] = useState<number | null>(null);
 
@@ -261,26 +272,68 @@ export function ActiveAlertsScreen({
     rulesOpen,
   );
 
-  useEffect(() => {
+  const resetPagination = () => {
+    alertsEpochRef.current += 1;
+    loadMoreAbortRef.current?.abort();
+    loadMoreAbortRef.current = null;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
     setExtraAlerts([]);
     setHasMoreOverride(null);
     setUnreadOverride(null);
+  };
+
+  const reloadAlerts = () => {
+    resetPagination();
+    reload();
+  };
+
+  useEffect(() => {
+    resetPagination();
   }, [alertsKey]);
 
+  useEffect(() => {
+    return () => {
+      alertsEpochRef.current += 1;
+      loadMoreAbortRef.current?.abort();
+      loadMoreAbortRef.current = null;
+    };
+  }, []);
+
   const handleLoadMore = async (currentCount: number) => {
-    if (loadingMore) return;
+    if (loadingMore || loadingMoreRef.current) return;
+    const epoch = alertsEpochRef.current;
+    const filterKey = alertsKey;
+    const primaryIds = new Set(
+      resource.state === "ready" ? resource.data.alerts.map((a) => a.id) : [],
+    );
+    loadMoreAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadMoreAbortRef.current = controller;
+    loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
-      const next = await dec22.listActiveAlerts({
-        limit: 50,
-        offset: currentCount,
-        q: debouncedQuery,
-        read_state: readState,
-        event_type: eventType,
-        include_dismissed: includeDismissed,
-      });
+      const next = await dec22.listActiveAlerts(
+        {
+          limit: 50,
+          offset: currentCount,
+          q: debouncedQuery,
+          read_state: readState,
+          event_type: eventType,
+          include_dismissed: includeDismissed,
+        },
+        controller.signal,
+      );
+      if (
+        alertsEpochRef.current !== epoch ||
+        filterKey !== alertsKey ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setExtraAlerts((prev) => {
-        const seen = new Set(prev.map((a) => a.id));
+        const seen = new Set(primaryIds);
+        for (const item of prev) seen.add(item.id);
         const merged = [...prev];
         for (const item of next.alerts) {
           if (!seen.has(item.id)) {
@@ -293,16 +346,32 @@ export function ActiveAlertsScreen({
       setHasMoreOverride(next.has_more);
       setUnreadOverride(next.unread_count);
     } catch (err) {
+      if (alertsEpochRef.current !== epoch || controller.signal.aborted) return;
       toast.show(mutationFailureMessage(err, "Could not load more alerts."), "danger");
     } finally {
-      setLoadingMore(false);
+      if (alertsEpochRef.current === epoch) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+        if (loadMoreAbortRef.current === controller) {
+          loadMoreAbortRef.current = null;
+        }
+      }
     }
   };
 
   useEffect(() => {
     if (!backHandler) return;
     backHandler.current = () => {
+      if (muteTarget) {
+        if (busyId !== null) return true;
+        setMuteTarget(null);
+        setMuteError(null);
+        return true;
+      }
       if (rulesOpen) {
+        if (savingRule || deletingRuleId !== null) return true;
+        setPendingDeleteRuleId(null);
+        setRuleDeleteError(null);
         setRulesOpen(false);
         return true;
       }
@@ -311,9 +380,10 @@ export function ActiveAlertsScreen({
     return () => {
       backHandler.current = null;
     };
-  }, [backHandler, rulesOpen]);
+  }, [backHandler, rulesOpen, muteTarget, busyId, savingRule, deletingRuleId]);
 
   const handleAction = async (alert: WorkspaceActiveAlert, action: WorkspaceAlertActionKind) => {
+    if (busyId !== null) return;
     setBusyId(`${alert.id}:${action}`);
     try {
       const res = await dec22.actOnActiveAlert(alert.id, {
@@ -332,7 +402,7 @@ export function ActiveAlertsScreen({
       setExtraAlerts([]);
       setHasMoreOverride(null);
       toast.show(`Alert updated (${formatEnumLabel(action)}).`, "success");
-      reload();
+      reloadAlerts();
     } catch (err) {
       toast.show(mutationFailureMessage(err), "danger");
     } finally {
@@ -340,7 +410,38 @@ export function ActiveAlertsScreen({
     }
   };
 
+  const handleConfirmMute = async () => {
+    if (!muteTarget || busyId !== null) return;
+    const alert = muteTarget;
+    setBusyId(`${alert.id}:mute_party`);
+    setMuteError(null);
+    try {
+      const res = await dec22.actOnActiveAlert(alert.id, {
+        action: "mute_party",
+        matter_id: alert.matter_id,
+        event_type: alert.alert_type,
+        title: alert.title,
+        matched_party: alert.matched_party,
+        case_number: alert.case_number,
+        cnr_number: alert.cnr_number,
+        court_name: alert.court_name,
+      });
+      if (res.unread_count !== null) {
+        setUnreadOverride(res.unread_count);
+      }
+      setMuteTarget(null);
+      setMuteError(null);
+      toast.show(`Alert updated (${formatEnumLabel("mute_party")}).`, "success");
+      reloadAlerts();
+    } catch (err) {
+      setMuteError(mutationFailureMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleSaveRule = async () => {
+    if (savingRule) return;
     const pErr = meaningfulTextError(canonicalParty, "Canonical party", 2);
     if (pErr) {
       setRuleError(pErr);
@@ -363,7 +464,7 @@ export function ActiveAlertsScreen({
       setAliasName("");
       toast.show("Party alert rule saved.", "success");
       rulesRes.reload();
-      reload();
+      reloadAlerts();
     } catch (err) {
       setRuleError(mutationFailureMessage(err));
     } finally {
@@ -372,13 +473,21 @@ export function ActiveAlertsScreen({
   };
 
   const handleDeleteRule = async (ruleId: string) => {
+    if (deletingRuleRef.current || deletingRuleId !== null) return;
+    deletingRuleRef.current = true;
+    setDeletingRuleId(ruleId);
+    setRuleDeleteError(null);
     try {
       await dec22.deleteAlertPartyRule(ruleId);
+      setPendingDeleteRuleId(null);
       toast.show("Party rule removed.", "success");
       rulesRes.reload();
-      reload();
+      reloadAlerts();
     } catch (err) {
-      toast.show(mutationFailureMessage(err), "danger");
+      setRuleDeleteError(mutationFailureMessage(err));
+    } finally {
+      deletingRuleRef.current = false;
+      setDeletingRuleId(null);
     }
   };
 
@@ -388,7 +497,7 @@ export function ActiveAlertsScreen({
       style={styles.fill}
       contentContainerStyle={styles.content}
       refreshControl={
-        <RefreshControl refreshing={resource.state === "loading"} onRefresh={reload} />
+        <RefreshControl refreshing={resource.state === "loading"} onRefresh={reloadAlerts} />
       }
     >
       <RegisterHeader
@@ -401,7 +510,12 @@ export function ActiveAlertsScreen({
             label="Party Rules"
             icon="options-outline"
             variant="secondary"
-            onPress={() => setRulesOpen(true)}
+            onPress={() => {
+              setPendingDeleteRuleId(null);
+              setRuleDeleteError(null);
+              setRuleError(null);
+              setRulesOpen(true);
+            }}
           />
         }
       />
@@ -410,6 +524,8 @@ export function ActiveAlertsScreen({
         testID="alerts-search-input"
         value={query}
         onChangeText={setQuery}
+        onSubmit={() => reloadAlerts()}
+        onClear={() => setQuery("")}
         placeholder="Filter by title, court, case no., or party..."
       />
 
@@ -614,7 +730,10 @@ export function ActiveAlertsScreen({
                           icon="close-circle-outline"
                           variant="danger"
                           disabled={busyId !== null}
-                          onPress={() => handleAction(alert, "mute_party")}
+                          onPress={() => {
+                            setMuteError(null);
+                            setMuteTarget(alert);
+                          }}
                         />
                       ) : null}
                       {alert.source_url ? (
@@ -669,11 +788,36 @@ export function ActiveAlertsScreen({
         }}
       </ResourceView>
 
+      <ConfirmSheet
+        visible={Boolean(muteTarget)}
+        title="Mute party alerts?"
+        message={`Mute future alerts matching "${muteTarget?.matched_party || muteTarget?.case_number || muteTarget?.cnr_number || "this party"}"? You can remove the mute rule anytime under Party Rules.`}
+        confirmLabel="Mute Party"
+        destructive
+        busy={busyId !== null}
+        error={muteError}
+        onConfirm={() => void handleConfirmMute()}
+        onCancel={() => {
+          if (busyId === null) {
+            setMuteTarget(null);
+            setMuteError(null);
+          }
+        }}
+        testID="alert-mute-confirm"
+      />
+
       <SheetModal
         visible={rulesOpen}
         title="Party Aliases & Mutes"
         subtitle="Match alternate party spellings or mute noisy non-matching parties."
-        onClose={() => setRulesOpen(false)}
+        closeDisabled={savingRule || deletingRuleId !== null}
+        onClose={() => {
+          if (!savingRule && deletingRuleId === null) {
+            setPendingDeleteRuleId(null);
+            setRuleDeleteError(null);
+            setRulesOpen(false);
+          }
+        }}
         testID="alert-party-rules-sheet"
       >
         {canWrite ? (
@@ -706,50 +850,100 @@ export function ActiveAlertsScreen({
               label={savingRule ? "Saving..." : "Save Rule"}
               icon="add-outline"
               variant="primary"
-              disabled={savingRule}
+              disabled={savingRule || deletingRuleId !== null}
               fullWidth
               onPress={handleSaveRule}
             />
           </View>
         ) : null}
         <SectionRule title="Saved Rules" />
+        {ruleDeleteError ? (
+          <InlineBanner
+            testID="party-rule-delete-error"
+            tone="danger"
+            message={ruleDeleteError}
+          />
+        ) : null}
         <ResourceView resource={rulesRes.resource} reload={rulesRes.reload}>
           {(rules) =>
             rules.length === 0 ? (
               <Empty title="No party rules yet" message="Add an alias or mute rule above." />
             ) : (
               <View style={{ gap: 8 }}>
-                {rules.map((r) => (
-                  <SurfaceCard key={r.id}>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
-                      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                        <StatusMarker
-                          status={r.rule_kind === "muted" ? "failed" : "info"}
-                          label={r.rule_kind === "muted" ? "Muted" : "Alias"}
-                        />
-                        <Text style={styles.body}>
-                          {r.canonical_party} → {r.alias_name}
-                        </Text>
+                {rules.map((r) => {
+                  const isConfirming = pendingDeleteRuleId === r.id;
+                  const isDeleting = deletingRuleId === r.id;
+                  return (
+                    <SurfaceCard key={r.id}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                          <StatusMarker
+                            status={r.rule_kind === "muted" ? "failed" : "info"}
+                            label={r.rule_kind === "muted" ? "Muted" : "Alias"}
+                          />
+                          <Text style={styles.body}>
+                            {r.canonical_party} → {r.alias_name}
+                          </Text>
+                        </View>
+                        {canWrite && !isConfirming ? (
+                          <ActionChip
+                            testID={`party-rule-delete-${r.id}`}
+                            label="Remove"
+                            icon="trash-outline"
+                            variant="danger"
+                            disabled={deletingRuleId !== null || savingRule}
+                            onPress={() => {
+                              setRuleDeleteError(null);
+                              setPendingDeleteRuleId(r.id);
+                            }}
+                          />
+                        ) : null}
                       </View>
-                      {canWrite ? (
-                        <ActionChip
-                          testID={`party-rule-delete-${r.id}`}
-                          label="Remove"
-                          icon="trash-outline"
-                          variant="danger"
-                          onPress={() => handleDeleteRule(r.id)}
-                        />
+                      {canWrite && isConfirming ? (
+                        <View
+                          testID={`party-rule-delete-confirm-box-${r.id}`}
+                          style={{
+                            borderTopWidth: 1,
+                            borderTopColor: colors.line,
+                            paddingTop: 8,
+                            gap: 8,
+                          }}
+                        >
+                          <Text style={styles.muted}>
+                            Remove this party rule? Future alerts will stop using it.
+                          </Text>
+                          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                            <ActionChip
+                              testID={`party-rule-delete-cancel-${r.id}`}
+                              label="Cancel"
+                              variant="outline"
+                              disabled={isDeleting}
+                              onPress={() => {
+                                setPendingDeleteRuleId(null);
+                                setRuleDeleteError(null);
+                              }}
+                            />
+                            <ActionChip
+                              testID={`party-rule-delete-confirm-${r.id}`}
+                              label={isDeleting ? "Removing..." : "Confirm Remove"}
+                              icon="trash-outline"
+                              variant="dangerSolid"
+                              disabled={deletingRuleId !== null}
+                              onPress={() => void handleDeleteRule(r.id)}
+                            />
+                          </View>
+                        </View>
                       ) : null}
-                    </View>
-                  </SurfaceCard>
-                ))}
+                    </SurfaceCard>
+                  );
+                })}
               </View>
             )
           }
@@ -823,9 +1017,12 @@ export function PortfolioReportSheet({
     const prev = selectedCols;
     const isOn = prev.includes(key);
     if (isOn && prev.length <= 1) {
-      toast.show("Keep at least one column enabled.", "danger");
+      const msg = "Keep at least one column enabled.";
+      setError(msg);
+      toast.show(msg, "danger");
       return;
     }
+    setError(null);
     const next = isOn ? prev.filter((c) => c !== key) : [...prev, key];
     setSelectedCols(next);
     setSavingCols(true);
@@ -842,13 +1039,16 @@ export function PortfolioReportSheet({
       setPreview(nextPreview);
     } catch (err) {
       setSelectedCols(prev);
-      toast.show(mutationFailureMessage(err), "danger");
+      const msg = mutationFailureMessage(err);
+      setError(msg);
+      toast.show(msg, "danger");
     } finally {
       setSavingCols(false);
     }
   };
 
   const refreshPreview = async () => {
+    if (loading || savingCols) return;
     setLoading(true);
     setError(null);
     try {
@@ -886,7 +1086,10 @@ export function PortfolioReportSheet({
       visible={visible}
       title="Matter Portfolio Report"
       subtitle="Toggle columns ON/OFF (saved to your profile) and preview or share formula-safe CSV."
-      onClose={onClose}
+      closeDisabled={savingCols}
+      onClose={() => {
+        if (!savingCols) onClose();
+      }}
       testID="portfolio-report-sheet"
     >
       <FocusedInput
@@ -1040,6 +1243,7 @@ export function CourtMonitoringCardsScreen({
   const [createOpen, setCreateOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<MatterCourtCard | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [courtName, setCourtName] = useState("");
   const [forumLevel, setForumLevel] = useState<
@@ -1053,6 +1257,7 @@ export function CourtMonitoringCardsScreen({
     if (!backHandler) return;
     backHandler.current = () => {
       if (createOpen) {
+        if (busy) return true;
         setCreateOpen(false);
         return true;
       }
@@ -1061,7 +1266,9 @@ export function CourtMonitoringCardsScreen({
         return true;
       }
       if (deleteTarget) {
+        if (busy) return true;
         setDeleteTarget(null);
+        setDeleteError(null);
         return true;
       }
       return false;
@@ -1069,9 +1276,10 @@ export function CourtMonitoringCardsScreen({
     return () => {
       backHandler.current = null;
     };
-  }, [backHandler, createOpen, reportOpen, deleteTarget]);
+  }, [backHandler, createOpen, reportOpen, deleteTarget, busy]);
 
   const handleCreate = async () => {
+    if (busy) return;
     const tErr = meaningfulTextError(title, "Card title", 2);
     if (tErr) {
       setFormError(tErr);
@@ -1105,15 +1313,19 @@ export function CourtMonitoringCardsScreen({
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || busy) return;
     setBusy(true);
+    setDeleteError(null);
     try {
       await dec22.deleteCourtCard(deleteTarget.id);
       setDeleteTarget(null);
+      setDeleteError(null);
       toast.show("Court card removed.", "success");
       reload();
     } catch (err) {
-      toast.show(mutationFailureMessage(err), "danger");
+      const msg = mutationFailureMessage(err);
+      setDeleteError(msg);
+      toast.show(msg, "danger");
     } finally {
       setBusy(false);
     }
@@ -1147,7 +1359,10 @@ export function CourtMonitoringCardsScreen({
                 label="Pin Card"
                 icon="add-outline"
                 variant="primary"
-                onPress={() => setCreateOpen(true)}
+                onPress={() => {
+                  setFormError(null);
+                  setCreateOpen(true);
+                }}
               />
             ) : null}
           </View>
@@ -1191,7 +1406,10 @@ export function CourtMonitoringCardsScreen({
                         label="Remove"
                         icon="trash-outline"
                         variant="danger"
-                        onPress={() => setDeleteTarget(card)}
+                        onPress={() => {
+                          setDeleteError(null);
+                          setDeleteTarget(card);
+                        }}
                       />
                     ) : null}
                   </View>
@@ -1209,7 +1427,11 @@ export function CourtMonitoringCardsScreen({
                     icon="briefcase-outline"
                     variant="outline"
                     onPress={() =>
-                      onOpenMattersQuery(card.court_name || card.practice_area || card.title)
+                      onOpenMattersQuery(
+                        card.court_name?.trim() ||
+                          card.practice_area?.trim() ||
+                          (card.forum_level ? formatEnumLabel(card.forum_level) : ""),
+                      )
                     }
                   />
                 </SurfaceCard>
@@ -1223,7 +1445,10 @@ export function CourtMonitoringCardsScreen({
         visible={createOpen}
         title="Pin Court Monitoring Card"
         subtitle="Track live actor-visible Pending, Disposed, and Intake counts."
-        onClose={() => setCreateOpen(false)}
+        closeDisabled={busy}
+        onClose={() => {
+          if (!busy) setCreateOpen(false);
+        }}
         testID="court-card-create-sheet"
       >
         <FocusedInput
@@ -1294,8 +1519,14 @@ export function CourtMonitoringCardsScreen({
         confirmLabel="Remove Card"
         destructive
         busy={busy}
+        error={deleteError}
         onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => {
+          if (!busy) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
         testID="court-card-delete-confirm"
       />
 
@@ -1400,6 +1631,7 @@ export function RelatedMattersSearchScreen({
   }, [selectedCourt, caseTypeFilter, caseType]);
 
   const runSearch = async () => {
+    if (searching) return;
     const validationErr = validateRelatedMattersSearchInput({
       q,
       court_name: courtName,
@@ -1442,8 +1674,10 @@ export function RelatedMattersSearchScreen({
   const handleImportRecord = async (
     rec: RelatedIndianCourtRecord,
     refreshExisting = false,
+    idx = 0,
   ) => {
-    const key = `${rec.cnr_number || rec.case_number || rec.title}:${refreshExisting}`;
+    if (importingKey !== null) return;
+    const key = `${rec.cnr_number || rec.case_number || rec.title}:${idx}:${refreshExisting}`;
     setImportingKey(key);
     try {
       const imported = await dec22.importExternalCase({
@@ -1498,6 +1732,8 @@ export function RelatedMattersSearchScreen({
           testID="related-search-q-input"
           value={q}
           onChangeText={setQ}
+          onSubmit={() => void runSearch()}
+          onClear={() => setQ("")}
           placeholder="Party, case title, keyword, or citation..."
         />
 
@@ -1790,7 +2026,11 @@ export function RelatedMattersSearchScreen({
                 message="Use the official court portal link above when live CAPTCHA verification is required."
               />
             ) : (
-              results.indian_court_records.map((rec, idx) => (
+              results.indian_court_records.map((rec, idx) => {
+                const baseKey = `${rec.cnr_number || rec.case_number || rec.title}:${idx}`;
+                const isImporting = importingKey === `${baseKey}:false`;
+                const isRefreshing = importingKey === `${baseKey}:true`;
+                return (
                 <SurfaceCard key={`icr-${idx}`} testID={`related-indian-${idx}`}>
                   <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
                     <StatusMarker status="info" label={rec.court_name} />
@@ -1834,21 +2074,21 @@ export function RelatedMattersSearchScreen({
                         {canCreate ? (
                           <ActionChip
                             testID={`related-refresh-source-${idx}`}
-                            label="Refresh from Source"
+                            label={isRefreshing ? "Refreshing..." : "Refresh from Source"}
                             icon="refresh-outline"
                             disabled={importingKey !== null}
-                            onPress={() => handleImportRecord(rec, true)}
+                            onPress={() => void handleImportRecord(rec, true, idx)}
                           />
                         ) : null}
                       </>
                     ) : canCreate ? (
                       <ActionChip
                         testID={`related-import-btn-${idx}`}
-                        label={importingKey ? "Importing..." : "Add to Workspace"}
+                        label={isImporting ? "Importing..." : "Add to Workspace"}
                         icon="add-outline"
                         variant="primary"
                         disabled={importingKey !== null}
-                        onPress={() => handleImportRecord(rec, false)}
+                        onPress={() => void handleImportRecord(rec, false, idx)}
                       />
                     ) : null}
                     {rec.source_url ? (
@@ -1861,7 +2101,8 @@ export function RelatedMattersSearchScreen({
                     ) : null}
                   </View>
                 </SurfaceCard>
-              ))
+                );
+              })
             )
           ) : null}
         </View>
@@ -1922,11 +2163,18 @@ export function HearingVcLinkPanel({
   if (!enabled) return null;
 
   const ep: CourtVcEndpoint | null = resource.state === "ready" ? resource.data : null;
+  const fallbackJoinUrl = safeHttpsUrl(hearingMeetingUrl);
 
   const handleSaveVc = async () => {
+    if (saving) return;
     const err = validateVcMeetingUrl(urlInput);
     if (err || !urlInput.trim()) {
       setSaveError(err || "Enter a valid https:// VC meeting URL.");
+      return;
+    }
+    const trimmedSource = sourceUrlInput.trim();
+    if (trimmedSource && !safeHttpsUrl(trimmedSource)) {
+      setSaveError("Official source notice URL must be a valid https:// address.");
       return;
     }
     setSaveError(null);
@@ -1939,7 +2187,7 @@ export function HearingVcLinkPanel({
         meeting_url: urlInput.trim(),
         meeting_id: meetingIdInput.trim() || null,
         access_instructions: instructionsInput.trim() || null,
-        source_url: sourceUrlInput.trim() || null,
+        source_url: trimmedSource || null,
         verified: verifiedFlag,
       });
       setManageOpen(false);
@@ -2011,11 +2259,54 @@ export function HearingVcLinkPanel({
                   setMeetingIdInput(ep.meeting_id ?? "");
                   setInstructionsInput(ep.access_instructions ?? "");
                   setSourceUrlInput(ep.source_url ?? "");
+                  setVerifiedFlag(ep.verification_status === "verified");
+                  setSaveError(null);
                   setManageOpen(true);
                 }}
               />
             ) : null}
           </View>
+        </SurfaceCard>
+      ) : resource.state === "error" ? (
+        <SurfaceCard accentColor={colors.warning} padding={12}>
+          <InlineBanner
+            testID="vc-resolve-error"
+            tone="danger"
+            title={resource.error.title}
+            message={resource.error.message}
+            actionLabel="Retry"
+            onAction={reload}
+          />
+          {fallbackJoinUrl || canManage ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {fallbackJoinUrl ? (
+                <ActionChip
+                  testID="vc-fallback-join-btn"
+                  label="Join virtual hearing"
+                  icon="videocam-outline"
+                  variant="primary"
+                  onPress={() => openVerifiedHttpsUrl(fallbackJoinUrl, toast)}
+                />
+              ) : null}
+              {canManage ? (
+                <ActionChip
+                  testID="vc-manage-btn"
+                  label="Manage VC Link"
+                  icon="create-outline"
+                  variant="secondary"
+                  onPress={() => {
+                    setUrlInput(hearingMeetingUrl ?? "");
+                    setMeetingIdInput("");
+                    setInstructionsInput("");
+                    setSourceUrlInput("");
+                    setVerifiedFlag(false);
+                    setSaveError(null);
+                    setManageOpen(true);
+                  }}
+                />
+              ) : null}
+            </View>
+          ) : null}
         </SurfaceCard>
       ) : null}
 
@@ -2023,7 +2314,10 @@ export function HearingVcLinkPanel({
         visible={manageOpen}
         title="Manage Courtroom VC Link"
         subtitle={`${courtName || "Court"}${courtroomNumber ? ` · ${courtroomNumber}` : ""}`}
-        onClose={() => setManageOpen(false)}
+        closeDisabled={saving}
+        onClose={() => {
+          if (!saving) setManageOpen(false);
+        }}
         testID="vc-manage-sheet"
       >
         <FocusedInput
@@ -2049,6 +2343,7 @@ export function HearingVcLinkPanel({
           minHeight={72}
         />
         <FocusedInput
+          testID="vc-source-url-input"
           label="Official Source Notice URL (optional https://)"
           value={sourceUrlInput}
           onChangeText={setSourceUrlInput}
@@ -2125,6 +2420,22 @@ export function OfficialCauseListSheet({
   const [ovJudge, setOvJudge] = useState("");
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const wasVisibleRef = useRef(false);
+
+  useEffect(() => {
+    if (visible && !wasVisibleRef.current) {
+      setCourtName(defaultCourt);
+      setOverrideEntry(null);
+      setErrMsg(null);
+      setTab("snapshots");
+    }
+    wasVisibleRef.current = visible;
+  }, [visible, defaultCourt]);
+
+  useEffect(() => {
+    setOverrideEntry(null);
+    setErrMsg(null);
+  }, [listingDate]);
 
   const debouncedCourtName = useDebouncedValue(courtName.trim(), 300);
 
@@ -2159,6 +2470,7 @@ export function OfficialCauseListSheet({
   });
 
   const syncing = busy || syncJob.submitting || syncJob.isActive;
+  const mutating = busy || syncJob.submitting;
 
   const handleSync = async () => {
     if (courtName.trim().length < 2) {
@@ -2193,6 +2505,7 @@ export function OfficialCauseListSheet({
   };
 
   const handleIngest = async () => {
+    if (busy) return;
     if (courtName.trim().length < 2) {
       setErrMsg("Court name is required.");
       return;
@@ -2235,7 +2548,8 @@ export function OfficialCauseListSheet({
   };
 
   const handleOverride = async () => {
-    if (!overrideEntry) return;
+    if (!overrideEntry || busy) return;
+    setErrMsg(null);
     setBusy(true);
     try {
       await dec22.overrideOfficialCauseListEntry(overrideEntry.id, {
@@ -2248,7 +2562,9 @@ export function OfficialCauseListSheet({
       snapsRes.reload();
       onUpdated();
     } catch (err) {
-      toast.show(mutationFailureMessage(err), "danger");
+      const msg = mutationFailureMessage(err);
+      setErrMsg(msg);
+      toast.show(msg, "danger");
     } finally {
       setBusy(false);
     }
@@ -2259,7 +2575,10 @@ export function OfficialCauseListSheet({
       visible={visible}
       title="Official Court Cause List"
       subtitle={`Date ${formatShortDate(listingDate)} · Versioned snapshots & auditable overrides`}
-      onClose={onClose}
+      closeDisabled={mutating}
+      onClose={() => {
+        if (!mutating) onClose();
+      }}
       testID="official-cause-list-sheet"
     >
       <FocusedInput
@@ -2508,6 +2827,7 @@ export function BulkOrderImportPanel({
     const raw = item.source_url?.trim();
     if (!raw) return;
     if (raw.startsWith("/api/")) {
+      if (openingSourceId !== null) return;
       if (!requestBytes || !parity) {
         toast.show(
           "Order source download requires an active binary session transport.",
@@ -2527,17 +2847,15 @@ export function BulkOrderImportPanel({
           if (!fetched.bytes.byteLength) {
             throw new Error("Order document was empty.");
           }
-          const ext = fetched.contentType.includes("pdf") ? "pdf" : "html";
+          const mimeType = fetched.contentType || "application/pdf";
+          const ext = mimeType.toLowerCase().includes("pdf") ? "pdf" : "html";
           const safeName = `order-${item.update_id}.${ext}`;
-          const dir = new Directory(Paths.cache, "caseops-court-orders");
-          if (!dir.exists) dir.create();
-          const targetFile = new File(dir, safeName);
-          await targetFile.write(fetched.bytes);
-          const shareUri = targetFile.contentUri || targetFile.uri;
-          await Share.share({
+          await openPrivateExportFile({
+            bytes: fetched.bytes,
+            filename: safeName,
+            mimeType,
             title: item.source_title,
             message: item.source_title,
-            url: shareUri,
           });
           toast.show("Order source ready.", "success");
         } finally {
@@ -2569,7 +2887,7 @@ export function BulkOrderImportPanel({
       } else {
         toast.show("Bulk order import completed.", "success");
       }
-      void loadPreview();
+      void loadPreview(true);
     },
   });
 
@@ -2626,8 +2944,8 @@ export function BulkOrderImportPanel({
 
   const busy = loading || importAsyncJob.submitting || importAsyncJob.isActive;
 
-  const loadPreview = async () => {
-    if (busy) return;
+  const loadPreview = async (force = false) => {
+    if (!force && busy) return;
     setLoading(true);
     setError(null);
     try {
@@ -2707,7 +3025,7 @@ export function BulkOrderImportPanel({
           icon="cloud-download-outline"
           variant="secondary"
           disabled={busy}
-          onPress={loadPreview}
+          onPress={() => void loadPreview(false)}
         />
       </View>
 
@@ -2724,7 +3042,7 @@ export function BulkOrderImportPanel({
         onRefreshStatus={() => void importAsyncJob.refresh()}
         onRefreshSaved={() => {
           importAsyncJob.reset();
-          void loadPreview();
+          void loadPreview(true);
         }}
         onRetry={() => void runImport()}
         onDismiss={importAsyncJob.reset}
@@ -2797,9 +3115,12 @@ export function BulkOrderImportPanel({
               label={`Import All Orders (${preview.available_count})`}
               icon="cloud-download-outline"
               variant="primary"
-              disabled={loading}
+              disabled={busy}
               fullWidth
-              onPress={() => setConfirmOpen(true)}
+              onPress={() => {
+                setError(null);
+                setConfirmOpen(true);
+              }}
             />
           ) : null}
         </View>
@@ -2833,10 +3154,10 @@ export function BulkOrderImportPanel({
           {job.failed_files > 0 ? (
             <ActionChip
               testID="bulk-order-retry-btn"
-              label={loading ? "Retrying..." : "Retry Failed Imports"}
+              label={busy ? "Retrying..." : "Retry Failed Imports"}
               icon="refresh-outline"
               variant="danger"
-              disabled={loading}
+              disabled={busy}
               onPress={retryFailed}
             />
           ) : null}
@@ -2848,9 +3169,12 @@ export function BulkOrderImportPanel({
         title="Import orders into Matter Documents?"
         message={`Import ${preview?.available_count ?? 0} order/judgment file(s) directly into ${preview?.matter_code || "the linked matter"}'s Documents? Existing files are skipped automatically.`}
         confirmLabel="Import Orders"
-        busy={loading}
+        busy={busy}
+        error={error}
         onConfirm={runImport}
-        onCancel={() => setConfirmOpen(false)}
+        onCancel={() => {
+          if (!busy) setConfirmOpen(false);
+        }}
         testID="bulk-order-confirm-sheet"
       />
     </SurfaceCard>
@@ -2895,6 +3219,7 @@ export function OutsideCounselDirectorySheet({
   // Add / Edit workspace counsel form state
   const [addFormOpen, setAddFormOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [pendingAssignCounselId, setPendingAssignCounselId] = useState<string | null>(null);
   const [formName, setFormName] = useState("");
   const [formContact, setFormContact] = useState("");
   const [formEmail, setFormEmail] = useState("");
@@ -2904,6 +3229,9 @@ export function OutsideCounselDirectorySheet({
   const [formJurisdictions, setFormJurisdictions] = useState("");
   const [formAssignToMatter, setFormAssignToMatter] = useState(Boolean(matterId));
   const [formErr, setFormErr] = useState<string | null>(null);
+
+  // Inline deactivation confirmation inside the sheet modal (no nested <Modal>)
+  const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null);
 
   // Assign workspace counsel to a picked matter (when no matterId prop was supplied)
   const [assignTargetCounsel, setAssignTargetCounsel] = useState<{
@@ -2915,17 +3243,23 @@ export function OutsideCounselDirectorySheet({
   const [assignMatterPickerOpen, setAssignMatterPickerOpen] = useState(false);
   const [assignRoleInput, setAssignRoleInput] = useState("Outside Counsel");
 
-  const runSearch = async () => {
+  const fetchDirectory = async (overrides?: { q?: string }) => {
+    const queryText = overrides?.q !== undefined ? overrides.q : q;
+    const data = await dec22.searchOutsideCounselDirectory({
+      q: queryText.trim() || undefined,
+      city: city.trim() || undefined,
+      practice_area: practiceArea.trim() || undefined,
+      court: court.trim() || undefined,
+    });
+    setRes(data);
+  };
+
+  const runSearch = async (overrides?: { q?: string }) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const data = await dec22.searchOutsideCounselDirectory({
-        q: q.trim() || undefined,
-        city: city.trim() || undefined,
-        practice_area: practiceArea.trim() || undefined,
-        court: court.trim() || undefined,
-      });
-      setRes(data);
+      await fetchDirectory(overrides);
     } catch (err) {
       setError(mutationFailureMessage(err));
     } finally {
@@ -2937,6 +3271,10 @@ export function OutsideCounselDirectorySheet({
     if (visible && !res) {
       void runSearch();
     }
+    if (!visible) {
+      setConfirmDeactivateId(null);
+      setAssignMatterPickerOpen(false);
+    }
   }, [visible]);
 
   const splitTags = (raw: string): string[] =>
@@ -2947,6 +3285,7 @@ export function OutsideCounselDirectorySheet({
 
   const openAddWorkspaceForm = () => {
     setEditId(null);
+    setPendingAssignCounselId(null);
     setFormName("");
     setFormContact("");
     setFormEmail("");
@@ -2970,6 +3309,7 @@ export function OutsideCounselDirectorySheet({
     courts: string[];
   }) => {
     setEditId(w.id);
+    setPendingAssignCounselId(null);
     setFormName(w.name);
     setFormContact(w.primary_contact_name ?? "");
     setFormEmail(w.email ?? "");
@@ -2982,13 +3322,14 @@ export function OutsideCounselDirectorySheet({
   };
 
   const handleSaveWorkspaceCounsel = async () => {
-    if (!contractsIp) return;
+    if (!contractsIp || busy) return;
     if (formName.trim().length < 2) {
       setFormErr("Enter a firm or advocate name (at least 2 characters).");
       return;
     }
     setBusy(true);
     setFormErr(null);
+    setError(null);
     try {
       const payload = {
         name: formName.trim(),
@@ -3001,27 +3342,54 @@ export function OutsideCounselDirectorySheet({
       };
       if (editId) {
         await contractsIp.updateOutsideCounsel(editId, payload);
-        toast.show("Outside counsel updated.", "success");
+        if (matterId && pendingAssignCounselId === editId && formAssignToMatter) {
+          await contractsIp.assignOutsideCounsel({
+            matter_id: matterId,
+            counsel_id: editId,
+            role_summary: roleSummary.trim() || "Outside Counsel",
+          });
+          setPendingAssignCounselId(null);
+          toast.show(`${payload.name} updated & assigned to matter.`, "success");
+        } else {
+          toast.show("Outside counsel updated.", "success");
+        }
       } else {
         const created = await contractsIp.createOutsideCounsel({
           ...payload,
           panel_status: "active",
         });
         if (matterId && formAssignToMatter) {
-          await contractsIp.assignOutsideCounsel({
-            matter_id: matterId,
-            counsel_id: created.id,
-            role_summary: roleSummary.trim() || "Outside Counsel",
-          });
-          toast.show(`${created.name} added & assigned to matter.`, "success");
+          try {
+            await contractsIp.assignOutsideCounsel({
+              matter_id: matterId,
+              counsel_id: created.id,
+              role_summary: roleSummary.trim() || "Outside Counsel",
+            });
+            toast.show(`${created.name} added & assigned to matter.`, "success");
+          } catch (assignErr) {
+            // Switch to edit/assign mode with created.id and reload list so retry never duplicates the profile.
+            setEditId(created.id);
+            setPendingAssignCounselId(created.id);
+            onImported?.();
+            try {
+              await fetchDirectory();
+            } catch {
+              // Keep the assignment error surfaced even if the refresh fails.
+            }
+            setFormErr(
+              `${created.name} was added to your panel, but matter assignment failed: ${mutationFailureMessage(assignErr)}`,
+            );
+            return;
+          }
         } else {
           toast.show(`${created.name} added to workspace panel.`, "success");
         }
       }
       setAddFormOpen(false);
       setEditId(null);
+      setPendingAssignCounselId(null);
       onImported?.();
-      await runSearch();
+      await fetchDirectory();
     } catch (err) {
       setFormErr(mutationFailureMessage(err));
     } finally {
@@ -3034,13 +3402,15 @@ export function OutsideCounselDirectorySheet({
     name: string;
     status: string;
   }) => {
-    if (!contractsIp) return;
+    if (!contractsIp || busy) return;
     const nextStatus = w.status === "inactive" ? "active" : "inactive";
     setBusy(true);
+    setError(null);
     try {
       await contractsIp.updateOutsideCounsel(w.id, {
         panel_status: nextStatus,
       });
+      setConfirmDeactivateId(null);
       toast.show(
         nextStatus === "active"
           ? `${w.name} activated.`
@@ -3048,9 +3418,11 @@ export function OutsideCounselDirectorySheet({
         "success",
       );
       onImported?.();
-      await runSearch();
+      await fetchDirectory();
     } catch (err) {
-      toast.show(mutationFailureMessage(err), "danger");
+      const msg = mutationFailureMessage(err);
+      setError(msg);
+      toast.show(msg, "danger");
     } finally {
       setBusy(false);
     }
@@ -3062,8 +3434,9 @@ export function OutsideCounselDirectorySheet({
     targetMatterId: string,
     role: string,
   ) => {
-    if (!contractsIp) return;
+    if (!contractsIp || busy) return;
     setBusy(true);
+    setError(null);
     try {
       await contractsIp.assignOutsideCounsel({
         matter_id: targetMatterId,
@@ -3073,10 +3446,13 @@ export function OutsideCounselDirectorySheet({
       setAssignTargetCounsel(null);
       setAssignMatterId(null);
       setAssignMatterLabel(null);
+      setAssignMatterPickerOpen(false);
       toast.show(`${counselName} assigned to matter.`, "success");
       onImported?.();
     } catch (err) {
-      toast.show(mutationFailureMessage(err), "danger");
+      const msg = mutationFailureMessage(err);
+      setError(msg);
+      toast.show(msg, "danger");
     } finally {
       setBusy(false);
     }
@@ -3094,7 +3470,9 @@ export function OutsideCounselDirectorySheet({
     source_name: string;
     source_url: string;
   }) => {
+    if (busy) return;
     setBusy(true);
+    setError(null);
     try {
       const imported = await dec22.importAndAssignOutsideCounsel({
         name: item.name,
@@ -3117,9 +3495,11 @@ export function OutsideCounselDirectorySheet({
         "success",
       );
       onImported?.();
-      void runSearch();
+      await fetchDirectory();
     } catch (err) {
-      toast.show(mutationFailureMessage(err), "danger");
+      const msg = mutationFailureMessage(err);
+      setError(msg);
+      toast.show(msg, "danger");
     } finally {
       setBusy(false);
     }
@@ -3130,13 +3510,21 @@ export function OutsideCounselDirectorySheet({
       visible={visible}
       title="Search Outside Counsel & Indian Directory"
       subtitle="Manage your workspace panel and search curated Indian advocates and law firms."
-      onClose={onClose}
+      closeDisabled={busy}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       testID="outside-counsel-directory-sheet"
     >
       <SearchBar
         testID="oc-dir-search-input"
         value={q}
         onChangeText={setQ}
+        onSubmit={() => void runSearch()}
+        onClear={() => {
+          setQ("");
+          void runSearch({ q: "" });
+        }}
         placeholder="Advocate name, law firm, or specialty..."
       />
       <View style={{ flexDirection: "row", gap: 8 }}>
@@ -3168,7 +3556,7 @@ export function OutsideCounselDirectorySheet({
           icon="search-outline"
           variant="primary"
           disabled={busy}
-          onPress={runSearch}
+          onPress={() => void runSearch()}
         />
         {canManage && contractsIp ? (
           <ActionChip
@@ -3240,7 +3628,7 @@ export function OutsideCounselDirectorySheet({
             onChangeText={setFormJurisdictions}
             placeholder="Delhi High Court, Supreme Court"
           />
-          {!editId && matterId ? (
+          {(!editId || pendingAssignCounselId === editId) && matterId ? (
             <View
               style={{
                 flexDirection: "row",
@@ -3266,7 +3654,15 @@ export function OutsideCounselDirectorySheet({
           <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
             <ActionChip
               testID="oc-ws-form-save"
-              label={busy ? "Saving..." : editId ? "Save changes" : "Save counsel"}
+              label={
+                busy
+                  ? "Saving..."
+                  : pendingAssignCounselId && editId === pendingAssignCounselId
+                    ? "Retry assignment"
+                    : editId
+                      ? "Save changes"
+                      : "Save counsel"
+              }
               icon="checkmark-outline"
               variant="primary"
               disabled={busy}
@@ -3279,6 +3675,7 @@ export function OutsideCounselDirectorySheet({
               onPress={() => {
                 setAddFormOpen(false);
                 setEditId(null);
+                setPendingAssignCounselId(null);
               }}
             />
           </View>
@@ -3290,81 +3687,93 @@ export function OutsideCounselDirectorySheet({
           testID="oc-dir-assign-matter-box"
           accentColor={colors.info}
         >
-          <Text style={styles.heading}>
-            Assign {assignTargetCounsel.name} to a matter
-          </Text>
-          <RecordPickerField
-            testID="oc-dir-assign-matter-trigger"
-            clearTestID="oc-dir-assign-matter-clear"
-            label="Matter *"
-            valueLabel={assignMatterLabel}
-            placeholder="Pick a matter..."
-            onPress={() => setAssignMatterPickerOpen(true)}
-            onClear={() => {
-              setAssignMatterId(null);
-              setAssignMatterLabel(null);
-            }}
-          />
-          <FocusedInput
-            label="Role summary"
-            value={assignRoleInput}
-            onChangeText={setAssignRoleInput}
-            placeholder="Arguing Counsel / Local Counsel"
-          />
-          <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
-            <ActionChip
-              testID="oc-dir-assign-matter-confirm"
-              label={busy ? "Assigning..." : "Confirm assignment"}
-              icon="checkmark-outline"
-              variant="primary"
-              disabled={busy || !assignMatterId}
-              onPress={() => {
-                if (assignMatterId) {
-                  void handleAssignWorkspaceCounsel(
-                    assignTargetCounsel.id,
-                    assignTargetCounsel.name,
-                    assignMatterId,
-                    assignRoleInput,
-                  );
-                }
+          {assignMatterPickerOpen ? (
+            <InlineRecordPicker
+              testID="oc-dir-assign-matter-picker"
+              visible={assignMatterPickerOpen}
+              title="Select matter"
+              subtitle="Search matters to assign outside counsel."
+              searchPlaceholder="Search by code or title..."
+              selectedId={assignMatterId}
+              selectedLabel={assignMatterLabel}
+              loadPage={async (query, cursor, signal) => {
+                const page = await parity.listMattersLite(query, cursor, signal);
+                return {
+                  items: page.matters.map((m) => ({
+                    id: m.id,
+                    title: `${m.matter_code} · ${m.title}`,
+                    subtitle: m.client_name || undefined,
+                    badgeStatus: m.status,
+                  })),
+                  nextCursor: page.next_cursor,
+                };
               }}
+              onSelect={(opt) => {
+                setAssignMatterId(opt.id);
+                setAssignMatterLabel(opt.title);
+              }}
+              onBack={() => setAssignMatterPickerOpen(false)}
+              onClose={() => setAssignMatterPickerOpen(false)}
             />
-            <ActionChip
-              label="Cancel"
-              variant="outline"
-              onPress={() => setAssignTargetCounsel(null)}
-            />
-          </View>
-          <RecordPickerSheet
-            testID="oc-dir-assign-matter-picker"
-            visible={assignMatterPickerOpen}
-            title="Select matter"
-            subtitle="Search matters to assign outside counsel."
-            searchPlaceholder="Search by code or title..."
-            selectedId={assignMatterId}
-            selectedLabel={assignMatterLabel}
-            loadPage={async (query, cursor, signal) => {
-              const page = await parity.listMattersLite(query, cursor, signal);
-              return {
-                items: page.matters.map((m) => ({
-                  id: m.id,
-                  title: `${m.matter_code} · ${m.title}`,
-                  subtitle: m.client_name || undefined,
-                  badgeStatus: m.status,
-                })),
-                nextCursor: page.next_cursor,
-              };
-            }}
-            onSelect={(opt) => {
-              setAssignMatterId(opt.id);
-              setAssignMatterLabel(opt.title);
-            }}
-            onClose={() => setAssignMatterPickerOpen(false)}
-          />
+          ) : (
+            <>
+              <Text style={styles.heading}>
+                Assign {assignTargetCounsel.name} to a matter
+              </Text>
+              <RecordPickerField
+                testID="oc-dir-assign-matter-trigger"
+                clearTestID="oc-dir-assign-matter-clear"
+                label="Matter *"
+                valueLabel={assignMatterLabel}
+                placeholder="Pick a matter..."
+                onPress={() => setAssignMatterPickerOpen(true)}
+                onClear={() => {
+                  setAssignMatterId(null);
+                  setAssignMatterLabel(null);
+                }}
+              />
+              <FocusedInput
+                label="Role summary"
+                value={assignRoleInput}
+                onChangeText={setAssignRoleInput}
+                placeholder="Arguing Counsel / Local Counsel"
+              />
+              <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+                <ActionChip
+                  testID="oc-dir-assign-matter-confirm"
+                  label={busy ? "Assigning..." : "Confirm assignment"}
+                  icon="checkmark-outline"
+                  variant="primary"
+                  disabled={busy || !assignMatterId}
+                  onPress={() => {
+                    if (assignMatterId) {
+                      void handleAssignWorkspaceCounsel(
+                        assignTargetCounsel.id,
+                        assignTargetCounsel.name,
+                        assignMatterId,
+                        assignRoleInput,
+                      );
+                    }
+                  }}
+                />
+                <ActionChip
+                  label="Cancel"
+                  variant="outline"
+                  disabled={busy}
+                  onPress={() => {
+                    setAssignTargetCounsel(null);
+                    setAssignMatterPickerOpen(false);
+                  }}
+                />
+              </View>
+            </>
+          )}
         </SurfaceCard>
       ) : null}
 
-      {error ? <InlineBanner tone="danger" message={error} /> : null}
+      {error ? (
+        <InlineBanner testID="oc-dir-error-banner" tone="danger" message={error} />
+      ) : null}
 
       {res ? (
         <View style={{ gap: 10 }}>
@@ -3387,6 +3796,7 @@ export function OutsideCounselDirectorySheet({
           ) : (
             res.workspace_results.map((w) => {
               const isInactive = w.status === "inactive";
+              const isConfirmingDeactivate = confirmDeactivateId === w.id;
               return (
                 <SurfaceCard key={w.id} testID={`oc-dir-workspace-${w.id}`}>
                   <View
@@ -3419,48 +3829,89 @@ export function OutsideCounselDirectorySheet({
                     </Text>
                   ) : null}
                   {canManage && contractsIp ? (
-                    <View style={[styles.row, { flexWrap: "wrap", gap: 8, paddingTop: 4 }]}>
-                      {!isInactive && (matterId || parity) ? (
+                    isConfirmingDeactivate ? (
+                      <View
+                        testID={`oc-dir-ws-deactivate-confirm-box-${w.id}`}
+                        style={{
+                          borderTopWidth: 1,
+                          borderTopColor: colors.line,
+                          paddingTop: 8,
+                          gap: 8,
+                        }}
+                      >
+                        <Text style={styles.muted}>
+                          Deactivate {w.name}? Existing matter assignments are kept, but they will be hidden from new assignments.
+                        </Text>
+                        <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+                          <ActionChip
+                            testID={`oc-dir-ws-deactivate-cancel-${w.id}`}
+                            label="Cancel"
+                            variant="outline"
+                            disabled={busy}
+                            onPress={() => setConfirmDeactivateId(null)}
+                          />
+                          <ActionChip
+                            testID={`oc-dir-ws-deactivate-confirm-${w.id}`}
+                            label={busy ? "Deactivating..." : "Confirm Deactivate"}
+                            icon="close-circle-outline"
+                            variant="dangerSolid"
+                            disabled={busy}
+                            onPress={() => void handleToggleCounselStatus(w)}
+                          />
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={[styles.row, { flexWrap: "wrap", gap: 8, paddingTop: 4 }]}>
+                        {!isInactive && (matterId || parity) ? (
+                          <ActionChip
+                            testID={`oc-dir-ws-assign-${w.id}`}
+                            label="Assign to matter"
+                            icon="person-add-outline"
+                            variant="primary"
+                            disabled={busy}
+                            onPress={() => {
+                              if (matterId) {
+                                void handleAssignWorkspaceCounsel(
+                                  w.id,
+                                  w.name,
+                                  matterId,
+                                  roleSummary,
+                                );
+                              } else {
+                                setAssignTargetCounsel({ id: w.id, name: w.name });
+                                setAssignMatterId(null);
+                                setAssignMatterLabel(null);
+                                setAssignMatterPickerOpen(false);
+                                setAssignRoleInput("Outside Counsel");
+                              }
+                            }}
+                          />
+                        ) : null}
                         <ActionChip
-                          testID={`oc-dir-ws-assign-${w.id}`}
-                          label="Assign to matter"
-                          icon="person-add-outline"
-                          variant="primary"
+                          testID={`oc-dir-ws-edit-${w.id}`}
+                          label="Edit"
+                          icon="create-outline"
+                          variant="outline"
+                          disabled={busy}
+                          onPress={() => openEditWorkspaceForm(w)}
+                        />
+                        <ActionChip
+                          testID={`oc-dir-ws-toggle-${w.id}`}
+                          label={isInactive ? "Activate" : "Deactivate"}
+                          icon={isInactive ? "checkmark-circle-outline" : "close-circle-outline"}
+                          variant={isInactive ? "secondary" : "danger"}
                           disabled={busy}
                           onPress={() => {
-                            if (matterId) {
-                              void handleAssignWorkspaceCounsel(
-                                w.id,
-                                w.name,
-                                matterId,
-                                roleSummary,
-                              );
+                            if (isInactive) {
+                              void handleToggleCounselStatus(w);
                             } else {
-                              setAssignTargetCounsel({ id: w.id, name: w.name });
-                              setAssignMatterId(null);
-                              setAssignMatterLabel(null);
-                              setAssignRoleInput("Outside Counsel");
+                              setError(null);
+                              setConfirmDeactivateId(w.id);
                             }
                           }}
                         />
-                      ) : null}
-                      <ActionChip
-                        testID={`oc-dir-ws-edit-${w.id}`}
-                        label="Edit"
-                        icon="create-outline"
-                        variant="outline"
-                        disabled={busy}
-                        onPress={() => openEditWorkspaceForm(w)}
-                      />
-                      <ActionChip
-                        testID={`oc-dir-ws-toggle-${w.id}`}
-                        label={isInactive ? "Activate" : "Deactivate"}
-                        icon={isInactive ? "checkmark-circle-outline" : "close-circle-outline"}
-                        variant={isInactive ? "secondary" : "danger"}
-                        disabled={busy}
-                        onPress={() => void handleToggleCounselStatus(w)}
-                      />
-                    </View>
+                      </View>
+                    )
                   ) : null}
                 </SurfaceCard>
               );

@@ -290,10 +290,66 @@ async function pickSingleDocumentAsset(
   return pick();
 }
 
+let boundedPickerInFlight = false;
 let activeBoundedPickerCount = 0;
 
+const BOUNDED_EXTENSION_MIMES: Record<string, readonly string[]> = {
+  pdf: ["application/pdf"],
+  docx: [
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ],
+  doc: ["application/msword"],
+  txt: ["text/plain"],
+  vtt: ["text/vtt"],
+  srt: ["application/x-subrip", "text/srt", "text/plain"],
+  md: ["text/markdown", "text/x-markdown"],
+  csv: ["text/csv"],
+  png: ["image/png"],
+  jpg: ["image/jpeg"],
+  jpeg: ["image/jpeg"],
+};
+
+function validateNarrowedDocumentType(
+  ext: string,
+  rawMime: string | undefined,
+  requestedTypes: string[] | undefined,
+): void {
+  if (!requestedTypes || requestedTypes.length === 0) return;
+  const requested = requestedTypes
+    .map((type) => type.split(";", 1)[0].trim().toLowerCase())
+    .filter(Boolean);
+  if (requested.length === 0 || requested.includes("*/*")) return;
+  const specific = requested.filter(
+    (type) => type !== "application/octet-stream",
+  );
+  if (specific.length === 0) return;
+  const matches = (mime: string) =>
+    specific.some(
+      (req) =>
+        req === mime ||
+        (req.endsWith("/*") && mime.startsWith(req.slice(0, -1))),
+    );
+  const extMimes = Object.hasOwn(BOUNDED_EXTENSION_MIMES, ext)
+    ? BOUNDED_EXTENSION_MIMES[ext]
+    : [];
+  if (extMimes.length === 0 || !extMimes.some(matches)) {
+    throw new Error("The selected file type is not allowed for this action.");
+  }
+  if (
+    rawMime &&
+    rawMime !== "application/octet-stream" &&
+    !(ext === "docx" && rawMime === "application/zip") &&
+    !matches(rawMime) &&
+    !extMimes.includes(rawMime)
+  ) {
+    throw new Error(
+      "The selected file type does not match the requested format.",
+    );
+  }
+}
+
 export function isBoundedDocumentPickerActive(): boolean {
-  return activeBoundedPickerCount > 0;
+  return boundedPickerInFlight || activeBoundedPickerCount > 0;
 }
 
 export async function pickFile(): Promise<MatterFileAsset | null> {
@@ -313,11 +369,16 @@ export async function pickBoundedDocumentBytes(options: {
   if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1) {
     throw new Error("Invalid bounded upload byte limit.");
   }
-  const releaseLease = acquireDocumentPickerLease();
-  activeBoundedPickerCount += 1;
+  if (boundedPickerInFlight) {
+    throw new Error("Finish the current file selection first.");
+  }
+  boundedPickerInFlight = true;
+  let releaseLease: (() => void) | null = null;
   let asset: MatterFileAsset | null = null;
   let staged: Awaited<ReturnType<typeof nativeFileStager.prepare>> | null = null;
   try {
+    releaseLease = acquireDocumentPickerLease();
+    activeBoundedPickerCount += 1;
     const limit = Math.min(MAX_NATIVE_UPLOAD_BYTES, options.maxBytes);
     const allowedTypes =
       options.types && options.types.length > 0 ? options.types : pickerMimeTypes;
@@ -336,6 +397,8 @@ export async function pickBoundedDocumentBytes(options: {
     }
     const dotIdx = trimmedName.lastIndexOf(".");
     const ext = dotIdx > 0 ? trimmedName.slice(dotIdx + 1).toLowerCase() : "";
+    const rawMime = asset.mimeType?.split(";", 1)[0].trim().toLowerCase();
+    validateNarrowedDocumentType(ext, rawMime, options.types);
     const isTextExtension =
       ext === "vtt" || ext === "srt" || ext === "md" || ext === "csv";
     const stagingAsset: MatterFileAsset = isTextExtension
@@ -374,7 +437,6 @@ export async function pickBoundedDocumentBytes(options: {
       bytes.fill(0);
       throw new Error("File preparation ended.");
     }
-    const rawMime = asset.mimeType?.split(";", 1)[0].trim().toLowerCase();
     const resolvedMime = isTextExtension
       ? ext === "vtt"
         ? "text/vtt"
@@ -394,8 +456,9 @@ export async function pickBoundedDocumentBytes(options: {
       bytes,
     };
   } finally {
-    releaseLease();
+    releaseLease?.();
     activeBoundedPickerCount = Math.max(0, activeBoundedPickerCount - 1);
+    boundedPickerInFlight = false;
     const stagedToDispose = staged;
     const pickedToCleanup = asset;
     runPrivateFileCleanup([

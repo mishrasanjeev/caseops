@@ -11,7 +11,7 @@ import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as WebBrowser from "expo-web-browser";
 import { fetch as expoFetch } from "expo/fetch";
-import { usePreventScreenCapture } from "expo-screen-capture";
+import * as ScreenCapture from "expo-screen-capture";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { MobileApplication } from "./src/application/MobileApplication";
@@ -59,6 +59,7 @@ import {
   pickFile,
   purgeMatterFileTemps,
 } from "./src/files/native";
+import { purgePrivateExportTemps } from "./src/files/private-export";
 import { TempCleanupError } from "./src/files/staging";
 import { CameraCaptureError } from "./src/files/camera";
 import {
@@ -82,7 +83,7 @@ type LocalUiCommand = {
 };
 
 export default function App() {
-  usePreventScreenCapture();
+  ScreenCapture.usePreventScreenCapture();
   const fontsReady = useBrandFonts();
   const [privateView, setPrivateView] = useState<{
     identity: SessionIdentity;
@@ -244,10 +245,11 @@ export default function App() {
             () => localLock.current?.invalidate(),
             () => viewerEvents.notify("logout"),
             () => {
-              void purgeCourtroomCache();
+              void purgeCourtroomCache().catch(() => {});
             },
             () => picker.clear(),
             purgeMatterFileTemps,
+            purgePrivateExportTemps,
           ]);
         } catch {
           if (alive.current)
@@ -281,7 +283,7 @@ export default function App() {
         }
         localLock.current?.invalidate();
         if (status === "update_required") {
-          void purgeCourtroomCache();
+          void purgeCourtroomCache().catch(() => {});
         }
         try {
           runPrivateFileCleanup([
@@ -290,7 +292,10 @@ export default function App() {
               // A routine public recheck does not steal the SDK's opaque picker
               // lease, including the recheck after Android's picker returns.
               // A real denial/unknown policy cancels it normally.
-              if (status !== "checking" || !picker.leased) {
+              if (
+                status !== "checking" ||
+                (!picker.leased && !isBoundedDocumentPickerActive())
+              ) {
                 picker.clear();
                 purgeMatterFileTemps();
               }
@@ -542,11 +547,31 @@ export default function App() {
     alive.current = true;
     let disposed = false;
     let ownedLock: LocalUnlockController | null = null;
+    const reinforceScreenProtection = () => {
+      try {
+        void Promise.resolve(
+          ScreenCapture.preventScreenCaptureAsync?.(),
+        ).catch(() => {});
+      } catch {
+        // Optional native screen-capture bridge unavailable in unit tests.
+      }
+      if (Platform.OS === "ios") {
+        try {
+          void Promise.resolve(
+            ScreenCapture.enableAppSwitcherProtectionAsync?.(0.8),
+          ).catch(() => {});
+        } catch {
+          // Optional iOS app-switcher blur bridge unavailable in unit tests.
+        }
+      }
+    };
+    reinforceScreenProtection();
     void (async () => {
       try {
         const installationId = await initializeDeviceStore();
         if (disposed) return;
         purgeMatterFileTemps();
+        purgePrivateExportTemps();
         ownedLock = createLocalUnlock(
           installationId,
           createBiometricStore(installationId),
@@ -596,6 +621,9 @@ export default function App() {
     })();
     const listener = AppState.addEventListener("change", (state) => {
       welcomeBrowser.visibility(state);
+      if (state === "active") {
+        reinforceScreenProtection();
+      }
       if (state !== "active") {
         const unlockedNow =
           Boolean(privateViewRef.current) &&
@@ -824,7 +852,8 @@ export default function App() {
     setPickerPrivacyCover(false);
     clearDocumentPickerLeases();
     localLock.current?.invalidate();
-    void purgeCourtroomCache();
+    const initialCachePurge = purgeCourtroomCache().catch(() => {});
+    purgePrivateExportTemps();
     setPrivateView(null);
     setError(null);
     setBusy(true);
@@ -839,6 +868,12 @@ export default function App() {
             : "Server revocation could not be confirmed.";
         if (alive.current) setError(signOutError);
       }
+      await initialCachePurge;
+      try {
+        await purgeCourtroomCache();
+      } catch {
+        // Best-effort purge; already caught internally.
+      }
       try {
         await localLock.current?.reset();
         if (localStoreFailed) {
@@ -846,6 +881,7 @@ export default function App() {
           const installationId = await initializeDeviceStore();
           if (alive.current && !localLock.current) {
             purgeMatterFileTemps();
+            purgePrivateExportTemps();
             const recoveredLock = createLocalUnlock(
               installationId,
               createBiometricStore(installationId),
@@ -1047,6 +1083,7 @@ export default function App() {
       <StatusBar style="dark" />
       <PrivateErrorBoundary
         resetKey={`${identity?.company.id ?? "anon"}:${identity?.user.id ?? "anon"}:${isForeground}`}
+        resetLabel="Reload screen"
         onReset={() => {
           setError(null);
         }}

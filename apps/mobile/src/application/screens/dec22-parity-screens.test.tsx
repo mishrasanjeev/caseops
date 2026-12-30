@@ -86,8 +86,10 @@ test("TodayActiveAlertsBanner and ActiveAlertsScreen render alerts, execute acti
   await screenTree.flush(4);
   await screenTree.press(screenTree.findByTestId("alert-mute-alert-1"));
   await screenTree.flush(4);
+  await screenTree.press(screenTree.findByTestId("alert-mute-confirm-confirm"));
+  await screenTree.flush(4);
 
-  // Open Party Rules sheet and add + delete a rule
+  // Open Party Rules sheet and add + delete a rule (with inline confirmation)
   await screenTree.press(screenTree.findByTestId("alerts-party-rules-btn"));
   await screenTree.flush(6);
   await screenTree.changeText(
@@ -102,6 +104,8 @@ test("TodayActiveAlertsBanner and ActiveAlertsScreen render alerts, execute acti
   await screenTree.flush(6);
   assert.ok(api.calls.some((c) => c.path === "/api/matters/active-alerts/party-rules" && c.method === "POST"));
   await screenTree.press(screenTree.findByTestId("party-rule-delete-pr-1"));
+  await screenTree.flush(4);
+  await screenTree.press(screenTree.findByTestId("party-rule-delete-confirm-pr-1"));
   await screenTree.flush(4);
   screenTree.unmount();
 });
@@ -592,6 +596,8 @@ test("CourtIntelScreens secondary actions, filters, empty states, and validation
   await alertsTree.press(alertsTree.findByTestId("alert-dismiss-alert-1"));
   await alertsTree.flush(6);
   await alertsTree.press(alertsTree.findByTestId("alert-mute-alert-1"));
+  await alertsTree.flush(4);
+  await alertsTree.press(alertsTree.findByTestId("alert-mute-confirm-confirm"));
   await alertsTree.flush(6);
   // Party rules validation error + delete existing rule
   await alertsTree.press(alertsTree.findByTestId("alerts-party-rules-btn"));
@@ -601,11 +607,21 @@ test("CourtIntelScreens secondary actions, filters, empty states, and validation
   await alertsTree.press(alertsTree.findByTestId("party-rule-save-btn"));
   await alertsTree.flush(4);
   const delRuleBtn = alertsTree.findAll((n: any) =>
-    String(n.props?.testID ?? "").startsWith("party-rule-delete-"),
+    String(n.props?.testID ?? "").startsWith("party-rule-delete-") &&
+    !String(n.props?.testID ?? "").includes("-confirm-") &&
+    !String(n.props?.testID ?? "").includes("-cancel-"),
   )[0];
   if (delRuleBtn) {
     await alertsTree.press(delRuleBtn);
-    await alertsTree.flush(6);
+    await alertsTree.flush(4);
+    const confirmDelBtn = alertsTree.findAll((n: any) =>
+      String(n.props?.testID ?? "").startsWith("party-rule-delete-confirm-") &&
+      !String(n.props?.testID ?? "").includes("-box-"),
+    )[0];
+    if (confirmDelBtn) {
+      await alertsTree.press(confirmDelBtn);
+      await alertsTree.flush(6);
+    }
   }
   alertsTree.unmount();
 
@@ -927,6 +943,8 @@ test("Dec 21-22 MatterScreen New Draft, CauseList Clear Note, QuickWorkEditor VC
   const clearNoteBtn = clTree.findAll((n: any) => n.props?.testID === "cause-list-note-clear-btn")[0];
   if (clearNoteBtn) {
     await clTree.press(clearNoteBtn);
+    await clTree.flush(4);
+    await clTree.press(clTree.findByTestId("cause-list-note-clear-confirm"));
     await clTree.flush(6);
   }
   clTree.unmount();

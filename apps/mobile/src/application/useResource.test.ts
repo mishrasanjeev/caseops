@@ -379,3 +379,82 @@ test("useResource discards late disk fallback after unmount and ignores cache wr
   }
   tree2.unmount();
 });
+
+test("useResource invalidates cached result when enabled transitions false so re-enable never flashes stale data without refreshing, and evicts corrupt memory cache inside useEffect", async () => {
+  const { useResource } = loadUseResource();
+  const observed: Resource<string>[] = [];
+  let pending = deferred<string>();
+  let calls = 0;
+
+  function EnabledProbe({ enabled }: { enabled: boolean }) {
+    const { resource } = useResource(
+      "toggle-key",
+      () => {
+        calls++;
+        return pending.promise;
+      },
+      enabled,
+    );
+    observed.push(resource);
+    return React.createElement("Text", null, resource.state);
+  }
+
+  const tree = renderTree(React.createElement(EnabledProbe, { enabled: true }));
+  pending.resolve("secret-v1");
+  await tree.flush(4);
+  assert.equal(observed[observed.length - 1].state, "ready");
+
+  // Disable resource -> cached result must be invalidated (loading)
+  tree.rerender(React.createElement(EnabledProbe, { enabled: false }));
+  await tree.flush(4);
+  assert.equal(observed[observed.length - 1].state, "loading");
+
+  // Re-enable -> first frame MUST be loading (never flashing secret-v1 without refreshing)
+  pending = deferred<string>();
+  const beforeReenable = observed.length;
+  tree.rerender(React.createElement(EnabledProbe, { enabled: true }));
+  assert.equal(
+    observed[beforeReenable].state,
+    "loading",
+    "Re-enabling must not flash stale ready data on first frame",
+  );
+  assert.equal(calls, 2);
+  pending.resolve("secret-v2");
+  await tree.flush(4);
+  const finalRes = observed[observed.length - 1];
+  assert.equal(finalRes.state, "ready");
+  if (finalRes.state === "ready") {
+    assert.equal(finalRes.data, "secret-v2");
+  }
+  tree.unmount();
+
+  // Corrupt memory cache must NOT call evict() synchronously during render; eviction happens inside useEffect
+  const timeline: string[] = [];
+  const nextLoad = deferred<string>();
+  function CorruptMemoryProbe() {
+    timeline.push("render-start");
+    const { resource } = useResource("corrupt-mem", () => nextLoad.promise, true, {
+      cache: {
+        readMemory: () => ({ data: "corrupt-payload", savedAt: 1_700_000_000_000 }),
+        validate: () => {
+          throw new Error("corrupt memory shape");
+        },
+        evict: () => {
+          timeline.push("evict");
+        },
+      },
+    });
+    timeline.push(`render-end:${resource.state}`);
+    return React.createElement("Text", null, resource.state);
+  }
+  const tree2 = renderTree(React.createElement(CorruptMemoryProbe));
+  await tree2.flush(4);
+  const firstRenderEnd = timeline.indexOf("render-end:loading");
+  const firstEvict = timeline.indexOf("evict");
+  assert.ok(firstRenderEnd >= 0, "Corrupt memory hit must fall back to loading");
+  assert.ok(firstEvict > firstRenderEnd, "safeEvict must execute in useEffect after render, never during render");
+  nextLoad.resolve("recovered");
+  await tree2.flush(4);
+  tree2.unmount();
+});
+

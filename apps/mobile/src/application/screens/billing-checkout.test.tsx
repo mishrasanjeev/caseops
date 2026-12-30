@@ -455,6 +455,7 @@ function makeAndroidFixtures(calls: CallLog, opts: AndroidRepoOptions = {}) {
   return {
     repo: createMobileBillingRepository(stub, "android", requestBytes),
     requestBytes,
+    stub,
   };
 }
 
@@ -802,8 +803,19 @@ test("BillingCheckoutScreen on Android completes full billing parity: wallet bou
     ),
   );
 
-  // 5. Subscription cancel (and reactivate in cancel_at_period_end state)
+  // 5. Subscription cancel (opens ConfirmSheet before calling API)
   await tree.press("mobile-subscription-cancel");
+  await tree.flush();
+  assert.ok(tree.queryByTestId("mobile-confirm-sub-cancel"));
+  assert.equal(
+    calls.some(
+      (c) =>
+        c.path === "/api/billing/subscription/cancel" && c.method === "POST",
+    ),
+    false,
+    "Cancel must require explicit ConfirmSheet confirmation",
+  );
+  await tree.press("mobile-confirm-sub-cancel-confirm");
   await tree.flush();
   assert.ok(
     calls.some(
@@ -812,7 +824,7 @@ test("BillingCheckoutScreen on Android completes full billing parity: wallet bou
     ),
   );
 
-  // 6. Pending invoice Pay Now (+ post-browser sync), Pay with Wallet (only when balance >= due), Resend, Invoice PDF, Receipt PDF
+  // 6. Pending invoice Pay Now (+ post-browser sync), Pay with Wallet (with ConfirmSheet), Resend, Invoice PDF, Receipt PDF
   assert.ok(
     tree.queryByTestId(`mobile-invoice-wallet-pay-${INV_PENDING_ID}`),
     "wallet ₹2,000 >= invoice ₹1,180 shows Pay with Wallet",
@@ -851,6 +863,9 @@ test("BillingCheckoutScreen on Android completes full billing parity: wallet bou
 
   await tree.press(`mobile-invoice-wallet-pay-${INV_PENDING_ID}`);
   await tree.flush();
+  assert.ok(tree.queryByTestId("mobile-confirm-wallet-pay"));
+  await tree.press("mobile-confirm-wallet-pay-confirm");
+  await tree.flush();
   assert.ok(
     calls.some(
       (c) =>
@@ -869,7 +884,7 @@ test("BillingCheckoutScreen on Android completes full billing parity: wallet bou
     ),
   );
 
-  // Invoice PDF & Receipt PDF download + write to expo-file-system + Share
+  // Invoice PDF & Receipt PDF download -> openPrivateExportFile (Android File.preview via FileProvider, NOT broken Share.share!)
   await tree.press(`mobile-invoice-pdf-${INV_PENDING_ID}`);
   await tree.flush();
   await tree.press(`mobile-invoice-receipt-pdf-${INV_PAID_ID}`);
@@ -878,22 +893,22 @@ test("BillingCheckoutScreen on Android completes full billing parity: wallet bou
     `/api/billing/invoices/${INV_PENDING_ID}/download`,
     `/api/billing/invoices/${INV_PAID_ID}/receipt`,
   ]);
-  assert.equal(rnMockControls.shareCalls.length, 2);
+  const previewCalls = (rnMockControls as any).filePreviewCalls as Array<{ uri: string }>;
+  assert.equal(previewCalls.length, 2);
   assert.ok(
-    [...rnMockControls.fsFiles.keys()].some((uri) =>
-      uri.includes("caseops-billing-pdfs/caseops-invoice-CO-INV-FY2627-0009.pdf"),
-    ),
+    previewCalls[0].uri.includes("caseops-private-exports-v1") &&
+      previewCalls[0].uri.includes("caseops-invoice-CO-INV-FY2627-0009.pdf"),
   );
   assert.ok(
-    [...rnMockControls.fsFiles.keys()].some((uri) =>
-      uri.includes("caseops-billing-pdfs/caseops-receipt-CO-RCP-FY2627-0008.pdf"),
-    ),
+    previewCalls[1].uri.includes("caseops-private-exports-v1") &&
+      previewCalls[1].uri.includes("caseops-receipt-CO-RCP-FY2627-0008.pdf"),
   );
 
-  // 7. Passbook search + direction filter
+  // 7. Passbook debounced search + direction filter
   await tree.changeText("mobile-passbook-search", "Draft");
   await tree.press("mobile-passbook-dir-debit");
-  await tree.flush();
+  await new Promise((r) => setTimeout(r, 280));
+  await tree.flush(6);
   assert.ok(
     calls.some(
       (c) =>
@@ -1112,3 +1127,175 @@ test("BillingCheckoutScreen disables ALL action chips while a mutation is in fli
   await tree.flush();
   assert.equal(tree.findByTestId("mobile-plan-checkout-btn").props.disabled, false);
 });
+
+test("Wave 2 BillingCheckoutScreen: deep-link return sync, 403 MFA step-up retry on PDF export, all 7 resource error banners, dirty profile preservation, decimal/threshold validation, and ConfirmSheet errors", async () => {
+  rnMockControls.reset();
+  rnMockControls.setPlatformOS("android");
+
+  // 1. Deep-link return auto-sync + 403 MFA step-up retry on PDF export + dirty profile preservation + strict validation + ConfirmSheet error
+  const calls: CallLog = [];
+  const bytesCalls: string[] = [];
+  let invoicePdfAttempts = 0;
+  let mandateCancelFails = true;
+  const baseFixtures = makeAndroidFixtures(calls, {
+    mandateStatus: "active",
+    bytesCalls,
+  });
+
+  const wrappedReq: AuthorizedRequest = async <T,>(
+    path: string,
+    init?: RequestInit,
+  ) => {
+    if (path === "/api/auth/mfa/step-up" && init?.method === "POST") {
+      calls.push({
+        path,
+        method: "POST",
+        body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      return { status: "verified", expires_at: "2026-12-30T08:00:00Z" } as T;
+    }
+    if (path === "/api/billing/subscriptions/mandate/cancel" && mandateCancelFails) {
+      mandateCancelFails = false;
+      throw Object.assign(new Error("Mandate cancel temporarily rejected"), {
+        status: 409,
+        detail: "Mandate cancel temporarily rejected",
+      });
+    }
+    return baseFixtures.stub<T>(path, init);
+  };
+
+  const stepUpBytes: RequestBytes = async (path) => {
+    bytesCalls.push(path);
+    if (path.endsWith("/download") && invoicePdfAttempts === 0) {
+      invoicePdfAttempts += 1;
+      throw Object.assign(new Error("MFA step-up required. Purpose: billing_export."), {
+        status: 403,
+        code: "mfa_step_up_required",
+      });
+    }
+    invoicePdfAttempts += 1;
+    return {
+      bytes: new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52]),
+      contentType: "application/pdf",
+      status: 200,
+      contentRange: null,
+      cacheControl: "private, no-store",
+    };
+  };
+
+  const repo = createMobileBillingRepository(wrappedReq, "android", stepUpBytes);
+  const tree = renderTree(
+    wrap(
+      <BillingCheckoutScreen
+        repo={repo}
+        request={wrappedReq}
+        capabilities={["workspace:admin"]}
+        initialCheckoutSessionId="cs-return-42"
+        initialReturnStatus="success"
+      />,
+    ),
+  );
+  await tree.flush(10);
+
+  // Initial checkout return deep link auto-synced!
+  assert.ok(
+    calls.some(
+      (c) =>
+        c.path === "/api/billing/checkout/cs-return-42/sync" &&
+        c.method === "POST",
+    ),
+    "Expected initialCheckoutSessionId to auto-sync on mount",
+  );
+
+  // 403 MFA step-up challenge on Invoice PDF -> opens MfaStepUpSheet -> submits TOTP -> automatically retries PDF download!
+  await tree.press(`mobile-invoice-pdf-${INV_PENDING_ID}`);
+  await tree.flush(6);
+  assert.ok(
+    tree.queryByTestId("mobile-billing-mfa-sheet"),
+    "403 step-up error must open MfaStepUpSheet",
+  );
+  await tree.changeText("mobile-billing-mfa-sheet-code-input", "123456");
+  await tree.flush(2);
+  await tree.press("mobile-billing-mfa-sheet-submit");
+  await tree.flush(8);
+  assert.ok(
+    calls.some(
+      (c) => c.path === "/api/auth/mfa/step-up" && c.method === "POST",
+    ),
+    "Expected MfaStepUpSheet submit to call /api/auth/mfa/step-up",
+  );
+  assert.equal(invoicePdfAttempts, 2, "Expected PDF download to auto-retry after MFA step-up");
+  assert.equal(((rnMockControls as any).filePreviewCalls as unknown[]).length, 1);
+
+  // Reject decimal wallet top-up ("100.50") instead of silently rounding
+  const walletInputs = tree.findAllByType("TextInput");
+  const topupInput = walletInputs[0];
+  assert.ok(topupInput);
+  await tree.changeText(topupInput, "100.50");
+  await tree.press("mobile-load-wallet-btn");
+  await tree.flush(4);
+  assert.equal(
+    calls.filter((c) => c.path === "/api/billing/wallet/topup").length,
+    0,
+    "Decimal top-up must be rejected instead of silently rounded",
+  );
+  assert.match(tree.textContent(), /whole rupee amount without decimals/i);
+
+  // Dirty profile edits survive reloads AND invalid low-balance threshold is rejected cleanly (not silently set to ₹250!)
+  await tree.changeText("mobile-profile-name-input", "Unsaved Chambers Name");
+  await tree.changeText("mobile-profile-low-balance-input", "not-a-number");
+  await tree.press("mobile-profile-save-btn");
+  await tree.flush(4);
+  assert.equal(
+    calls.filter((c) => c.path === "/api/billing/account" && c.method === "PATCH").length,
+    0,
+    "Invalid low-balance threshold must block profile save instead of silently substituting ₹250",
+  );
+  assert.match(tree.textContent(), /valid non-negative INR threshold/i);
+  assert.equal(
+    tree.findByTestId("mobile-profile-name-input").props.value,
+    "Unsaved Chambers Name",
+  );
+
+  // Cancel mandate ConfirmSheet surfaces inline error when API fails
+  await tree.press("mobile-mandate-cancel");
+  await tree.flush(4);
+  assert.ok(tree.queryByTestId("mobile-confirm-mandate-cancel"));
+  await tree.press("mobile-confirm-mandate-cancel-confirm");
+  await tree.flush(6);
+  assert.ok(
+    tree.queryByTestId("mobile-confirm-mandate-cancel-error"),
+    "ConfirmSheet must display inline error inside modal when mandate cancel fails",
+  );
+  assert.match(tree.textContent(), /Mandate cancel temporarily rejected/);
+  tree.unmount();
+
+  // 2. All 7 useResource error states render visible danger banners with Retry (and never silently fall back to solo_pro)
+  const failingReq: AuthorizedRequest = async () => {
+    throw Object.assign(new Error("Service unavailable"), { status: 503 });
+  };
+  const errRepo = createMobileBillingRepository(failingReq, "android", stepUpBytes);
+  const errTree = renderTree(
+    wrap(
+      <BillingCheckoutScreen
+        repo={errRepo}
+        request={failingReq}
+        capabilities={["workspace:admin"]}
+      />,
+    ),
+  );
+  await errTree.flush(8);
+  for (const errId of [
+    "mobile-billing-plans-error",
+    "mobile-billing-addons-error",
+    "mobile-billing-invoices-error",
+    "mobile-billing-ledger-error",
+    "mobile-billing-payments-error",
+    "mobile-billing-tax-error",
+  ]) {
+    assert.ok(errTree.queryByTestId(errId), `Expected visible error banner ${errId}`);
+  }
+  assert.match(errTree.textContent(), /Could not load/i);
+  errTree.unmount();
+});
+

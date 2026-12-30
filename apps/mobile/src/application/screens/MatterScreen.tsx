@@ -26,9 +26,10 @@ import type { RequestBytes } from "../../viewer/contracts";
 import { useResource } from "../useResource";
 import type { ResourceCacheAdapter } from "../useResource";
 
-import type {
-  CanonicalMatterSection,
-  MatterSection,
+import {
+  normalizeMatterSection,
+  type CanonicalMatterSection,
+  type MatterSection,
 } from "../types";
 import { HearingVcLinkPanel } from "./CourtIntelScreens";
 import { FilesScreen } from "./FilesScreen";
@@ -42,13 +43,6 @@ import {
   MatterTimelinePanel,
   shareRenditionPdf,
 } from "./MatterExtendedTabs";
-
-function normalizeMatterSection(section: MatterSection): CanonicalMatterSection {
-  if (section === "Summary") return "Overview";
-  if (section === "Files") return "Documents";
-  if (section === "Work") return "Tasks";
-  return section;
-}
 
 type ActivitySubView = "feed" | "timeline" | "notices" | "comms";
 
@@ -124,6 +118,7 @@ export function MatterScreen({
   const [statutesOpen, setStatutesOpen] = useState(false);
   const [activitySub, setActivitySub] = useState<ActivitySubView>("feed");
   const [limit, setLimit] = useState(50);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const backState = useRef({ statutesOpen, section });
   backState.current = { statutesOpen, section };
@@ -153,6 +148,7 @@ export function MatterScreen({
   // UDAY-12: Reloading Matter/Documents keeps FilesScreen mounted with warm cache
   // and must never latch the leave-guard popup ("File action in progress").
   const reloadMatter = useCallback(() => {
+    setReloadNonce((n) => n + 1);
     data.reload();
   }, [data]);
 
@@ -277,6 +273,7 @@ export function MatterScreen({
                   matterId={matterId}
                   parity={parity}
                   canWrite={canWrite}
+                  reloadNonce={reloadNonce}
                 />
               </View>
             ) : section === "Overview" ? (
@@ -455,10 +452,12 @@ export function MatterScreen({
                 openQuickWork={openQuickWork}
                 openHearingPack={openHearingPack}
                 focus="hearings"
+                reloadNonce={reloadNonce}
               />
             ) : section === "Documents" ? (
               <FilesScreen
                 {...files}
+                reloadNonce={reloadNonce}
                 requestBytes={files.requestBytes ?? requestBytes}
                 onOpenRenditionPdf={
                   files.onOpenRenditionPdf ?? handleOpenRenditionPdf
@@ -469,6 +468,7 @@ export function MatterScreen({
                 repository={repository}
                 matterId={matterId}
                 openDraft={openDraft}
+                reloadNonce={reloadNonce}
               />
             ) : section === "Tasks" ? (
               <MatterQuickWork
@@ -479,6 +479,7 @@ export function MatterScreen({
                 openQuickWork={openQuickWork}
                 openHearingPack={openHearingPack}
                 focus="tasks"
+                reloadNonce={reloadNonce}
               />
             ) : section === "Billing" ? (
               parity ? (
@@ -490,6 +491,7 @@ export function MatterScreen({
                   capabilities={capabilities}
                   requestBytes={requestBytes ?? files.requestBytes}
                   defaultClientName={workspace.matter.client_name}
+                  reloadNonce={reloadNonce}
                 />
               ) : (
                 <Empty
@@ -506,6 +508,7 @@ export function MatterScreen({
                     parity={parity}
                     asyncJobs={asyncJobs}
                     canWrite={canWrite}
+                    reloadNonce={reloadNonce}
                   />
                 ) : null}
                 <NativeButton
@@ -530,7 +533,11 @@ export function MatterScreen({
                   />
                 ) : null}
                 {parity && activitySub === "timeline" ? (
-                  <MatterTimelinePanel matterId={matterId} parity={parity} />
+                  <MatterTimelinePanel
+                    matterId={matterId}
+                    parity={parity}
+                    reloadNonce={reloadNonce}
+                  />
                 ) : parity && activitySub === "notices" ? (
                   <MatterNoticesInline
                     matterId={matterId}
@@ -545,6 +552,7 @@ export function MatterScreen({
                     parity={parity}
                     canWrite={canWrite}
                     capabilities={capabilities}
+                    reloadNonce={reloadNonce}
                   />
                 ) : (
                   <>
@@ -684,6 +692,7 @@ function MatterQuickWork({
   openQuickWork,
   openHearingPack,
   focus = "all",
+  reloadNonce = 0,
 }: {
   repository: Repository;
   matterId: string;
@@ -692,12 +701,14 @@ function MatterQuickWork({
   openQuickWork: (matter: Matter, target: QuickTarget) => void;
   openHearingPack: (hearingId: string) => void;
   focus?: "all" | "tasks" | "hearings";
+  reloadNonce?: number;
 }) {
   const [limit, setLimit] = useState(50);
   const [assigneeFilter, setAssigneeFilter] =
     useState<TaskAssigneeFilter>("all");
-  const current = useResource(`quick-work:${matterId}`, (signal) =>
-    repository.quickWork.load(matterId, signal),
+  const current = useResource(
+    `quick-work:${matterId}:${reloadNonce}`,
+    (signal) => repository.quickWork.load(matterId, signal),
   );
   const showTasks = focus !== "hearings";
   const showHearings = focus !== "tasks";
@@ -879,13 +890,16 @@ function MatterDrafts({
   repository,
   matterId,
   openDraft,
+  reloadNonce = 0,
 }: {
   repository: Repository;
   matterId: string;
   openDraft: (id: string) => void;
+  reloadNonce?: number;
 }) {
-  const drafts = useResource(`matter-drafts:${matterId}`, (signal) =>
-    repository.drafts(matterId, signal),
+  const drafts = useResource(
+    `matter-drafts:${matterId}:${reloadNonce}`,
+    (signal) => repository.drafts(matterId, signal),
   );
 
   return (

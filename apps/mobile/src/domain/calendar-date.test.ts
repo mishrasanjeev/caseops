@@ -174,13 +174,17 @@ test("native picker source binds actual installed Compose dialog and SwiftUI dat
   const pickerId = attributes.find(
     (node) => ts.isJsxAttribute(node) && text(node.name) === "testID",
   );
-  assert.ok(
-    pickerId &&
-      ts.isJsxAttribute(pickerId) &&
-      pickerId.initializer &&
-      ts.isStringLiteral(pickerId.initializer),
-  );
-  assert.equal(pickerId.initializer.text, "date-picker");
+  assert.ok(pickerId && ts.isJsxAttribute(pickerId) && pickerId.initializer);
+  if (ts.isStringLiteral(pickerId.initializer)) {
+    assert.equal(pickerId.initializer.text, "date-picker");
+  } else {
+    assert.ok(
+      ts.isJsxExpression(pickerId.initializer) &&
+        pickerId.initializer.expression &&
+        text(pickerId.initializer.expression) === "testID",
+    );
+    assert.match(file.getText(), /testID\s*=\s*"date-picker"/);
+  }
   const displayed = attributes.find(
     (node) =>
       ts.isJsxAttribute(node) && text(node.name) === "displayedComponents",

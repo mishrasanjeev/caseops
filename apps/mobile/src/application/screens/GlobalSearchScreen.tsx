@@ -15,10 +15,30 @@ import {
 } from "../../components/BoundRegister";
 import { Empty } from "../../components/Content";
 import { colors, fonts, radii, styles } from "../../components/theme";
+import { readFailure } from "../../domain/repository";
 import type {
   GlobalSearchResults,
   WorkspaceParityRepository,
 } from "../../domain/workspace-parity";
+
+function searchErrorMessage(err: unknown): string {
+  if (
+    err &&
+    typeof err === "object" &&
+    "detail" in err &&
+    typeof (err as { detail?: unknown }).detail === "string" &&
+    (err as { detail: string }).detail.trim()
+  ) {
+    return (err as { detail: string }).detail.trim();
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.trim();
+  }
+  return (
+    readFailure(err).message ||
+    "Could not complete workspace search. Try again."
+  );
+}
 
 export type GlobalSearchAction =
   | { type: "new-matter" }
@@ -48,6 +68,7 @@ export function GlobalSearchScreen({
   onQuickAction: (action: GlobalSearchAction) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [retryNonce, setRetryNonce] = useState(0);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<GlobalSearchResults | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,9 +97,9 @@ export function GlobalSearchScreen({
             setLoading(false);
           }
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           if (!ctrl.signal.aborted) {
-            setError("Could not complete workspace search. Try again.");
+            setError(searchErrorMessage(err));
             setLoading(false);
           }
         });
@@ -87,7 +108,7 @@ export function GlobalSearchScreen({
       clearTimeout(timer);
       controllerRef.current?.abort();
     };
-  }, [query, parity]);
+  }, [query, parity, retryNonce]);
 
   const allQuickActions: {
     key: string;
@@ -216,7 +237,13 @@ export function GlobalSearchScreen({
       ) : loading ? (
         <SkeletonRows count={4} />
       ) : error ? (
-        <InlineBanner tone="danger" message={error} />
+        <InlineBanner
+          testID="global-search-error"
+          tone="danger"
+          message={error}
+          actionLabel="Retry"
+          onAction={() => setRetryNonce((n) => n + 1)}
+        />
       ) : results && totalHits === 0 ? (
         <Empty
           icon="search-outline"

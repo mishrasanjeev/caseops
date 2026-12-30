@@ -21,6 +21,7 @@ import {
   SurfaceCard,
   formatEnumLabel,
   formatShortDate,
+  useDebouncedValue,
 } from "../../components/BoundRegister";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, radii, styles } from "../../components/theme";
@@ -93,6 +94,7 @@ export function PointInTimeStatutesScreen({
   const [regulator, setRegulator] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [circularQuery, setCircularQuery] = useState("");
+  const debouncedCircularQuery = useDebouncedValue(circularQuery, 300);
   const [selectedCircularId, setSelectedCircularId] = useState<string | null>(
     null,
   );
@@ -113,13 +115,13 @@ export function PointInTimeStatutesScreen({
   );
 
   const circularsRes = useResource(
-    `circulars-${regulator}-${statusFilter}-${circularQuery}`,
+    `circulars-${regulator}-${statusFilter}-${debouncedCircularQuery}`,
     (signal) =>
       repo.listCirculars(
         {
           regulatorCode: regulator,
           legalStatus: statusFilter,
-          query: circularQuery || undefined,
+          query: debouncedCircularQuery || undefined,
         },
         signal,
       ),
@@ -346,6 +348,7 @@ export function PointInTimeStatutesScreen({
               <View style={{ gap: 8 }}>
                 <Text style={styles.fieldLabel}>As-Of Date</Text>
                 <NativeDatePicker
+                  testID="pit-as-of-date-picker"
                   value={asOfDate}
                   onChange={setAsOfDate}
                   label="As-of date"
@@ -356,6 +359,7 @@ export function PointInTimeStatutesScreen({
                   Compare To Date (Redline Diff)
                 </Text>
                 <NativeDatePicker
+                  testID="pit-compare-to-date-picker"
                   value={compareToDate}
                   onChange={setCompareToDate}
                   onClear={() => setCompareToDate(null)}
@@ -621,8 +625,11 @@ export function LitigationAnalyticsScreen({
     "judges",
   );
   const [judgeQuery, setJudgeQuery] = useState("");
+  const debouncedJudgeQuery = useDebouncedValue(judgeQuery, 300);
   const [counselQuery, setCounselQuery] = useState("");
+  const debouncedCounselQuery = useDebouncedValue(counselQuery, 300);
   const [courtFilter, setCourtFilter] = useState("");
+  const debouncedCourtFilter = useDebouncedValue(courtFilter, 300);
 
   // Tribunal order parser state
   const [orderText, setOrderText] = useState("");
@@ -633,33 +640,36 @@ export function LitigationAnalyticsScreen({
   const [parseError, setParseError] = useState<string | null>(null);
 
   const judgesRes = useResource(
-    `analytics-judges-${judgeQuery}-${courtFilter}`,
+    `analytics-judges-${debouncedJudgeQuery}-${debouncedCourtFilter}`,
     (signal) =>
       repo.judgeAnalytics(
         {
-          judgeName: judgeQuery || undefined,
-          courtName: courtFilter || undefined,
+          judgeName: debouncedJudgeQuery || undefined,
+          courtName: debouncedCourtFilter || undefined,
         },
         signal,
       ),
     tab === "judges",
   );
   const counselRes = useResource(
-    `analytics-counsel-${counselQuery}-${courtFilter}`,
+    `analytics-counsel-${debouncedCounselQuery}-${debouncedCourtFilter}`,
     (signal) =>
       repo.counselAnalytics(
         {
-          query: counselQuery || undefined,
-          courtName: courtFilter || undefined,
+          query: debouncedCounselQuery || undefined,
+          courtName: debouncedCourtFilter || undefined,
         },
         signal,
       ),
     tab === "counsel",
   );
   const motionsRes = useResource(
-    `analytics-motions-${courtFilter}`,
+    `analytics-motions-${debouncedCourtFilter}`,
     (signal) =>
-      repo.motionAnalytics({ courtName: courtFilter || undefined }, signal),
+      repo.motionAnalytics(
+        { courtName: debouncedCourtFilter || undefined },
+        signal,
+      ),
     tab === "motions",
   );
   const tribunalsRes = useResource(
@@ -734,6 +744,21 @@ export function LitigationAnalyticsScreen({
               placeholder="Filter by Judge name..."
               testID="analytics-judge-search"
             />
+            {courtFilter.trim() ? (
+              <View
+                testID="analytics-active-court-filter"
+                style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+              >
+                <ActionChip
+                  testID="analytics-clear-court-filter"
+                  label={`Court: ${courtFilter.trim()}`}
+                  icon="close-circle-outline"
+                  variant="selected"
+                  accessibilityLabel={`Clear court filter ${courtFilter.trim()}`}
+                  onPress={() => setCourtFilter("")}
+                />
+              </View>
+            ) : null}
             <ResourceView
               resource={judgesRes.resource}
               reload={judgesRes.reload}
@@ -837,6 +862,21 @@ export function LitigationAnalyticsScreen({
               placeholder="Search Senior Advocates or law firms..."
               testID="analytics-counsel-search"
             />
+            {courtFilter.trim() ? (
+              <View
+                testID="analytics-active-court-filter"
+                style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+              >
+                <ActionChip
+                  testID="analytics-clear-court-filter"
+                  label={`Court: ${courtFilter.trim()}`}
+                  icon="close-circle-outline"
+                  variant="selected"
+                  accessibilityLabel={`Clear court filter ${courtFilter.trim()}`}
+                  onPress={() => setCourtFilter("")}
+                />
+              </View>
+            ) : null}
             <ResourceView
               resource={counselRes.resource}
               reload={counselRes.reload}

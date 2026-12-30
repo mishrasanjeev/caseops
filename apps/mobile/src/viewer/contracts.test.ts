@@ -61,6 +61,44 @@ test("native-viewer contracts: supported extension and MIME must agree, never HT
     })?.kind,
     "pdf",
   );
+  assert.equal(
+    viewerFormat({
+      ...source,
+      filename: "brief.pdf",
+      contentType: "application/octet-stream",
+    }),
+    null,
+  );
+  for (const mime of [
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/octet-stream",
+    "application/zip",
+  ]) {
+    assert.equal(
+      viewerFormat({ ...source, filename: "contract.docx", contentType: mime })
+        ?.kind,
+      "docx-text",
+    );
+  }
+  assert.equal(
+    viewerFormat({
+      ...source,
+      filename: "contract.docx",
+      contentType: "text/html",
+    }),
+    null,
+  );
+  for (const mime of ["text/plain", "application/octet-stream"]) {
+    assert.equal(
+      viewerFormat({ ...source, filename: "notes.txt", contentType: mime })
+        ?.kind,
+      "text",
+    );
+  }
+  assert.equal(
+    viewerFormat({ ...source, filename: "notes.txt", contentType: "text/html" }),
+    null,
+  );
 });
 test("native-viewer contracts: bytes and pixel limits reject bombs before image decoding", () => {
   assert.throws(() =>

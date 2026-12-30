@@ -1,11 +1,21 @@
 import { ContractError } from "./contracts.ts";
 import type { AuthorizedRequest } from "./repository.ts";
+import { safeHttpsUrl } from "./safe-url.ts";
 import type { RequestBytes } from "../viewer/contracts.ts";
 
 export const WALLET_MIN_TOPUP_MINOR = 10_000; // ₹100.00
 export const WALLET_MAX_TOPUP_MINOR = 50_000_000; // ₹5,00,000.00
 export const MAX_BILLING_PDF_BYTES = 15 * 1024 * 1024;
 export const RETIRED_IP_WORKSPACE_ADD_ON = "addon_ip_workspace";
+
+const DEFAULT_CHECKOUT_ALLOWED_HOSTS: readonly string[] = [
+  "pinelabs.com",
+  ".pinelabs.com",
+  "pluralonline.com",
+  ".pluralonline.com",
+  "caseops.ai",
+  ".caseops.ai",
+];
 
 const MANAGEABLE_MANDATE_STATUSES = new Set([
   "pending",
@@ -65,16 +75,49 @@ export function computeWalletTopupBreakdown(walletCreditMinor: number): {
   };
 }
 
-export function isSafeCheckoutRedirectUrl(
-  url: string | null | undefined,
-): url is string {
-  if (typeof url !== "string" || !url.trim()) return false;
-  try {
-    const parsed = new URL(url.trim());
-    return parsed.protocol === "https:";
-  } catch {
-    return false;
+function checkoutHostAllowed(
+  hostname: string,
+  allowedHosts?: readonly string[],
+): boolean {
+  const host = hostname.toLowerCase();
+  if (!host || host.endsWith(".")) return false;
+  const rules = allowedHosts
+    ? [...DEFAULT_CHECKOUT_ALLOWED_HOSTS, ...allowedHosts]
+    : DEFAULT_CHECKOUT_ALLOWED_HOSTS;
+  for (const rawRule of rules) {
+    if (typeof rawRule !== "string") continue;
+    const rule = rawRule.trim().toLowerCase();
+    if (!rule || rule === "." || /[\s/\\]/.test(rule)) continue;
+    if (rule.startsWith(".")) {
+      if (host.length > rule.length && host.endsWith(rule)) return true;
+    } else if (host === rule) {
+      return true;
+    }
   }
+  return false;
+}
+
+export function normalizeSafeCheckoutRedirectUrl(
+  url: unknown,
+  allowedHosts?: readonly string[],
+): string | null {
+  if (typeof url !== "string") return null;
+  const normalized = safeHttpsUrl(url);
+  if (!normalized) return null;
+  try {
+    const parsed = new URL(normalized);
+    if (!checkoutHostAllowed(parsed.hostname, allowedHosts)) return null;
+    return normalized;
+  } catch {
+    return null;
+  }
+}
+
+export function isSafeCheckoutRedirectUrl(
+  url: unknown,
+  allowedHosts?: readonly string[],
+): url is string {
+  return normalizeSafeCheckoutRedirectUrl(url, allowedHosts) !== null;
 }
 
 export function formatInrMinor(minor: number): string {

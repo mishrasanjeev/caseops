@@ -41,17 +41,19 @@ export function NoteEditor({
     onBodyChange?.(next);
   };
   const lock = useRef(false);
+  const verifyLock = useRef(false);
   const blocked = busy || result !== null;
   const restricted =
     !!result &&
     (result.state === "rejected" || result.state === "acknowledged") &&
     result.restricted;
   useEffect(() => {
-    guard.current = (leave) => {
+    const handleLeave = (leave: () => void, onCancel?: () => void) => {
       if (busy) {
         Alert.alert(
           "Save in progress",
           "Wait for the save outcome before leaving.",
+          [{ text: "OK", onPress: () => onCancel?.() }],
         );
         return;
       }
@@ -68,7 +70,7 @@ export function NoteEditor({
             ? "The note may already be saved. Leaving does not cancel it or send it again."
             : "This note is only held in memory and has not been saved.",
           [
-            { text: "Stay", style: "cancel" },
+            { text: "Stay", style: "cancel", onPress: () => onCancel?.() },
             { text: "Leave editor", style: "destructive", onPress: leave },
           ],
         );
@@ -76,8 +78,9 @@ export function NoteEditor({
       }
       leave();
     };
+    guard.current = handleLeave as LeaveGuard;
     return () => {
-      guard.current = null;
+      if (guard.current === (handleLeave as LeaveGuard)) guard.current = null;
     };
   }, [body, busy, result, guard]);
   const save = async () => {
@@ -105,7 +108,8 @@ export function NoteEditor({
     }
   };
   const verify = async () => {
-    if (busy || result?.state !== "acknowledged") return;
+    if (verifyLock.current || busy || result?.state !== "acknowledged") return;
+    verifyLock.current = true;
     setBusy(true);
     try {
       const checked = await verifySavedNote(repository, matter.id, result.note);
@@ -118,6 +122,7 @@ export function NoteEditor({
       }
       if (checked.state === "acknowledged" && checked.restricted) setBody("");
     } finally {
+      verifyLock.current = false;
       setBusy(false);
     }
   };

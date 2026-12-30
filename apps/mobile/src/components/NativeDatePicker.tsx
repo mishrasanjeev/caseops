@@ -6,7 +6,7 @@ import {
   dateOnlyToPickerDate,
   pickerDateToDateOnly,
 } from "../domain/calendar-date";
-import { localDay } from "../domain/contracts";
+import { dateOnly, localDay } from "../domain/contracts";
 
 export type NativeDatePickerProps = {
   value: string | null;
@@ -17,7 +17,25 @@ export type NativeDatePickerProps = {
   confirmLabel?: string;
   accessibilityLabel?: string;
   onClear?: () => void;
+  testID?: string;
 };
+
+function safeDateOnly(value: string | null): string {
+  try {
+    return value ? dateOnly(value) : localDay();
+  } catch {
+    return localDay();
+  }
+}
+
+function validDateOnlyOrNull(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    return dateOnly(value);
+  } catch {
+    return null;
+  }
+}
 
 export function NativeDatePicker({
   value,
@@ -28,13 +46,14 @@ export function NativeDatePicker({
   confirmLabel = "Select date",
   accessibilityLabel = "Choose date",
   onClear,
+  testID = "date-picker",
 }: NativeDatePickerProps) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
-  const effectiveDay =
-    value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : localDay();
+  const effectiveDay = safeDateOnly(value);
+  const normalizedValue = validDateOnlyOrNull(value);
   const selected = (date: Date) => {
     if (disabled) return;
     setOpen(false);
@@ -52,14 +71,15 @@ export function NativeDatePicker({
   if (Platform.OS === "android") {
     const { Host, DatePickerDialog } =
       require("@expo/ui/jetpack-compose") as typeof import("@expo/ui/jetpack-compose");
-    const buttonLabel = value
-      ? formatShortDate(value)
+    const buttonLabel = normalizedValue
+      ? formatShortDate(normalizedValue)
       : (label ?? "Choose date");
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <ActionChip
-          testID="date-picker"
+          testID={testID}
           label={buttonLabel}
+          accessibilityLabel={accessibilityLabel}
           icon="calendar-outline"
           variant="outline"
           disabled={disabled || open}
@@ -67,6 +87,7 @@ export function NativeDatePicker({
         />
         {value && onClear && !disabled ? (
           <ActionChip
+            testID={`${testID}-clear`}
             label="Clear"
             icon="close"
             variant="ghost"
@@ -95,6 +116,21 @@ export function NativeDatePicker({
     );
   }
   if (Platform.OS === "ios") {
+    if (!value) {
+      return (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <ActionChip
+            testID={testID}
+            label={label ?? "Choose date"}
+            accessibilityLabel={accessibilityLabel}
+            icon="calendar-outline"
+            variant="outline"
+            disabled={disabled}
+            onPress={() => onChange(localDay())}
+          />
+        </View>
+      );
+    }
     const { Host, DatePicker } =
       require("@expo/ui/swift-ui") as typeof import("@expo/ui/swift-ui");
     const {
@@ -115,7 +151,7 @@ export function NativeDatePicker({
             seedColor={colors.brand}
           >
             <DatePicker
-              testID="date-picker"
+              testID={testID}
               title={label ?? "Date"}
               selection={dateOnlyToPickerDate(effectiveDay)}
               displayedComponents={["date"]}
@@ -130,8 +166,9 @@ export function NativeDatePicker({
             />
           </Host>
         </View>
-        {value && onClear && !disabled ? (
+        {onClear && !disabled ? (
           <ActionChip
+            testID={`${testID}-clear`}
             label="Clear"
             icon="close"
             variant="ghost"

@@ -301,10 +301,17 @@ test("rendererMain streams and renders PDFs, navigates, handles resize, fetches 
     await new Promise((resolve) => setTimeout(resolve, 210));
     assert.ok(env.sent.filter((m) => m.type === "page").length > pagesBeforeResize);
 
-    // Visibility hidden clears renderer
+    // Visibility hidden clears live renderer and notifies host with expired once
     env.mockDocument.hidden = true;
     env.dispatchDoc("visibilitychange", {});
     assert.equal(env.elements.status.textContent, "Private document cleared");
+    assert.deepEqual(env.sent.at(-1), { id: "doc-1", type: "expired" });
+    const expiredCount = env.sent.filter((m) => m.type === "expired").length;
+    env.dispatchDoc("visibilitychange", {});
+    assert.equal(
+      env.sent.filter((m) => m.type === "expired").length,
+      expiredCount,
+    );
   } finally {
     env.cleanup();
   }

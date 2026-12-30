@@ -30,6 +30,7 @@ export class NativeSession {
     promise: Promise<SessionIdentity>;
   } | null = null;
   private generation = 0;
+  private grantEpoch = 0;
   private readonly keyPrefix = `native-session-${++sessionSequence}`;
   private readonly byteRequests = new Set<AbortController>();
   constructor(
@@ -146,7 +147,11 @@ export class NativeSession {
         this.serverSessionId = null;
         this.expiresAt = 0;
         this.refreshAt = 0;
-        await this.store.clear();
+        try {
+          await this.store.clear();
+        } catch {
+          // Best-effort clear; private UI must still be invalidated.
+        }
         this.onInvalidated();
       }
       throw new Error(
@@ -177,6 +182,7 @@ export class NativeSession {
       capabilities: [...grant.capabilities],
       access_token: grant.access_token,
     };
+    this.grantEpoch += 1;
     this.serverSessionId = grant.session_id;
     this.expiresAt = now + ttlMs;
     this.refreshAt =
@@ -306,6 +312,7 @@ export class NativeSession {
     this.admit(path, method, purpose);
     const generation = this.generation;
     const grant = this.grant;
+    const grantEpoch = this.grantEpoch;
     if (!grant)
       throw new MobileApiError(
         "Sign in to continue.",
@@ -343,7 +350,7 @@ export class NativeSession {
     } catch (error) {
       if (
         error instanceof MobileApiError &&
-        (error.status === 401 ||
+        ((error.status === 401 && grantEpoch === this.grantEpoch) ||
           (error.status === 403 && error.code === "native_mfa_required"))
       ) {
         if (await this.invalidate(generation)) await this.onSessionEnded(error);
@@ -370,6 +377,7 @@ export class NativeSession {
         "request_aborted",
       );
     const generation = this.generation;
+    let grantEpoch = this.grantEpoch;
     const controller = new AbortController();
     const forwardAbort = () => controller.abort();
     options.signal?.addEventListener("abort", forwardAbort, { once: true });
@@ -405,6 +413,7 @@ export class NativeSession {
           "native_session_ended",
         );
       const grant = this.grant;
+      grantEpoch = this.grantEpoch;
       this.admit(path, "GET", "business");
       const expiresAt = this.expiresAt;
       result = await this.transport.requestBytes(
@@ -446,8 +455,15 @@ export class NativeSession {
           401,
           "native_session_ended",
         );
-      if (error instanceof MobileApiError && error.status === 401)
+      if (
+        error instanceof MobileApiError &&
+        ((error.status === 401 &&
+          error.code !== "native_session_expired" &&
+          grantEpoch === this.grantEpoch) ||
+          (error.status === 403 && error.code === "native_mfa_required"))
+      ) {
         if (await this.invalidate(generation)) await this.onSessionEnded(error);
+      }
       throw error;
     } finally {
       this.byteRequests.delete(controller);
@@ -472,6 +488,7 @@ export class NativeSession {
         "request_aborted",
       );
     const generation = this.generation;
+    let grantEpoch = this.grantEpoch;
     const controller = new AbortController();
     const forwardAbort = () => controller.abort();
     options.signal?.addEventListener("abort", forwardAbort, { once: true });
@@ -505,6 +522,7 @@ export class NativeSession {
           "native_session_ended",
         );
       const grant = this.grant;
+      grantEpoch = this.grantEpoch;
       this.admit(path, "GET", "business");
       const expiresAt = this.expiresAt;
       const result = await this.transport.requestDocxPreview(
@@ -545,8 +563,15 @@ export class NativeSession {
           401,
           "native_session_ended",
         );
-      if (error instanceof MobileApiError && error.status === 401)
+      if (
+        error instanceof MobileApiError &&
+        ((error.status === 401 &&
+          error.code !== "native_session_expired" &&
+          grantEpoch === this.grantEpoch) ||
+          (error.status === 403 && error.code === "native_mfa_required"))
+      ) {
         if (await this.invalidate(generation)) await this.onSessionEnded(error);
+      }
       throw error;
     } finally {
       this.byteRequests.delete(controller);

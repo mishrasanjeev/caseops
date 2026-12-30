@@ -67,7 +67,7 @@ export function ResourceView<T>({
 }) {
   if (resource.state === "loading")
     return (
-      <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+      <View style={{ gap: 8 }}>
         <Text style={styles.muted}>Loading current records</Text>
         <SkeletonRows count={3} />
       </View>
@@ -131,7 +131,7 @@ export function RecordRow({
       ? colors.dangerSurface
       : accentColor === colors.success
         ? colors.successSurface
-        : accentColor === colors.warning || accentColor === colors.brand
+        : accentColor === colors.warning
           ? colors.warningSurface
           : colors.tonal;
 
@@ -172,8 +172,7 @@ export function RecordRow({
               fontFamily: fonts.sansSemiBold,
               fontSize: 15,
               lineHeight: 20,
-              flex: 1,
-              minWidth: 0,
+              flexShrink: 1,
               letterSpacing: -0.1,
             }}
           >

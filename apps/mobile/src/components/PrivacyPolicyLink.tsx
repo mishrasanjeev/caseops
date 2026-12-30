@@ -18,6 +18,7 @@ export function PrivacyPolicyLink({
   const live = useRef({ disabled, canOpen, openUrl });
   live.current = { disabled, canOpen, openUrl };
   const [, changed] = useState(0);
+  const [pressed, setPressed] = useState(false);
   const controller = useRef<ReturnType<
     typeof createPrivacyPolicyOpener
   > | null>(null);
@@ -44,6 +45,7 @@ export function PrivacyPolicyLink({
   const available = !["unconfigured", "unavailable", "unknown"].includes(
     state.status,
   );
+  const isDisabled = disabled || state.status === "opening";
   return (
     <View testID="privacy-policy" style={{ gap: 8 }}>
       {available ? (
@@ -52,14 +54,21 @@ export function PrivacyPolicyLink({
           accessibilityLabel="Read privacy policy"
           accessibilityHint="Opens your web browser"
           accessibilityState={{
-            disabled: disabled || state.status === "opening",
+            disabled: isDisabled,
           }}
           testID="privacy-policy-open"
-          disabled={disabled || state.status === "opening"}
+          disabled={isDisabled}
+          onPressIn={() => setPressed(true)}
+          onPressOut={() => setPressed(false)}
           onPress={() => {
             controller.current?.open();
           }}
-          style={{ minHeight: 48, minWidth: 48, paddingVertical: 12 }}
+          style={{
+            minHeight: 48,
+            minWidth: 48,
+            paddingVertical: 12,
+            opacity: isDisabled ? 0.5 : pressed ? 0.72 : 1,
+          }}
         >
           <Text
             style={{

@@ -124,6 +124,26 @@ export function sourceKey(source: ViewerSource): string {
     source.contentType,
   ]);
 }
+export function isAllowedSourceMime(
+  format: { kind: ViewerKind; mime: string },
+  contentType: string,
+): boolean {
+  const normalized = normalizeMime(contentType);
+  if (format.kind === "docx-text") {
+    return (
+      normalized ===
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      normalized === "application/octet-stream" ||
+      normalized === "application/zip"
+    );
+  }
+  if (format.kind === "text") {
+    return (
+      normalized === "text/plain" || normalized === "application/octet-stream"
+    );
+  }
+  return normalized === format.mime;
+}
 export function viewerFormat(
   source: ViewerSource,
 ): { kind: ViewerKind; mime: string } | null {
@@ -137,13 +157,9 @@ export function viewerFormat(
     docx: { kind: "docx-text", mime: "application/json" },
   };
   const format = extension ? formats[extension] : undefined;
-  const expected =
-    format?.kind === "docx-text"
-      ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-      : format?.mime;
   if (
     !format ||
-    (source.contentType && normalizeMime(source.contentType) !== expected)
+    (source.contentType && !isAllowedSourceMime(format, source.contentType))
   )
     return null;
   return format;
@@ -153,7 +169,7 @@ export function normalizeMime(value: string): string {
 }
 export function sourcePath(source: ViewerSource): string {
   validateSource(source);
-  const base = `/api/matters/${source.matterId}/attachments/${source.attachmentId}`;
+  const base = `/api/matters/${encodeURIComponent(source.matterId)}/attachments/${encodeURIComponent(source.attachmentId)}`;
   const kind = viewerFormat(source)?.kind;
   return kind === "docx-text"
     ? `${base}/preview`
@@ -161,7 +177,7 @@ export function sourcePath(source: ViewerSource): string {
 }
 export function originalPath(source: ViewerSource): string {
   validateSource(source);
-  return `/api/matters/${source.matterId}/attachments/${source.attachmentId}/download${["pdf", "image"].includes(viewerFormat(source)?.kind || "") ? "?inline=true" : ""}`;
+  return `/api/matters/${encodeURIComponent(source.matterId)}/attachments/${encodeURIComponent(source.attachmentId)}/download${["pdf", "image"].includes(viewerFormat(source)?.kind || "") ? "?inline=true" : ""}`;
 }
 export function validateBytes(
   bytes: Uint8Array,

@@ -587,3 +587,23 @@ test("Workspace decodes attachments, tasks, and activity rows and rejects mismat
   );
 });
 
+test("decodeNote bounds body by 4000 Unicode codepoints (up to 8000 UTF-16 code units)", async () => {
+  const { decodeNote } = await import("./contracts.ts");
+  const emojiMax = "😀".repeat(4000);
+  assert.equal(emojiMax.length, 8000);
+  assert.equal([...emojiMax].length, 4000);
+  assert.equal(decodeNote(noteFixture({ body: emojiMax })).body, emojiMax);
+  assert.equal(
+    decodeNote(noteFixture({ body: "a".repeat(4000) })).body.length,
+    4000,
+  );
+  for (const oversized of [
+    "a".repeat(4001),
+    "😀".repeat(4001),
+    "a".repeat(2000) + "😀".repeat(2001),
+  ]) {
+    assert.throws(() => decodeNote(noteFixture({ body: oversized })), ContractError);
+  }
+});
+
+

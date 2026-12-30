@@ -1,17 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AppState,
   Platform,
   Pressable,
   RefreshControl,
   ScrollView,
-  Share,
   Text,
   View,
 } from "react-native";
-import { Directory, File, Paths } from "expo-file-system";
 import * as WebBrowser from "expo-web-browser";
 import {
   ActionChip,
+  ConfirmSheet,
   CounterStrip,
   FocusedInput,
   InlineBanner,
@@ -21,9 +21,14 @@ import {
   StatusMarker,
   SurfaceCard,
   formatEnumLabel,
+  useDebouncedValue,
   useToast,
 } from "../../components/BoundRegister";
 import { Empty } from "../../components/Content";
+import {
+  MfaStepUpSheet,
+  type MfaStepUpMethod,
+} from "../../components/MfaStepUpSheet";
 import { colors, fonts, radii, styles, target } from "../../components/theme";
 import {
   computeWalletTopupBreakdown,
@@ -31,14 +36,22 @@ import {
   hasManageableMandate,
   invoiceRemainingDueMinor,
   isInAppCheckoutAllowedForPlatform,
-  isSafeCheckoutRedirectUrl,
+  normalizeSafeCheckoutRedirectUrl,
   validateWalletTopupMinor,
   type MobileBillingInvoice,
   type MobileBillingMode,
   type MobileBillingPlan,
   type MobileBillingRepository,
 } from "../../domain/billing";
-import { mutationFailureMessage } from "../../domain/repository";
+import {
+  completeMfaStepUp,
+  extractMfaStepUpPurpose,
+} from "../../domain/mfa-step-up";
+import {
+  mutationFailureMessage,
+  type AuthorizedRequest,
+} from "../../domain/repository";
+import { openPrivateExportFile } from "../../files/private-export";
 import type { RequestBytes } from "../../viewer/contracts";
 import { useResource } from "../useResource";
 
@@ -63,14 +76,31 @@ const PASSBOOK_DIRECTION_OPTIONS: ReadonlyArray<{
   { value: "debit", label: "Debits", testID: "mobile-passbook-dir-debit" },
 ];
 
+type PendingConfirmAction =
+  | { kind: "sub-cancel" }
+  | { kind: "mandate-cancel" }
+  | { kind: "wallet-pay"; invoice: MobileBillingInvoice; amountMinor: number };
+
+type PendingPdfDownload = {
+  invoiceId: string;
+  label: string;
+  kind: "invoice" | "receipt";
+};
+
 export function BillingCheckoutScreen({
   repo,
+  request,
   capabilities,
   requestBytes,
+  initialCheckoutSessionId,
+  initialReturnStatus,
 }: {
   repo: MobileBillingRepository;
+  request?: AuthorizedRequest;
   capabilities?: string[];
   requestBytes?: RequestBytes;
+  initialCheckoutSessionId?: string;
+  initialReturnStatus?: string;
 }) {
   const isAndroidCheckoutAllowed =
     isInAppCheckoutAllowedForPlatform(Platform.OS) && repo.checkoutAllowed;
@@ -103,7 +133,7 @@ export function BillingCheckoutScreen({
         <RegisterHeader
           testID="billing-no-permission"
           eyebrow="Workspace"
-          title="Billing & Wallet"
+          title="Billing & wallet"
           subtitle="Administrator access required"
         />
         <SurfaceCard>
@@ -117,16 +147,28 @@ export function BillingCheckoutScreen({
   }
 
   return (
-    <AndroidBillingCheckoutContent repo={repo} requestBytes={requestBytes} />
+    <AndroidBillingCheckoutContent
+      repo={repo}
+      request={request}
+      requestBytes={requestBytes}
+      initialCheckoutSessionId={initialCheckoutSessionId}
+      initialReturnStatus={initialReturnStatus}
+    />
   );
 }
 
 function AndroidBillingCheckoutContent({
   repo,
+  request,
   requestBytes,
+  initialCheckoutSessionId,
+  initialReturnStatus,
 }: {
   repo: MobileBillingRepository;
+  request?: AuthorizedRequest;
   requestBytes?: RequestBytes;
+  initialCheckoutSessionId?: string;
+  initialReturnStatus?: string;
 }) {
   const toast = useToast();
   const [selectedRupees, setSelectedRupees] = useState<string>("1000");
@@ -153,11 +195,34 @@ function AndroidBillingCheckoutContent({
   const [billingMode, setBillingMode] =
     useState<MobileBillingMode>("subscription");
   const [lowBalanceRupees, setLowBalanceRupees] = useState<string>("250");
+  const [profileDirty, setProfileDirty] = useState<boolean>(false);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] =
+    useState<PendingConfirmAction | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    purpose: string;
+    pendingDownload: PendingPdfDownload;
+  } | null>(null);
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaError, setMfaError] = useState<string | null>(null);
 
-  const trimmedLedgerSearch = ledgerSearch.trim();
+  const mountedRef = useRef(true);
+  const busyRef = useRef(false);
+  const mfaBusyRef = useRef(false);
+  const pendingCheckoutSessionRef = useRef<string | null>(null);
+  const lastSyncedReturnKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const debouncedLedgerSearch = useDebouncedValue(ledgerSearch.trim(), 250);
   const currentRes = useResource("mobile-billing-current", (signal) =>
     repo.getCurrent(signal),
   );
@@ -168,11 +233,11 @@ function AndroidBillingCheckoutContent({
     repo.getAddOns(signal),
   );
   const ledgerRes = useResource(
-    `mobile-wallet-ledger:${ledgerDirection}:${trimmedLedgerSearch}`,
+    `mobile-wallet-ledger:${ledgerDirection}:${debouncedLedgerSearch}`,
     (signal) =>
       repo.listWalletLedger(
         {
-          q: trimmedLedgerSearch || undefined,
+          q: debouncedLedgerSearch || undefined,
           direction: ledgerDirection || undefined,
           limit: 50,
         },
@@ -216,6 +281,69 @@ function AndroidBillingCheckoutContent({
     reloadTaxSummary,
   ]);
 
+  const syncCheckoutSession = useCallback(
+    async (
+      sessionId: string,
+      returnStatus?: string,
+      signal?: AbortSignal,
+    ) => {
+      try {
+        const synced = await repo.syncCheckout(sessionId, signal);
+        if (!mountedRef.current || signal?.aborted) return;
+        if (pendingCheckoutSessionRef.current === sessionId) {
+          pendingCheckoutSessionRef.current = null;
+        }
+        const paid = synced.status === "paid" || synced.status === "completed";
+        setStatusMessage(
+          paid
+            ? "Payment verified. Subscription, wallet balance, and GST invoice updated."
+            : returnStatus === "cancelled"
+              ? `Checkout was cancelled (${formatEnumLabel(synced.status)}).`
+              : `Checkout synced (${formatEnumLabel(synced.status)}). Pull down to refresh if payment is still settling.`,
+        );
+      } catch (syncError) {
+        if (!mountedRef.current || signal?.aborted) return;
+        setStatusMessage(
+          `Returned from checkout, but status sync failed: ${mutationFailureMessage(syncError)}`,
+        );
+      }
+      if (mountedRef.current && !signal?.aborted) {
+        reloadAll();
+      }
+    },
+    [reloadAll, repo],
+  );
+
+  // Sync automatically when Android returns via Pine Labs deep link.
+  useEffect(() => {
+    const sessionId = initialCheckoutSessionId?.trim();
+    if (!sessionId) return;
+    const key = `${sessionId}:${initialReturnStatus ?? ""}`;
+    if (lastSyncedReturnKeyRef.current === key) return;
+    lastSyncedReturnKeyRef.current = key;
+    pendingCheckoutSessionRef.current = sessionId;
+    const ctrl = new AbortController();
+    void syncCheckoutSession(sessionId, initialReturnStatus, ctrl.signal);
+    return () => ctrl.abort();
+  }, [initialCheckoutSessionId, initialReturnStatus, syncCheckoutSession]);
+
+  // Also sync any pending checkout session if the app returns to foreground.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (
+        nextState === "active" &&
+        mountedRef.current &&
+        pendingCheckoutSessionRef.current &&
+        !busyRef.current
+      ) {
+        const sessionId = pendingCheckoutSessionRef.current;
+        pendingCheckoutSessionRef.current = null;
+        void syncCheckoutSession(sessionId);
+      }
+    });
+    return () => sub.remove();
+  }, [syncCheckoutSession]);
+
   const current =
     currentRes.resource.state === "ready" ? currentRes.resource.data : null;
   const plans = useMemo(
@@ -247,10 +375,12 @@ function AndroidBillingCheckoutContent({
     () => (current ? JSON.stringify(current.billing_account) : ""),
     [current],
   );
+  const currentAccountRef = useRef(current?.billing_account ?? null);
+  currentAccountRef.current = current?.billing_account ?? null;
 
   useEffect(() => {
-    if (!current) return;
-    const acct = current.billing_account;
+    const acct = currentAccountRef.current;
+    if (!accountSnapshotKey || !acct || profileDirty) return;
     setBillingName(acct.billing_name ?? "");
     setBillingEmail(acct.billing_email ?? "");
     setBillingPhone(acct.billing_phone ?? "");
@@ -261,25 +391,70 @@ function AndroidBillingCheckoutContent({
     setLowBalanceRupees(
       String(Math.round((acct.low_balance_alert_minor ?? 25000) / 100)),
     );
-  }, [accountSnapshotKey, current]);
+  }, [accountSnapshotKey, profileDirty]);
 
-  const parsedRupees = useMemo(() => {
+  const walletInputState = useMemo(() => {
     const cleaned = selectedRupees.replace(/,/g, "").trim();
-    if (!cleaned) return 0;
-    const num = Number(cleaned);
-    if (!Number.isFinite(num) || num <= 0) return 0;
-    return Math.round(num);
+    if (!cleaned) {
+      return {
+        rupees: 0,
+        minor: 0,
+        error: "Enter a wallet top-up amount in INR (₹100 – ₹5,00,000).",
+      };
+    }
+    if (!/^\d+$/.test(cleaned)) {
+      return {
+        rupees: 0,
+        minor: 0,
+        error: "Enter a whole rupee amount without decimals (e.g., 1000).",
+      };
+    }
+    const rupees = Number(cleaned);
+    if (!Number.isSafeInteger(rupees) || rupees <= 0) {
+      return {
+        rupees: 0,
+        minor: 0,
+        error: "Enter a valid wallet top-up amount in INR.",
+      };
+    }
+    const minor = rupees * 100;
+    return {
+      rupees,
+      minor,
+      error: validateWalletTopupMinor(minor),
+    };
   }, [selectedRupees]);
 
+  const parsedRupees = walletInputState.rupees;
   const topupBreakdown = useMemo(
-    () => computeWalletTopupBreakdown(parsedRupees * 100),
-    [parsedRupees],
+    () => computeWalletTopupBreakdown(walletInputState.minor),
+    [walletInputState.minor],
   );
+  const walletBoundError = walletInputState.error;
 
-  const walletBoundError = useMemo(
-    () => validateWalletTopupMinor(topupBreakdown.wallet_credit_minor),
-    [topupBreakdown.wallet_credit_minor],
-  );
+  const lowBalanceState = useMemo(() => {
+    const cleaned = lowBalanceRupees.replace(/,/g, "").trim();
+    if (!cleaned) {
+      return {
+        minor: null as number | null,
+        error: "Enter a low-balance alert threshold in INR (₹0 – ₹5,00,000).",
+      };
+    }
+    if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) {
+      return {
+        minor: null as number | null,
+        error: "Enter a valid non-negative INR threshold (up to 2 decimal places).",
+      };
+    }
+    const minor = Math.round(Number(cleaned) * 100);
+    if (!Number.isSafeInteger(minor) || minor < 0 || minor > 50_000_000) {
+      return {
+        minor: null as number | null,
+        error: "Threshold must be between ₹0 and ₹5,00,000.",
+      };
+    }
+    return { minor, error: null as string | null };
+  }, [lowBalanceRupees]);
 
   const activePlanCode =
     selectedPlanCode ||
@@ -287,8 +462,7 @@ function AndroidBillingCheckoutContent({
     (current?.plan_code &&
     plans.some((p) => p.plan_code === current.plan_code)
       ? current.plan_code
-      : undefined) ||
-    "solo_pro";
+      : "");
 
   const activePlan = useMemo(
     () => plans.find((p) => p.plan_code === activePlanCode) ?? null,
@@ -339,34 +513,28 @@ function AndroidBillingCheckoutContent({
       providerDisabled = false,
     ) => {
       if (providerDisabled) {
-        setStatusMessage(fallbackMessage);
+        if (mountedRef.current) setStatusMessage(fallbackMessage);
         reloadAll();
         return;
       }
-      if (isSafeCheckoutRedirectUrl(url)) {
-        await WebBrowser.openBrowserAsync(url);
+      const normalizedUrl = normalizeSafeCheckoutRedirectUrl(url);
+      if (normalizedUrl) {
         if (checkoutSessionId) {
-          try {
-            const synced = await repo.syncCheckout(checkoutSessionId);
-            setStatusMessage(
-              synced.status === "paid" || synced.status === "completed"
-                ? "Payment verified. Subscription, wallet balance, and GST invoice updated."
-                : `Checkout synced (${formatEnumLabel(synced.status)}). Pull down to refresh if payment is still settling.`,
-            );
-          } catch (syncError) {
-            setStatusMessage(
-              `Returned from checkout, but status sync failed: ${mutationFailureMessage(syncError)}`,
-            );
-          }
+          pendingCheckoutSessionRef.current = checkoutSessionId;
+        }
+        await WebBrowser.openBrowserAsync(normalizedUrl);
+        if (!mountedRef.current) return;
+        if (checkoutSessionId) {
+          await syncCheckoutSession(checkoutSessionId);
         } else {
           setStatusMessage("Returned from checkout. Refreshing billing status.");
+          reloadAll();
         }
-        reloadAll();
       } else {
-        setStatusMessage(fallbackMessage);
+        if (mountedRef.current) setStatusMessage(fallbackMessage);
       }
     },
-    [reloadAll, repo],
+    [reloadAll, syncCheckoutSession],
   );
 
   const handleSelectPlan = (plan: MobileBillingPlan) => {
@@ -385,11 +553,12 @@ function AndroidBillingCheckoutContent({
   };
 
   const handleLoadWallet = async () => {
-    if (busyAction !== null) return;
+    if (busyRef.current || busyAction !== null) return;
     if (walletBoundError) {
       toast.show(walletBoundError, "error");
       return;
     }
+    busyRef.current = true;
     setBusyAction("wallet");
     setStatusMessage(null);
     try {
@@ -413,12 +582,14 @@ function AndroidBillingCheckoutContent({
     } catch (error) {
       toast.show(mutationFailureMessage(error), "error");
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleStartUpiMandate = async () => {
-    if (busyAction !== null) return;
+    if (busyRef.current || busyAction !== null || !activePlanCode) return;
+    busyRef.current = true;
     setBusyAction("mandate");
     setStatusMessage(null);
     try {
@@ -443,12 +614,14 @@ function AndroidBillingCheckoutContent({
     } catch (error) {
       toast.show(mutationFailureMessage(error), "error");
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handlePlanCheckout = async () => {
-    if (busyAction !== null) return;
+    if (busyRef.current || busyAction !== null || !activePlanCode) return;
+    busyRef.current = true;
     setBusyAction("plan");
     setStatusMessage(null);
     try {
@@ -474,12 +647,14 @@ function AndroidBillingCheckoutContent({
     } catch (error) {
       toast.show(mutationFailureMessage(error), "error");
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleAddOnCheckout = async () => {
-    if (!activeAddOnCode) return;
+    if (busyRef.current || busyAction !== null || !activeAddOnCode) return;
+    busyRef.current = true;
     setBusyAction("addon");
     setStatusMessage(null);
     try {
@@ -509,14 +684,16 @@ function AndroidBillingCheckoutContent({
     } catch (error) {
       toast.show(mutationFailureMessage(error), "error");
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleMandateAction = async (
     action: "pause" | "resume" | "cancel" | "sync",
-  ) => {
-    if (busyAction !== null) return;
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (busyRef.current || busyAction !== null) return { ok: false };
+    busyRef.current = true;
     setBusyAction(`mandate-${action}`);
     try {
       const res = await repo.manageUpiMandate(action);
@@ -525,33 +702,49 @@ function AndroidBillingCheckoutContent({
         "success",
       );
       reloadAll();
+      return { ok: true };
     } catch (error) {
-      toast.show(mutationFailureMessage(error), "error");
+      const msg = mutationFailureMessage(error);
+      toast.show(msg, "error");
+      return { ok: false, error: msg };
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
-  const handleSubscriptionToggle = async (action: "cancel" | "reactivate") => {
+  const handleSubscriptionToggle = async (
+    action: "cancel" | "reactivate",
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (busyRef.current || busyAction !== null) return { ok: false };
+    busyRef.current = true;
     setBusyAction(`sub-${action}`);
     try {
       if (action === "cancel") {
         await repo.cancelSubscription();
-        toast.show("Subscription cancellation scheduled at period end.", "success");
+        toast.show(
+          "Subscription cancellation scheduled at period end.",
+          "success",
+        );
       } else {
         await repo.reactivateSubscription();
         toast.show("Subscription reactivated.", "success");
       }
       reloadAll();
+      return { ok: true };
     } catch (error) {
-      toast.show(mutationFailureMessage(error), "error");
+      const msg = mutationFailureMessage(error);
+      toast.show(msg, "error");
+      return { ok: false, error: msg };
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handlePayInvoice = async (invoiceId: string, sendEmail: boolean) => {
-    if (busyAction !== null) return;
+    if (busyRef.current || busyAction !== null) return;
+    busyRef.current = true;
     setBusyAction(`inv-${invoiceId}-${sendEmail ? "email" : "pay"}`);
     setStatusMessage(null);
     try {
@@ -560,21 +753,24 @@ function AndroidBillingCheckoutContent({
         const msg =
           "Pine Labs payment links are currently disabled in this environment.";
         toast.show(msg, "info");
-        setStatusMessage(msg);
+        if (mountedRef.current) setStatusMessage(msg);
         return;
       }
       if (!sendEmail) {
-        if (!isSafeCheckoutRedirectUrl(res.payment_link_url)) {
+        const safePayUrl = normalizeSafeCheckoutRedirectUrl(
+          res.payment_link_url,
+        );
+        if (!safePayUrl) {
           const msg =
             "No valid Pine Labs payment link was returned for this invoice.";
           toast.show(msg, "error");
-          setStatusMessage(msg);
+          if (mountedRef.current) setStatusMessage(msg);
           return;
         }
         const msg = "Opening Pine Labs payment link...";
         toast.show(msg, "success");
         await openCheckoutBrowser(
-          res.payment_link_url,
+          safePayUrl,
           msg,
           res.checkout_session_id,
           false,
@@ -586,16 +782,21 @@ function AndroidBillingCheckoutContent({
             ? `Payment link ready (${res.email_error}).`
             : "Payment link ready.";
         toast.show(msg, "success");
-        setStatusMessage(msg);
+        if (mountedRef.current) setStatusMessage(msg);
       }
     } catch (error) {
       toast.show(mutationFailureMessage(error), "error");
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
-  const handlePayInvoiceWithWallet = async (invoiceId: string) => {
+  const handlePayInvoiceWithWallet = async (
+    invoiceId: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (busyRef.current || busyAction !== null) return { ok: false };
+    busyRef.current = true;
     setBusyAction(`inv-wallet-${invoiceId}`);
     setStatusMessage(null);
     try {
@@ -604,16 +805,42 @@ function AndroidBillingCheckoutContent({
         ? `Invoice paid from prepaid wallet (Receipt ${res.receipt_number}).`
         : "Invoice paid from prepaid wallet.";
       toast.show(msg, "success");
-      setStatusMessage(msg);
+      if (mountedRef.current) setStatusMessage(msg);
       reloadAll();
+      return { ok: true };
     } catch (error) {
-      toast.show(mutationFailureMessage(error), "error");
+      const msg = mutationFailureMessage(error);
+      toast.show(msg, "error");
+      return { ok: false, error: msg };
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
+    }
+  };
+
+  const handleConfirmDestructiveAction = async () => {
+    if (!confirmAction) return;
+    setConfirmError(null);
+    let result: { ok: boolean; error?: string } = { ok: false };
+    if (confirmAction.kind === "sub-cancel") {
+      result = await handleSubscriptionToggle("cancel");
+    } else if (confirmAction.kind === "mandate-cancel") {
+      result = await handleMandateAction("cancel");
+    } else if (confirmAction.kind === "wallet-pay") {
+      result = await handlePayInvoiceWithWallet(confirmAction.invoice.id);
+    }
+    if (!mountedRef.current) return;
+    if (result.ok) {
+      setConfirmAction(null);
+      setConfirmError(null);
+    } else if (result.error) {
+      setConfirmError(result.error);
     }
   };
 
   const handleResendInvoice = async (invoiceId: string) => {
+    if (busyRef.current || busyAction !== null) return;
+    busyRef.current = true;
     setBusyAction(`inv-resend-${invoiceId}`);
     try {
       const res = await repo.resendInvoiceEmail(invoiceId);
@@ -625,7 +852,8 @@ function AndroidBillingCheckoutContent({
     } catch (error) {
       toast.show(mutationFailureMessage(error), "error");
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
@@ -633,7 +861,10 @@ function AndroidBillingCheckoutContent({
     invoiceId: string,
     label: string,
     kind: "invoice" | "receipt",
+    skipMfaPrompt = false,
   ) => {
+    if (busyRef.current || busyAction !== null) return;
+    busyRef.current = true;
     setBusyAction(`pdf-${kind}-${invoiceId}`);
     try {
       const fetched =
@@ -649,26 +880,35 @@ function AndroidBillingCheckoutContent({
           kind === "receipt"
             ? `caseops-receipt-${safeLabel}.pdf`
             : `caseops-invoice-${safeLabel}.pdf`;
-        const dir = new Directory(Paths.cache, "caseops-billing-pdfs");
-        if (!dir.exists) dir.create();
-        const targetFile = new File(dir, filename);
-        await targetFile.write(fetched.bytes);
-        const shareUri = targetFile.contentUri || targetFile.uri;
-        await Share.share({
+        const exported = await openPrivateExportFile({
+          bytes: fetched.bytes,
+          filename,
+          mimeType: "application/pdf",
           title: filename,
           message: `${kind === "receipt" ? "Payment Receipt" : "GST Tax Invoice"} ${label || invoiceId}`,
-          url: shareUri,
         });
         toast.show(
           kind === "receipt"
-            ? `Receipt PDF ready (${filename}).`
-            : `Invoice PDF ready (${filename}).`,
+            ? `Receipt PDF ready (${exported.filename}).`
+            : `Invoice PDF ready (${exported.filename}).`,
           "success",
         );
       } finally {
         fetched.bytes.fill(0);
       }
     } catch (error) {
+      const stepUpPurpose = !skipMfaPrompt
+        ? extractMfaStepUpPurpose(error)
+        : null;
+      if (stepUpPurpose && request && mountedRef.current) {
+        setMfaError(null);
+        setMfaChallenge({
+          purpose:
+            stepUpPurpose === "step_up" ? "billing_export" : stepUpPurpose,
+          pendingDownload: { invoiceId, label, kind },
+        });
+        return;
+      }
       toast.show(
         mutationFailureMessage(
           error,
@@ -679,19 +919,60 @@ function AndroidBillingCheckoutContent({
         "error",
       );
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
+    }
+  };
+
+  const handleMfaStepUpSubmit = async (
+    code: string,
+    method: MfaStepUpMethod,
+  ) => {
+    if (!mfaChallenge || !request || mfaBusyRef.current) return;
+    mfaBusyRef.current = true;
+    setMfaBusy(true);
+    setMfaError(null);
+    const { purpose, pendingDownload } = mfaChallenge;
+    try {
+      await completeMfaStepUp(request, { code, purpose, method });
+      if (!mountedRef.current) return;
+      setMfaChallenge(null);
+      setMfaError(null);
+      mfaBusyRef.current = false;
+      setMfaBusy(false);
+      await handleDownloadPdf(
+        pendingDownload.invoiceId,
+        pendingDownload.label,
+        pendingDownload.kind,
+        true,
+      );
+    } catch (error) {
+      if (mountedRef.current) {
+        setMfaError(
+          mutationFailureMessage(
+            error,
+            "Multi-factor verification failed. Check the code and try again.",
+          ),
+        );
+      }
+    } finally {
+      mfaBusyRef.current = false;
+      if (mountedRef.current) setMfaBusy(false);
     }
   };
 
   const handleSaveProfile = async () => {
+    if (busyRef.current || busyAction !== null) return;
+    if (lowBalanceState.minor === null) {
+      toast.show(
+        lowBalanceState.error || "Enter a valid low-balance alert threshold.",
+        "error",
+      );
+      return;
+    }
+    busyRef.current = true;
     setBusyAction("profile");
     try {
-      const parsedAlertRupees = Number(
-        lowBalanceRupees.replace(/,/g, "").trim(),
-      );
-      const alertMinor = Number.isFinite(parsedAlertRupees)
-        ? Math.max(0, Math.min(50_000_000, Math.round(parsedAlertRupees * 100)))
-        : 25000;
       await repo.updateAccount({
         billing_name: billingName.trim() || null,
         billing_email: billingEmail.trim() || null,
@@ -700,8 +981,9 @@ function AndroidBillingCheckoutContent({
         pan: pan.trim(),
         billing_state: billingState.trim() || null,
         billing_mode: billingMode,
-        low_balance_alert_minor: alertMinor,
+        low_balance_alert_minor: lowBalanceState.minor,
       });
+      if (mountedRef.current) setProfileDirty(false);
       toast.show("Billing & GSTIN profile saved.", "success");
       reloadCurrent();
       reloadLedger();
@@ -709,7 +991,8 @@ function AndroidBillingCheckoutContent({
     } catch (error) {
       toast.show(mutationFailureMessage(error), "error");
     } finally {
-      setBusyAction(null);
+      busyRef.current = false;
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
@@ -732,6 +1015,35 @@ function AndroidBillingCheckoutContent({
     current !== null && walletBalanceMinor < lowBalanceAlertMinor;
   const isBusy = busyAction !== null;
 
+  const confirmModalCopy =
+    confirmAction?.kind === "sub-cancel"
+      ? {
+          testID: "mobile-confirm-sub-cancel",
+          title: "Cancel subscription at period end?",
+          message:
+            "Your workspace will remain active through the current billing period, after which the subscription will not renew.",
+          confirmLabel: "Cancel subscription",
+          destructive: true,
+        }
+      : confirmAction?.kind === "mandate-cancel"
+        ? {
+            testID: "mobile-confirm-mandate-cancel",
+            title: "Cancel UPI AutoPay mandate?",
+            message:
+              "Automatic recurring renewals through UPI AutoPay will stop. You can still pay invoices manually or set up a new mandate later.",
+            confirmLabel: "Cancel mandate",
+            destructive: true,
+          }
+        : confirmAction?.kind === "wallet-pay"
+          ? {
+              testID: "mobile-confirm-wallet-pay",
+              title: "Pay invoice from prepaid wallet?",
+              message: `Debit ${formatInrMinor(confirmAction.amountMinor)} from your prepaid wallet to settle invoice ${confirmAction.invoice.invoice_number}?`,
+              confirmLabel: "Pay with wallet",
+              destructive: false,
+            }
+          : null;
+
   return (
     <ScrollView
       testID="screen-android-billing-checkout"
@@ -743,7 +1055,7 @@ function AndroidBillingCheckoutContent({
     >
       <RegisterHeader
         eyebrow="Android Checkout · Pine Labs"
-        title="Billing & Wallet"
+        title="Billing & wallet"
         subtitle="Cards, UPI, UPI AutoPay mandate, add-ons, GST invoices, receipts & GSTR-2B tax summary"
       />
 
@@ -753,6 +1065,17 @@ function AndroidBillingCheckoutContent({
           tone="info"
           title="Checkout update"
           message={statusMessage}
+        />
+      ) : null}
+
+      {currentRes.resource.state === "error" ? (
+        <InlineBanner
+          testID="mobile-billing-current-error"
+          tone="danger"
+          title={currentRes.resource.error.title}
+          message={currentRes.resource.error.message}
+          actionLabel="Retry"
+          onAction={reloadCurrent}
         />
       ) : null}
 
@@ -916,6 +1239,16 @@ function AndroidBillingCheckoutContent({
           Automate your subscription via UPI AutoPay (GPay, PhonePe, Paytm,
           BHIM) or pay once via Cards / UPI / NetBanking.
         </Text>
+        {plansRes.resource.state === "error" ? (
+          <InlineBanner
+            testID="mobile-billing-plans-error"
+            tone="danger"
+            title={plansRes.resource.error.title}
+            message={plansRes.resource.error.message}
+            actionLabel="Retry"
+            onAction={reloadPlans}
+          />
+        ) : null}
         <View
           style={{
             flexDirection: "row",
@@ -1009,7 +1342,7 @@ function AndroidBillingCheckoutContent({
                   : "Enable Monthly UPI AutoPay"
             }
             variant="primary"
-            disabled={isBusy}
+            disabled={isBusy || !activePlanCode}
             onPress={handleStartUpiMandate}
           />
           <ActionChip
@@ -1017,7 +1350,7 @@ function AndroidBillingCheckoutContent({
             label={
               busyAction === "plan" ? "Starting..." : "One-Time Cards / UPI"
             }
-            disabled={isBusy}
+            disabled={isBusy || !activePlanCode}
             onPress={handlePlanCheckout}
           />
         </View>
@@ -1041,7 +1374,7 @@ function AndroidBillingCheckoutContent({
                 }
                 variant="secondary"
                 disabled={isBusy}
-                onPress={() => handleSubscriptionToggle("reactivate")}
+                onPress={() => void handleSubscriptionToggle("reactivate")}
               />
             ) : (
               <ActionChip
@@ -1053,7 +1386,10 @@ function AndroidBillingCheckoutContent({
                 }
                 variant="danger"
                 disabled={isBusy}
-                onPress={() => handleSubscriptionToggle("cancel")}
+                onPress={() => {
+                  setConfirmError(null);
+                  setConfirmAction({ kind: "sub-cancel" });
+                }}
               />
             )}
           </View>
@@ -1090,7 +1426,7 @@ function AndroidBillingCheckoutContent({
                   testID="mobile-mandate-pause"
                   label="Pause Mandate"
                   disabled={isBusy}
-                  onPress={() => handleMandateAction("pause")}
+                  onPress={() => void handleMandateAction("pause")}
                 />
               ) : null}
               {normalizedMandateStatus === "paused" ||
@@ -1099,21 +1435,24 @@ function AndroidBillingCheckoutContent({
                   testID="mobile-mandate-resume"
                   label="Resume Mandate"
                   disabled={isBusy}
-                  onPress={() => handleMandateAction("resume")}
+                  onPress={() => void handleMandateAction("resume")}
                 />
               ) : null}
               <ActionChip
                 testID="mobile-mandate-sync"
                 label="Sync Status"
                 disabled={isBusy}
-                onPress={() => handleMandateAction("sync")}
+                onPress={() => void handleMandateAction("sync")}
               />
               <ActionChip
                 testID="mobile-mandate-cancel"
                 label="Cancel Mandate"
                 variant="danger"
                 disabled={isBusy}
-                onPress={() => handleMandateAction("cancel")}
+                onPress={() => {
+                  setConfirmError(null);
+                  setConfirmAction({ kind: "mandate-cancel" });
+                }}
               />
             </View>
           </View>
@@ -1127,7 +1466,16 @@ function AndroidBillingCheckoutContent({
           AI credit packs are one-time top-ups; user, case, and storage packs
           recur alongside your plan.
         </Text>
-        {addOns.length === 0 ? (
+        {addOnsRes.resource.state === "error" ? (
+          <InlineBanner
+            testID="mobile-billing-addons-error"
+            tone="danger"
+            title={addOnsRes.resource.error.title}
+            message={addOnsRes.resource.error.message}
+            actionLabel="Retry"
+            onAction={reloadAddOns}
+          />
+        ) : addOns.length === 0 ? (
           <Text style={styles.muted}>No add-ons available right now.</Text>
         ) : (
           <>
@@ -1195,7 +1543,16 @@ function AndroidBillingCheckoutContent({
         count={invoices.length}
       />
       <View testID="mobile-invoices-section" style={{ gap: 10 }}>
-        {invoices.length === 0 ? (
+        {invoicesRes.resource.state === "error" ? (
+          <InlineBanner
+            testID="mobile-billing-invoices-error"
+            tone="danger"
+            title={invoicesRes.resource.error.title}
+            message={invoicesRes.resource.error.message}
+            actionLabel="Retry"
+            onAction={reloadInvoices}
+          />
+        ) : invoices.length === 0 ? (
           <Empty
             title="No invoices yet"
             message="GST tax invoices and payment receipts appear here automatically after checkout."
@@ -1226,7 +1583,9 @@ function AndroidBillingCheckoutContent({
                     gap: 8,
                   }}
                 >
-                  <Text style={[styles.heading, { flex: 1, minWidth: 0 }]}>{inv.invoice_number}</Text>
+                  <Text style={[styles.heading, { flex: 1, minWidth: 0 }]}>
+                    {inv.invoice_number}
+                  </Text>
                   <StatusMarker status={inv.status} />
                 </View>
                 <Text style={styles.muted}>
@@ -1259,7 +1618,7 @@ function AndroidBillingCheckoutContent({
                         label="Pay Now"
                         variant="primary"
                         disabled={isBusy}
-                        onPress={() => handlePayInvoice(inv.id, false)}
+                        onPress={() => void handlePayInvoice(inv.id, false)}
                       />
                       {canPayWithWallet ? (
                         <ActionChip
@@ -1267,14 +1626,21 @@ function AndroidBillingCheckoutContent({
                           label="Pay with Wallet"
                           variant="secondary"
                           disabled={isBusy}
-                          onPress={() => handlePayInvoiceWithWallet(inv.id)}
+                          onPress={() => {
+                            setConfirmError(null);
+                            setConfirmAction({
+                              kind: "wallet-pay",
+                              invoice: inv,
+                              amountMinor: remainingDueMinor,
+                            });
+                          }}
                         />
                       ) : null}
                       <ActionChip
                         testID={`mobile-invoice-email-${inv.id}`}
                         label="Email Payment Link"
                         disabled={isBusy}
-                        onPress={() => handlePayInvoice(inv.id, true)}
+                        onPress={() => void handlePayInvoice(inv.id, true)}
                       />
                     </>
                   ) : null}
@@ -1283,7 +1649,11 @@ function AndroidBillingCheckoutContent({
                     label="Invoice PDF"
                     disabled={isBusy}
                     onPress={() =>
-                      handleDownloadPdf(inv.id, inv.invoice_number, "invoice")
+                      void handleDownloadPdf(
+                        inv.id,
+                        inv.invoice_number,
+                        "invoice",
+                      )
                     }
                   />
                   {isPaidOrPartial ? (
@@ -1292,7 +1662,7 @@ function AndroidBillingCheckoutContent({
                       label="Receipt PDF"
                       disabled={isBusy}
                       onPress={() =>
-                        handleDownloadPdf(
+                        void handleDownloadPdf(
                           inv.id,
                           inv.receipt_number || inv.invoice_number,
                           "receipt",
@@ -1302,9 +1672,11 @@ function AndroidBillingCheckoutContent({
                   ) : null}
                   <ActionChip
                     testID={`mobile-invoice-resend-${inv.id}`}
-                    label={inv.status === "paid" ? "Email Receipt" : "Resend Email"}
+                    label={
+                      inv.status === "paid" ? "Email Receipt" : "Resend Email"
+                    }
                     disabled={isBusy}
-                    onPress={() => handleResendInvoice(inv.id)}
+                    onPress={() => void handleResendInvoice(inv.id)}
                   />
                 </View>
               </SurfaceCard>
@@ -1338,7 +1710,16 @@ function AndroidBillingCheckoutContent({
             />
           ))}
         </View>
-        {!ledger || ledger.entries.length === 0 ? (
+        {ledgerRes.resource.state === "error" ? (
+          <InlineBanner
+            testID="mobile-billing-ledger-error"
+            tone="danger"
+            title={ledgerRes.resource.error.title}
+            message={ledgerRes.resource.error.message}
+            actionLabel="Retry"
+            onAction={reloadLedger}
+          />
+        ) : !ledger || ledger.entries.length === 0 ? (
           <Empty
             title="No wallet transactions yet"
             message="Every wallet top-up and credit deduction appears here with its exact date, time, actor, and narration."
@@ -1396,7 +1777,16 @@ function AndroidBillingCheckoutContent({
         count={payments.length}
       />
       <View testID="mobile-payments-section" style={{ gap: 8 }}>
-        {payments.length === 0 ? (
+        {paymentsRes.resource.state === "error" ? (
+          <InlineBanner
+            testID="mobile-billing-payments-error"
+            tone="danger"
+            title={paymentsRes.resource.error.title}
+            message={paymentsRes.resource.error.message}
+            actionLabel="Retry"
+            onAction={reloadPayments}
+          />
+        ) : payments.length === 0 ? (
           <Empty
             title="No payments recorded yet"
             message="Pine Labs cards, UPI, UPI AutoPay mandates, and wallet load receipts appear here with IST timestamps and RRN references."
@@ -1425,7 +1815,10 @@ function AndroidBillingCheckoutContent({
                 {formatInrMinor(
                   payment.amount_paid_minor || payment.total_amount_minor,
                 )}{" "}
-                · {payment.payment_method_summary || payment.payment_mode || "Pine Labs"}
+                ·{" "}
+                {payment.payment_method_summary ||
+                  payment.payment_mode ||
+                  "Pine Labs"}
               </Text>
               <Text style={styles.muted}>
                 {payment.paid_at_ist || payment.created_at_ist} ·{" "}
@@ -1452,7 +1845,7 @@ function AndroidBillingCheckoutContent({
                     label="Receipt PDF"
                     disabled={isBusy}
                     onPress={() =>
-                      handleDownloadPdf(
+                      void handleDownloadPdf(
                         payment.invoice_id as string,
                         payment.receipt_number ||
                           payment.invoice_number ||
@@ -1470,6 +1863,16 @@ function AndroidBillingCheckoutContent({
 
       <SectionRule title="Tax Filings & GSTR-2B Summary" />
       <View testID="mobile-tax-summary-section" style={{ gap: 10 }}>
+        {taxSummaryRes.resource.state === "error" ? (
+          <InlineBanner
+            testID="mobile-billing-tax-error"
+            tone="danger"
+            title={taxSummaryRes.resource.error.title}
+            message={taxSummaryRes.resource.error.message}
+            actionLabel="Retry"
+            onAction={reloadTaxSummary}
+          />
+        ) : null}
         <SurfaceCard testID="mobile-tax-summary-card">
           <Text style={styles.heading}>GST Input Tax Credit (GSTR-2B)</Text>
           <Text style={styles.muted}>
@@ -1544,7 +1947,9 @@ function AndroidBillingCheckoutContent({
                     gap: 8,
                   }}
                 >
-                  <Text style={[styles.heading, { flex: 1, minWidth: 0 }]}>{row.invoice_number}</Text>
+                  <Text style={[styles.heading, { flex: 1, minWidth: 0 }]}>
+                    {row.invoice_number}
+                  </Text>
                   <StatusMarker status={row.status} />
                 </View>
                 <Text style={styles.muted}>
@@ -1574,7 +1979,10 @@ function AndroidBillingCheckoutContent({
           testID="mobile-profile-name-input"
           label="Legal / Billing Name"
           value={billingName}
-          onChangeText={setBillingName}
+          onChangeText={(v) => {
+            setProfileDirty(true);
+            setBillingName(v);
+          }}
           placeholder="Sharma & Associates LLP"
           editable={!isBusy}
         />
@@ -1582,7 +1990,10 @@ function AndroidBillingCheckoutContent({
           testID="mobile-profile-email-input"
           label="Billing Email"
           value={billingEmail}
-          onChangeText={setBillingEmail}
+          onChangeText={(v) => {
+            setProfileDirty(true);
+            setBillingEmail(v);
+          }}
           keyboardType="email-address"
           autoCapitalize="none"
           placeholder="accounts@yourfirm.in"
@@ -1592,7 +2003,10 @@ function AndroidBillingCheckoutContent({
           testID="mobile-profile-phone-input"
           label="Billing Phone"
           value={billingPhone}
-          onChangeText={setBillingPhone}
+          onChangeText={(v) => {
+            setProfileDirty(true);
+            setBillingPhone(v);
+          }}
           keyboardType="phone-pad"
           placeholder="+91 98XXXXXXXX"
           editable={!isBusy}
@@ -1601,7 +2015,10 @@ function AndroidBillingCheckoutContent({
           testID="mobile-profile-gstin-input"
           label="Buyer GSTIN (optional)"
           value={gstin}
-          onChangeText={(v) => setGstin(v.toUpperCase())}
+          onChangeText={(v) => {
+            setProfileDirty(true);
+            setGstin(v.toUpperCase());
+          }}
           autoCapitalize="characters"
           maxLength={15}
           placeholder="09AANCM5923C1ZD"
@@ -1611,7 +2028,10 @@ function AndroidBillingCheckoutContent({
           testID="mobile-profile-pan-input"
           label="PAN"
           value={pan}
-          onChangeText={(v) => setPan(v.toUpperCase())}
+          onChangeText={(v) => {
+            setProfileDirty(true);
+            setPan(v.toUpperCase());
+          }}
           autoCapitalize="characters"
           maxLength={10}
           placeholder="AANCM5923C"
@@ -1621,7 +2041,10 @@ function AndroidBillingCheckoutContent({
           testID="mobile-profile-state-input"
           label="State (Place of Supply)"
           value={billingState}
-          onChangeText={setBillingState}
+          onChangeText={(v) => {
+            setProfileDirty(true);
+            setBillingState(v);
+          }}
           placeholder="Uttar Pradesh"
           editable={!isBusy}
         />
@@ -1634,7 +2057,10 @@ function AndroidBillingCheckoutContent({
               label={opt.label}
               variant={billingMode === opt.value ? "selected" : "outline"}
               disabled={isBusy}
-              onPress={() => setBillingMode(opt.value)}
+              onPress={() => {
+                setProfileDirty(true);
+                setBillingMode(opt.value);
+              }}
             />
           ))}
         </View>
@@ -1642,10 +2068,14 @@ function AndroidBillingCheckoutContent({
           testID="mobile-profile-low-balance-input"
           label="Low-Balance Alert Threshold (INR)"
           value={lowBalanceRupees}
-          onChangeText={setLowBalanceRupees}
-          keyboardType="numeric"
+          onChangeText={(v) => {
+            setProfileDirty(true);
+            setLowBalanceRupees(v);
+          }}
+          keyboardType="decimal-pad"
           placeholder="250"
           editable={!isBusy}
+          error={lowBalanceState.error}
         />
         <View style={{ marginTop: 8 }}>
           <ActionChip
@@ -1656,11 +2086,42 @@ function AndroidBillingCheckoutContent({
                 : "Save Billing & GST Profile"
             }
             variant="primary"
-            disabled={isBusy}
-            onPress={handleSaveProfile}
+            disabled={isBusy || lowBalanceState.error !== null}
+            onPress={() => void handleSaveProfile()}
           />
         </View>
       </SurfaceCard>
+
+      <ConfirmSheet
+        testID={confirmModalCopy?.testID ?? "mobile-billing-confirm"}
+        visible={Boolean(confirmModalCopy)}
+        title={confirmModalCopy?.title ?? ""}
+        message={confirmModalCopy?.message ?? ""}
+        confirmLabel={confirmModalCopy?.confirmLabel ?? "Confirm"}
+        destructive={Boolean(confirmModalCopy?.destructive)}
+        busy={isBusy}
+        error={confirmError}
+        onCancel={() => {
+          setConfirmError(null);
+          setConfirmAction(null);
+        }}
+        onConfirm={() => void handleConfirmDestructiveAction()}
+      />
+
+      <MfaStepUpSheet
+        testID="mobile-billing-mfa-sheet"
+        visible={Boolean(mfaChallenge)}
+        purpose="Verify multi-factor authentication to export this billing document."
+        busy={mfaBusy}
+        error={mfaError}
+        onClose={() => {
+          if (!mfaBusy) {
+            setMfaError(null);
+            setMfaChallenge(null);
+          }
+        }}
+        onSubmit={handleMfaStepUpSubmit}
+      />
     </ScrollView>
   );
 }

@@ -1586,7 +1586,7 @@ export function createWorkspaceParityRepository(
       return decodeRecommendation(
         await request<unknown>(
           `/api/matters/${encodeURIComponent(matterId)}/recommendations`,
-          jsonInit("POST", payload),
+          { ...jsonInit("POST", payload), timeoutMs: 90_000 },
         ),
       );
     },
@@ -1639,7 +1639,7 @@ export function createWorkspaceParityRepository(
       return asObj(
         await request<unknown>(
           `/api/matters/${encodeURIComponent(matterId)}/drafts/${encodeURIComponent(draftId)}/generate`,
-          jsonInit("POST", { focus_note: focusNote?.trim() || null }),
+          { ...jsonInit("POST", { focus_note: focusNote?.trim() || null }), timeoutMs: 90_000 },
         ),
         "generated draft",
       );
@@ -1650,11 +1650,20 @@ export function createWorkspaceParityRepository(
       draftId: string,
       action: "submit" | "request-changes" | "approve" | "finalize",
       notes?: string,
+      courtRulesReviewed?: boolean | { courtRulesReviewed?: boolean },
     ) {
+      const body: Record<string, unknown> = { notes: notes?.trim() || null };
+      const reviewed =
+        typeof courtRulesReviewed === "boolean"
+          ? courtRulesReviewed
+          : courtRulesReviewed?.courtRulesReviewed;
+      if (action === "finalize" && typeof reviewed === "boolean") {
+        body.court_rules_reviewed = reviewed;
+      }
       return asObj(
         await request<unknown>(
           `/api/matters/${encodeURIComponent(matterId)}/drafts/${encodeURIComponent(draftId)}/${action}`,
-          jsonInit("POST", { notes: notes?.trim() || null }),
+          jsonInit("POST", body),
         ),
         "draft transition",
       );
@@ -1829,7 +1838,7 @@ export function createWorkspaceParityRepository(
       const raw = asObj(
         await request<unknown>(
           `/api/case-tracking/bookmarks/${encodeURIComponent(bookmarkId)}/refresh`,
-          { method: "POST" },
+          { method: "POST", timeoutMs: 90_000 },
         ),
         "refresh bookmark",
       );
