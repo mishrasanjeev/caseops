@@ -1,7 +1,7 @@
 import {
   VIEWER_LIMITS,
   decodeDocxText,
-  normalizeMime,
+  isAllowedSourceMime,
   originalPath,
   sourceKey,
   sourcePath,
@@ -201,6 +201,19 @@ export class PrivateViewerController {
       "This document could not be safely displayed. No external viewer or download was opened.",
     );
   };
+  rendererTimedOut = (expectedRevision?: number) => {
+    if (
+      expectedRevision !== undefined &&
+      (this.state.phase !== "ready" || this.state.revision !== expectedRevision)
+    )
+      return;
+    this.stop();
+    this.wipe();
+    this.publish(
+      "blocked",
+      "This document took too long to display. Try again to reload it.",
+    );
+  };
   rendererExpired = (expectedRevision?: number) => {
     if (
       expectedRevision !== undefined &&
@@ -238,11 +251,7 @@ export class PrivateViewerController {
       )
         throw new Error("Source probe failed");
       const format = viewerFormat(this.source);
-      const expected =
-        format?.kind === "docx-text"
-          ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          : format?.mime;
-      if (normalizeMime(probe.contentType) !== expected)
+      if (!format || !isAllowedSourceMime(format, probe.contentType))
         throw new Error("Source type changed");
       if (!/\bno-store\b/i.test(probe.cacheControl || ""))
         throw new Error("Private cache policy unavailable");
@@ -336,7 +345,7 @@ export class PrivateViewerController {
           incoming = response.bytes;
           if (
             response.status !== 200 ||
-            normalizeMime(response.contentType) !== format.mime ||
+            !isAllowedSourceMime(format, response.contentType) ||
             !/\bno-store\b/i.test(response.cacheControl || "")
           )
             throw new Error("Invalid private response");

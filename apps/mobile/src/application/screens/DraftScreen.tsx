@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { ResourceView } from "../../components/Content";
 import {
   ActionChip,
@@ -61,6 +61,7 @@ export function DraftScreen({
 
   const [editOpen, setEditOpen] = useState(Boolean(initialEditBody));
   const [editBody, setEditBodyState] = useState(initialEditBody);
+  const editBaselineRef = useRef("");
   const setEditBody = (next: string) => {
     setEditBodyState(next);
     onEditBodyChange?.(next);
@@ -70,8 +71,10 @@ export function DraftScreen({
   const [changeNotes, setChangeNotes] = useState("");
   const [changeErr, setChangeErr] = useState<string | null>(null);
   const [confirmFinalize, setConfirmFinalize] = useState(false);
+  const [finalizeErr, setFinalizeErr] = useState<string | null>(null);
 
   const [busy, setBusy] = useState<string | null>(null);
+  const busyRef = useRef(false);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "danger" | "info";
     text: string;
@@ -95,12 +98,13 @@ export function DraftScreen({
   });
 
   const triggerGenerate = async () => {
-    if (!parity || busy || draftJob.isActive || draftJob.submitting) return;
+    if (!parity || busy || busyRef.current || draftJob.isActive || draftJob.submitting) return;
     setFeedback(null);
     if (asyncJobs) {
       await draftJob.start((r) => r.enqueueDraftGenerate(matterId, draftId));
       return;
     }
+    busyRef.current = true;
     setBusy("generate");
     try {
       await parity.generateDraftVersion(matterId, draftId);
@@ -114,6 +118,7 @@ export function DraftScreen({
         text: mutationFailureMessage(err),
       });
     } finally {
+      busyRef.current = false;
       setBusy(null);
     }
   };
@@ -122,8 +127,11 @@ export function DraftScreen({
     action: "submit" | "request-changes" | "approve" | "finalize",
     label: string,
     notes?: string,
-  ): Promise<boolean> => {
-    if (!parity || busy) return false;
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    if (!parity || busy || busyRef.current) {
+      return { ok: false, error: "Another draft action is already in progress." };
+    }
+    busyRef.current = true;
     setBusy(action);
     setFeedback(null);
     try {
@@ -132,11 +140,13 @@ export function DraftScreen({
       setFeedback({ tone: "success", text: msg });
       toast.show(msg, "success");
       draft.reload();
-      return true;
+      return { ok: true };
     } catch (err) {
-      setFeedback({ tone: "danger", text: mutationFailureMessage(err) });
-      return false;
+      const msg = mutationFailureMessage(err);
+      setFeedback({ tone: "danger", text: msg });
+      return { ok: false, error: msg };
     } finally {
+      busyRef.current = false;
       setBusy(null);
     }
   };
@@ -181,7 +191,9 @@ export function DraftScreen({
                     variant={value.current ? "outline" : "primary"}
                     disabled={Boolean(busy) || generating}
                     onPress={() => {
-                      setEditBody(value.current?.body ?? "");
+                      const baseline = value.current?.body ?? "";
+                      editBaselineRef.current = baseline;
+                      setEditBody(baseline);
                       setEditErr(null);
                       setEditOpen(true);
                     }}
@@ -235,57 +247,76 @@ export function DraftScreen({
               />
 
               {parity ? (
-                <View style={styles.row}>
-                  {canEditDraft &&
-                  ["draft", "changes_requested"].includes(value.status) ? (
-                    <ActionChip
-                      label={busy === "submit" ? "Submitting..." : "Submit for review"}
-                      icon="send-outline"
-                      variant="primary"
-                      disabled={Boolean(busy)}
-                      onPress={() =>
-                        void runTransition("submit", "submitted for review")
-                      }
-                    />
-                  ) : null}
-                  {canApproveDraft && value.status === "in_review" ? (
-                    <>
+                <View style={{ gap: 8 }}>
+                  <View style={styles.row}>
+                    {canEditDraft &&
+                    ["draft", "changes_requested"].includes(value.status) ? (
                       <ActionChip
-                        label={busy === "approve" ? "Approving..." : "Approve"}
-                        icon="checkmark-outline"
+                        label={busy === "submit" ? "Submitting..." : "Submit for review"}
+                        icon="send-outline"
                         variant="primary"
-                        disabled={Boolean(busy) || verifiedCount <= 0}
-                        onPress={() => {
-                          if (verifiedCount <= 0) {
-                            setFeedback({
-                              tone: "danger",
-                              text: "Add and verify at least one citation before approving this draft.",
-                            });
-                          } else {
-                            void runTransition("approve", "approved");
-                          }
-                        }}
+                        disabled={Boolean(busy)}
+                        onPress={() =>
+                          void runTransition("submit", "submitted for review")
+                        }
                       />
+                    ) : null}
+                    {canApproveDraft && value.status === "in_review" ? (
+                      <>
+                        <ActionChip
+                          testID="draft-approve-btn"
+                          label={busy === "approve" ? "Approving..." : "Approve"}
+                          icon="checkmark-outline"
+                          variant="primary"
+                          disabled={Boolean(busy) || verifiedCount <= 0}
+                          onPress={() => {
+                            if (verifiedCount <= 0) {
+                              setFeedback({
+                                tone: "danger",
+                                text: "Add and verify at least one citation before approving this draft.",
+                              });
+                            } else {
+                              void runTransition("approve", "approved");
+                            }
+                          }}
+                        />
+                        <ActionChip
+                          testID="draft-request-changes-btn"
+                          label="Request changes"
+                          variant="danger"
+                          disabled={Boolean(busy)}
+                          onPress={() => {
+                            setChangeNotes("");
+                            setChangeErr(null);
+                            setChangesOpen(true);
+                          }}
+                        />
+                      </>
+                    ) : null}
+                    {canFinalizeDraft && value.status === "approved" ? (
                       <ActionChip
-                        label="Request changes"
-                        variant="danger"
+                        testID="draft-finalize-btn"
+                        label={busy === "finalize" ? "Finalizing..." : "Finalize draft"}
+                        icon="lock-closed-outline"
+                        variant="primary"
                         disabled={Boolean(busy)}
                         onPress={() => {
-                          setChangeNotes("");
-                          setChangeErr(null);
-                          setChangesOpen(true);
+                          setFinalizeErr(null);
+                          setConfirmFinalize(true);
                         }}
                       />
-                    </>
-                  ) : null}
-                  {canFinalizeDraft && value.status === "approved" ? (
-                    <ActionChip
-                      label={busy === "finalize" ? "Finalizing..." : "Finalize draft"}
-                      icon="lock-closed-outline"
-                      variant="primary"
-                      disabled={Boolean(busy)}
-                      onPress={() => setConfirmFinalize(true)}
-                    />
+                    ) : null}
+                  </View>
+                  {canApproveDraft &&
+                  value.status === "in_review" &&
+                  verifiedCount <= 0 ? (
+                    <Text
+                      testID="draft-approve-disabled-reason"
+                      style={styles.muted}
+                    >
+                      Approve is disabled until at least one citation is verified
+                      for this revision.
+                    </Text>
                   ) : null}
                 </View>
               ) : null}
@@ -335,11 +366,30 @@ export function DraftScreen({
                 visible={editOpen}
                 title={value.current ? "Edit draft revision" : "Write draft manually"}
                 subtitle="Saves a manual revision to this draft. Markdown headings, bold, italics, and lists are supported."
+                closeDisabled={busy === "save"}
                 onClose={() => {
-                  if (busy !== "save") {
-                    setEditOpen(false);
-                    onEditBodyChange?.("");
+                  if (busy === "save") return;
+                  if (editBody !== editBaselineRef.current) {
+                    Alert.alert(
+                      "Discard unsaved edits?",
+                      "Your edits to this draft have not been saved.",
+                      [
+                        { text: "Keep editing", style: "cancel" },
+                        {
+                          text: "Discard edits",
+                          style: "destructive",
+                          onPress: () => {
+                            setEditOpen(false);
+                            setEditBodyState("");
+                            onEditBodyChange?.("");
+                          },
+                        },
+                      ],
+                    );
+                    return;
                   }
+                  setEditOpen(false);
+                  onEditBodyChange?.("");
                 }}
               >
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -385,16 +435,18 @@ export function DraftScreen({
                   fullWidth
                   disabled={Boolean(busy) || !editBody.trim()}
                   onPress={async () => {
-                    if (!parity) return;
+                    if (!parity || busyRef.current) return;
                     const bodyErr = meaningfulTextError(editBody, "Draft content", 3, true);
                     if (bodyErr) {
                       setEditErr(bodyErr);
                       return;
                     }
+                    busyRef.current = true;
                     setBusy("save");
                     setEditErr(null);
                     try {
                       await parity.updateDraftBody(matterId, draftId, editBody);
+                      editBaselineRef.current = editBody;
                       setEditOpen(false);
                       onEditBodyChange?.("");
                       const msg = "Manual draft revision saved.";
@@ -404,6 +456,7 @@ export function DraftScreen({
                     } catch (err) {
                       setEditErr(mutationFailureMessage(err));
                     } finally {
+                      busyRef.current = false;
                       setBusy(null);
                     }
                   }}
@@ -411,14 +464,17 @@ export function DraftScreen({
               </SheetModal>
 
               <SheetModal
+                testID="draft-request-changes-sheet"
                 visible={changesOpen}
                 title="Request changes"
                 subtitle="Explain what needs revision before this draft returns for review."
+                closeDisabled={busy === "request-changes"}
                 onClose={() => {
                   if (busy !== "request-changes") setChangesOpen(false);
                 }}
               >
                 <FocusedInput
+                  testID="draft-change-notes-input"
                   label="Review comments *"
                   value={changeNotes}
                   onChangeText={setChangeNotes}
@@ -427,40 +483,52 @@ export function DraftScreen({
                   numberOfLines={4}
                 />
                 {changeErr ? (
-                  <InlineBanner tone="danger" message={changeErr} />
+                  <InlineBanner
+                    testID="draft-change-error"
+                    tone="danger"
+                    message={changeErr}
+                  />
                 ) : null}
                 <ActionChip
+                  testID="draft-request-changes-submit"
                   label={busy === "request-changes" ? "Returning..." : "Send back for changes"}
                   variant="danger"
                   fullWidth
                   disabled={Boolean(busy) || changeNotes.trim().length < 3}
                   onPress={async () => {
                     setChangeErr(null);
-                    const ok = await runTransition(
+                    const res = await runTransition(
                       "request-changes",
                       "returned for changes",
                       changeNotes.trim(),
                     );
-                    if (ok) {
+                    if (res.ok) {
                       setChangesOpen(false);
                       setChangeNotes("");
                     } else {
-                      setChangeErr("Could not return this draft for changes.");
+                      setChangeErr(res.error);
                     }
                   }}
                 />
               </SheetModal>
 
               <ConfirmSheet
+                testID="draft-finalize-confirm"
                 visible={confirmFinalize}
                 title="Finalize this draft?"
                 message="Finalizing locks the draft against further text edits or AI regeneration. Confirm it is ready for filing or service."
                 confirmLabel="Finalize draft"
                 busy={busy === "finalize"}
-                onCancel={() => setConfirmFinalize(false)}
+                error={finalizeErr}
+                onCancel={() => {
+                  setFinalizeErr(null);
+                  setConfirmFinalize(false);
+                }}
                 onConfirm={async () => {
-                  const ok = await runTransition("finalize", "finalized");
-                  if (ok) setConfirmFinalize(false);
+                  setFinalizeErr(null);
+                  const res = await runTransition("finalize", "finalized");
+                  if (res.ok) setConfirmFinalize(false);
+                  else setFinalizeErr(res.error);
                 }}
               />
             </>

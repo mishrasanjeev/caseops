@@ -842,6 +842,11 @@ test("MOB-009: AdminGovernanceScreen employee detail, RBAC edit (admin vs owner)
   await adminView.press(profileTab);
   await adminView.flush(3);
   await adminView.press(adminView.findByTestId("admin-detail-edit-employee"));
+  await adminView.flush(2);
+  // P0 deferred modal handoff: detail sheet closes immediately, edit sheet waits for UIKit dismissal
+  assert.equal(adminView.queryByTestId("admin-employee-detail-sheet"), null);
+  assert.equal(adminView.queryByTestId("admin-employee-edit-sheet"), null);
+  await new Promise((resolve) => setTimeout(resolve, 210));
   await adminView.flush(5);
 
   // Firm Admin sees info banner, NO role/status pickers
@@ -1070,8 +1075,12 @@ test("MOB-010: AdminGovernanceScreen teams search/status filters, detail/members
     ),
   );
 
-  // Appoint Primary Team Leader
-  await tree.press(tree.findByTestId("admin-team-leader-opt-mem-member"));
+  // Appoint Primary Team Leader via dedicated inline searchable picker (no nested modal)
+  await tree.press(tree.findByTestId("admin-team-leader-picker-trigger"));
+  await tree.flush(8);
+  assert.ok(tree.queryByTestId("admin-team-leader-picker"));
+  await tree.press(tree.findByTestId("admin-team-leader-picker-option-mem-member"));
+  await tree.flush(4);
   await tree.press(tree.findByTestId("admin-team-save-leader-btn"));
   await tree.flush(8);
   assert.ok(
@@ -1098,7 +1107,7 @@ test("MOB-010: AdminGovernanceScreen teams search/status filters, detail/members
     ),
   );
 
-  // Switch to Matters tab -> bulk assign, update access level, remove grant
+  // Switch to Matters tab -> bulk assign, update access level, remove grant (with inline confirm)
   await tree.press(tree.findByTestId("admin-team-tab-matters"));
   await tree.flush(6);
   await tree.press(tree.findByTestId("admin-team-toggle-assign-matters"));
@@ -1116,6 +1125,15 @@ test("MOB-010: AdminGovernanceScreen teams search/status filters, detail/members
   );
 
   await tree.press(tree.findByTestId("admin-team-remove-matter-mat-9"));
+  await tree.flush(3);
+  assert.equal(
+    h.calls.some(
+      (c) => c.method === "DELETE" && c.path === "/api/teams/team-1/matters/mat-9",
+    ),
+    false,
+    "Remove Grant must wait for inline confirmation before calling DELETE",
+  );
+  await tree.press(tree.findByTestId("admin-team-remove-matter-confirm-mat-9"));
   await tree.flush(8);
   assert.ok(
     h.calls.some(
@@ -1128,10 +1146,14 @@ test("MOB-010: AdminGovernanceScreen teams search/status filters, detail/members
   await tree.flush(4);
   assert.match(tree.textContent(), /Created team Delhi Litigation/i);
 
-  // Jump to Edit Team sheet via Overview -> Edit Details
+  // Jump to Edit Team sheet via Overview -> Edit Details (deferred modal handoff)
   await tree.press(tree.findByTestId("admin-team-tab-overview"));
   await tree.flush(3);
   await tree.press(tree.findByTestId("admin-team-detail-edit-btn"));
+  await tree.flush(2);
+  assert.equal(tree.queryByTestId("admin-team-detail-sheet"), null);
+  assert.equal(tree.queryByTestId("admin-team-edit-sheet"), null);
+  await new Promise((resolve) => setTimeout(resolve, 210));
   await tree.flush(5);
   assert.ok(tree.queryByTestId("admin-team-edit-sheet"));
   await tree.changeText("admin-edit-team-name", "Delhi Litigation & Arbitration");

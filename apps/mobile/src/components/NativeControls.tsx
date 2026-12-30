@@ -1,6 +1,6 @@
 // Metro resolves the platform files on Android/iOS. This is the web/test fallback.
 import { ActivityIndicator, Pressable, Text } from "react-native";
-import { colors, styles, target } from "./theme";
+import { colors, fonts, styles, target } from "./theme";
 import type { ButtonProps } from "./NativeControls.types";
 import { AccessibleSegments } from "./AccessibleSegments";
 export function NativeButton({
@@ -34,7 +34,7 @@ export function NativeButton({
           styles.body,
           {
             color: secondary ? colors.brand : colors.surface,
-            fontWeight: "600",
+            fontFamily: fonts.sansSemiBold,
             textAlign: "center",
           },
         ]}

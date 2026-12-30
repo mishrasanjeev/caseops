@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   Switch,
@@ -15,6 +16,7 @@ import {
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
+  InlineRecordPicker,
   RecordPickerField,
   RecordPickerSheet,
   RegisterHeader,
@@ -31,11 +33,24 @@ import {
 } from "../../components/BoundRegister";
 import { AsyncJobBanner } from "../../components/AsyncJobBanner";
 import { Empty, ResourceView } from "../../components/Content";
+import {
+  MfaStepUpSheet,
+  type MfaStepUpMethod,
+} from "../../components/MfaStepUpSheet";
 import { colors, fonts, radii, styles, target } from "../../components/theme";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
-import type { Matter } from "../../domain/contracts";
+import { dateOnly, type Matter } from "../../domain/contracts";
 import type { LegalIntelVaultsRepository } from "../../domain/legal-intel-vaults";
-import { mutationFailureMessage, readFailure, type Repository } from "../../domain/repository";
+import {
+  completeMfaStepUp,
+  extractMfaStepUpPurpose,
+} from "../../domain/mfa-step-up";
+import {
+  mutationFailureMessage,
+  readFailure,
+  type AuthorizedRequest,
+  type Repository,
+} from "../../domain/repository";
 import {
   decodeBriefAnalysisReport,
   type AccessReviewCampaign,
@@ -64,6 +79,10 @@ import type { RequestBytes } from "../../viewer/contracts";
 import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
 import type { WorkspaceDestination } from "./WorkspaceHubScreen";
+
+const EMPTY_EMPLOYEES: AdminEmployeeRecord[] = [];
+
+export type ProductGuideCoreTab = "today" | "matters" | "hearings" | "calendar";
 
 function hasCap(capabilities: string[] | undefined, cap: string): boolean {
   if (!capabilities || capabilities.length === 0) return false;
@@ -106,12 +125,27 @@ function signalAccent(color: string): string | undefined {
   }
 }
 
-function mapGuideHrefToDestination(href: string): WorkspaceDestination | null {
+export function mapGuideHrefToCoreTab(href: string): ProductGuideCoreTab | null {
+  const path = href.toLowerCase();
+  if (path.includes("/today")) return "today";
+  if (path.includes("/matters")) return "matters";
+  if (path.includes("/hearings")) return "hearings";
+  if (path.includes("/calendar")) return "calendar";
+  return null;
+}
+
+export function mapGuideHrefToDestination(href: string): WorkspaceDestination | null {
   const path = href.toLowerCase();
   if (path.includes("/assistant")) return "assistant";
   if (path.includes("/research/brief")) return "brief-analyzer";
   if (path.includes("/research")) return "research";
+  if (path.includes("/statutes/point-in-time")) return "pit-statutes";
   if (path.includes("/statutes")) return "statutes";
+  if (path.includes("/courts/litigation-analytics")) return "litigation-analytics";
+  if (path.includes("/courts")) return "courts";
+  if (path.includes("/litigation-search")) return "related-matters";
+  if (path.includes("/mailbox")) return "inbox";
+  if (path.includes("/guide")) return "product-guide";
   if (path.includes("/vaults")) return "vaults";
   if (path.includes("/knowledge")) return "knowledge";
   if (path.includes("/workflows")) return "agentic-workflows";
@@ -124,6 +158,9 @@ function mapGuideHrefToDestination(href: string): WorkspaceDestination | null {
   if (path.includes("/contracts")) return "contracts";
   if (path.includes("/ip")) return "ip-hub";
   if (path.includes("/outside-counsel")) return "outside-counsel";
+  if (path.includes("/admin/billing")) {
+    return Platform.OS === "android" ? "billing-checkout" : "account";
+  }
   if (path.includes("/admin")) return "admin-hub";
   if (path.includes("/notification-preferences")) return "notification-prefs";
   if (path.includes("/account")) return "account";
@@ -272,6 +309,7 @@ export function BriefAnalyzerScreen({
   const onDraftChangeRef = useRef(onDraftChange);
   onDraftChangeRef.current = onDraftChange;
   const lastDraftKeyRef = useRef<string>(serializeBriefDraft(draftState));
+  const matterMetaEpochRef = useRef(0);
 
   const currentDraft = useMemo<BriefAnalyzerDraft>(
     () => ({
@@ -465,7 +503,9 @@ export function BriefAnalyzerScreen({
           placeholder="Scope audit to a matter & auto-fill court…"
           onPress={() => setMatterPickerOpen(true)}
           onClear={() => {
+            matterMetaEpochRef.current += 1;
             setSelectedMatter(null);
+            setCourtName("");
             setForumLevel(null);
           }}
         />
@@ -565,25 +605,30 @@ export function BriefAnalyzerScreen({
           };
         }}
         onSelect={(opt) => {
+          matterMetaEpochRef.current += 1;
+          const epoch = matterMetaEpochRef.current;
           setSelectedMatter({
             id: opt.id,
             title: opt.title,
             subtitle: opt.subtitle ?? "",
           });
-          if (!courtName.trim() && opt.data?.court_name) {
-            setCourtName(opt.data.court_name);
-          }
+          setCourtName(opt.data?.court_name ?? "");
+          setForumLevel(null);
           if (parity) {
             void parity
               .matterExtendedMeta(opt.id)
               .then((meta) => {
-                setForumLevel((prev) => prev ?? meta.forum_level);
+                if (matterMetaEpochRef.current === epoch) {
+                  setForumLevel(meta.forum_level ?? null);
+                }
               })
               .catch(() => {});
           }
         }}
         onClear={() => {
+          matterMetaEpochRef.current += 1;
           setSelectedMatter(null);
+          setCourtName("");
           setForumLevel(null);
         }}
         onClose={() => setMatterPickerOpen(false)}
@@ -897,9 +942,11 @@ export function BriefAnalyzerScreen({
 export function ProductGuideScreen({
   repo,
   onNavigate,
+  onOpenTab,
 }: {
   repo: WorkflowsSpacesAdminRepository;
   onNavigate: (destination: WorkspaceDestination) => void;
+  onOpenTab?: (tab: ProductGuideCoreTab) => void;
 }) {
   const [query, setQuery] = useState("");
   const [searchResult, setSearchResult] =
@@ -914,6 +961,7 @@ export function ProductGuideScreen({
   );
 
   const runSearch = async () => {
+    if (searchBusy) return;
     const q = query.trim();
     if (q.length < 2) {
       setSearchResult(null);
@@ -955,6 +1003,7 @@ export function ProductGuideScreen({
         onClear={() => {
           setQuery("");
           setSearchResult(null);
+          setSearchError(null);
         }}
         placeholder={
           searchBusy
@@ -991,10 +1040,17 @@ export function ProductGuideScreen({
           ) : (
             searchResult.results.map((item) => {
               const dest = mapGuideHrefToDestination(item.href);
+              const coreTab = dest ? null : mapGuideHrefToCoreTab(item.href);
+              const handleOpen = dest
+                ? () => onNavigate(dest)
+                : coreTab && onOpenTab
+                  ? () => onOpenTab(coreTab)
+                  : undefined;
               return (
                 <SurfaceCard
                   key={`${item.kind}-${item.id}`}
-                  onPress={dest ? () => onNavigate(dest) : undefined}
+                  testID={`product-guide-result-${item.id}`}
+                  onPress={handleOpen}
                 >
                   <View
                     style={{
@@ -1019,9 +1075,13 @@ export function ProductGuideScreen({
                     />
                   </View>
                   <Text style={styles.body}>{item.summary}</Text>
-                  {dest ? (
+                  {handleOpen ? (
                     <Text style={[styles.muted, { color: colors.brand }]}>
                       Tap to open in CaseOps Mobile
+                    </Text>
+                  ) : coreTab ? (
+                    <Text style={styles.muted}>
+                      Available on the {formatEnumLabel(coreTab)} tab
                     </Text>
                   ) : null}
                 </SurfaceCard>
@@ -1465,9 +1525,9 @@ function EmployeeDetailSheet({
                                 s.source_type === "team" ||
                                 s.source_type === "primary_team",
                             )
-                            .map((s) => (
+                            .map((s, idx) => (
                               <PillTag
-                                key={`${s.source_type}-${s.team_id ?? "team"}`}
+                                key={`${s.source_type}-${s.team_id ?? s.team_name ?? idx}`}
                                 label={`Via ${s.team_name || "Team"} (${formatEnumLabel(s.access_level)})`}
                               />
                             ))
@@ -1538,6 +1598,7 @@ function EditEmployeeSheet({
   repo,
   onClose,
   onSaved,
+  onBusyChange,
 }: {
   visible: boolean;
   employee: AdminEmployeeRecord | null;
@@ -1546,6 +1607,7 @@ function EditEmployeeSheet({
   repo: WorkflowsSpacesAdminRepository;
   onClose: () => void;
   onSaved: (updated: AdminEmployeeRecord) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const toast = useToast();
   const [fullName, setFullName] = useState("");
@@ -1559,6 +1621,13 @@ function EditEmployeeSheet({
     useState<EmployeeEmploymentStatus>("active");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onBusyChange?.(visible && busy);
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [visible, busy, onBusyChange]);
 
   useEffect(() => {
     if (!visible || !employee) return;
@@ -1601,9 +1670,20 @@ function EditEmployeeSheet({
     : EDIT_EMPLOYMENT_STATUS_OPTIONS;
 
   const submitSave = async () => {
+    if (busy) return;
     if (fullName.trim().length < 2) {
       setError("Employee name must be at least 2 characters.");
       return;
+    }
+    const trimmedJoined = joinedOn.trim();
+    let validatedJoinedOn = "";
+    if (trimmedJoined) {
+      try {
+        validatedJoinedOn = dateOnly(trimmedJoined);
+      } catch {
+        setError("Enter a valid Joined On date in YYYY-MM-DD format.");
+        return;
+      }
     }
     setBusy(true);
     setError(null);
@@ -1614,7 +1694,7 @@ function EditEmployeeSheet({
         designation,
         mobile,
         employee_code: employeeCode,
-        joined_on: joinedOn,
+        joined_on: validatedJoinedOn,
         role: canEditRoleAndStatus ? role : undefined,
         employment_status: canEditRoleAndStatus ? employmentStatus : undefined,
         actorRole: actorRole ?? null,
@@ -1637,6 +1717,7 @@ function EditEmployeeSheet({
       visible={visible}
       title="Edit Employee"
       subtitle={employee.email}
+      closeDisabled={busy}
       onClose={() => !busy && onClose()}
     >
       {error ? <InlineBanner tone="danger" message={error} /> : null}
@@ -1766,6 +1847,7 @@ function OffboardEmployeeSheet({
   repo,
   onClose,
   onCommitted,
+  onBusyChange,
 }: {
   visible: boolean;
   employee: AdminEmployeeRecord | null;
@@ -1773,6 +1855,7 @@ function OffboardEmployeeSheet({
   repo: WorkflowsSpacesAdminRepository;
   onClose: () => void;
   onCommitted: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const toast = useToast();
   const [candidates, setCandidates] = useState<AdminEmployeeRecord[]>([]);
@@ -1787,7 +1870,18 @@ function OffboardEmployeeSheet({
   const [commitBusy, setCommitBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const knownEmployeesRef = useRef(knownEmployees);
+  knownEmployeesRef.current = knownEmployees;
+
   const targetId = employee?.membership_id ?? null;
+  const sheetBusy = previewBusy || commitBusy;
+
+  useEffect(() => {
+    onBusyChange?.(visible && sheetBusy);
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [visible, sheetBusy, onBusyChange]);
 
   useEffect(() => {
     if (!visible || !targetId) {
@@ -1808,7 +1902,7 @@ function OffboardEmployeeSheet({
           cand.employment_status !== "inactive",
       );
 
-    const initial = filterValid(knownEmployees);
+    const initial = filterValid(knownEmployeesRef.current);
     setCandidates(initial);
     setReplacementId(initial[0]?.membership_id ?? "");
 
@@ -1833,7 +1927,7 @@ function OffboardEmployeeSheet({
         if (!controller.signal.aborted) setLoadingCandidates(false);
       });
     return () => controller.abort();
-  }, [visible, targetId, knownEmployees, repo]);
+  }, [visible, targetId, repo]);
 
   if (!employee) return null;
 
@@ -1917,6 +2011,7 @@ function OffboardEmployeeSheet({
       visible={visible}
       title={`Offboard ${employee.full_name}`}
       subtitle="Step 1: Choose replacement & preview impact · Step 2: Confirm & commit"
+      closeDisabled={busy}
       onClose={() => !busy && onClose()}
     >
       {error ? <InlineBanner tone="danger" message={error} /> : null}
@@ -2157,7 +2252,7 @@ function OffboardEmployeeSheet({
 
       <View style={[styles.row, { justifyContent: "flex-end", paddingTop: 4 }]}>
         <ActionChip
-          testID="admin-edit-emp-cancel"
+          testID="admin-offboard-emp-cancel"
           label="Cancel"
           variant="outline"
           disabled={busy}
@@ -2182,12 +2277,14 @@ function EditTeamSheet({
   repo,
   onClose,
   onSaved,
+  onBusyChange,
 }: {
   visible: boolean;
   team: AdminTeamRecord | null;
   repo: WorkflowsSpacesAdminRepository;
   onClose: () => void;
   onSaved: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const toast = useToast();
   const [name, setName] = useState("");
@@ -2199,6 +2296,13 @@ function EditTeamSheet({
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onBusyChange?.(visible && busy);
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [visible, busy, onBusyChange]);
 
   useEffect(() => {
     if (!visible || !team) return;
@@ -2219,6 +2323,7 @@ function EditTeamSheet({
   if (!team) return null;
 
   const submitSave = async () => {
+    if (busy) return;
     if (name.trim().length < 2 || slug.trim().length < 2) {
       setError("Enter a team name and lowercase hyphenated slug.");
       return;
@@ -2251,6 +2356,7 @@ function EditTeamSheet({
       visible={visible}
       title="Edit Team"
       subtitle={team.name}
+      closeDisabled={busy}
       onClose={() => !busy && onClose()}
     >
       {error ? <InlineBanner tone="danger" message={error} /> : null}
@@ -2331,7 +2437,7 @@ function EditTeamSheet({
       </SurfaceCard>
       <View style={[styles.row, { justifyContent: "flex-end", paddingTop: 4 }]}>
         <ActionChip
-          testID="admin-edit-emp-cancel"
+          testID="admin-edit-team-cancel"
           label="Cancel"
           variant="outline"
           disabled={busy}
@@ -2358,6 +2464,7 @@ function DeleteTeamSheet({
   onClose,
   onChanged,
   onDeleted,
+  onBusyChange,
 }: {
   visible: boolean;
   team: AdminTeamRecord | null;
@@ -2366,6 +2473,7 @@ function DeleteTeamSheet({
   onClose: () => void;
   onChanged: () => void;
   onDeleted: (teamId: string) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const toast = useToast();
   const [impact, setImpact] = useState<AdminTeamDeletionImpact | null>(null);
@@ -2378,6 +2486,14 @@ function DeleteTeamSheet({
   const [actionError, setActionError] = useState<string | null>(null);
 
   const teamId = team?.id ?? null;
+  const sheetBusy = reassignBusy || deleteBusy;
+
+  useEffect(() => {
+    onBusyChange?.(visible && sheetBusy);
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [visible, sheetBusy, onBusyChange]);
 
   const loadImpact = async (id: string, signal?: AbortSignal) => {
     setLoading(true);
@@ -2465,6 +2581,7 @@ function DeleteTeamSheet({
       visible={visible}
       title={`Delete "${team.name}"`}
       subtitle="Review deletion impact and reassign scoped matters before removing this team."
+      closeDisabled={busy}
       onClose={() => !busy && onClose()}
     >
       {actionError ? <InlineBanner tone="danger" message={actionError} /> : null}
@@ -2628,7 +2745,7 @@ function DeleteTeamSheet({
 
       <View style={[styles.row, { justifyContent: "flex-end", paddingTop: 4 }]}>
         <ActionChip
-          testID="admin-edit-emp-cancel"
+          testID="admin-delete-team-cancel"
           label="Cancel"
           variant="outline"
           disabled={busy}
@@ -2656,6 +2773,7 @@ function TeamDetailSheet({
   onMutated,
   onOpenEdit,
   onOpenDelete,
+  onBusyChange,
 }: {
   visible: boolean;
   team: AdminTeamRecord | null;
@@ -2665,6 +2783,7 @@ function TeamDetailSheet({
   onMutated: () => void;
   onOpenEdit: (tm: AdminTeamRecord) => void;
   onOpenDelete: (tm: AdminTeamRecord) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const toast = useToast();
   const [section, setSection] = useState<
@@ -2673,6 +2792,7 @@ function TeamDetailSheet({
   const [detail, setDetail] = useState<AdminTeamDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [sheetError, setSheetError] = useState<string | null>(null);
   const [mutating, setMutating] = useState(false);
 
   // Members & leader controls
@@ -2681,9 +2801,14 @@ function TeamDetailSheet({
   const [eligibleMembers, setEligibleMembers] = useState<
     AdminTeamEligibleMember[]
   >([]);
+  const [eligibleError, setEligibleError] = useState<string | null>(null);
   const [loadingEligible, setLoadingEligible] = useState(false);
   const [addAsLead, setAddAsLead] = useState(false);
   const [selectedLeaderId, setSelectedLeaderId] = useState<string>("");
+  const [selectedLeaderLabel, setSelectedLeaderLabel] = useState<string | null>(
+    null,
+  );
+  const [leaderPickerOpen, setLeaderPickerOpen] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
   // Assignable matters controls
@@ -2692,12 +2817,23 @@ function TeamDetailSheet({
   const [assignableMatters, setAssignableMatters] = useState<
     AdminTeamAssignableMatter[]
   >([]);
+  const [assignableError, setAssignableError] = useState<string | null>(null);
   const [selectedMatterIds, setSelectedMatterIds] = useState<string[]>([]);
   const [assignAccessLevel, setAssignAccessLevel] =
     useState<TeamAccessLevel>("view");
   const [showAssignPanel, setShowAssignPanel] = useState(false);
+  const [confirmRemoveMatterId, setConfirmRemoveMatterId] = useState<
+    string | null
+  >(null);
 
   const teamId = team?.id ?? null;
+
+  useEffect(() => {
+    onBusyChange?.(visible && mutating);
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [visible, mutating, onBusyChange]);
 
   const reloadDetail = async (id: string, signal?: AbortSignal) => {
     setLoading(true);
@@ -2707,6 +2843,7 @@ function TeamDetailSheet({
       if (!signal?.aborted) {
         setDetail(res);
         setSelectedLeaderId(res.team.leader_membership_id ?? "");
+        setSelectedLeaderLabel(resolveTeamLeaderName(res.team));
       }
     } catch (err) {
       if (!signal?.aborted) {
@@ -2722,16 +2859,27 @@ function TeamDetailSheet({
       setSection("overview");
       setDetail(null);
       setDetailError(null);
+      setSheetError(null);
       setEligibleQuery("");
       setEligibleMembers([]);
+      setEligibleError(null);
       setAddAsLead(false);
+      setSelectedLeaderId("");
+      setSelectedLeaderLabel(null);
+      setLeaderPickerOpen(false);
       setConfirmRemoveId(null);
       setShowAssignPanel(false);
+      setAssignableError(null);
       setSelectedMatterIds([]);
       setAssignQuery("");
+      setConfirmRemoveMatterId(null);
       return;
     }
     setSelectedLeaderId(team?.leader_membership_id ?? "");
+    setSelectedLeaderLabel(team ? resolveTeamLeaderName(team) : null);
+    setSheetError(null);
+    setLeaderPickerOpen(false);
+    setConfirmRemoveMatterId(null);
     const controller = new AbortController();
     void reloadDetail(teamId, controller.signal);
     return () => controller.abort();
@@ -2751,6 +2899,7 @@ function TeamDetailSheet({
     }
     const controller = new AbortController();
     setLoadingEligible(true);
+    setEligibleError(null);
     void repo
       .listEligibleTeamMembers(
         teamId,
@@ -2762,7 +2911,13 @@ function TeamDetailSheet({
           setEligibleMembers(res.members);
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setEligibleError(
+            readFailure(err).message || "Could not load eligible colleagues.",
+          );
+        }
+      })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingEligible(false);
       });
@@ -2772,6 +2927,7 @@ function TeamDetailSheet({
   useEffect(() => {
     if (!visible || !teamId || !showAssignPanel || !canManage) return;
     const controller = new AbortController();
+    setAssignableError(null);
     void repo
       .listTeamAssignableMatters(
         teamId,
@@ -2783,30 +2939,17 @@ function TeamDetailSheet({
           setAssignableMatters(res.matters);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setAssignableError(
+            readFailure(err).message || "Could not load assignable matters.",
+          );
+        }
+      });
     return () => controller.abort();
   }, [visible, teamId, showAssignPanel, canManage, debouncedAssignQuery, repo]);
 
   if (!effectiveTeam) return null;
-
-  const leaderCandidates = (() => {
-    const map = new Map<string, { membership_id: string; label: string }>();
-    for (const m of effectiveTeam.members) {
-      map.set(m.membership_id, {
-        membership_id: m.membership_id,
-        label: `${m.member_name} (${m.member_email})`,
-      });
-    }
-    for (const e of eligibleMembers) {
-      if (!map.has(e.membership_id)) {
-        map.set(e.membership_id, {
-          membership_id: e.membership_id,
-          label: `${e.full_name} (${e.email})`,
-        });
-      }
-    }
-    return Array.from(map.values());
-  })();
 
   const availableEligible = eligibleMembers.filter(
     (cand) =>
@@ -2826,8 +2969,11 @@ function TeamDetailSheet({
           debouncedEligibleQuery || undefined,
         );
         setEligibleMembers(res.members);
-      } catch {
-        // Non-blocking refresh
+        setEligibleError(null);
+      } catch (err) {
+        setEligibleError(
+          readFailure(err).message || "Could not refresh eligible colleagues.",
+        );
       }
     }
   };
@@ -2835,6 +2981,7 @@ function TeamDetailSheet({
   const handleToggleActive = async (next: boolean) => {
     if (!canManage || mutating) return;
     setMutating(true);
+    setSheetError(null);
     try {
       await repo.updateTeam(effectiveTeam.id, { is_active: next });
       toast.show(
@@ -2843,7 +2990,9 @@ function TeamDetailSheet({
       );
       await afterMutation();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setSheetError(msg);
+      toast.show(msg, "error");
     } finally {
       setMutating(false);
     }
@@ -2852,12 +3001,15 @@ function TeamDetailSheet({
   const handleSaveLeader = async () => {
     if (!canManage || mutating) return;
     setMutating(true);
+    setSheetError(null);
     try {
       await repo.setTeamLeader(effectiveTeam.id, selectedLeaderId || null);
       toast.show("Team Leader updated.", "success");
       await afterMutation();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setSheetError(msg);
+      toast.show(msg, "error");
     } finally {
       setMutating(false);
     }
@@ -2866,6 +3018,7 @@ function TeamDetailSheet({
   const handleAddMember = async (membershipId: string) => {
     if (mutating) return;
     setMutating(true);
+    setSheetError(null);
     try {
       await repo.addTeamMember(effectiveTeam.id, {
         membership_id: membershipId,
@@ -2875,7 +3028,9 @@ function TeamDetailSheet({
       toast.show("Member added to team.", "success");
       await afterMutation();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setSheetError(msg);
+      toast.show(msg, "error");
     } finally {
       setMutating(false);
     }
@@ -2887,6 +3042,7 @@ function TeamDetailSheet({
   ) => {
     if (!canManage || mutating) return;
     setMutating(true);
+    setSheetError(null);
     try {
       await repo.setTeamMemberLead(effectiveTeam.id, teamMembershipId, nextLead);
       toast.show(
@@ -2897,7 +3053,9 @@ function TeamDetailSheet({
       );
       await afterMutation();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setSheetError(msg);
+      toast.show(msg, "error");
     } finally {
       setMutating(false);
     }
@@ -2909,6 +3067,7 @@ function TeamDetailSheet({
   ) => {
     if (mutating) return;
     setMutating(true);
+    setSheetError(null);
     try {
       await repo.removeTeamMember(
         effectiveTeam.id,
@@ -2919,7 +3078,9 @@ function TeamDetailSheet({
       toast.show("Member removed from team.", "success");
       await afterMutation();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setSheetError(msg);
+      toast.show(msg, "error");
     } finally {
       setMutating(false);
     }
@@ -2931,6 +3092,7 @@ function TeamDetailSheet({
   ) => {
     if (!canManage || mutating) return;
     setMutating(true);
+    setSheetError(null);
     try {
       await repo.updateTeamMatterAccess(effectiveTeam.id, matterId, {
         access_level: accessLevel,
@@ -2938,7 +3100,9 @@ function TeamDetailSheet({
       toast.show("Team matter access updated.", "success");
       await afterMutation();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setSheetError(msg);
+      toast.show(msg, "error");
     } finally {
       setMutating(false);
     }
@@ -2947,12 +3111,16 @@ function TeamDetailSheet({
   const handleRemoveMatterAccess = async (matterId: string) => {
     if (!canManage || mutating) return;
     setMutating(true);
+    setSheetError(null);
     try {
       await repo.removeTeamMatterAccess(effectiveTeam.id, matterId);
+      setConfirmRemoveMatterId(null);
       toast.show("Matter access removed from team.", "success");
       await afterMutation();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setSheetError(msg);
+      toast.show(msg, "error");
     } finally {
       setMutating(false);
     }
@@ -2961,6 +3129,7 @@ function TeamDetailSheet({
   const handleBulkAssignMatters = async () => {
     if (!canManage || selectedMatterIds.length === 0 || mutating) return;
     setMutating(true);
+    setSheetError(null);
     try {
       const res = await repo.bulkAssignTeamMatters(effectiveTeam.id, {
         matter_ids: selectedMatterIds,
@@ -2975,7 +3144,9 @@ function TeamDetailSheet({
       setShowAssignPanel(false);
       await afterMutation();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setSheetError(msg);
+      toast.show(msg, "error");
     } finally {
       setMutating(false);
     }
@@ -2991,23 +3162,96 @@ function TeamDetailSheet({
       visible={visible}
       title={effectiveTeam.name}
       subtitle={`${formatEnumLabel(effectiveTeam.kind)} · ${effectiveTeam.slug}`}
+      closeDisabled={mutating}
       onClose={() => !mutating && onClose()}
     >
-      <HorizontalTabStrip
-        tabs={[
-          {
-            value: "overview" as const,
-            label: "Overview",
-            testID: "admin-team-tab-overview",
-          },
-          {
-            value: "members" as const,
-            label: "Members",
-            count: effectiveTeam.member_count,
-            testID: "admin-team-tab-members",
-          },
-          {
-            value: "matters" as const,
+      {leaderPickerOpen ? (
+        <InlineRecordPicker<{ membership_id: string; full_name: string }>
+          testID="admin-team-leader-picker"
+          visible={leaderPickerOpen}
+          title="Select Primary Team Leader"
+          subtitle={`Search active colleagues or members of ${effectiveTeam.name}`}
+          searchPlaceholder="Search colleagues by name or email..."
+          selectedId={selectedLeaderId || null}
+          selectedLabel={selectedLeaderLabel}
+          allowClear
+          clearLabel="No Primary Leader"
+          emptyTitle="No matching colleagues"
+          emptyMessage="Try searching with a different name or email address."
+          loadPage={async (query, _cursor, signal) => {
+            const needle = query.trim().toLowerCase();
+            const res = await repo.listEligibleTeamMembers(
+              effectiveTeam.id,
+              query.trim() || undefined,
+              signal,
+            );
+            const map = new Map<
+              string,
+              {
+                id: string;
+                title: string;
+                subtitle: string;
+                data: { membership_id: string; full_name: string };
+              }
+            >();
+            for (const m of effectiveTeam.members) {
+              const hay = `${m.member_name} ${m.member_email}`.toLowerCase();
+              if (!needle || hay.includes(needle)) {
+                map.set(m.membership_id, {
+                  id: m.membership_id,
+                  title: m.member_name,
+                  subtitle: `${m.member_email} · Current Member`,
+                  data: {
+                    membership_id: m.membership_id,
+                    full_name: m.member_name,
+                  },
+                });
+              }
+            }
+            for (const e of res.members) {
+              if (!map.has(e.membership_id)) {
+                map.set(e.membership_id, {
+                  id: e.membership_id,
+                  title: e.full_name,
+                  subtitle: e.department
+                    ? `${e.email} · ${e.department}`
+                    : e.email,
+                  data: {
+                    membership_id: e.membership_id,
+                    full_name: e.full_name,
+                  },
+                });
+              }
+            }
+            return { items: Array.from(map.values()), nextCursor: null };
+          }}
+          onSelect={(opt) => {
+            setSelectedLeaderId(opt.id);
+            setSelectedLeaderLabel(opt.title);
+          }}
+          onClear={() => {
+            setSelectedLeaderId("");
+            setSelectedLeaderLabel(null);
+          }}
+          onClose={() => setLeaderPickerOpen(false)}
+        />
+      ) : (
+        <>
+          <HorizontalTabStrip
+            tabs={[
+              {
+                value: "overview" as const,
+                label: "Overview",
+                testID: "admin-team-tab-overview",
+              },
+              {
+                value: "members" as const,
+                label: "Members",
+                count: effectiveTeam.member_count,
+                testID: "admin-team-tab-members",
+              },
+              {
+                value: "matters" as const,
             label: "Matters",
             count: detail
               ? assignedMatters.length
@@ -3022,11 +3266,26 @@ function TeamDetailSheet({
           },
         ]}
         value={section}
-        onChange={setSection}
+        onChange={(next) => {
+          setSection(next);
+          setSheetError(null);
+        }}
       />
 
       {detailError ? (
-        <InlineBanner tone="danger" message={detailError} />
+        <InlineBanner
+          testID="admin-team-detail-load-error"
+          tone="danger"
+          message={detailError}
+        />
+      ) : null}
+
+      {sheetError ? (
+        <InlineBanner
+          testID="admin-team-detail-error"
+          tone="danger"
+          message={sheetError}
+        />
       ) : null}
 
       {section === "overview" ? (
@@ -3177,32 +3436,25 @@ function TeamDetailSheet({
             {canManage && effectiveTeam.is_active ? (
               <View style={{ gap: 8, paddingTop: 4 }}>
                 <Text style={styles.muted}>
-                  Select a colleague to appoint or clear the primary Team
-                  Leader:
+                  Select any active colleague or team member to appoint or clear
+                  the primary Team Leader:
                 </Text>
-                <View style={styles.row}>
-                  <ActionChip
-                    testID="admin-team-leader-none"
-                    label="No Primary Leader"
-                    variant={selectedLeaderId === "" ? "selected" : "outline"}
-                    disabled={mutating}
-                    onPress={() => setSelectedLeaderId("")}
-                  />
-                  {leaderCandidates.slice(0, 12).map((cand) => (
-                    <ActionChip
-                      key={cand.membership_id}
-                      testID={`admin-team-leader-opt-${cand.membership_id}`}
-                      label={cand.label.split(" (")[0]}
-                      variant={
-                        selectedLeaderId === cand.membership_id
-                          ? "selected"
-                          : "outline"
-                      }
-                      disabled={mutating}
-                      onPress={() => setSelectedLeaderId(cand.membership_id)}
-                    />
-                  ))}
-                </View>
+                <RecordPickerField
+                  testID="admin-team-leader-picker-trigger"
+                  clearTestID="admin-team-leader-none"
+                  label="Selected Primary Leader"
+                  valueLabel={selectedLeaderId ? selectedLeaderLabel || selectedLeaderId : null}
+                  placeholder="No Primary Leader"
+                  disabled={mutating}
+                  onPress={() => {
+                    if (!mutating) setLeaderPickerOpen(true);
+                  }}
+                  onClear={() => {
+                    if (mutating) return;
+                    setSelectedLeaderId("");
+                    setSelectedLeaderLabel(null);
+                  }}
+                />
                 <View style={styles.row}>
                   <ActionChip
                     testID="admin-team-save-leader-btn"
@@ -3254,7 +3506,13 @@ function TeamDetailSheet({
                   />
                 </View>
               ) : null}
-              {loadingEligible && availableEligible.length === 0 ? (
+              {eligibleError ? (
+                <InlineBanner
+                  testID="admin-team-eligible-error"
+                  tone="danger"
+                  message={eligibleError}
+                />
+              ) : loadingEligible && availableEligible.length === 0 ? (
                 <Text style={styles.muted}>Searching active colleagues…</Text>
               ) : availableEligible.length === 0 ? (
                 <Text style={styles.muted}>
@@ -3453,7 +3711,13 @@ function TeamDetailSheet({
                 onChange={setAssignAccessLevel}
                 disabled={mutating}
               />
-              {assignableMatters.length === 0 ? (
+              {assignableError ? (
+                <InlineBanner
+                  testID="admin-team-assignable-error"
+                  tone="danger"
+                  message={assignableError}
+                />
+              ) : assignableMatters.length === 0 ? (
                 <Text style={styles.muted}>No assignable matters found.</Text>
               ) : (
                 <View style={{ gap: 6 }}>
@@ -3568,24 +3832,56 @@ function TeamDetailSheet({
                       accessibilityLabel={`Access level for ${m.matter_code}`}
                       options={TEAM_ACCESS_LEVEL_OPTIONS}
                       value={m.access_level}
-                      onChange={(next) =>
-                        void handleUpdateMatterAccess(m.matter_id, next)
-                      }
+                      onChange={(next) => {
+                        if (next === m.access_level) return;
+                        void handleUpdateMatterAccess(m.matter_id, next);
+                      }}
                       disabled={mutating}
                     />
                     {m.grant_id ? (
-                      <View style={styles.row}>
-                        <ActionChip
-                          testID={`admin-team-remove-matter-${m.matter_id}`}
-                          label="Remove Grant"
-                          icon="trash-outline"
-                          variant="danger"
-                          disabled={mutating}
-                          onPress={() =>
-                            void handleRemoveMatterAccess(m.matter_id)
-                          }
-                        />
-                      </View>
+                      confirmRemoveMatterId === m.matter_id ? (
+                        <View
+                          testID={`admin-team-remove-matter-confirm-box-${m.matter_id}`}
+                          style={{ gap: 8 }}
+                        >
+                          <Text style={styles.muted}>
+                            Remove {effectiveTeam.name}'s grant for{" "}
+                            {m.matter_code}?
+                          </Text>
+                          <View style={styles.row}>
+                            <ActionChip
+                              testID={`admin-team-remove-matter-confirm-${m.matter_id}`}
+                              label={mutating ? "Removing…" : "Confirm Remove"}
+                              icon="trash-outline"
+                              variant="dangerSolid"
+                              disabled={mutating}
+                              onPress={() =>
+                                void handleRemoveMatterAccess(m.matter_id)
+                              }
+                            />
+                            <ActionChip
+                              testID={`admin-team-remove-matter-cancel-${m.matter_id}`}
+                              label="Cancel"
+                              variant="outline"
+                              disabled={mutating}
+                              onPress={() => setConfirmRemoveMatterId(null)}
+                            />
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={styles.row}>
+                          <ActionChip
+                            testID={`admin-team-remove-matter-${m.matter_id}`}
+                            label="Remove Grant"
+                            icon="trash-outline"
+                            variant="danger"
+                            disabled={mutating}
+                            onPress={() =>
+                              setConfirmRemoveMatterId(m.matter_id)
+                            }
+                          />
+                        </View>
+                      )
                     ) : null}
                   </View>
                 ) : (
@@ -3637,18 +3933,22 @@ function TeamDetailSheet({
           )}
         </View>
       ) : null}
+        </>
+      )}
     </SheetModal>
   );
 }
 
 export function AdminGovernanceScreen({
   repo,
+  request,
   capabilities,
   actorRole,
   actorMembershipId,
   backHandler,
 }: {
   repo: WorkflowsSpacesAdminRepository;
+  request?: AuthorizedRequest;
   capabilities?: string[];
   actorRole?: string;
   actorMembershipId?: string;
@@ -3731,16 +4031,134 @@ export function AdminGovernanceScreen({
     useState<AccessReviewCampaign | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  // MFA step-up challenge for dual-control holds & access reviews
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    purpose: string;
+    title: string;
+    subtitle: string;
+    retry: () => Promise<void>;
+  } | null>(null);
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const modalHandoffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const childSheetBusyRef = useRef(false);
+  const holdBusyRef = useRef(false);
+  const reviewBusyRef = useRef(false);
+  const mfaBusyRef = useRef(false);
+
+  const clearPendingModalHandoff = () => {
+    if (modalHandoffTimerRef.current !== null) {
+      clearTimeout(modalHandoffTimerRef.current);
+      modalHandoffTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearPendingModalHandoff();
+    };
+  }, []);
+
+  const deferAfterModalClose = (
+    closeCurrent: () => void,
+    openNext: () => void,
+  ) => {
+    clearPendingModalHandoff();
+    closeCurrent();
+    const delayMs = Platform.OS === "ios" ? 180 : 0;
+    modalHandoffTimerRef.current = setTimeout(() => {
+      modalHandoffTimerRef.current = null;
+      if (mountedRef.current) {
+        openNext();
+      }
+    }, delayMs);
+  };
+
+  const setChildSheetBusy = (busy: boolean) => {
+    childSheetBusyRef.current = busy;
+  };
+
+  useEffect(() => {
+    setConfirmError(null);
+  }, [
+    empAction,
+    scopingConfirm,
+    wallAction,
+    holdActivate,
+    reviewDecision,
+    reviewFinalize,
+  ]);
 
   useEffect(() => {
     if (!backHandler) return;
     backHandler.current = () => {
+      if (modalHandoffTimerRef.current !== null) {
+        clearPendingModalHandoff();
+        return true;
+      }
+      if (mfaChallenge) {
+        if (!mfaBusy) {
+          setMfaChallenge(null);
+          setMfaError(null);
+        }
+        return true;
+      }
+      if (empAction) {
+        if (!empBusy) {
+          setEmpAction(null);
+          setConfirmError(null);
+        }
+        return true;
+      }
+      if (scopingConfirm !== null) {
+        if (!scopingBusy) {
+          setScopingConfirm(null);
+          setConfirmError(null);
+        }
+        return true;
+      }
+      if (wallAction) {
+        if (!wallBusy) {
+          setWallAction(null);
+          setConfirmError(null);
+        }
+        return true;
+      }
+      if (holdActivate) {
+        if (!holdBusy) {
+          setHoldActivate(null);
+          setConfirmError(null);
+        }
+        return true;
+      }
+      if (reviewDecision) {
+        if (!reviewBusy) {
+          setReviewDecision(null);
+          setConfirmError(null);
+        }
+        return true;
+      }
+      if (reviewFinalize) {
+        if (!reviewBusy) {
+          setReviewFinalize(null);
+          setConfirmError(null);
+        }
+        return true;
+      }
       if (offboardingEmployee) {
-        setOffboardingEmployee(null);
+        if (!childSheetBusyRef.current) setOffboardingEmployee(null);
         return true;
       }
       if (editingEmployee) {
-        setEditingEmployee(null);
+        if (!childSheetBusyRef.current) setEditingEmployee(null);
         return true;
       }
       if (viewingEmployee) {
@@ -3748,19 +4166,19 @@ export function AdminGovernanceScreen({
         return true;
       }
       if (deletingTeam) {
-        setDeletingTeam(null);
+        if (!childSheetBusyRef.current) setDeletingTeam(null);
         return true;
       }
       if (editingTeam) {
-        setEditingTeam(null);
+        if (!childSheetBusyRef.current) setEditingTeam(null);
         return true;
       }
       if (viewingTeam) {
-        setViewingTeam(null);
+        if (!childSheetBusyRef.current) setViewingTeam(null);
         return true;
       }
       if (teamOpen) {
-        setTeamOpen(false);
+        if (!teamBusy) setTeamOpen(false);
         return true;
       }
       return false;
@@ -3770,6 +4188,19 @@ export function AdminGovernanceScreen({
     };
   }, [
     backHandler,
+    mfaChallenge,
+    mfaBusy,
+    empAction,
+    empBusy,
+    scopingConfirm,
+    scopingBusy,
+    wallAction,
+    wallBusy,
+    holdActivate,
+    holdBusy,
+    reviewDecision,
+    reviewFinalize,
+    reviewBusy,
     offboardingEmployee,
     editingEmployee,
     viewingEmployee,
@@ -3777,6 +4208,7 @@ export function AdminGovernanceScreen({
     editingTeam,
     viewingTeam,
     teamOpen,
+    teamBusy,
   ]);
 
   const employeesRes = useResource(
@@ -3846,33 +4278,40 @@ export function AdminGovernanceScreen({
   };
 
   const runEmployeeAction = async () => {
-    if (!empAction) return;
+    if (!empAction || empBusy) return;
     setEmpBusy(true);
+    setConfirmError(null);
     try {
-      if (empAction.kind === "resend") {
-        await repo.resendEmployeeSetup(empAction.employee.membership_id);
-        toast.show(
-          `Account setup link re-sent to ${empAction.employee.email}.`,
-          "success",
-        );
-      } else {
-        await repo.resetEmployeePassword(empAction.employee.membership_id);
-        toast.show(
-          `Password reset link sent to ${empAction.employee.email}.`,
-          "success",
-        );
+      const res =
+        empAction.kind === "resend"
+          ? await repo.resendEmployeeSetup(empAction.employee.membership_id)
+          : await repo.resetEmployeePassword(empAction.employee.membership_id);
+      if (!res.delivered) {
+        const msg = res.delivery_error || "Email delivery failed.";
+        setConfirmError(msg);
+        toast.show(msg, "error");
+        return;
       }
+      toast.show(
+        empAction.kind === "resend"
+          ? `Account setup link re-sent to ${empAction.employee.email}.`
+          : `Password reset link sent to ${empAction.employee.email}.`,
+        "success",
+      );
       setEmpAction(null);
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setConfirmError(msg);
+      toast.show(msg, "error");
     } finally {
       setEmpBusy(false);
     }
   };
 
   const runScopingToggle = async () => {
-    if (scopingConfirm === null) return;
+    if (scopingConfirm === null || scopingBusy) return;
     setScopingBusy(true);
+    setConfirmError(null);
     try {
       await repo.setTeamScoping(scopingConfirm);
       toast.show(
@@ -3884,13 +4323,16 @@ export function AdminGovernanceScreen({
       setScopingConfirm(null);
       teamsRes.reload();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setConfirmError(msg);
+      toast.show(msg, "error");
     } finally {
       setScopingBusy(false);
     }
   };
 
   const submitCreateTeam = async () => {
+    if (teamBusy) return;
     if (teamName.trim().length < 2 || teamSlug.trim().length < 2) {
       setTeamError("Enter a team name and lowercase hyphenated slug.");
       return;
@@ -3924,8 +4366,9 @@ export function AdminGovernanceScreen({
   };
 
   const runWallAction = async () => {
-    if (!wallAction) return;
+    if (!wallAction || wallBusy) return;
     setWallBusy(true);
+    setConfirmError(null);
     try {
       if (wallAction.kind === "initiate") {
         await repo.initiateOwnerProofWall(wallAction.wallId, true);
@@ -3941,69 +4384,204 @@ export function AdminGovernanceScreen({
       ownerProofRes.reload();
       wallsRes.reload();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const msg = readFailure(err).message;
+      setConfirmError(msg);
+      toast.show(msg, "error");
     } finally {
       setWallBusy(false);
     }
   };
 
-  const runActivateHold = async () => {
-    if (!holdActivate) return;
+  const runActivateHold = async (
+    skipMfaPrompt = false,
+    targetHold?: LegalHoldRecord,
+  ) => {
+    const target = targetHold ?? holdActivate;
+    if (!target || holdBusyRef.current) return;
+    holdBusyRef.current = true;
     setHoldBusy(true);
+    setConfirmError(null);
     try {
-      await repo.activateLegalHold(holdActivate.id, holdActivate.updated_at);
-      toast.show(`Legal hold "${holdActivate.title}" activated.`, "success");
+      await repo.activateLegalHold(target.id, target.updated_at);
+      toast.show(`Legal hold "${target.title}" activated.`, "success");
       setHoldActivate(null);
       holdsRes.reload();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const stepUpPurpose = !skipMfaPrompt
+        ? extractMfaStepUpPurpose(err)
+        : null;
+      if (stepUpPurpose && request && mountedRef.current) {
+        const purpose =
+          stepUpPurpose === "step_up" ? "legal_hold_change" : stepUpPurpose;
+        deferAfterModalClose(
+          () => {
+            setHoldActivate(null);
+            setConfirmError(null);
+          },
+          () => {
+            setMfaError(null);
+            setMfaChallenge({
+              purpose,
+              title: "Verify to Activate Legal Hold",
+              subtitle: `Complete multi-factor verification to activate "${target.title}".`,
+              retry: () => runActivateHold(true, target),
+            });
+          },
+        );
+        return;
+      }
+      const msg = readFailure(err).message;
+      setConfirmError(msg);
+      toast.show(msg, "error");
     } finally {
-      setHoldBusy(false);
+      holdBusyRef.current = false;
+      if (mountedRef.current) setHoldBusy(false);
     }
   };
 
-  const runReviewDecision = async (note: string) => {
-    if (!reviewDecision) return;
+  const runReviewDecision = async (
+    note: string,
+    skipMfaPrompt = false,
+    targetDecision?: {
+      campaign: AccessReviewCampaign;
+      grantId: string;
+      subjectLabel: string;
+      decision: "keep" | "revoke";
+    },
+  ) => {
+    const target = targetDecision ?? reviewDecision;
+    if (!target || reviewBusyRef.current) return;
     if (note.trim().length < 5) {
-      toast.show("Reason must be at least 5 characters.", "error");
+      const msg = "Reason must be at least 5 characters.";
+      setConfirmError(msg);
+      toast.show(msg, "error");
       return;
     }
+    reviewBusyRef.current = true;
     setReviewBusy(true);
+    setConfirmError(null);
     try {
-      await repo.decideAccessReview(reviewDecision.campaign.id, {
-        expected_version: reviewDecision.campaign.version,
-        grant_id: reviewDecision.grantId,
-        decision: reviewDecision.decision,
+      await repo.decideAccessReview(target.campaign.id, {
+        expected_version: target.campaign.version,
+        grant_id: target.grantId,
+        decision: target.decision,
         reason: note.trim(),
       });
       toast.show(
-        `Recorded ${formatEnumLabel(reviewDecision.decision)} for ${reviewDecision.subjectLabel}.`,
+        `Recorded ${formatEnumLabel(target.decision)} for ${target.subjectLabel}.`,
         "success",
       );
       setReviewDecision(null);
       reviewsRes.reload();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const stepUpPurpose = !skipMfaPrompt
+        ? extractMfaStepUpPurpose(err)
+        : null;
+      if (stepUpPurpose && request && mountedRef.current) {
+        const purpose =
+          stepUpPurpose === "step_up" ? "record_access_change" : stepUpPurpose;
+        deferAfterModalClose(
+          () => {
+            setReviewDecision(null);
+            setConfirmError(null);
+          },
+          () => {
+            setMfaError(null);
+            setMfaChallenge({
+              purpose,
+              title: "Verify Access Review Decision",
+              subtitle: `Complete multi-factor verification to record ${formatEnumLabel(target.decision)} for ${target.subjectLabel}.`,
+              retry: () => runReviewDecision(note, true, target),
+            });
+          },
+        );
+        return;
+      }
+      const msg = readFailure(err).message;
+      setConfirmError(msg);
+      toast.show(msg, "error");
     } finally {
-      setReviewBusy(false);
+      reviewBusyRef.current = false;
+      if (mountedRef.current) setReviewBusy(false);
     }
   };
 
-  const runFinalizeReview = async () => {
-    if (!reviewFinalize) return;
+  const runFinalizeReview = async (
+    skipMfaPrompt = false,
+    targetCampaign?: AccessReviewCampaign,
+  ) => {
+    const target = targetCampaign ?? reviewFinalize;
+    if (!target || reviewBusyRef.current) return;
+    reviewBusyRef.current = true;
     setReviewBusy(true);
+    setConfirmError(null);
     try {
-      await repo.finalizeAccessReview(
-        reviewFinalize.id,
-        reviewFinalize.version,
-      );
+      await repo.finalizeAccessReview(target.id, target.version);
       toast.show("Access review campaign finalized.", "success");
       setReviewFinalize(null);
       reviewsRes.reload();
     } catch (err) {
-      toast.show(readFailure(err).message, "error");
+      const stepUpPurpose = !skipMfaPrompt
+        ? extractMfaStepUpPurpose(err)
+        : null;
+      if (stepUpPurpose && request && mountedRef.current) {
+        const purpose =
+          stepUpPurpose === "step_up" ? "record_access_change" : stepUpPurpose;
+        deferAfterModalClose(
+          () => {
+            setReviewFinalize(null);
+            setConfirmError(null);
+          },
+          () => {
+            setMfaError(null);
+            setMfaChallenge({
+              purpose,
+              title: "Verify to Finalize Access Review",
+              subtitle: `Complete multi-factor verification to finalize "${target.title}".`,
+              retry: () => runFinalizeReview(true, target),
+            });
+          },
+        );
+        return;
+      }
+      const msg = readFailure(err).message;
+      setConfirmError(msg);
+      toast.show(msg, "error");
     } finally {
-      setReviewBusy(false);
+      reviewBusyRef.current = false;
+      if (mountedRef.current) setReviewBusy(false);
+    }
+  };
+
+  const handleMfaStepUpSubmit = async (
+    code: string,
+    method: MfaStepUpMethod,
+  ) => {
+    if (!mfaChallenge || !request || mfaBusyRef.current) return;
+    mfaBusyRef.current = true;
+    setMfaBusy(true);
+    setMfaError(null);
+    const { purpose, retry } = mfaChallenge;
+    try {
+      await completeMfaStepUp(request, { code, purpose, method });
+      if (!mountedRef.current) return;
+      setMfaChallenge(null);
+      setMfaError(null);
+      mfaBusyRef.current = false;
+      setMfaBusy(false);
+      await retry();
+    } catch (err) {
+      if (mountedRef.current) {
+        setMfaError(
+          mutationFailureMessage(
+            err,
+            "Multi-factor verification failed. Check the code and try again.",
+          ),
+        );
+      }
+    } finally {
+      mfaBusyRef.current = false;
+      if (mountedRef.current) setMfaBusy(false);
     }
   };
 
@@ -4014,6 +4592,7 @@ export function AdminGovernanceScreen({
     },
     expectedVersion: number,
   ) => {
+    if (policyBusy) return;
     setPolicyBusy(true);
     try {
       await repo.updateTenantAiPolicy({
@@ -4863,7 +5442,11 @@ export function AdminGovernanceScreen({
         <ScreenKeyboardScroll
           refreshControl={
             <RefreshControl
-              refreshing={false}
+              refreshing={
+                storageRes.resource.state === "loading" ||
+                aiTokensRes.resource.state === "loading" ||
+                aiPolicyRes.resource.state === "loading"
+              }
               onRefresh={() => {
                 storageRes.reload();
                 aiTokensRes.reload();
@@ -5049,16 +5632,22 @@ export function AdminGovernanceScreen({
         }
         onClose={() => setViewingEmployee(null)}
         onEdit={(emp) => {
-          setViewingEmployee(null);
-          setEditingEmployee(emp);
+          deferAfterModalClose(
+            () => setViewingEmployee(null),
+            () => setEditingEmployee(emp),
+          );
         }}
         onResetPassword={(emp) => {
-          setViewingEmployee(null);
-          setEmpAction({ employee: emp, kind: "reset" });
+          deferAfterModalClose(
+            () => setViewingEmployee(null),
+            () => setEmpAction({ employee: emp, kind: "reset" }),
+          );
         }}
         onOffboard={(emp) => {
-          setViewingEmployee(null);
-          setOffboardingEmployee(emp);
+          deferAfterModalClose(
+            () => setViewingEmployee(null),
+            () => setOffboardingEmployee(emp),
+          );
         }}
       />
 
@@ -5068,6 +5657,7 @@ export function AdminGovernanceScreen({
         actorRole={actorRole}
         actorMembershipId={actorMembershipId}
         repo={repo}
+        onBusyChange={setChildSheetBusy}
         onClose={() => setEditingEmployee(null)}
         onSaved={() => {
           employeesRes.reload();
@@ -5077,8 +5667,9 @@ export function AdminGovernanceScreen({
       <OffboardEmployeeSheet
         visible={Boolean(offboardingEmployee)}
         employee={offboardingEmployee}
-        knownEmployees={readyEmployees ?? []}
+        knownEmployees={readyEmployees ?? EMPTY_EMPLOYEES}
         repo={repo}
+        onBusyChange={setChildSheetBusy}
         onClose={() => setOffboardingEmployee(null)}
         onCommitted={() => {
           employeesRes.reload();
@@ -5090,17 +5681,22 @@ export function AdminGovernanceScreen({
         team={activeViewingTeam}
         canManage={canTeams}
         repo={repo}
+        onBusyChange={setChildSheetBusy}
         onClose={() => setViewingTeam(null)}
         onMutated={() => {
           teamsRes.reload();
         }}
         onOpenEdit={(tm) => {
-          setViewingTeam(null);
-          setEditingTeam(tm);
+          deferAfterModalClose(
+            () => setViewingTeam(null),
+            () => setEditingTeam(tm),
+          );
         }}
         onOpenDelete={(tm) => {
-          setViewingTeam(null);
-          setDeletingTeam(tm);
+          deferAfterModalClose(
+            () => setViewingTeam(null),
+            () => setDeletingTeam(tm),
+          );
         }}
       />
 
@@ -5108,6 +5704,7 @@ export function AdminGovernanceScreen({
         visible={Boolean(editingTeam)}
         team={editingTeam}
         repo={repo}
+        onBusyChange={setChildSheetBusy}
         onClose={() => setEditingTeam(null)}
         onSaved={() => {
           teamsRes.reload();
@@ -5125,6 +5722,7 @@ export function AdminGovernanceScreen({
             : []
         }
         repo={repo}
+        onBusyChange={setChildSheetBusy}
         onClose={() => setDeletingTeam(null)}
         onChanged={() => {
           teamsRes.reload();
@@ -5136,6 +5734,7 @@ export function AdminGovernanceScreen({
       />
 
       <ConfirmSheet
+        testID="admin-emp-action-confirm"
         visible={Boolean(empAction)}
         title={
           empAction?.kind === "resend"
@@ -5151,11 +5750,17 @@ export function AdminGovernanceScreen({
           empAction?.kind === "resend" ? "Resend Setup" : "Send Reset Link"
         }
         busy={empBusy}
-        onConfirm={() => runEmployeeAction()}
-        onCancel={() => setEmpAction(null)}
+        error={empAction ? confirmError : null}
+        onConfirm={() => void runEmployeeAction()}
+        onCancel={() => {
+          if (empBusy) return;
+          setEmpAction(null);
+          setConfirmError(null);
+        }}
       />
 
       <ConfirmSheet
+        testID="admin-scoping-confirm"
         visible={scopingConfirm !== null}
         title={
           scopingConfirm
@@ -5170,11 +5775,17 @@ export function AdminGovernanceScreen({
         confirmLabel={scopingConfirm ? "Enable Scoping" : "Disable Scoping"}
         destructive={!scopingConfirm}
         busy={scopingBusy}
-        onConfirm={() => runScopingToggle()}
-        onCancel={() => setScopingConfirm(null)}
+        error={scopingConfirm !== null ? confirmError : null}
+        onConfirm={() => void runScopingToggle()}
+        onCancel={() => {
+          if (scopingBusy) return;
+          setScopingConfirm(null);
+          setConfirmError(null);
+        }}
       />
 
       <ConfirmSheet
+        testID="admin-wall-action-confirm"
         visible={Boolean(wallAction)}
         title={
           wallAction?.kind === "initiate"
@@ -5190,11 +5801,17 @@ export function AdminGovernanceScreen({
           wallAction?.kind === "initiate" ? "Initiate" : "Co-Sign & Activate"
         }
         busy={wallBusy}
-        onConfirm={() => runWallAction()}
-        onCancel={() => setWallAction(null)}
+        error={wallAction ? confirmError : null}
+        onConfirm={() => void runWallAction()}
+        onCancel={() => {
+          if (wallBusy) return;
+          setWallAction(null);
+          setConfirmError(null);
+        }}
       />
 
       <ConfirmSheet
+        testID="admin-hold-activate-confirm"
         visible={Boolean(holdActivate)}
         title="Activate Legal Hold"
         message={
@@ -5204,11 +5821,17 @@ export function AdminGovernanceScreen({
         }
         confirmLabel="Activate Hold"
         busy={holdBusy}
-        onConfirm={() => runActivateHold()}
-        onCancel={() => setHoldActivate(null)}
+        error={holdActivate ? confirmError : null}
+        onConfirm={() => void runActivateHold()}
+        onCancel={() => {
+          if (holdBusy) return;
+          setHoldActivate(null);
+          setConfirmError(null);
+        }}
       />
 
       <ConfirmSheet
+        testID="admin-review-decision-confirm"
         visible={Boolean(reviewDecision)}
         title={
           reviewDecision?.decision === "revoke"
@@ -5227,14 +5850,20 @@ export function AdminGovernanceScreen({
         }
         destructive={reviewDecision?.decision === "revoke"}
         busy={reviewBusy}
+        error={reviewDecision ? confirmError : null}
         noteLabel="Audit Justification (required, min 5 chars)"
         notePlaceholder="Document why access is retained or revoked..."
         noteRequired
-        onConfirm={runReviewDecision}
-        onCancel={() => setReviewDecision(null)}
+        onConfirm={(note) => void runReviewDecision(note)}
+        onCancel={() => {
+          if (reviewBusy) return;
+          setReviewDecision(null);
+          setConfirmError(null);
+        }}
       />
 
       <ConfirmSheet
+        testID="admin-review-finalize-confirm"
         visible={Boolean(reviewFinalize)}
         title="Finalize Access Review"
         message={
@@ -5244,14 +5873,36 @@ export function AdminGovernanceScreen({
         }
         confirmLabel="Finalize Campaign"
         busy={reviewBusy}
-        onConfirm={() => runFinalizeReview()}
-        onCancel={() => setReviewFinalize(null)}
+        error={reviewFinalize ? confirmError : null}
+        onConfirm={() => void runFinalizeReview()}
+        onCancel={() => {
+          if (reviewBusy) return;
+          setReviewFinalize(null);
+          setConfirmError(null);
+        }}
+      />
+
+      <MfaStepUpSheet
+        testID="admin-mfa-step-up-sheet"
+        visible={Boolean(mfaChallenge)}
+        purpose={mfaChallenge?.purpose ?? ""}
+        title={mfaChallenge?.title}
+        subtitle={mfaChallenge?.subtitle}
+        busy={mfaBusy}
+        error={mfaError}
+        onSubmit={handleMfaStepUpSubmit}
+        onClose={() => {
+          if (mfaBusy) return;
+          setMfaChallenge(null);
+          setMfaError(null);
+        }}
       />
 
       <SheetModal
         testID="admin-team-create-sheet"
         visible={teamOpen}
         title="Create Practice Team"
+        closeDisabled={teamBusy}
         onClose={() => !teamBusy && setTeamOpen(false)}
       >
         {teamError ? <InlineBanner tone="danger" message={teamError} /> : null}

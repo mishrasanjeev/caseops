@@ -42,8 +42,18 @@ const memoryCache = new Map<string, MemoryCacheEntry>();
 const diskEntryOrder = new Map<string, DiskOrderMeta>();
 let cachedMasterKey: Uint8Array | null = null;
 let masterKeyLoad: Promise<Uint8Array | null> | null = null;
+let keyStoreQueue: Promise<void> = Promise.resolve();
 let cacheEpoch = 0;
 let writeSeq = 0;
+
+function enqueueKeyStoreOp<T>(task: () => Promise<T>): Promise<T> {
+  const result = keyStoreQueue.then(task, task);
+  keyStoreQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
 
 function isValidKeyPart(value: string): boolean {
   return typeof value === "string" && value.length > 0;
@@ -142,7 +152,9 @@ async function loadMasterKey(
     if (existing || !createIfMissing) return existing;
   }
 
-  const loadPromise = (async (): Promise<Uint8Array | null> => {
+  const loadPromise = enqueueKeyStoreOp(async (): Promise<Uint8Array | null> => {
+    if (cacheEpoch !== epoch) return null;
+    if (cachedMasterKey) return cachedMasterKey;
     const stored = await SecureStore.getItemAsync(MASTER_KEY_NAME, KEY_OPTIONS);
     if (cacheEpoch !== epoch) return null;
     if (stored) {
@@ -168,7 +180,7 @@ async function loadMasterKey(
     if (cacheEpoch !== epoch) return null;
     cachedMasterKey = keyBytes;
     return keyBytes;
-  })();
+  });
 
   masterKeyLoad = loadPromise;
   try {
@@ -557,11 +569,13 @@ export async function purgeCourtroomCache(): Promise<void> {
     // Best-effort purge when cache storage is unavailable.
   }
 
-  try {
-    await SecureStore.deleteItemAsync(MASTER_KEY_NAME, KEY_OPTIONS);
-  } catch {
-    // Best-effort purge when SecureStore is unavailable.
-  }
+  await enqueueKeyStoreOp(async () => {
+    try {
+      await SecureStore.deleteItemAsync(MASTER_KEY_NAME, KEY_OPTIONS);
+    } catch {
+      // Best-effort purge when SecureStore is unavailable.
+    }
+  });
 }
 
 export function createCourtroomResourceCache<T>(

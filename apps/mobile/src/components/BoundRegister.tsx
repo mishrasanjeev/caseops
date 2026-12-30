@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -288,6 +288,10 @@ const WARNING_STATES = new Set([
   "needs_ocr",
   "changes_requested",
   "partially_paid",
+  "partially_approved",
+  "unpaid",
+  "retry_scheduled",
+  "delete_pending",
   "pending",
   "adjourned",
   "due",
@@ -318,6 +322,8 @@ const DANGER_STATES = new Set([
   "urgent",
   "filing_rejected",
   "conflicted",
+  "disputed",
+  "dead_letter",
   "high_risk",
   "quarantined",
   "repealed",
@@ -456,7 +462,15 @@ export function formatMoneyMinor(
   }
   const code = (currency || "INR").toUpperCase();
   const decimals = CURRENCY_DECIMALS[code];
-  if (decimals === undefined) return `${code} ${amountMinor}`;
+  if (decimals === undefined) {
+    const major = amountMinor / 100;
+    const hasFraction = amountMinor % 100 !== 0;
+    const formatted = major.toLocaleString("en-US", {
+      minimumFractionDigits: hasFraction ? 2 : 0,
+      maximumFractionDigits: 2,
+    });
+    return `${code} ${formatted}`;
+  }
   const major = amountMinor / 10 ** decimals;
   try {
     return new Intl.NumberFormat(code === "INR" ? "en-IN" : "en-US", {
@@ -478,28 +492,51 @@ export function formatCompactInr(amountMinor: number | null | undefined): string
   const major = amountMinor / 100;
   const abs = Math.abs(major);
   const sign = major < 0 ? "-" : "";
-  if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(abs >= 1e8 ? 1 : 2)} Cr`;
-  if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(abs >= 1e6 ? 1 : 1)} L`;
+  if (abs >= 99_95_000) {
+    const cr = abs / 1e7;
+    return `${sign}₹${cr.toFixed(cr >= 9.995 ? 1 : 2)} Cr`;
+  }
+  if (abs >= 1e5) {
+    const lakhs = abs / 1e5;
+    return `${sign}₹${lakhs.toFixed(1)} L`;
+  }
   return formatMoneyMinor(amountMinor, "INR");
 }
 
 export function formatShortDate(iso: string | null | undefined): string {
   if (!iso) return "Not recorded";
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
-  if (!match) return iso;
-  const date = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
-  );
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(date);
-  } catch {
-    return match[0];
+  const trimmed = iso.trim();
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const date = new Date(
+      Date.UTC(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3])),
+    );
+    try {
+      return new Intl.DateTimeFormat("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(date);
+    } catch {
+      return dateOnlyMatch[0];
+    }
   }
+  if (trimmed.includes("T")) {
+    const parsed = Date.parse(trimmed);
+    if (!Number.isNaN(parsed)) {
+      try {
+        return new Intl.DateTimeFormat("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }).format(new Date(parsed));
+      } catch {
+        return trimmed.slice(0, 10);
+      }
+    }
+  }
+  return iso;
 }
 
 export function formatShortDateTime(iso: string | null | undefined): string {
@@ -991,6 +1028,8 @@ export function SectionRule({
           onPress={onAction}
           style={({ pressed }) => ({
             minHeight: target,
+            minWidth: target,
+            alignItems: "center",
             justifyContent: "center",
             paddingHorizontal: 6,
             opacity: pressed ? 0.65 : 1,
@@ -1064,6 +1103,7 @@ export function ActionChip({
   disabled,
   testID,
   fullWidth,
+  accessibilityLabel,
 }: {
   label: string;
   icon?: IconName;
@@ -1079,6 +1119,7 @@ export function ActionChip({
   disabled?: boolean;
   testID?: string;
   fullWidth?: boolean;
+  accessibilityLabel?: string;
 }) {
   const bg =
     variant === "primary"
@@ -1107,7 +1148,7 @@ export function ActionChip({
               ? colors.danger
               : variant === "ghost"
                 ? "transparent"
-                : colors.rule;
+                : colors.borderInteractive;
   const fg =
     variant === "primary" || variant === "selected" || variant === "dangerSolid"
       ? colors.surface
@@ -1121,6 +1162,7 @@ export function ActionChip({
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled, selected: variant === "selected" }}
       disabled={disabled}
       onPress={onPress}
@@ -1130,6 +1172,7 @@ export function ActionChip({
         justifyContent: "center",
         gap: 6,
         minHeight: target,
+        minWidth: target,
         paddingHorizontal: 14,
         paddingVertical: 10,
         borderRadius: radii.md,
@@ -1193,13 +1236,15 @@ export function FilterChipRow<T extends string>({
             style={({ pressed }) => ({
               flexDirection: "row",
               alignItems: "center",
+              justifyContent: "center",
               gap: 6,
-              minHeight: 40,
+              minHeight: target,
+              minWidth: target,
               paddingHorizontal: 13,
               paddingVertical: 8,
               borderRadius: radii.pill,
               borderWidth: 1,
-              borderColor: active ? colors.ink : colors.line,
+              borderColor: active ? colors.ink : colors.borderInteractive,
               backgroundColor: active
                 ? colors.ink
                 : pressed
@@ -1276,8 +1321,10 @@ export function HorizontalTabStrip<T extends string>({
               style={({ pressed }) => ({
                 flexDirection: "row",
                 alignItems: "center",
+                justifyContent: "center",
                 gap: 5,
                 minHeight: target,
+                minWidth: target,
                 paddingHorizontal: 12,
                 borderBottomWidth: 2.5,
                 borderBottomColor: active ? colors.brand : "transparent",
@@ -1397,8 +1444,8 @@ export function SearchBar({
           accessibilityLabel="Clear search"
           onPress={onClear}
           style={{
-            minWidth: 44,
-            minHeight: 44,
+            minWidth: target,
+            minHeight: target,
             alignItems: "center",
             justifyContent: "center",
           }}
@@ -1415,8 +1462,8 @@ export function SearchBar({
           style={({ pressed }) => ({
             backgroundColor: colors.brand,
             borderRadius: radii.sm,
-            minHeight: 38,
-            minWidth: 44,
+            minHeight: target,
+            minWidth: target,
             paddingHorizontal: 13,
             justifyContent: "center",
             alignItems: "center",
@@ -1719,16 +1766,31 @@ export function SkeletonRows({ count = 3 }: { count?: number }) {
   );
 }
 
-export function useSafeBottomInset(): number {
+export function useSafeInsets(): {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+} {
   try {
     const mod = require("react-native-safe-area-context") as typeof import("react-native-safe-area-context");
     if (typeof mod.useSafeAreaInsets === "function") {
-      return mod.useSafeAreaInsets().bottom;
+      const insets = mod.useSafeAreaInsets();
+      return {
+        top: insets?.top ?? 0,
+        bottom: insets?.bottom ?? 0,
+        left: insets?.left ?? 0,
+        right: insets?.right ?? 0,
+      };
     }
   } catch {
     // Node test environments may not mount SafeAreaProvider.
   }
-  return 0;
+  return { top: 0, bottom: 0, left: 0, right: 0 };
+}
+
+export function useSafeBottomInset(): number {
+  return useSafeInsets().bottom;
 }
 
 export function useDebouncedValue<T>(value: T, delayMs = 250): T {
@@ -1748,6 +1810,142 @@ export function useDebouncedValue<T>(value: T, delayMs = 250): T {
   return delayMs <= 0 ? value : debounced;
 }
 
+export type ToastTone = "success" | "error" | "danger" | "warning" | "info";
+export type ToastItem = { id: number; message: string; tone: ToastTone };
+export type ToastContextValue = {
+  show: (message: string, tone?: ToastTone) => void;
+  showToast: (message: string, tone?: ToastTone) => void;
+  activeToast: ToastItem | null;
+  dismiss: () => void;
+};
+
+const ToastContext = createContext<ToastContextValue>({
+  show: () => {},
+  showToast: () => {},
+  activeToast: null,
+  dismiss: () => {},
+});
+
+export function useToast(): ToastContextValue {
+  return useContext(ToastContext);
+}
+
+function ToastBannerOverlay({
+  toast,
+  onDismiss,
+  inModal = false,
+}: {
+  toast: ToastItem | null;
+  onDismiss: () => void;
+  inModal?: boolean;
+}) {
+  const insets = useSafeInsets();
+  const { width, height } = useWindowDimensions();
+  const isTablet = width >= 768 && height >= 600;
+
+  if (!toast) return null;
+
+  const isError = toast.tone === "error" || toast.tone === "danger";
+  const palette = isError
+    ? { bg: colors.danger, icon: "warning-outline" as IconName }
+    : toast.tone === "warning"
+      ? { bg: colors.warning, icon: "warning-outline" as IconName }
+      : toast.tone === "success"
+        ? { bg: colors.success, icon: "checkmark-circle-outline" as IconName }
+        : { bg: colors.sidebar, icon: "information-circle-outline" as IconName };
+
+  const bottomOffset = inModal
+    ? Math.max(insets.bottom + 20, 24)
+    : isTablet
+      ? Math.max(insets.bottom + 24, 28)
+      : Math.max(insets.bottom + 76, 86);
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        left: Math.max(insets.left + 16, 16),
+        right: Math.max(insets.right + 16, 16),
+        bottom: bottomOffset,
+        alignItems: "center",
+        zIndex: 999,
+      }}
+    >
+      <Pressable
+        testID={inModal ? "modal-toast-banner" : "toast-banner"}
+        accessibilityRole={isError ? "alert" : "button"}
+        accessibilityLiveRegion={isError ? "assertive" : "polite"}
+        accessibilityHint="Double tap to dismiss"
+        onPress={onDismiss}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 9,
+          backgroundColor: palette.bg,
+          borderWidth: 1,
+          borderColor: palette.bg,
+          paddingHorizontal: 15,
+          paddingVertical: 12,
+          borderRadius: radii.lg,
+          maxWidth: 520,
+          ...floatingShadow,
+        }}
+      >
+        <ChamberIcon name={palette.icon} size={17} color={colors.surface} />
+        <Text
+          testID={inModal ? "modal-toast-message" : "toast-message"}
+          style={{
+            color: colors.surface,
+            fontFamily: fonts.sansMedium,
+            fontSize: 13.5,
+            lineHeight: 19,
+            flexShrink: 1,
+          }}
+        >
+          {toast.message}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toast, setToast] = useState<ToastItem | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismiss = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback((message: string, tone: ToastTone = "info") => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setToast({ id: Date.now(), message, tone });
+    timerRef.current = setTimeout(() => {
+      setToast(null);
+      timerRef.current = null;
+    }, 3400);
+  }, []);
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+
+  const contextValue = useMemo<ToastContextValue>(
+    () => ({ show: showToast, showToast, activeToast: toast, dismiss }),
+    [showToast, toast, dismiss],
+  );
+
+  return (
+    <ToastContext.Provider value={contextValue}>
+      {children}
+      <ToastBannerOverlay toast={toast} onDismiss={dismiss} />
+    </ToastContext.Provider>
+  );
+}
+
 export function ScreenKeyboardScroll({
   testID,
   refreshControl,
@@ -1762,10 +1960,7 @@ export function ScreenKeyboardScroll({
   contentContainerStyle?: StyleProp<ViewStyle>;
 }) {
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={{ flex: 1 }}
-    >
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView
         testID={testID}
         style={style}
@@ -1784,6 +1979,7 @@ export function SheetModal({
   title,
   subtitle,
   onClose,
+  closeDisabled = false,
   children,
   testID,
 }: {
@@ -1791,21 +1987,32 @@ export function SheetModal({
   title: string;
   subtitle?: string;
   onClose: () => void;
+  closeDisabled?: boolean;
   children: React.ReactNode;
   testID?: string;
 }) {
-  const bottomInset = useSafeBottomInset();
-  const { width } = useWindowDimensions();
-  const isTablet = width >= 768;
+  const insets = useSafeInsets();
+  const { width, height } = useWindowDimensions();
+  const isTablet = width >= 768 && height >= 600;
+  const { activeToast, dismiss } = useToast();
+  const handleClose = closeDisabled ? () => {} : onClose;
+
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      supportedOrientations={[
+        "portrait",
+        "portrait-upside-down",
+        "landscape",
+        "landscape-left",
+        "landscape-right",
+      ]}
+      onRequestClose={handleClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior="padding"
         style={
           isTablet
             ? {
@@ -1814,17 +2021,27 @@ export function SheetModal({
                 justifyContent: "center",
                 alignItems: "center",
                 padding: 24,
+                paddingTop: Math.max(insets.top + 16, 24),
+                paddingBottom: Math.max(insets.bottom + 16, 24),
+                paddingLeft: Math.max(insets.left + 24, 24),
+                paddingRight: Math.max(insets.right + 24, 24),
               }
             : {
                 flex: 1,
                 backgroundColor: colors.overlay,
                 justifyContent: "flex-end",
+                paddingTop: insets.top,
+                paddingLeft: insets.left,
+                paddingRight: insets.right,
               }
         }
       >
         <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Dismiss sheet"
-          onPress={onClose}
+          accessibilityState={{ disabled: closeDisabled }}
+          disabled={closeDisabled}
+          onPress={closeDisabled ? undefined : onClose}
           style={
             isTablet
               ? { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }
@@ -1833,6 +2050,8 @@ export function SheetModal({
         />
         <View
           testID={testID}
+          accessibilityViewIsModal
+          onAccessibilityEscape={closeDisabled ? undefined : onClose}
           style={
             isTablet
               ? {
@@ -1899,14 +2118,18 @@ export function SheetModal({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close"
-              onPress={onClose}
+              accessibilityState={{ disabled: closeDisabled }}
+              disabled={closeDisabled}
+              onPress={closeDisabled ? undefined : onClose}
               style={({ pressed }) => ({
-                minWidth: 44,
-                minHeight: 44,
+                minWidth: target,
+                minHeight: target,
                 borderRadius: radii.pill,
-                backgroundColor: pressed ? colors.surfaceMuted : colors.paper,
+                backgroundColor:
+                  pressed && !closeDisabled ? colors.surfaceMuted : colors.paper,
                 alignItems: "center",
                 justifyContent: "center",
+                opacity: closeDisabled ? 0.4 : 1,
               })}
             >
               <ChamberIcon name="close" size={20} color={colors.ink} />
@@ -1917,13 +2140,16 @@ export function SheetModal({
             contentContainerStyle={{
               paddingHorizontal: 18,
               paddingTop: 14,
-              paddingBottom: isTablet ? 20 : Math.max(bottomInset + 20, 28),
+              paddingBottom: isTablet ? 20 : Math.max(insets.bottom + 20, 28),
               gap: 12,
             }}
           >
             {children}
           </ScrollView>
         </View>
+        {visible && activeToast ? (
+          <ToastBannerOverlay toast={activeToast} onDismiss={dismiss} inModal />
+        ) : null}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -1937,6 +2163,7 @@ export function ConfirmSheet({
   cancelLabel = "Cancel",
   destructive = false,
   busy = false,
+  error,
   noteLabel,
   notePlaceholder,
   noteRequired = false,
@@ -1951,6 +2178,7 @@ export function ConfirmSheet({
   cancelLabel?: string;
   destructive?: boolean;
   busy?: boolean;
+  error?: string | null;
   noteLabel?: string;
   notePlaceholder?: string;
   noteRequired?: boolean;
@@ -1969,9 +2197,17 @@ export function ConfirmSheet({
       visible={visible}
       title={title}
       onClose={busy ? () => {} : onCancel}
+      closeDisabled={busy}
       testID={testID}
     >
       <Text style={styles.body}>{message}</Text>
+      {error ? (
+        <InlineBanner
+          testID={testID ? `${testID}-error` : undefined}
+          tone="danger"
+          message={error}
+        />
+      ) : null}
       {noteLabel ? (
         <FocusedInput
           label={noteLabel}
@@ -2034,111 +2270,6 @@ export function FloatingActionButton({
     >
       <ChamberIcon name={icon} size={24} color={colors.surface} />
     </Pressable>
-  );
-}
-
-type ToastTone = "success" | "error" | "danger" | "warning" | "info";
-type ToastItem = { id: number; message: string; tone: ToastTone };
-type ToastContextValue = {
-  show: (message: string, tone?: ToastTone) => void;
-  showToast: (message: string, tone?: ToastTone) => void;
-};
-
-const ToastContext = createContext<ToastContextValue>({
-  show: () => {},
-  showToast: () => {},
-});
-
-export function useToast(): ToastContextValue {
-  return useContext(ToastContext);
-}
-
-export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const [toast, setToast] = useState<ToastItem | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const bottomInset = useSafeBottomInset();
-
-  const dismiss = useCallback(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = null;
-    setToast(null);
-  }, []);
-
-  const showToast = useCallback((message: string, tone: ToastTone = "info") => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setToast({ id: Date.now(), message, tone });
-    timerRef.current = setTimeout(() => {
-      setToast(null);
-      timerRef.current = null;
-    }, 3400);
-  }, []);
-
-  useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-  }, []);
-
-  const isError = toast?.tone === "error" || toast?.tone === "danger";
-  const palette = toast
-    ? isError
-      ? { bg: colors.danger, icon: "warning-outline" as IconName }
-      : toast.tone === "warning"
-        ? { bg: colors.warning, icon: "warning-outline" as IconName }
-        : toast.tone === "success"
-          ? { bg: colors.success, icon: "checkmark-circle-outline" as IconName }
-          : { bg: colors.sidebar, icon: "information-circle-outline" as IconName }
-    : null;
-
-  return (
-    <ToastContext.Provider value={{ show: showToast, showToast }}>
-      {children}
-      {toast && palette ? (
-        <View
-          pointerEvents="box-none"
-          style={{
-            position: "absolute",
-            left: 16,
-            right: 16,
-            bottom: Math.max(bottomInset + 76, 86),
-            alignItems: "center",
-            zIndex: 999,
-          }}
-        >
-          <Pressable
-            testID="toast-banner"
-            accessibilityRole={isError ? "alert" : "button"}
-            accessibilityLiveRegion="polite"
-            onPress={dismiss}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 9,
-              backgroundColor: palette.bg,
-              borderWidth: 1,
-              borderColor: palette.bg,
-              paddingHorizontal: 15,
-              paddingVertical: 12,
-              borderRadius: radii.lg,
-              maxWidth: 520,
-              ...floatingShadow,
-            }}
-          >
-            <ChamberIcon name={palette.icon} size={17} color={colors.surface} />
-            <Text
-              testID="toast-message"
-              style={{
-                color: colors.surface,
-                fontFamily: fonts.sansMedium,
-                fontSize: 13.5,
-                lineHeight: 19,
-                flexShrink: 1,
-              }}
-            >
-              {toast.message}
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
-    </ToastContext.Provider>
   );
 }
 
@@ -2289,29 +2420,7 @@ export function RecordPickerField({
   );
 }
 
-export function RecordPickerSheet<T = unknown>({
-  visible,
-  title,
-  subtitle,
-  searchPlaceholder = "Search records…",
-  selectedId,
-  selectedLabel,
-  allowClear = false,
-  clearLabel = "Clear selection",
-  allowCustom = false,
-  customLabel = "Use custom value",
-  customPlaceholder = "Enter custom value…",
-  initialCustomValue = "",
-  onSelectCustom,
-  loadPage,
-  onSelect,
-  onClear,
-  onClose,
-  emptyTitle = "No matching records",
-  emptyMessage = "Try adjusting your search terms.",
-  debounceMs = 180,
-  testID,
-}: {
+export type RecordPickerSheetProps<T = unknown> = {
   visible: boolean;
   title: string;
   subtitle?: string;
@@ -2319,6 +2428,7 @@ export function RecordPickerSheet<T = unknown>({
   selectedId?: string | null;
   selectedLabel?: string | null;
   allowClear?: boolean;
+  allowClearWhenUnselected?: boolean;
   clearLabel?: string;
   allowCustom?: boolean;
   customLabel?: string;
@@ -2333,11 +2443,40 @@ export function RecordPickerSheet<T = unknown>({
   onSelect: (option: RecordPickerOption<T>) => void;
   onClear?: () => void;
   onClose: () => void;
+  inline?: boolean;
+  onBack?: () => void;
   emptyTitle?: string;
   emptyMessage?: string;
   debounceMs?: number;
   testID?: string;
-}) {
+};
+
+export function RecordPickerSheet<T = unknown>({
+  visible,
+  title,
+  subtitle,
+  searchPlaceholder = "Search records…",
+  selectedId,
+  selectedLabel,
+  allowClear = false,
+  allowClearWhenUnselected = true,
+  clearLabel,
+  allowCustom = false,
+  customLabel = "Use custom value",
+  customPlaceholder = "Enter custom value…",
+  initialCustomValue = "",
+  onSelectCustom,
+  loadPage,
+  onSelect,
+  onClear,
+  onClose,
+  inline = false,
+  onBack,
+  emptyTitle = "No matching records",
+  emptyMessage = "Try adjusting your search terms.",
+  debounceMs = 180,
+  testID,
+}: RecordPickerSheetProps<T>) {
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -2488,18 +2627,19 @@ export function RecordPickerSheet<T = unknown>({
     }
   };
 
+  const trimmedSelectedLabel = selectedLabel?.trim() || "";
+  const hasSelectedLabel = trimmedSelectedLabel.length > 0;
   const hasSelection = Boolean(
-    (selectedId && selectedId.trim()) || (selectedLabel && selectedLabel.trim()),
+    (selectedId && selectedId.trim()) || hasSelectedLabel,
   );
+  const showClearAction = Boolean(
+    allowClear && onClear && (hasSelection || allowClearWhenUnselected !== false),
+  );
+  const effectiveClearLabel =
+    clearLabel ?? (hasSelection ? "Clear selection" : "Leave unassigned");
 
-  return (
-    <SheetModal
-      visible={visible}
-      title={title}
-      subtitle={subtitle}
-      onClose={onClose}
-      testID={testID}
-    >
+  const pickerBody = (
+    <>
       <SearchBar
         testID={testID ? `${testID}-search` : "record-picker-search"}
         submitTestID={testID ? `${testID}-search-submit` : "record-picker-search-submit"}
@@ -2521,7 +2661,7 @@ export function RecordPickerSheet<T = unknown>({
         placeholder={searchPlaceholder}
       />
 
-      {hasSelection ? (
+      {hasSelectedLabel ? (
         <View
           style={{
             flexDirection: "row",
@@ -2541,13 +2681,13 @@ export function RecordPickerSheet<T = unknown>({
               numberOfLines={1}
               style={[styles.body, { fontFamily: fonts.sansSemiBold }]}
             >
-              {selectedLabel || selectedId}
+              {trimmedSelectedLabel}
             </Text>
           </View>
-          {allowClear && onClear ? (
+          {showClearAction && onClear ? (
             <ActionChip
               testID={testID ? `${testID}-clear` : "record-picker-clear"}
-              label={clearLabel}
+              label={effectiveClearLabel}
               icon="close-circle"
               variant="outline"
               onPress={() => {
@@ -2556,6 +2696,19 @@ export function RecordPickerSheet<T = unknown>({
               }}
             />
           ) : null}
+        </View>
+      ) : showClearAction && onClear ? (
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <ActionChip
+            testID={testID ? `${testID}-clear` : "record-picker-clear"}
+            label={effectiveClearLabel}
+            icon="close-circle"
+            variant="outline"
+            onPress={() => {
+              onClear();
+              onClose();
+            }}
+          />
         </View>
       ) : null}
 
@@ -2696,6 +2849,72 @@ export function RecordPickerSheet<T = unknown>({
           ) : null}
         </View>
       )}
+    </>
+  );
+
+  if (inline) {
+    if (!visible) return null;
+    const handleBack = onBack ?? onClose;
+    return (
+      <View testID={testID} style={{ gap: 12 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            paddingBottom: 8,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.line,
+          }}
+        >
+          <ActionChip
+            testID={testID ? `${testID}-back` : "record-picker-back"}
+            label="Back"
+            icon="arrow-back-outline"
+            variant="ghost"
+            accessibilityLabel={`Back from ${title}`}
+            onPress={handleBack}
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={{
+                color: colors.ink,
+                fontFamily: fonts.sansSemiBold,
+                fontSize: 16,
+                lineHeight: 21,
+              }}
+            >
+              {title}
+            </Text>
+            {subtitle ? <Text style={styles.muted}>{subtitle}</Text> : null}
+          </View>
+        </View>
+        {pickerBody}
+      </View>
+    );
+  }
+
+  return (
+    <SheetModal
+      visible={visible}
+      title={title}
+      subtitle={subtitle}
+      onClose={onClose}
+      testID={testID}
+    >
+      {pickerBody}
     </SheetModal>
   );
+}
+
+export function InlineRecordPicker<T = unknown>({
+  visible = true,
+  ...props
+}: Omit<RecordPickerSheetProps<T>, "inline" | "visible"> & {
+  visible?: boolean;
+}) {
+  return <RecordPickerSheet {...props} visible={visible} inline />;
 }

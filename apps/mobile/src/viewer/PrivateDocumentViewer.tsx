@@ -445,14 +445,25 @@ function IsolatedRenderer({
   latestChanged.current = changed;
   const send = (command: Record<string, unknown>) =>
     webview.current?.postMessage(JSON.stringify({ ...command, id }));
-  const failRenderer = () => controller.rendererFailed(revision);
+  const renderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearRenderTimer = () => {
+    if (renderTimer.current !== null) {
+      clearTimeout(renderTimer.current);
+      renderTimer.current = null;
+    }
+  };
+  const failRenderer = () => {
+    clearRenderTimer();
+    controller.rendererFailed(revision);
+  };
+  const failRetryable = () => {
+    clearRenderTimer();
+    controller.rendererTimedOut(revision);
+  };
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (!rendered.current) failRenderer();
-    }, VIEWER_LIMITS.renderMs);
     navigate.current = (page, zoom) => send({ type: "navigate", page, zoom });
     return () => {
-      clearTimeout(timer);
+      clearRenderTimer();
       send({ type: "purge" });
       content.bytes.fill(0);
     };
@@ -494,6 +505,7 @@ function IsolatedRenderer({
           const message = decodeRendererEvent(event.nativeEvent.data, id);
           const state = transfer.current;
           if (message.type === "expired") {
+            clearRenderTimer();
             controller.rendererExpired(revision);
             return;
           }
@@ -534,6 +546,11 @@ function IsolatedRenderer({
               state.ended = true;
               content.bytes.fill(0);
               send({ type: "end" });
+              clearRenderTimer();
+              renderTimer.current = setTimeout(() => {
+                renderTimer.current = null;
+                if (!rendered.current) failRetryable();
+              }, VIEWER_LIMITS.renderMs);
               return;
             }
             const end = Math.min(
@@ -550,6 +567,7 @@ function IsolatedRenderer({
             state.offset = end;
           } else if (message.type === "page") {
             if (!state.ended) throw new Error("Unexpected page event");
+            clearRenderTimer();
             rendered.current = true;
             latestChanged.current({
               page: message.page,

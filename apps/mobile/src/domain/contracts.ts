@@ -381,9 +381,12 @@ export type Note = {
 export function decodeNote(value: unknown): Note {
   const row = object(value, "note");
   const author = reportableMembershipId(row.author_membership_id);
+  // Pydantic counts Unicode codepoints (max_length=4000), not UTF-16 code units.
+  const body = string(row.body, "note body", 8000);
+  if ([...body].length > 4000) throw new ContractError("note body");
   return {
     id: id(row.id),
-    body: string(row.body, "note body", 4000),
+    body,
     created_at: string(row.created_at, "note timestamp"),
     author_name: optional(row.author_name, "note author"),
     ...(author ? { author_membership_id: author } : {}),

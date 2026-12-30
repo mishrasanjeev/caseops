@@ -2474,17 +2474,20 @@ export function createWorkflowsSpacesAdminRepository(
       decodeBriefAnalysisReport(
         await request(
           "/api/research/brief-analysis/analyze",
-          jsonInit(
-            "POST",
-            {
-              title: input.title?.trim() || null,
-              brief_text: input.brief_text.trim(),
-              court_name: input.court_name?.trim() || null,
-              matter_id: input.matter_id?.trim() || null,
-              forum_level: input.forum_level?.trim() || null,
-            },
-            signal,
-          ),
+          {
+            ...jsonInit(
+              "POST",
+              {
+                title: input.title?.trim() || null,
+                brief_text: input.brief_text.trim(),
+                court_name: input.court_name?.trim() || null,
+                matter_id: input.matter_id?.trim() || null,
+                forum_level: input.forum_level?.trim() || null,
+              },
+              signal,
+            ),
+            timeoutMs: 90_000,
+          },
         ),
       ),
     extractBriefFile: async (

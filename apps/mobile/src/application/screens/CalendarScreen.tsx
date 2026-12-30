@@ -29,6 +29,7 @@ import {
   SurfaceCard,
   eventKindColor,
   formatEnumLabel,
+  useToast,
 } from "../../components/BoundRegister";
 import { colors, fonts, radii, styles, target } from "../../components/theme";
 import { StableTextInput } from "../../components/StableTextInput";
@@ -142,6 +143,7 @@ export function CalendarScreen({
   openCaseTracking,
   openNotices,
 }: CalendarScreenProps) {
+  const toast = useToast();
   const isAutomatedTest = Boolean(Constants.expoConfig?.extra?.automatedTest);
   const [day, setDay] = useState(localDay()),
     [input, setInput] = useState(day),
@@ -578,7 +580,10 @@ export function CalendarScreen({
           title={agenda.resource.error.title}
           message={agenda.resource.error.message}
           actionLabel="Retry"
-          onAction={agenda.reload}
+          onAction={() => {
+            agenda.reload();
+            rangeDots.reload();
+          }}
         />
       ) : (
         (() => {
@@ -681,7 +686,12 @@ export function CalendarScreen({
                           icon="videocam-outline"
                           variant="primary"
                           onPress={() => {
-                            void Linking.openURL(safeVc).catch(() => {});
+                            void Linking.openURL(safeVc).catch(() => {
+                              toast.show(
+                                "Could not open the virtual hearing link on this device.",
+                                "error",
+                              );
+                            });
                           }}
                         />
                       ) : null}
@@ -772,7 +782,10 @@ export function CalendarScreen({
       <NativeButton
         testID="reload"
         label="Reload agenda"
-        onPress={agenda.reload}
+        onPress={() => {
+          agenda.reload();
+          rangeDots.reload();
+        }}
         disabled={!active || agenda.resource.state === "loading"}
         secondary
       />

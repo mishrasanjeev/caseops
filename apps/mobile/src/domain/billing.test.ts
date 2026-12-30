@@ -91,19 +91,62 @@ test("wallet top-up computes exact GST-exclusive 18% breakdown and enforces ₹1
   );
 });
 
-test("checkout redirect URL guard permits only HTTPS URLs", () => {
+test("checkout redirect URL guard permits only allowlisted HTTPS hosts and rejects userinfo, control chars, backslashes, and untrusted hosts", async () => {
+  const { normalizeSafeCheckoutRedirectUrl } = await import("./billing.ts");
+
   assert.equal(
     isSafeCheckoutRedirectUrl("https://checkout.pluralonline.com/order/123"),
     true,
   );
   assert.equal(
-    isSafeCheckoutRedirectUrl("http://checkout.pluralonline.com"),
+    normalizeSafeCheckoutRedirectUrl("  https://PAY.PINELABS.COM:443/pay/1  "),
+    "https://pay.pinelabs.com/pay/1",
+  );
+  assert.equal(
+    isSafeCheckoutRedirectUrl("https://caseops.ai/app/admin/billing"),
+    true,
+  );
+  assert.equal(
+    isSafeCheckoutRedirectUrl("https://app.caseops.ai/checkout/return"),
+    true,
+  );
+  assert.equal(
+    isSafeCheckoutRedirectUrl("https://checkout.custom-gateway.test/pay", [
+      "checkout.custom-gateway.test",
+    ]),
+    true,
+  );
+  assert.equal(
+    isSafeCheckoutRedirectUrl("https://pay.partner.test/order", [
+      ".partner.test",
+    ]),
+    true,
+  );
+
+  // Untrusted hosts, lookalikes, userinfo, non-HTTPS, backslashes, control chars, and non-strings fail closed
+  for (const bad of [
+    "http://checkout.pluralonline.com",
+    "https://evil.example/order/123",
+    "https://evilpluralonline.com/order/123",
+    "https://checkout.pluralonline.com.evil.example/order/123",
+    "https://checkout.pluralonline.com./order/123",
+    "https://user:pass@checkout.pluralonline.com/order/123",
+    "https://checkout.pluralonline.com\\@evil.example/order",
+    "https://checkout.pluralonline.com/order\r\nX-Injected: 1",
+    "javascript:alert(1)",
+    "not-a-url",
+    null,
+    undefined,
+    "",
+    123,
+  ]) {
+    assert.equal(isSafeCheckoutRedirectUrl(bad), false, String(bad));
+    assert.equal(normalizeSafeCheckoutRedirectUrl(bad), null, String(bad));
+  }
+  assert.equal(
+    isSafeCheckoutRedirectUrl("https://evil.example/pay", ["", ".", "bad host"]),
     false,
   );
-  assert.equal(isSafeCheckoutRedirectUrl("javascript:alert(1)"), false);
-  assert.equal(isSafeCheckoutRedirectUrl("not-a-url"), false);
-  assert.equal(isSafeCheckoutRedirectUrl(null), false);
-  assert.equal(isSafeCheckoutRedirectUrl(""), false);
 });
 
 test("iOS mobile billing repository refuses ALL reads, mutations, syncs, and PDF downloads before network", async () => {

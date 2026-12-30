@@ -378,9 +378,10 @@ test("MobileApplication renders iPad Left Rail + 2-pane Matters split view, univ
     <MobileApplication
       request={failingRequest}
       identity={TEST_IDENTITY}
-      sessionKey="sess-tablet-1"
+      sessionKey="sess-tablet-cold-restart-2"
       apiOrigin="https://api.caseops.ai"
       recordPolicy={LOCAL_NATIVE_LINK_POLICY}
+      recordLinks={{ inbox, binding }}
       selectedFile={null}
       selectingFile={false}
       selectionRevision={0}
@@ -464,4 +465,301 @@ test("MobileApplication wires AssistantScreen citation taps to Matter Summary an
   tree.unmount();
   clearTransientWorkspaceState();
 });
+
+test("Wave 2 MobileApplication: role/capability downgrade resets workspace state, landscape phone is not tablet, Android Pine Labs return replaces top billing route, and NoteEditor cancel preserves draft on Stay", async () => {
+  rnMockControls.reset();
+  rnMockControls.setPlatformOS("android");
+  // Landscape phone (844x390): width >= 768 but height < 600 -> MUST stay phone layout!
+  rnMockControls.windowDimensions = { width: 844, height: 390, scale: 3, fontScale: 1 };
+  const api = createMockMobileApi();
+  const { createRecordLinkInbox } = await import("../domain/record-links.ts");
+  const { LOCAL_NATIVE_LINK_POLICY } = await import("../../../web/lib/native-link-policy.cjs");
+  const { clearTransientWorkspaceState } = await import("./MobileApplication.tsx");
+  clearTransientWorkspaceState();
+
+  const billingSyncPaths: string[] = [];
+  const wrappedReq: typeof api.request = async (path, init) => {
+    if (path.includes("/api/billing/checkout/") && path.endsWith("/sync")) {
+      billingSyncPaths.push(path);
+      return {
+        checkout_session_id: "cs-pl-99",
+        status: "paid",
+        provider_status: "PROCESSED",
+        kind: "wallet_topup",
+        already_processed: false,
+      } as any;
+    }
+    if (path.startsWith("/api/billing/")) {
+      return {
+        account: {
+          company_id: TEST_IDENTITY.company.id,
+          company_name: TEST_IDENTITY.company.name,
+          billing_mode: "prepaid_wallet",
+          billing_name: "Sharma Chambers",
+          billing_email: "billing@sharma.in",
+          billing_phone: null,
+          gstin: null,
+          pan: null,
+          billing_state: "Delhi",
+          billing_state_code: "07",
+          low_balance_alert_minor: 25_000,
+          wallet_balance_minor: 100_000,
+          wallet_currency: "INR",
+          subscription: null,
+        },
+        plans: [],
+        add_ons: [],
+        invoices: [],
+        entries: [],
+        payments: [],
+        financial_year: "FY2627",
+        totals: { subtotal_minor: 0, cgst_minor: 0, sgst_minor: 0, igst_minor: 0, total_tax_minor: 0, total_minor: 0 },
+      } as any;
+    }
+    return api.request(path, init);
+  };
+
+  const binding = {
+    companyId: TEST_IDENTITY.company.id,
+    membershipId: TEST_IDENTITY.membership.id,
+    userId: TEST_IDENTITY.user.id,
+    sessionId: "srv-wave2-1",
+    sessionKey: "sess-w2-1",
+  };
+  let rerenderInbox: (() => void) | null = null;
+  const inbox = createRecordLinkInbox(
+    LOCAL_NATIVE_LINK_POLICY,
+    () => ({ binding, allowed: true }),
+    () => {
+      rerenderInbox?.();
+    },
+  );
+  const viewerStub = {
+    requestBytes: async () => ({
+      bytes: new Uint8Array([37, 80, 68, 70]),
+      contentType: "application/pdf",
+      status: 200,
+      contentRange: null,
+      cacheControl: "private, no-store",
+    }),
+    sha256: async () => "a".repeat(64),
+    subscribeInvalidation: () => () => {},
+  };
+
+  const adminIdentity = {
+    ...TEST_IDENTITY,
+    membership: { ...TEST_IDENTITY.membership, role: "owner" },
+    capabilities: [...TEST_IDENTITY.capabilities, "workspace:admin"],
+  };
+
+  function AppHarness() {
+    const [, setTick] = React.useState(0);
+    rerenderInbox = () => setTick((t) => t + 1);
+    return (
+      <MobileApplication
+        request={wrappedReq}
+        identity={adminIdentity}
+        sessionKey="sess-w2-1"
+        apiOrigin="https://api.caseops.ai"
+        recordPolicy={LOCAL_NATIVE_LINK_POLICY}
+        recordLinks={{ inbox, binding }}
+        selectedFile={null}
+        selectingFile={false}
+        selectionRevision={0}
+        onChooseFile={() => {}}
+        onCapturePhoto={() => {}}
+        onClearSelectedFile={() => {}}
+        readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+        viewer={viewerStub}
+        onSignOut={async () => {}}
+      />
+    );
+  }
+
+  const app = renderTree(<AppHarness />);
+  await app.flush(8);
+
+  // Landscape phone uses phone-bottom-tabs (accessibilityRole="tablist") and NOT tablet-nav-rail
+  const bottomTabs = app.queryByTestId("phone-bottom-tabs");
+  assert.ok(bottomTabs, "Landscape phone must render phone-bottom-tabs");
+  assert.equal(bottomTabs.props.accessibilityRole, "tablist");
+  assert.equal(app.queryByTestId("tablet-nav-rail"), null);
+
+  // Open Billing & wallet from Workspace Hub
+  await app.press("tab-workspace");
+  await app.flush(6);
+  await app.press("workspace-tile-billing-checkout");
+  await app.flush(8);
+  assert.ok(app.queryByTestId("screen-android-billing-checkout"));
+
+  // Receive Pine Labs return deep link while already on billing-checkout -> replaces top-of-stack (no duplicate) & syncs!
+  assert.equal(
+    inbox.receive(
+      "caseops://app/admin/billing?checkout_session=cs-pl-99&return_status=success",
+    ),
+    true,
+  );
+  await app.flush(10);
+  assert.ok(
+    billingSyncPaths.some((p) => p.includes("cs-pl-99")),
+    "Expected Pine Labs deep link return to trigger checkout sync",
+  );
+  // Pressing Back ONCE returns directly to Workspace Hub (proving top-of-stack was replaced, not duplicated!)
+  await app.press("back");
+  await app.flush(6);
+  assert.ok(app.queryByTestId("screen-workspace"));
+
+  // Now push a privileged screen, then unmount and remount with downgraded role/capabilities (same sessionKey!)
+  await app.press("workspace-tile-billing-checkout");
+  await app.flush(6);
+  assert.ok(app.queryByTestId("screen-android-billing-checkout"));
+  app.unmount();
+
+  const downgradedIdentity = {
+    ...TEST_IDENTITY,
+    membership: { ...TEST_IDENTITY.membership, role: "viewer" },
+    capabilities: ["matters:read"],
+  };
+  const downgradedApp = renderTree(
+    <MobileApplication
+      request={wrappedReq}
+      identity={downgradedIdentity}
+      sessionKey="sess-w2-1"
+      apiOrigin="https://api.caseops.ai"
+      recordPolicy={LOCAL_NATIVE_LINK_POLICY}
+      recordLinks={{ inbox, binding }}
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={viewerStub}
+      onSignOut={async () => {}}
+    />,
+  );
+  await downgradedApp.flush(8);
+  assert.equal(
+    downgradedApp.queryByTestId("screen-android-billing-checkout"),
+    null,
+    "Downgraded principal must NOT restore privileged billing screen from transient cache",
+  );
+  assert.ok(downgradedApp.queryByTestId("screen-today"));
+  downgradedApp.unmount();
+
+  // Narrow tablet (800x900): rail uses 12pt labels (not 11pt), ScrollView inside rail, and hidden decorative monogram
+  rnMockControls.windowDimensions = { width: 800, height: 900, scale: 2, fontScale: 1 };
+  const narrowTablet = renderTree(
+    <MobileApplication
+      request={api.request}
+      identity={TEST_IDENTITY}
+      sessionKey="sess-w2-narrow"
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={viewerStub}
+      onSignOut={async () => {}}
+    />,
+  );
+  await narrowTablet.flush(8);
+  const rail = narrowTablet.findByTestId("tablet-nav-rail");
+  const railTexts = narrowTablet.findAll(
+    (n: any) => n.type === "Text" && n.props?.style?.fontSize !== undefined,
+  );
+  for (const t of railTexts) {
+    assert.ok(
+      Number(t.props.style.fontSize) >= 12,
+      `Found tiny fontSize ${t.props.style.fontSize} in tablet rail`,
+    );
+  }
+  assert.ok(rail, "Narrow tablet (800x900) renders tablet-nav-rail");
+  narrowTablet.unmount();
+
+  // NoteEditor Cancel: when Alert chooses "Stay", draft text is preserved (not wiped!)
+  rnMockControls.windowDimensions = { width: 393, height: 852, scale: 3, fontScale: 1 };
+  rnMockControls.alertCalls.length = 0;
+  const noteReq: typeof api.request = async (path, init) => {
+    if (path === "/api/account/workspace-conduct") {
+      return {
+        version: "2026-10-01",
+        policy_url: "https://caseops.ai/workspace-use",
+        accepted_at: "2026-12-19T00:00:00Z",
+      } as any;
+    }
+    return api.request(path, init);
+  };
+  const noteApp = renderTree(
+    <MobileApplication
+      request={noteReq}
+      identity={TEST_IDENTITY}
+      sessionKey="sess-w2-note"
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={viewerStub}
+      onSignOut={async () => {}}
+    />,
+  );
+  await noteApp.flush(8);
+  await noteApp.press("tab-matters");
+  await noteApp.flush(6);
+  const mRow = noteApp.findPressableByLabel(/Sharma v\. Acme/i);
+  assert.ok(mRow);
+  await noteApp.press(mRow);
+  await noteApp.flush(8);
+  await noteApp.press("note-add");
+  await noteApp.flush(8);
+  await noteApp.changeText("note-input", "Urgent bench observation");
+  await noteApp.flush(2);
+  const cancelBtn = noteApp.findPressableByLabel("Cancel");
+  assert.ok(cancelBtn);
+  await noteApp.press(cancelBtn);
+  await noteApp.flush(2);
+  assert.ok(rnMockControls.alertCalls.length >= 1);
+  const stayBtn = rnMockControls.alertCalls[rnMockControls.alertCalls.length - 1].buttons?.find(
+    (b: any) => b.style === "cancel",
+  );
+  stayBtn?.onPress?.();
+  await noteApp.flush(2);
+  // StableTextInput is uncontrolled after mount (uses defaultValue); verify live counter AND remount persistence!
+  assert.match(noteApp.textContent(), /24\s*\/4000/);
+  assert.ok(noteApp.queryByTestId("note-input"), "NoteEditor must stay open after choosing Stay");
+  noteApp.unmount();
+
+  // Remounting with same principal & sessionKey proves transient draft buffer was NOT wiped on Cancel -> Stay!
+  const noteAppRemount = renderTree(
+    <MobileApplication
+      request={noteReq}
+      identity={TEST_IDENTITY}
+      sessionKey="sess-w2-note"
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={viewerStub}
+      onSignOut={async () => {}}
+    />,
+  );
+  await noteAppRemount.flush(8);
+  assert.match(
+    noteAppRemount.textContent(),
+    /24\s*\/4000/,
+    "Transient note draft buffer must remain intact after Cancel -> Stay",
+  );
+  noteAppRemount.unmount();
+  clearTransientWorkspaceState();
+});
+
 

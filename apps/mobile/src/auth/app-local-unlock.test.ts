@@ -124,6 +124,8 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
   let marker: string | null = cold ? localUnlockMarker(enabled) : null;
   let markerRead: (() => Promise<string | null>) | null = null;
   let captureReturn: Promise<null> | null = null;
+  let boundedPickerActive = false;
+  let pendingCourtroomPurge: Promise<void> | null = null;
   let invalidated = () => {};
   let restoreRefusal: {
     error: MobileApiError;
@@ -383,7 +385,15 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
         });
       },
     },
-    "expo-screen-capture": { usePreventScreenCapture() {} },
+    "expo-screen-capture": {
+      usePreventScreenCapture() {},
+      async preventScreenCaptureAsync() {
+        events.push("screen-capture-prevent");
+      },
+      async enableAppSwitcherProtectionAsync(blur: number) {
+        events.push(`app-switcher-blur:${blur}`);
+      },
+    },
     "expo-status-bar": { StatusBar: "StatusBar" },
     "react-native-safe-area-context": {
       SafeAreaProvider: "SafeAreaProvider",
@@ -450,10 +460,15 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
       },
       cleanupPickedFile() {},
       isBoundedDocumentPickerActive() {
-        return false;
+        return boundedPickerActive;
       },
       purgeMatterFileTemps() {
         events.push("file-purge");
+      },
+    },
+    "./src/files/private-export": {
+      purgePrivateExportTemps() {
+        events.push("export-purge");
       },
     },
     "./src/components/PrivateErrorBoundary": {
@@ -482,6 +497,7 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
     "./src/storage/courtroom-cache": {
       purgeCourtroomCache: async () => {
         events.push("courtroom-cache-purge");
+        if (pendingCourtroomPurge) await pendingCourtroomPurge;
       },
     },
   };
@@ -603,6 +619,12 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
         marker = localUnlockMarker(policy as LocalUnlockPolicy);
       }
       return { ...restoreBinding };
+    },
+    setBoundedPickerActive(active: boolean) {
+      boundedPickerActive = active;
+    },
+    holdCourtroomPurge(value: Promise<void> | null) {
+      pendingCourtroomPurge = value;
     },
     close() {
       for (const slot of hooks) slot?.cleanup?.();
@@ -1560,3 +1582,84 @@ test("actual App document picker lease keeps PrivateApplication mounted under pr
     h.close();
   }
 });
+
+test("actual App reinforces iOS screen protection, purges export temps on startup/invalidation/sign-out only, preserves bounded picker during checking, and awaits courtroom purge on sign-out", async () => {
+  clearDocumentPickerLeases();
+  const f = host();
+  try {
+    f.render();
+    await f.flush();
+    await f.flush();
+
+    // Cold start calls preventScreenCaptureAsync, enableAppSwitcherProtectionAsync(0.8), and purgePrivateExportTemps
+    assert.equal(
+      f.events.filter((e) => e === "screen-capture-prevent").length,
+      1,
+    );
+    assert.equal(
+      f.events.filter((e) => e === "app-switcher-blur:0.8").length,
+      1,
+    );
+    assert.equal(f.events.filter((e) => e === "export-purge").length, 1);
+
+    // Backgrounding with active bounded picker does NOT purge export temps or matter file temps during checking
+    f.setBoundedPickerActive(true);
+    const exportPurgesBeforeBg = f.events.filter(
+      (e) => e === "export-purge",
+    ).length;
+    const filePurgesBeforeBg = f.events.filter(
+      (e) => e === "file-purge",
+    ).length;
+    f.appState("background");
+    f.render();
+    assert.equal(
+      f.events.filter((e) => e === "export-purge").length,
+      exportPurgesBeforeBg,
+    );
+    assert.equal(
+      f.events.filter((e) => e === "file-purge").length,
+      filePurgesBeforeBg,
+    );
+
+    // Returning to active reinforces screen protection again
+    f.setBoundedPickerActive(false);
+    f.appState("active");
+    await f.flush();
+    await f.flush();
+    assert.equal(
+      f.events.filter((e) => e === "screen-capture-prevent").length,
+      2,
+    );
+    assert.equal(
+      f.events.filter((e) => e === "app-switcher-blur:0.8").length,
+      2,
+    );
+
+    // Sign-out awaits purgeCourtroomCache() before settling and runs purgePrivateExportTemps()
+    const purgeGate = deferred<void>();
+    f.holdCourtroomPurge(purgeGate.promise);
+    let signOutSettled = false;
+    const signOutPromise = f
+      .props("PrivateApplication")
+      .onSignOut()
+      .then(() => {
+        signOutSettled = true;
+      });
+    await f.flush();
+    assert.equal(
+      signOutSettled,
+      false,
+      "signOut must await purgeCourtroomCache() before completing",
+    );
+    purgeGate.resolve();
+    await signOutPromise;
+    assert.equal(signOutSettled, true);
+    assert.ok(
+      f.events.filter((e) => e === "export-purge").length > exportPurgesBeforeBg,
+    );
+  } finally {
+    clearDocumentPickerLeases();
+    f.close();
+  }
+});
+

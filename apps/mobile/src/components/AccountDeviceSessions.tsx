@@ -247,6 +247,13 @@ export function AccountDeviceSessions({
         visible={selected !== null}
         transparent
         animationType="none"
+        supportedOrientations={[
+          "portrait",
+          "portrait-upside-down",
+          "landscape",
+          "landscape-left",
+          "landscape-right",
+        ]}
         onRequestClose={cancel}
         onShow={() => {
           if (confirmationHeading.current)

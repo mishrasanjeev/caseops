@@ -41,6 +41,7 @@ export function AccountScreen({
     [softwareNotices, setSoftwareNotices] = useState(false),
     [viewerNotices, setViewerNotices] = useState(false),
     [fontNotices, setFontNotices] = useState(false),
+    [localLockError, setLocalLockError] = useState<string | null>(null),
     [error, setError] = useState<string | null>(null);
   const signOutLock = useRef(false);
   const activity = useRef({ sessions: false, privacy: false, local: false });
@@ -69,8 +70,15 @@ export function AccountScreen({
     )
       return;
     activity.current.local = true;
+    setLocalLockError(null);
     try {
       await localUnlock.enable();
+    } catch (err) {
+      setLocalLockError(
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : "Biometric screen lock could not be enabled. Check device security settings and try again.",
+      );
     } finally {
       activity.current.local = false;
     }
@@ -173,13 +181,24 @@ export function AccountScreen({
               </Text>
             </View>
           ) : null}
+          {localLockError ? (
+            <View style={styles.alertDangerBox}>
+              <Text
+                testID="account-local-lock-error"
+                accessibilityRole="alert"
+                style={[styles.body, { color: colors.danger }]}
+              >
+                {localLockError}
+              </Text>
+            </View>
+          ) : null}
           {!localUnlock.enabled ? (
             <NativeButton
               testID="local-lock-enable"
               label="Enable biometric screen lock"
               disabled={busy || sessionBusy || privacyBusy || localUnlock.busy}
               onPress={() => {
-                void enableLocalLock();
+                void enableLocalLock().catch(() => {});
               }}
             />
           ) : null}

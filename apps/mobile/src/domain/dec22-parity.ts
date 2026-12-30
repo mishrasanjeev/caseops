@@ -1602,12 +1602,15 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
       return decodeOfficialSnapshot(
         await request<unknown>(
           "/api/cause-lists/official/sync",
-          jsonInit("POST", {
-            court_name: payload.court_name.trim(),
-            bench_name: payload.bench_name?.trim() || null,
-            listing_date: payload.listing_date,
-            list_type: payload.list_type ?? "daily",
-          }),
+          {
+            ...jsonInit("POST", {
+              court_name: payload.court_name.trim(),
+              bench_name: payload.bench_name?.trim() || null,
+              listing_date: payload.listing_date,
+              list_type: payload.list_type ?? "daily",
+            }),
+            timeoutMs: 90_000,
+          },
         ),
       );
     },
@@ -1756,7 +1759,10 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
       return decodeBulkOrderJob(
         await request<unknown>(
           `/api/case-tracking/bookmarks/${encodeURIComponent(bookmarkId)}/bulk-order-import`,
-          jsonInit("POST", updateIds ? { update_ids: [...updateIds] } : {}),
+          {
+            ...jsonInit("POST", updateIds ? { update_ids: [...updateIds] } : {}),
+            timeoutMs: 90_000,
+          },
         ),
       );
     },

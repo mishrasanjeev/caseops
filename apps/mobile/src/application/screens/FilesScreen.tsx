@@ -24,6 +24,7 @@ import {
 import { NativeButton, NativeProgress } from "../../components/NativeControls";
 import { Fact } from "../../components/Content";
 import { colors, styles } from "../../components/theme";
+import { dateOnly } from "../../domain/contracts";
 import type { AuthorizedRequest } from "../../domain/repository";
 import { createMatterFilesApi } from "../../files/api";
 import { CAMERA_PERMISSION_DENIED_MESSAGE } from "../../files/camera";
@@ -122,6 +123,7 @@ export type FilesScreenProps = {
     attachmentId: string;
   }) => Promise<void> | void;
   guard: RefObject<LeaveGuard | null>;
+  reloadNonce?: number;
 };
 
 export function FilesScreen(props: FilesScreenProps) {
@@ -197,6 +199,14 @@ function ScopedFilesScreen(props: FilesScreenProps) {
   const [metaErr, setMetaErr] = useState<string | null>(null);
 
   const [processingBusyId, setProcessingBusyId] = useState<string | null>(null);
+  const processingBusyRef = useRef(false);
+  const metaSavingRef = useRef(false);
+  const renditionBusyRef = useRef(false);
+  const deleteBusyRef = useRef(false);
+  const renditionAbortRef = useRef<AbortController | null>(null);
+  const renditionTargetIdRef = useRef<string | null>(null);
+  const deleteAbortRef = useRef<AbortController | null>(null);
+  const deleteTargetIdRef = useRef<string | null>(null);
 
   const [renditionTarget, setRenditionTarget] = useState<MatterFile | null>(null);
   const [renditionData, setRenditionData] =
@@ -204,12 +214,20 @@ function ScopedFilesScreen(props: FilesScreenProps) {
   const [renditionLoading, setRenditionLoading] = useState(false);
   const [renditionBusy, setRenditionBusy] = useState(false);
   const [renditionErr, setRenditionErr] = useState<string | null>(null);
+  const [renditionFeedback, setRenditionFeedback] = useState<{
+    tone: "success" | "info";
+    text: string;
+  } | null>(null);
   const [ocrSourceLang, setOcrSourceLang] = useState<RenditionLanguage>("hi");
   const [ocrChainTarget, setOcrChainTarget] = useState<RenditionLanguage | "none">("en");
   const [translateTargetLang, setTranslateTargetLang] =
     useState<RenditionLanguage>("en");
   const [activeRenditionDetail, setActiveRenditionDetail] =
     useState<RenditionDetail | null>(null);
+  const [showAllRenditionPages, setShowAllRenditionPages] = useState(false);
+  const [expandedParagraphPages, setExpandedParagraphPages] = useState<
+    Record<number, boolean>
+  >({});
   const [reviewNote, setReviewNote] = useState("");
 
   const [deleteTarget, setDeleteTarget] = useState<MatterFile | null>(null);
@@ -231,9 +249,42 @@ function ScopedFilesScreen(props: FilesScreenProps) {
   );
   const [visible, setVisible] = useState(25);
   const [privacyClosed, setPrivacyClosed] = useState(false);
+  const clearPrivateModals = () => {
+    renditionAbortRef.current?.abort();
+    renditionAbortRef.current = null;
+    renditionTargetIdRef.current = null;
+    deleteAbortRef.current?.abort();
+    deleteAbortRef.current = null;
+    deleteTargetIdRef.current = null;
+    processingBusyRef.current = false;
+    metaSavingRef.current = false;
+    renditionBusyRef.current = false;
+    deleteBusyRef.current = false;
+    setProcessingBusyId(null);
+    setRenditionTarget(null);
+    setRenditionData(null);
+    setActiveRenditionDetail(null);
+    setShowAllRenditionPages(false);
+    setExpandedParagraphPages({});
+    setRenditionErr(null);
+    setRenditionFeedback(null);
+    setRenditionLoading(false);
+    setRenditionBusy(false);
+    setMetaTarget(null);
+    setMetaErr(null);
+    setMetaSaving(false);
+    setDeleteTarget(null);
+    setDeletePreview(null);
+    setDeleteReason("");
+    setDeleteErr(null);
+    setDeleteLoading(false);
+    setDeleteBusy(false);
+    setActionBanner(null);
+  };
   useEffect(() => {
     if (AppState.currentState !== "active") {
       controller.dispose();
+      clearPrivateModals();
       setPrivacyClosed(true);
     } else {
       setPrivacyClosed(false);
@@ -242,6 +293,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
         controller.dispose();
+        clearPrivateModals();
         setPrivacyClosed(true);
       } else {
         setPrivacyClosed(false);
@@ -250,16 +302,29 @@ function ScopedFilesScreen(props: FilesScreenProps) {
     });
     return () => {
       subscription.remove();
+      renditionAbortRef.current?.abort();
+      deleteAbortRef.current?.abort();
       controller.dispose();
     };
   }, [controller]);
+
+  const initialReloadNonceRef = useRef(props.reloadNonce);
+  useEffect(() => {
+    if (
+      props.reloadNonce !== undefined &&
+      props.reloadNonce !== initialReloadNonceRef.current
+    ) {
+      initialReloadNonceRef.current = props.reloadNonce;
+      if (!privacyClosed) void controller.reload();
+    }
+  }, [props.reloadNonce, controller, privacyClosed]);
 
   const busy =
     snapshot.upload.state === "preparing" ||
     snapshot.upload.state === "uploading";
   const unknown = snapshot.upload.state === "unknown";
   useEffect(() => {
-    props.guard.current = (leave) => {
+    const handleLeave = (leave: () => void, onCancel?: () => void) => {
       const state = controller.getSnapshot().upload.state;
       const pending = state === "preparing" || state === "uploading";
       const outcomeUnknown = state === "unknown";
@@ -269,12 +334,15 @@ function ScopedFilesScreen(props: FilesScreenProps) {
         selected.revision !== selectionRevision ||
         !interactions.canLeave(selected.revision)
       ) {
-        Alert.alert(
-          pending ? "Upload in progress" : "File action in progress",
-          pending
-            ? "Wait for the upload outcome, or use Stop waiting before leaving."
-            : "Finish or cancel the current file action before leaving.",
-        );
+        const title = pending ? "Upload in progress" : "File action in progress";
+        const message = pending
+          ? "Wait for the upload outcome, or use Stop waiting before leaving."
+          : "Finish or cancel the current file action before leaving.";
+        if (onCancel) {
+          Alert.alert(title, message, [{ text: "OK", onPress: () => onCancel() }]);
+        } else {
+          Alert.alert(title, message);
+        }
       } else if (outcomeUnknown || selected.hasSelection) {
         Alert.alert(
           outcomeUnknown ? "Upload outcome unknown" : "Discard file selection?",
@@ -282,7 +350,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
             ? "The file may already be saved. Leaving does not cancel it or upload it again. Reload Files before deciding whether another upload is needed."
             : "The selected file has not been uploaded.",
           [
-            { text: "Stay", style: "cancel" },
+            { text: "Stay", style: "cancel", onPress: () => onCancel?.() },
             {
               text: "Leave Files",
               style: "destructive",
@@ -294,8 +362,10 @@ function ScopedFilesScreen(props: FilesScreenProps) {
         );
       } else interactions.leave(leave, selected.revision);
     };
+    props.guard.current = handleLeave as LeaveGuard;
     return () => {
-      props.guard.current = null;
+      if (props.guard.current === (handleLeave as LeaveGuard))
+        props.guard.current = null;
     };
   }, [controller, interactions, selectionRevision, props.guard]);
   const workspace =
@@ -320,14 +390,25 @@ function ScopedFilesScreen(props: FilesScreenProps) {
   };
 
   const saveMetadata = async () => {
-    if (!metaTarget || metaSaving) return;
+    if (!metaTarget || metaSaving || metaSavingRef.current) return;
+    let validatedDate: string | null = null;
+    const rawDate = (metaDate ?? "").trim();
+    if (rawDate) {
+      try {
+        validatedDate = dateOnly(rawDate);
+      } catch {
+        setMetaErr("Enter a valid document date as YYYY-MM-DD.");
+        return;
+      }
+    }
+    metaSavingRef.current = true;
     setMetaSaving(true);
     setMetaErr(null);
     try {
       await filesApi.updateMetadata(metaTarget.id, {
         document_type: metaDocType || null,
         lifecycle_stage: metaStage || null,
-        document_date: metaDate || null,
+        document_date: validatedDate,
       });
       setMetaTarget(null);
       setActionBanner({ tone: "success", text: "Document metadata updated." });
@@ -335,6 +416,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
     } catch (err) {
       setMetaErr(fileActionErrorMessage(err));
     } finally {
+      metaSavingRef.current = false;
       setMetaSaving(false);
     }
   };
@@ -343,6 +425,8 @@ function ScopedFilesScreen(props: FilesScreenProps) {
     file: MatterFile,
     action: "retry" | "reindex",
   ) => {
+    if (processingBusyRef.current) return;
+    processingBusyRef.current = true;
     setProcessingBusyId(`${file.id}:${action}`);
     try {
       if (action === "retry") {
@@ -362,109 +446,158 @@ function ScopedFilesScreen(props: FilesScreenProps) {
     } catch (err) {
       setActionBanner({ tone: "danger", text: fileActionErrorMessage(err) });
     } finally {
+      processingBusyRef.current = false;
       setProcessingBusyId(null);
     }
   };
 
   const loadRenditions = async (file: MatterFile) => {
+    renditionAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    renditionAbortRef.current = ctrl;
+    renditionTargetIdRef.current = file.id;
     setRenditionLoading(true);
     setRenditionErr(null);
     try {
-      const res = await filesApi.listRenditions(file.id);
+      const res = await filesApi.listRenditions(file.id, ctrl.signal);
+      if (ctrl.signal.aborted || renditionTargetIdRef.current !== file.id)
+        return;
       setRenditionData(res);
     } catch (err) {
+      if (ctrl.signal.aborted || renditionTargetIdRef.current !== file.id)
+        return;
       setRenditionErr(fileActionErrorMessage(err));
     } finally {
-      setRenditionLoading(false);
+      if (!ctrl.signal.aborted && renditionTargetIdRef.current === file.id) {
+        setRenditionLoading(false);
+      }
     }
   };
 
   const openRenditionsModal = (file: MatterFile) => {
+    renditionAbortRef.current?.abort();
+    renditionTargetIdRef.current = file.id;
     setRenditionTarget(file);
     setRenditionData(null);
     setActiveRenditionDetail(null);
+    setShowAllRenditionPages(false);
+    setExpandedParagraphPages({});
     setReviewNote("");
     setRenditionErr(null);
+    setRenditionFeedback(null);
     void loadRenditions(file);
   };
 
   const handleStartOcr = async () => {
-    if (!renditionTarget || renditionBusy) return;
+    const target = renditionTarget;
+    if (!target || renditionBusy || renditionBusyRef.current) return;
+    renditionBusyRef.current = true;
     setRenditionBusy(true);
     setRenditionErr(null);
+    setRenditionFeedback(null);
     try {
       const chainTarget =
         ocrChainTarget === "none" || ocrChainTarget === ocrSourceLang
           ? null
           : ocrChainTarget;
-      const res = await filesApi.startOcrRendition(renditionTarget.id, {
+      const res = await filesApi.startOcrRendition(target.id, {
         source_language: ocrSourceLang,
         target_language: chainTarget,
       });
-      setActionBanner({
-        tone: "success",
-        text: res.created
-          ? "OCR job started."
-          : "An OCR run is already in progress for this document.",
-      });
-      await loadRenditions(renditionTarget);
+      if (renditionTargetIdRef.current !== target.id) return;
+      const text = res.created
+        ? "OCR job started."
+        : "An OCR run is already in progress for this document.";
+      setRenditionFeedback({ tone: "success", text });
+      setActionBanner({ tone: "success", text });
+      await loadRenditions(target);
     } catch (err) {
-      setRenditionErr(fileActionErrorMessage(err));
+      if (renditionTargetIdRef.current === target.id) {
+        setRenditionErr(fileActionErrorMessage(err));
+      }
     } finally {
+      renditionBusyRef.current = false;
       setRenditionBusy(false);
     }
   };
 
-  const handleStartTranslation = async (rendition: RenditionSummary) => {
-    if (!renditionTarget || renditionBusy) return;
+  const handleStartTranslation = async (
+    rendition: RenditionSummary,
+    targetLanguage: RenditionLanguage,
+  ) => {
+    const target = renditionTarget;
+    if (!target || renditionBusy || renditionBusyRef.current) return;
+    if (targetLanguage === rendition.source_language) {
+      setRenditionErr("Choose a target language different from the document language.");
+      return;
+    }
+    renditionBusyRef.current = true;
     setRenditionBusy(true);
     setRenditionErr(null);
+    setRenditionFeedback(null);
     try {
       await filesApi.startTranslationRendition(
-        renditionTarget.id,
+        target.id,
         rendition.id,
-        translateTargetLang,
+        targetLanguage,
       );
-      setActionBanner({ tone: "success", text: "Translation job queued." });
-      await loadRenditions(renditionTarget);
+      if (renditionTargetIdRef.current !== target.id) return;
+      const text = `Translation to ${RENDITION_LANGUAGE_LABELS[targetLanguage]} queued.`;
+      setRenditionFeedback({ tone: "success", text });
+      setActionBanner({ tone: "success", text });
+      await loadRenditions(target);
     } catch (err) {
-      setRenditionErr(fileActionErrorMessage(err));
+      if (renditionTargetIdRef.current === target.id) {
+        setRenditionErr(fileActionErrorMessage(err));
+      }
     } finally {
+      renditionBusyRef.current = false;
       setRenditionBusy(false);
     }
   };
 
   const handleRetryRendition = async (rendition: RenditionSummary) => {
-    if (!renditionTarget || renditionBusy) return;
+    const target = renditionTarget;
+    if (!target || renditionBusy || renditionBusyRef.current) return;
+    renditionBusyRef.current = true;
     setRenditionBusy(true);
     setRenditionErr(null);
+    setRenditionFeedback(null);
     try {
-      await filesApi.retryRendition(renditionTarget.id, rendition.id);
-      setActionBanner({
-        tone: "success",
-        text: "Rendition queued for retry.",
-      });
-      await loadRenditions(renditionTarget);
+      await filesApi.retryRendition(target.id, rendition.id);
+      if (renditionTargetIdRef.current !== target.id) return;
+      const text = "Rendition queued for retry.";
+      setRenditionFeedback({ tone: "success", text });
+      setActionBanner({ tone: "success", text });
+      await loadRenditions(target);
     } catch (err) {
-      setRenditionErr(fileActionErrorMessage(err));
+      if (renditionTargetIdRef.current === target.id) {
+        setRenditionErr(fileActionErrorMessage(err));
+      }
     } finally {
+      renditionBusyRef.current = false;
       setRenditionBusy(false);
     }
   };
 
   const handleViewRenditionDetail = async (rendition: RenditionSummary) => {
-    if (!renditionTarget || renditionBusy) return;
+    const target = renditionTarget;
+    if (!target || renditionBusy || renditionBusyRef.current) return;
+    renditionBusyRef.current = true;
     setRenditionBusy(true);
     setRenditionErr(null);
     try {
-      const detail = await filesApi.getRenditionDetail(
-        renditionTarget.id,
-        rendition.id,
-      );
+      const detail = await filesApi.getRenditionDetail(target.id, rendition.id);
+      if (renditionTargetIdRef.current !== target.id) return;
+      setShowAllRenditionPages(false);
+      setExpandedParagraphPages({});
       setActiveRenditionDetail(detail);
     } catch (err) {
-      setRenditionErr(fileActionErrorMessage(err));
+      if (renditionTargetIdRef.current === target.id) {
+        setRenditionErr(fileActionErrorMessage(err));
+      }
     } finally {
+      renditionBusyRef.current = false;
       setRenditionBusy(false);
     }
   };
@@ -473,97 +606,139 @@ function ScopedFilesScreen(props: FilesScreenProps) {
     rendition: RenditionSummary,
     reviewStatus: "reviewed" | "needs_correction",
   ) => {
-    if (!renditionTarget || renditionBusy) return;
+    const target = renditionTarget;
+    if (!target || renditionBusy || renditionBusyRef.current) return;
+    renditionBusyRef.current = true;
     setRenditionBusy(true);
     setRenditionErr(null);
+    setRenditionFeedback(null);
     try {
-      await filesApi.reviewRendition(renditionTarget.id, rendition.id, {
+      await filesApi.reviewRendition(target.id, rendition.id, {
         review_status: reviewStatus,
         note: reviewNote.trim() || null,
       });
-      setActionBanner({
-        tone: "success",
-        text:
-          reviewStatus === "reviewed"
-            ? "Rendition marked reviewed."
-            : "Rendition flagged as needing correction.",
-      });
+      if (renditionTargetIdRef.current !== target.id) return;
+      const text =
+        reviewStatus === "reviewed"
+          ? "Rendition marked reviewed."
+          : "Rendition flagged as needing correction.";
+      setRenditionFeedback({ tone: "success", text });
+      setActionBanner({ tone: "success", text });
       setReviewNote("");
-      await loadRenditions(renditionTarget);
-      if (activeRenditionDetail?.id === rendition.id) {
+      await loadRenditions(target);
+      if (
+        renditionTargetIdRef.current === target.id &&
+        activeRenditionDetail?.id === rendition.id
+      ) {
         const refreshed = await filesApi.getRenditionDetail(
-          renditionTarget.id,
+          target.id,
           rendition.id,
         );
-        setActiveRenditionDetail(refreshed);
+        if (renditionTargetIdRef.current === target.id) {
+          setActiveRenditionDetail(refreshed);
+        }
       }
     } catch (err) {
-      setRenditionErr(fileActionErrorMessage(err));
+      if (renditionTargetIdRef.current === target.id) {
+        setRenditionErr(fileActionErrorMessage(err));
+      }
     } finally {
+      renditionBusyRef.current = false;
       setRenditionBusy(false);
     }
   };
 
   const handleDownloadRendition = async (rendition: RenditionSummary) => {
-    if (!renditionTarget || renditionBusy) return;
+    const target = renditionTarget;
+    if (!target || renditionBusy || renditionBusyRef.current) return;
     if (!props.requestBytes || !props.onOpenRenditionPdf) {
       setRenditionErr(
         "Translated PDF export is not available in this session. Use Read pages to inspect the full text.",
       );
       return;
     }
+    renditionBusyRef.current = true;
     setRenditionBusy(true);
     setRenditionErr(null);
+    setRenditionFeedback(null);
+    let sheetClosed = false;
     try {
       const fetched = await filesApi.downloadRenditionPdf(
-        renditionTarget.id,
+        target.id,
         rendition.id,
         props.requestBytes,
       );
-      const baseName = renditionTarget.original_filename.replace(/\.[^.]+$/, "");
+      if (renditionTargetIdRef.current !== target.id) return;
+      const baseName = target.original_filename.replace(/\.[^.]+$/, "");
       const langTag = rendition.target_language || rendition.source_language;
+      // Close the renditions modal before native PDF handoff so iOS never
+      // attempts to present Quick Look or the share sheet over an active modal.
+      renditionAbortRef.current?.abort();
+      renditionTargetIdRef.current = null;
+      setRenditionTarget(null);
+      setActiveRenditionDetail(null);
+      setRenditionFeedback(null);
+      sheetClosed = true;
       await props.onOpenRenditionPdf({
         filename: `${baseName}-${langTag}-v${rendition.version}.pdf`,
         bytes: fetched.bytes,
         renditionId: rendition.id,
-        attachmentId: renditionTarget.id,
+        attachmentId: target.id,
       });
     } catch (err) {
-      setRenditionErr(fileActionErrorMessage(err));
+      const msg = fileActionErrorMessage(err);
+      if (sheetClosed) {
+        setActionBanner({ tone: "danger", text: msg });
+      } else if (renditionTargetIdRef.current === target.id) {
+        setRenditionErr(msg);
+      }
     } finally {
+      renditionBusyRef.current = false;
       setRenditionBusy(false);
     }
   };
 
   const openDeleteModal = async (file: MatterFile) => {
+    deleteAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    deleteAbortRef.current = ctrl;
+    deleteTargetIdRef.current = file.id;
     setDeleteTarget(file);
     setDeletePreview(null);
     setDeleteReason("");
     setDeleteErr(null);
     setDeleteLoading(true);
     try {
-      const preview = await filesApi.deletionPreview(file.id);
+      const preview = await filesApi.deletionPreview(file.id, ctrl.signal);
+      if (ctrl.signal.aborted || deleteTargetIdRef.current !== file.id) return;
       setDeletePreview(preview);
     } catch (err) {
+      if (ctrl.signal.aborted || deleteTargetIdRef.current !== file.id) return;
       setDeleteErr(fileActionErrorMessage(err));
     } finally {
-      setDeleteLoading(false);
+      if (!ctrl.signal.aborted && deleteTargetIdRef.current === file.id) {
+        setDeleteLoading(false);
+      }
     }
   };
 
   const confirmDeleteAttachment = async () => {
-    if (!deleteTarget || !deletePreview || deleteBusy) return;
+    const target = deleteTarget;
+    if (!target || !deletePreview || deleteBusy || deleteBusyRef.current) return;
     if (deleteReason.trim().length < 3) {
       setDeleteErr("Enter a reason of at least 3 characters.");
       return;
     }
+    deleteBusyRef.current = true;
     setDeleteBusy(true);
     setDeleteErr(null);
     try {
-      await filesApi.deleteAttachment(deleteTarget.id, {
+      await filesApi.deleteAttachment(target.id, {
         reason: deleteReason.trim(),
         expected_dependency_fingerprint: deletePreview.dependency_fingerprint,
       });
+      if (deleteTargetIdRef.current !== target.id) return;
+      deleteTargetIdRef.current = null;
       setDeleteTarget(null);
       setDeletePreview(null);
       setDeleteReason("");
@@ -573,8 +748,11 @@ function ScopedFilesScreen(props: FilesScreenProps) {
       });
       void controller.reload();
     } catch (err) {
-      setDeleteErr(fileActionErrorMessage(err));
+      if (deleteTargetIdRef.current === target.id) {
+        setDeleteErr(fileActionErrorMessage(err));
+      }
     } finally {
+      deleteBusyRef.current = false;
       setDeleteBusy(false);
     }
   };
@@ -1016,6 +1194,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
           visible={Boolean(metaTarget)}
           title="Edit document metadata"
           subtitle={metaTarget?.original_filename}
+          closeDisabled={metaSaving}
           onClose={() => {
             if (!metaSaving) setMetaTarget(null);
           }}
@@ -1049,9 +1228,13 @@ function ScopedFilesScreen(props: FilesScreenProps) {
             />
           </View>
           <FocusedInput
+            testID="files-metadata-date"
             label="Document date (YYYY-MM-DD, optional)"
             value={metaDate ?? ""}
-            onChangeText={(txt) => setMetaDate(txt.trim() || null)}
+            onChangeText={(txt) => {
+              setMetaDate(txt);
+              if (metaErr) setMetaErr(null);
+            }}
             placeholder="2026-12-29"
           />
           {metaErr ? <InlineBanner tone="danger" message={metaErr} /> : null}
@@ -1073,13 +1256,26 @@ function ScopedFilesScreen(props: FilesScreenProps) {
           visible={Boolean(renditionTarget)}
           title="OCR & Translate"
           subtitle={renditionTarget?.original_filename}
+          closeDisabled={renditionBusy}
           onClose={() => {
             if (!renditionBusy) {
+              renditionAbortRef.current?.abort();
+              renditionTargetIdRef.current = null;
               setRenditionTarget(null);
               setActiveRenditionDetail(null);
+              setRenditionFeedback(null);
+              setShowAllRenditionPages(false);
+              setExpandedParagraphPages({});
             }
           }}
         >
+        {renditionFeedback ? (
+          <InlineBanner
+            testID="files-renditions-feedback"
+            tone={renditionFeedback.tone}
+            message={renditionFeedback.text}
+          />
+        ) : null}
         {renditionErr ? (
           <InlineBanner tone="danger" message={renditionErr} />
         ) : null}
@@ -1115,7 +1311,9 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                   </Text>
                   <FilterChipRow<RenditionLanguage | "none">
                     testID="files-ocr-target-lang"
-                    value={ocrChainTarget}
+                    value={
+                      ocrChainTarget === ocrSourceLang ? "none" : ocrChainTarget
+                    }
                     onChange={setOcrChainTarget}
                     options={[
                       { value: "none", label: "OCR only" },
@@ -1168,134 +1366,147 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                 No OCR or translation versions yet for this document.
               </Text>
             ) : (
-              renditionData.renditions.map((r) => (
-                <SurfaceCard
-                  key={r.id}
-                  testID={`files-rendition-${r.id}`}
-                  accentColor={colors.info}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      alignItems: "flex-start",
-                      gap: 8,
-                      flexWrap: "wrap",
-                    }}
+              renditionData.renditions.map((r) => {
+                const availableTargets = TRANSLATION_TARGET_LANGUAGES.filter(
+                  (code) => code !== r.source_language,
+                );
+                const effectiveTargetLang: RenditionLanguage | null =
+                  availableTargets.length === 0
+                    ? null
+                    : availableTargets.includes(translateTargetLang)
+                      ? translateTargetLang
+                      : availableTargets[0];
+                return (
+                  <SurfaceCard
+                    key={r.id}
+                    testID={`files-rendition-${r.id}`}
+                    accentColor={colors.info}
                   >
-                    <Text
+                    <View
                       style={{
-                        color: colors.ink,
-                        fontWeight: "700",
-                        fontSize: 14.5,
-                        flex: 1,
-                        minWidth: 0,
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 8,
+                        flexWrap: "wrap",
                       }}
                     >
-                      {formatEnumLabel(r.kind)} v{r.version} ·{" "}
-                      {RENDITION_LANGUAGE_LABELS[r.source_language]}
-                      {r.target_language
-                        ? ` → ${RENDITION_LANGUAGE_LABELS[r.target_language]}`
-                        : ""}
-                    </Text>
-                    <View style={{ flexShrink: 0 }}>
-                      <StatusMarker status={r.status} />
+                      <Text
+                        style={{
+                          color: colors.ink,
+                          fontWeight: "700",
+                          fontSize: 14.5,
+                          flex: 1,
+                          minWidth: 0,
+                        }}
+                      >
+                        {formatEnumLabel(r.kind)} v{r.version} ·{" "}
+                        {RENDITION_LANGUAGE_LABELS[r.source_language]}
+                        {r.target_language
+                          ? ` → ${RENDITION_LANGUAGE_LABELS[r.target_language]}`
+                          : ""}
+                      </Text>
+                      <View style={{ flexShrink: 0 }}>
+                        <StatusMarker status={r.status} />
+                      </View>
                     </View>
-                  </View>
-                  <Text style={styles.muted}>
-                    {[
-                      `${r.pages_ok}/${r.page_count} pages ok`,
-                      r.pages_failed > 0 ? `${r.pages_failed} failed` : null,
-                      `Review: ${formatEnumLabel(r.review_status)}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
-                  {r.error_message ? (
-                    <Text style={[styles.muted, { color: colors.danger }]}>
-                      {r.error_message}
+                    <Text style={styles.muted}>
+                      {[
+                        `${r.pages_ok}/${r.page_count} pages ok`,
+                        r.pages_failed > 0 ? `${r.pages_failed} failed` : null,
+                        `Review: ${formatEnumLabel(r.review_status)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </Text>
-                  ) : null}
-                  <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
-                    <ActionChip
-                      testID={`files-rendition-view-${r.id}`}
-                      label="Read pages"
-                      icon="eye-outline"
-                      variant="outline"
-                      disabled={renditionBusy}
-                      onPress={() => void handleViewRenditionDetail(r)}
-                    />
-                    {r.has_output_file ? (
-                      <ActionChip
-                        testID={`files-rendition-download-${r.id}`}
-                        label="Download PDF"
-                        icon="cloud-download-outline"
-                        variant="secondary"
-                        disabled={renditionBusy}
-                        onPress={() => void handleDownloadRendition(r)}
-                      />
+                    {r.error_message ? (
+                      <Text style={[styles.muted, { color: colors.danger }]}>
+                        {r.error_message}
+                      </Text>
                     ) : null}
-                    {canUploadDocs && r.retry_allowed ? (
+                    <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
                       <ActionChip
-                        testID={`files-rendition-retry-${r.id}`}
-                        label="Retry"
-                        icon="refresh-outline"
+                        testID={`files-rendition-view-${r.id}`}
+                        label="Read pages"
+                        icon="eye-outline"
                         variant="outline"
                         disabled={renditionBusy}
-                        onPress={() => void handleRetryRendition(r)}
+                        onPress={() => void handleViewRenditionDetail(r)}
                       />
-                    ) : null}
-                    {canManageDocs &&
-                    (r.status === "ocr_completed" ||
-                      r.status === "translation_completed" ||
-                      r.status === "review_required") &&
-                    r.review_status !== "reviewed" ? (
-                      <ActionChip
-                        testID={`files-rendition-review-${r.id}`}
-                        label="Mark reviewed"
-                        icon="checkmark-circle-outline"
-                        variant="primary"
-                        disabled={renditionBusy}
-                        onPress={() =>
-                          void handleReviewRendition(r, "reviewed")
-                        }
-                      />
-                    ) : null}
-                  </View>
-                  {canUploadDocs &&
-                  r.kind === "ocr" &&
-                  (r.status === "ocr_completed" ||
-                    r.status === "review_required") ? (
-                    <View style={{ gap: 6, paddingTop: 6 }}>
-                      <Text style={styles.fieldLabel}>
-                        Translate this OCR version to
-                      </Text>
-                      <FilterChipRow<RenditionLanguage>
-                        value={translateTargetLang}
-                        onChange={setTranslateTargetLang}
-                        options={TRANSLATION_TARGET_LANGUAGES.filter(
-                          (code) => code !== r.source_language,
-                        ).map((code) => ({
-                          value: code,
-                          label: RENDITION_LANGUAGE_LABELS[code],
-                        }))}
-                      />
-                      <ActionChip
-                        testID={`files-rendition-translate-${r.id}`}
-                        label={
-                          renditionBusy
-                            ? "Starting translation..."
-                            : `Translate to ${RENDITION_LANGUAGE_LABELS[translateTargetLang]}`
-                        }
-                        icon="document-text-outline"
-                        variant="secondary"
-                        disabled={renditionBusy}
-                        onPress={() => void handleStartTranslation(r)}
-                      />
+                      {r.has_output_file ? (
+                        <ActionChip
+                          testID={`files-rendition-download-${r.id}`}
+                          label="Download PDF"
+                          icon="cloud-download-outline"
+                          variant="secondary"
+                          disabled={renditionBusy}
+                          onPress={() => void handleDownloadRendition(r)}
+                        />
+                      ) : null}
+                      {canUploadDocs && r.retry_allowed ? (
+                        <ActionChip
+                          testID={`files-rendition-retry-${r.id}`}
+                          label="Retry"
+                          icon="refresh-outline"
+                          variant="outline"
+                          disabled={renditionBusy}
+                          onPress={() => void handleRetryRendition(r)}
+                        />
+                      ) : null}
+                      {canManageDocs &&
+                      (r.status === "ocr_completed" ||
+                        r.status === "translation_completed" ||
+                        r.status === "review_required") &&
+                      r.review_status !== "reviewed" ? (
+                        <ActionChip
+                          testID={`files-rendition-review-${r.id}`}
+                          label="Mark reviewed"
+                          icon="checkmark-circle-outline"
+                          variant="primary"
+                          disabled={renditionBusy}
+                          onPress={() =>
+                            void handleReviewRendition(r, "reviewed")
+                          }
+                        />
+                      ) : null}
                     </View>
-                  ) : null}
-                </SurfaceCard>
-              ))
+                    {canUploadDocs &&
+                    r.kind === "ocr" &&
+                    (r.status === "ocr_completed" ||
+                      r.status === "review_required") &&
+                    effectiveTargetLang ? (
+                      <View style={{ gap: 6, paddingTop: 6 }}>
+                        <Text style={styles.fieldLabel}>
+                          Translate this OCR version to
+                        </Text>
+                        <FilterChipRow<RenditionLanguage>
+                          testID={`files-rendition-translate-lang-${r.id}`}
+                          value={effectiveTargetLang}
+                          onChange={setTranslateTargetLang}
+                          options={availableTargets.map((code) => ({
+                            value: code,
+                            label: RENDITION_LANGUAGE_LABELS[code],
+                          }))}
+                        />
+                        <ActionChip
+                          testID={`files-rendition-translate-${r.id}`}
+                          label={
+                            renditionBusy
+                              ? "Starting translation..."
+                              : `Translate to ${RENDITION_LANGUAGE_LABELS[effectiveTargetLang]}`
+                          }
+                          icon="document-text-outline"
+                          variant="secondary"
+                          disabled={renditionBusy}
+                          onPress={() =>
+                            void handleStartTranslation(r, effectiveTargetLang)
+                          }
+                        />
+                      </View>
+                    ) : null}
+                  </SurfaceCard>
+                );
+              })
             )}
 
             {activeRenditionDetail ? (
@@ -1323,43 +1534,105 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                     label="Close preview"
                     icon="close-outline"
                     variant="ghost"
-                    onPress={() => setActiveRenditionDetail(null)}
+                    onPress={() => {
+                      setActiveRenditionDetail(null);
+                      setShowAllRenditionPages(false);
+                      setExpandedParagraphPages({});
+                    }}
                   />
                 </View>
-                {activeRenditionDetail.pages.slice(0, 10).map((pg) => (
-                  <View
-                    key={pg.page}
-                    style={[
-                      styles.surfaceInset,
-                      { gap: 4, minWidth: 0 },
-                    ]}
-                  >
+                {(showAllRenditionPages
+                  ? activeRenditionDetail.pages
+                  : activeRenditionDetail.pages.slice(0, 10)
+                ).map((pg) => {
+                  const paragraphsExpanded = Boolean(
+                    expandedParagraphPages[pg.page],
+                  );
+                  const visibleParagraphs = paragraphsExpanded
+                    ? pg.paragraphs
+                    : pg.paragraphs.slice(0, 12);
+                  return (
                     <View
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
+                      key={pg.page}
+                      style={[
+                        styles.surfaceInset,
+                        { gap: 4, minWidth: 0 },
+                      ]}
                     >
-                      <Text style={styles.sectionLabel}>Page {pg.page}</Text>
-                      <StatusMarker status={pg.status} />
-                    </View>
-                    {pg.paragraphs.length > 0 ? (
-                      pg.paragraphs.slice(0, 12).map((par) => (
-                        <Text key={par.index} selectable style={styles.body}>
-                          {par.translated || par.source_text}
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
+                        <Text style={styles.sectionLabel}>Page {pg.page}</Text>
+                        <StatusMarker status={pg.status} />
+                      </View>
+                      {pg.paragraphs.length > 0 ? (
+                        <>
+                          {visibleParagraphs.map((par) => (
+                            <Text key={par.index} selectable style={styles.body}>
+                              {par.translated || par.source_text}
+                            </Text>
+                          ))}
+                          {!paragraphsExpanded && pg.paragraphs.length > 12 ? (
+                            <View style={{ gap: 6, paddingTop: 4 }}>
+                              <Text
+                                testID={`files-rendition-paragraphs-truncated-${pg.page}`}
+                                style={styles.muted}
+                              >
+                                Showing 12 of {pg.paragraphs.length} paragraphs on
+                                this page.
+                              </Text>
+                              <ActionChip
+                                testID={`files-rendition-show-all-paragraphs-${pg.page}`}
+                                label={`Show all ${pg.paragraphs.length} paragraphs`}
+                                icon="chevron-down"
+                                variant="outline"
+                                onPress={() =>
+                                  setExpandedParagraphPages((prev) => ({
+                                    ...prev,
+                                    [pg.page]: true,
+                                  }))
+                                }
+                              />
+                            </View>
+                          ) : null}
+                        </>
+                      ) : pg.text ? (
+                        <Text selectable style={styles.body}>
+                          {pg.text}
                         </Text>
-                      ))
-                    ) : pg.text ? (
-                      <Text selectable style={styles.body}>
-                        {pg.text}
-                      </Text>
-                    ) : (
-                      <Text style={styles.muted}>No text extracted on this page.</Text>
-                    )}
+                      ) : (
+                        <Text style={styles.muted}>
+                          No text extracted on this page.
+                        </Text>
+                      )}
+                    </View>
+                  );
+                })}
+                {!showAllRenditionPages &&
+                activeRenditionDetail.pages.length > 10 ? (
+                  <View style={{ gap: 6 }}>
+                    <Text
+                      testID="files-rendition-pages-truncated"
+                      style={styles.muted}
+                    >
+                      Showing first 10 of {activeRenditionDetail.pages.length}{" "}
+                      pages.
+                    </Text>
+                    <ActionChip
+                      testID="files-rendition-show-all-pages"
+                      label={`Show all ${activeRenditionDetail.pages.length} pages`}
+                      icon="chevron-down"
+                      variant="outline"
+                      fullWidth
+                      onPress={() => setShowAllRenditionPages(true)}
+                    />
                   </View>
-                ))}
+                ) : null}
                 {canManageDocs ? (
                   <View style={{ gap: 8, paddingTop: 6 }}>
                     <FocusedInput
@@ -1409,8 +1682,11 @@ function ScopedFilesScreen(props: FilesScreenProps) {
           visible={Boolean(deleteTarget)}
           title="Delete document?"
           subtitle={deleteTarget?.original_filename}
+          closeDisabled={deleteBusy}
           onClose={() => {
             if (!deleteBusy) {
+              deleteAbortRef.current?.abort();
+              deleteTargetIdRef.current = null;
               setDeleteTarget(null);
               setDeletePreview(null);
             }

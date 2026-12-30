@@ -118,6 +118,16 @@ function screen(respond: () => unknown) {
         return resource; // Preserve the real hook's object and promises.
       },
     },
+    "../types": {
+      normalizeMatterSection: (section: string) =>
+        section === "Summary"
+          ? "Overview"
+          : section === "Files"
+            ? "Documents"
+            : section === "Work"
+              ? "Tasks"
+              : section,
+    },
     "./CourtIntelScreens": { HearingVcLinkPanel: () => null },
     "./FilesScreen": { FilesScreen: () => assert.fail("Summary must not enter file work") },
     "./MatterExtendedTabs": {

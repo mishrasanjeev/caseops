@@ -524,3 +524,171 @@ test("ai-research decoders handle sparse/null payloads, reject malformed contrac
   await assert.rejects(repo.courtProfile("bad"), /court profile/i);
 });
 
+test("decodeTurn decodes full AssistantProposedAction schema fields and summary fallbacks, and statuteSections drops dead chapter_title read", async () => {
+  const repo = createAiResearchRepository(async <T>(path: string): Promise<T> => {
+    if (path.includes("/turns?")) {
+      return {
+        items: [
+          {
+            id: "t-real",
+            sequence: 2,
+            role: "assistant",
+            content: "Actions prepared.",
+            proposed_actions: [
+              {
+                proposal_id: "prop-draft",
+                action_type: "draft",
+                label: "Draft reply",
+                href: "/app/matters/m-1/drafts",
+                target_type: "matter",
+                target_id: "m-1",
+                target_label: "MAT-01 — Acme v. Zenith",
+                instruction: "Prepare written statement under Order VIII",
+                suggested_title: "Written Statement",
+                requires_confirmation: true,
+                execution_available: true,
+                unavailable_reason: null,
+              },
+              {
+                proposal_id: "prop-target",
+                action_type: "navigation",
+                suggested_title: "Open matter record",
+                target_label: "MAT-02 — Beta Dispute",
+                requires_confirmation: false,
+                execution_available: true,
+              },
+              {
+                proposal_id: "prop-blocked",
+                action_type: "field_update",
+                label: "Update court name",
+                requires_confirmation: true,
+                execution_available: false,
+                unavailable_reason: "Matter is disposed; edits require reopen.",
+              },
+            ],
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/statutes/st-clean/sections") {
+      return {
+        statute: { short_name: "BNS", long_name: "Bharatiya Nyaya Sanhita, 2023" },
+        sections: [
+          {
+            id: "sec-1",
+            section_number: "103",
+            section_label: "Punishment for murder",
+            chapter_title: "Should not be read as dead wire field",
+            legal_status: "enacted",
+            verification_status: "verified_official",
+          },
+        ],
+      } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  });
+
+  const turns = await repo.listAssistantTurns("s-real");
+  const [draftAct, targetAct, blockedAct] = turns.items[0].proposed_actions;
+  assert.equal(draftAct.proposal_id, "prop-draft");
+  assert.equal(draftAct.title, "Draft reply");
+  assert.equal(draftAct.summary, "Prepare written statement under Order VIII");
+  assert.equal(draftAct.instruction, "Prepare written statement under Order VIII");
+  assert.equal(draftAct.target_label, "MAT-01 — Acme v. Zenith");
+  assert.equal(draftAct.suggested_title, "Written Statement");
+  assert.equal(draftAct.href, "/app/matters/m-1/drafts");
+  assert.equal(draftAct.target_type, "matter");
+  assert.equal(draftAct.target_id, "m-1");
+  assert.equal(draftAct.requires_confirmation, true);
+  assert.equal(draftAct.execution_available, true);
+  assert.equal(draftAct.unavailable_reason, null);
+
+  assert.equal(targetAct.title, "Open matter record");
+  assert.equal(targetAct.summary, "MAT-02 — Beta Dispute");
+  assert.equal(targetAct.requires_confirmation, false);
+  assert.equal(targetAct.execution_available, true);
+
+  assert.equal(blockedAct.title, "Update court name");
+  assert.equal(blockedAct.summary, "Matter is disposed; edits require reopen.");
+  assert.equal(blockedAct.execution_available, false);
+  assert.equal(blockedAct.unavailable_reason, "Matter is disposed; edits require reopen.");
+
+  const secs = await repo.statuteSections("st-clean");
+  assert.equal(secs.sections[0].section_label, "Punishment for murder");
+  assert.equal(secs.sections[0].chapter_title, null);
+});
+
+test("ai-research rejects blank required strings and handles remaining sparse treatment, statute, and court fallbacks", async () => {
+  const repo = createAiResearchRepository(async <T>(path: string): Promise<T> => {
+    if (path === "/api/workspace-assistant/sessions/s-blank") {
+      return { id: "   " } as T;
+    }
+    if (path === "/api/authorities/a-empty/treatments") {
+      return {} as T;
+    }
+    if (path === "/api/research/answers/ans-sig-auth") {
+      return {
+        id: "ans-sig-auth",
+        sources: [
+          {
+            number: 1,
+            id: "auth-sig",
+            kind: "judgment",
+            title: "Signal Without Numeric Count",
+            treatment_signal: { worst_treatment: "distinguished" },
+          },
+        ],
+        answer: {
+          authorities: [{ source: 1 }],
+        },
+      } as T;
+    }
+    if (path === "/api/research/answers/ans-sig-src") {
+      return {
+        id: "ans-sig-src",
+        sources: [
+          {
+            number: 1,
+            id: "auth-src",
+            title: "Source Fallback Signal",
+            treatment_signal: {},
+          },
+        ],
+        answer: {
+          authorities: [],
+        },
+      } as T;
+    }
+    if (path === "/api/statutes/st-1/sections/138") {
+      return { statute: { short_name: "NI Act" } } as T;
+    }
+    if (path === "/api/courts/ct-empty") {
+      return {} as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  });
+
+  await assert.rejects(() => repo.getAssistantSession("s-blank"), /session id/i);
+
+  const emptyTreatments = await repo.authorityTreatments("a-empty");
+  assert.equal(emptyTreatments.total_incoming, 0);
+  assert.equal(emptyTreatments.adverse_count, 0);
+  assert.equal(emptyTreatments.signal_color, "grey");
+
+  const sigAuth = await repo.getResearchAnswer("ans-sig-auth");
+  assert.equal(sigAuth.authorities[0].adverse_count, 0);
+  assert.equal(sigAuth.authorities[0].worst_treatment, "distinguished");
+
+  const sigSrc = await repo.getResearchAnswer("ans-sig-src");
+  assert.equal(sigSrc.authorities[0].adverse_count, 0);
+  assert.equal(sigSrc.authorities[0].worst_treatment, null);
+
+  const secDetail = await repo.statuteSectionDetail("st-1", "138");
+  assert.equal(secDetail.statute_short_name, "NI Act");
+  assert.equal(secDetail.section_number, "138");
+
+  await assert.rejects(() => repo.courtProfile("ct-empty"), /court id/i);
+});
+
+
+

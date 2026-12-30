@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
-import { Linking, RefreshControl, ScrollView, Share, Text, View } from "react-native";
-import { Directory, File, Paths } from "expo-file-system";
+import { Linking, RefreshControl, ScrollView, Text, View } from "react-native";
 import {
   ActionChip,
   FocusedInput,
@@ -26,6 +25,7 @@ import { displayDay, localDay } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage, readFailure } from "../../domain/repository";
 import { safeHttpsUrl } from "../../domain/safe-url";
+import { openPrivateExportFile } from "../../files/private-export";
 import type { RequestBytes } from "../../viewer/contracts";
 import type {
   CauseListRow,
@@ -69,12 +69,15 @@ export function CauseListScreen({
   const [courtQuery, setCourtQuery] = useState("");
   const [appliedCourt, setAppliedCourt] = useState("");
   const [resolvingRow, setResolvingRow] = useState<string | null>(null);
+  const resolvingRowRef = useRef(false);
   const [officialOpen, setOfficialOpen] = useState(false);
   const [noteRow, setNoteRow] = useState<CauseListRow | null>(null);
   const [noteText, setNoteText] = useState("");
   const [noteCourtNo, setNoteCourtNo] = useState("");
   const [noteItemNo, setNoteItemNo] = useState("");
   const [savingNote, setSavingNote] = useState(false);
+  const savingNoteRef = useRef(false);
+  const [confirmClearNote, setConfirmClearNote] = useState(false);
   const [noteErr, setNoteErr] = useState<string | null>(null);
 
   const previewCache = useMemo(
@@ -102,7 +105,7 @@ export function CauseListScreen({
   const next = adjacentCalendarDay(date, 1);
 
   const handleOpenRow = async (row: CauseListRow) => {
-    if (!onOpenMatter) return;
+    if (!onOpenMatter || resolvingRowRef.current) return;
     if (row.matter_id) {
       onOpenMatter({
         id: row.matter_id,
@@ -113,6 +116,7 @@ export function CauseListScreen({
     }
     const code = row.file_number.trim();
     if (!code) return;
+    resolvingRowRef.current = true;
     setResolvingRow(code);
     try {
       const search = await parity.globalSearch(code);
@@ -128,11 +132,13 @@ export function CauseListScreen({
     } catch (err) {
       toast.show(readFailure(err).message, "danger");
     } finally {
+      resolvingRowRef.current = false;
       setResolvingRow(null);
     }
   };
 
   const saveRowNote = async (clear = false) => {
+    if (savingNote || savingNoteRef.current) return;
     if (
       !dec22 ||
       !noteRow?.source_ref ||
@@ -140,6 +146,7 @@ export function CauseListScreen({
     ) {
       return;
     }
+    savingNoteRef.current = true;
     setSavingNote(true);
     setNoteErr(null);
     try {
@@ -151,12 +158,14 @@ export function CauseListScreen({
         court_number: noteCourtNo.trim() || null,
         item_number: noteItemNo.trim() || null,
       });
+      setConfirmClearNote(false);
       setNoteRow(null);
       toast.show(clear ? "Row note cleared." : "Cause list row updated.", "success");
       preview.reload();
     } catch (err) {
       setNoteErr(mutationFailureMessage(err));
     } finally {
+      savingNoteRef.current = false;
       setSavingNote(false);
     }
   };
@@ -349,6 +358,7 @@ export function CauseListScreen({
                               setNoteText(row.hearing_notes ?? "");
                               setNoteCourtNo(row.court_number ?? "");
                               setNoteItemNo(row.item_number ?? "");
+                              setConfirmClearNote(false);
                               setNoteErr(null);
                             }}
                           />
@@ -368,8 +378,12 @@ export function CauseListScreen({
         visible={Boolean(noteRow)}
         title="Cause List Row Note & Item"
         subtitle={noteRow?.case_title || noteRow?.case_number || "Hearing details"}
+        closeDisabled={savingNote}
         onClose={() => {
-          if (!savingNote) setNoteRow(null);
+          if (!savingNote) {
+            setConfirmClearNote(false);
+            setNoteRow(null);
+          }
         }}
       >
         <View style={{ flexDirection: "row", gap: 8 }}>
@@ -402,26 +416,57 @@ export function CauseListScreen({
           minHeight={96}
         />
         {noteErr ? <InlineBanner tone="danger" message={noteErr} /> : null}
-        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          <ActionChip
-            testID="cause-list-note-save-btn"
-            label={savingNote ? "Saving..." : "Save Row"}
-            icon="checkmark-outline"
-            variant="primary"
-            disabled={savingNote}
-            onPress={() => void saveRowNote(false)}
-          />
-          {noteRow?.hearing_notes ? (
+        {confirmClearNote ? (
+          <SurfaceCard testID="cause-list-note-clear-confirm-panel" accentColor={colors.danger}>
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14 }}>
+              Clear this hearing note?
+            </Text>
+            <Text style={styles.muted}>
+              The saved hearing note will be removed from this cause list entry.
+            </Text>
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", paddingTop: 4 }}>
+              <ActionChip
+                testID="cause-list-note-clear-cancel"
+                label="Keep Note"
+                variant="outline"
+                disabled={savingNote}
+                onPress={() => setConfirmClearNote(false)}
+              />
+              <ActionChip
+                testID="cause-list-note-clear-confirm"
+                label={savingNote ? "Clearing..." : "Confirm Clear"}
+                icon="trash-outline"
+                variant="dangerSolid"
+                disabled={savingNote}
+                onPress={() => void saveRowNote(true)}
+              />
+            </View>
+          </SurfaceCard>
+        ) : (
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
             <ActionChip
-              testID="cause-list-note-clear-btn"
-              label="Clear Note"
-              icon="trash-outline"
-              variant="danger"
+              testID="cause-list-note-save-btn"
+              label={savingNote ? "Saving..." : "Save Row"}
+              icon="checkmark-outline"
+              variant="primary"
               disabled={savingNote}
-              onPress={() => void saveRowNote(true)}
+              onPress={() => void saveRowNote(false)}
             />
-          ) : null}
-        </View>
+            {noteRow?.hearing_notes ? (
+              <ActionChip
+                testID="cause-list-note-clear-btn"
+                label="Clear Note"
+                icon="trash-outline"
+                variant="danger"
+                disabled={savingNote}
+                onPress={() => {
+                  setNoteErr(null);
+                  setConfirmClearNote(true);
+                }}
+              />
+            ) : null}
+          </View>
+        )}
       </SheetModal>
 
       {dec22 ? (
@@ -474,6 +519,9 @@ export function CaseTrackingScreen({
   const [extraBookmarks, setExtraBookmarks] = useState<TrackedCaseBookmark[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const bookmarksEpochRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
 
   const [selectedBookmark, setSelectedBookmark] = useState<TrackedCaseBookmark | null>(null);
   const [updates, setUpdates] = useState<TrackedCaseUpdate[]>([]);
@@ -484,12 +532,34 @@ export function CaseTrackingScreen({
     tone: "info" | "success" | "danger";
     text: string;
   } | null>(null);
+  const detailEpochRef = useRef(0);
+  const detailAbortRef = useRef<AbortController | null>(null);
+  const openingSourceRef = useRef(false);
+
+  const cancelDetailRequests = () => {
+    detailEpochRef.current += 1;
+    detailAbortRef.current?.abort();
+    detailAbortRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelDetailRequests();
+      bookmarksEpochRef.current += 1;
+      loadMoreAbortRef.current?.abort();
+      loadMoreAbortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!backHandler) return;
     if (selectedBookmark) {
       backHandler.current = () => {
+        cancelDetailRequests();
         setSelectedBookmark(null);
+        setUpdates([]);
+        setLoadingUpdates(false);
+        setRefreshingId(null);
         setActionBanner(null);
         setUpdatesError(null);
         return true;
@@ -508,6 +578,11 @@ export function CaseTrackingScreen({
     parity.listCaseTrackingBookmarks(undefined, null, signal),
   );
   useEffect(() => {
+    bookmarksEpochRef.current += 1;
+    loadMoreAbortRef.current?.abort();
+    loadMoreAbortRef.current = null;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
     if (bookmarks.resource.state === "ready") {
       setExtraBookmarks([]);
       setNextCursor(bookmarks.resource.data.next_cursor);
@@ -540,36 +615,64 @@ export function CaseTrackingScreen({
   };
 
   const openBookmark = async (bm: TrackedCaseBookmark) => {
+    cancelDetailRequests();
+    const epoch = detailEpochRef.current;
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
     setSelectedBookmark(bm);
+    setUpdates([]);
     setLoadingUpdates(true);
+    setRefreshingId(null);
     setUpdatesError(null);
     setActionBanner(null);
     try {
-      setUpdates(await parity.listTrackedCaseUpdates(bm.id));
+      const rows = await parity.listTrackedCaseUpdates(bm.id, controller.signal);
+      if (detailEpochRef.current !== epoch || controller.signal.aborted) return;
+      setUpdates(rows);
     } catch (err) {
+      if (detailEpochRef.current !== epoch || controller.signal.aborted) return;
       setUpdates([]);
       setUpdatesError(readFailure(err).message);
     } finally {
-      setLoadingUpdates(false);
+      if (detailEpochRef.current === epoch) {
+        setLoadingUpdates(false);
+        if (detailAbortRef.current === controller) {
+          detailAbortRef.current = null;
+        }
+      }
     }
   };
 
   const handleRefreshBookmark = async (bm: TrackedCaseBookmark) => {
+    if (refreshingId !== null) return;
+    cancelDetailRequests();
+    const epoch = detailEpochRef.current;
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
     setRefreshingId(bm.id);
     setActionBanner(null);
     setUpdatesError(null);
     try {
       const updated = await parity.refreshTrackedCaseBookmark(bm.id);
+      if (detailEpochRef.current !== epoch || controller.signal.aborted) return;
       setSelectedBookmark(updated);
-      setUpdates(await parity.listTrackedCaseUpdates(bm.id));
+      const rows = await parity.listTrackedCaseUpdates(bm.id, controller.signal);
+      if (detailEpochRef.current !== epoch || controller.signal.aborted) return;
+      setUpdates(rows);
       bookmarks.reload();
       const msg = "Case status refreshed from court provider.";
       setActionBanner({ tone: "success", text: msg });
       toast.show(msg, "success");
     } catch (err) {
+      if (detailEpochRef.current !== epoch || controller.signal.aborted) return;
       setActionBanner({ tone: "danger", text: mutationFailureMessage(err) });
     } finally {
-      setRefreshingId(null);
+      if (detailEpochRef.current === epoch) {
+        setRefreshingId(null);
+        if (detailAbortRef.current === controller) {
+          detailAbortRef.current = null;
+        }
+      }
     }
   };
 
@@ -580,6 +683,7 @@ export function CaseTrackingScreen({
     const raw = upd.source_url?.trim();
     if (!raw) return;
     if (raw.startsWith("/api/")) {
+      if (openingSourceRef.current || openingSourceId !== null) return;
       if (!requestBytes) {
         toast.show(
           "Order source download requires an active binary session transport.",
@@ -587,6 +691,7 @@ export function CaseTrackingScreen({
         );
         return;
       }
+      openingSourceRef.current = true;
       setOpeningSourceId(upd.id);
       try {
         const fetched = await parity.downloadTrackedCaseOrderSource(
@@ -599,17 +704,15 @@ export function CaseTrackingScreen({
           if (!fetched.bytes.byteLength) {
             throw new Error("Order document was empty.");
           }
-          const ext = fetched.contentType.includes("pdf") ? "pdf" : "html";
+          const mimeType = fetched.contentType || "application/pdf";
+          const ext = mimeType.toLowerCase().includes("pdf") ? "pdf" : "html";
           const safeName = `order-${upd.id}.${ext}`;
-          const dir = new Directory(Paths.cache, "caseops-court-orders");
-          if (!dir.exists) dir.create();
-          const targetFile = new File(dir, safeName);
-          await targetFile.write(fetched.bytes);
-          const shareUri = targetFile.contentUri || targetFile.uri;
-          await Share.share({
+          await openPrivateExportFile({
+            bytes: fetched.bytes,
+            filename: safeName,
+            mimeType,
             title: upd.title,
             message: upd.title,
-            url: shareUri,
           });
           toast.show("Order source ready.", "success");
         } finally {
@@ -618,6 +721,7 @@ export function CaseTrackingScreen({
       } catch (err) {
         toast.show(mutationFailureMessage(err), "danger");
       } finally {
+        openingSourceRef.current = false;
         setOpeningSourceId(null);
       }
       return;
@@ -769,10 +873,61 @@ export function CaseTrackingScreen({
     );
   }
 
-  const allBookmarks =
-    bookmarks.resource.state === "ready"
-      ? [...bookmarks.resource.data.bookmarks, ...extraBookmarks]
-      : [];
+  const primaryBookmarks =
+    bookmarks.resource.state === "ready" ? bookmarks.resource.data.bookmarks : [];
+
+  const allBookmarks: TrackedCaseBookmark[] = [];
+  {
+    const seen = new Set<string>();
+    for (const bm of [...primaryBookmarks, ...extraBookmarks]) {
+      if (!seen.has(bm.id)) {
+        seen.add(bm.id);
+        allBookmarks.push(bm);
+      }
+    }
+  }
+
+  const loadMoreBookmarks = async () => {
+    if (!nextCursor || loadingMore || loadingMoreRef.current) return;
+    const epoch = bookmarksEpochRef.current;
+    const cursorToLoad = nextCursor;
+    const primaryIds = new Set(primaryBookmarks.map((b) => b.id));
+    loadMoreAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadMoreAbortRef.current = controller;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await parity.listCaseTrackingBookmarks(
+        undefined,
+        cursorToLoad,
+        controller.signal,
+      );
+      if (bookmarksEpochRef.current !== epoch || controller.signal.aborted) return;
+      setExtraBookmarks((prev) => {
+        const seen = new Set(primaryIds);
+        for (const item of prev) seen.add(item.id);
+        const fresh = page.bookmarks.filter((item) => {
+          if (seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        });
+        return fresh.length ? [...prev, ...fresh] : prev;
+      });
+      setNextCursor(page.next_cursor);
+    } catch (err) {
+      if (bookmarksEpochRef.current !== epoch || controller.signal.aborted) return;
+      toast.show(mutationFailureMessage(err), "danger");
+    } finally {
+      if (bookmarksEpochRef.current === epoch) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+        if (loadMoreAbortRef.current === controller) {
+          loadMoreAbortRef.current = null;
+        }
+      }
+    }
+  };
 
   return (
     <ScrollView
@@ -938,23 +1093,12 @@ export function CaseTrackingScreen({
           ))}
           {nextCursor ? (
             <ActionChip
+              testID="case-tracking-load-more"
               label={loadingMore ? "Loading..." : "Load more tracked cases"}
               variant="outline"
               fullWidth
               disabled={loadingMore}
-              onPress={async () => {
-                if (!nextCursor || loadingMore) return;
-                setLoadingMore(true);
-                try {
-                  const page = await parity.listCaseTrackingBookmarks(undefined, nextCursor);
-                  setExtraBookmarks((prev) => [...prev, ...page.bookmarks]);
-                  setNextCursor(page.next_cursor);
-                } catch (err) {
-                  toast.show(mutationFailureMessage(err), "danger");
-                } finally {
-                  setLoadingMore(false);
-                }
-              }}
+              onPress={() => void loadMoreBookmarks()}
             />
           ) : null}
         </View>

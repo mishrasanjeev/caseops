@@ -226,6 +226,15 @@ export type AssistantProposedAction = {
   action_type: string;
   title: string;
   summary: string | null;
+  href?: string | null;
+  target_type?: string | null;
+  target_id?: string | null;
+  target_label?: string | null;
+  instruction?: string | null;
+  suggested_title?: string | null;
+  requires_confirmation?: boolean;
+  execution_available?: boolean;
+  unavailable_reason?: string | null;
 };
 
 export type AssistantTurn = {
@@ -531,11 +540,31 @@ function decodeTurn(raw: unknown): AssistantTurn {
     suggested_searches: asArr(r.suggested_searches, (x) => String(x)),
     proposed_actions: asArr(r.proposed_actions, (p) => {
       const po = asObj(p, "proposed action");
+      const instruction = optStr(po.instruction);
+      const targetLabel = optStr(po.target_label);
+      const unavailableReason = optStr(po.unavailable_reason);
       return {
         proposal_id: optStr(po.proposal_id) ?? optStr(po.id) ?? "",
         action_type: optStr(po.action_type) ?? "task",
-        title: optStr(po.title) ?? optStr(po.label) ?? "Suggested action",
-        summary: optStr(po.summary),
+        title:
+          optStr(po.title) ??
+          optStr(po.label) ??
+          optStr(po.suggested_title) ??
+          "Suggested action",
+        summary:
+          optStr(po.summary) ??
+          instruction ??
+          targetLabel ??
+          unavailableReason,
+        href: optStr(po.href),
+        target_type: optStr(po.target_type),
+        target_id: optStr(po.target_id),
+        target_label: targetLabel,
+        instruction,
+        suggested_title: optStr(po.suggested_title),
+        requires_confirmation: asBool(po.requires_confirmation, false),
+        execution_available: asBool(po.execution_available, false),
+        unavailable_reason: unavailableReason,
       };
     }),
     created_at: optStr(r.created_at) ?? "",
@@ -1117,7 +1146,7 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
               id: reqStr(o.id, "section id"),
               section_number: optStr(o.section_number) ?? "",
               section_label: optStr(o.section_label) ?? optStr(o.title),
-              chapter_title: optStr(o.chapter_title),
+              chapter_title: null,
               legal_status: optStr(o.legal_status) ?? "in_force",
               verification_status: optStr(o.verification_status),
             };

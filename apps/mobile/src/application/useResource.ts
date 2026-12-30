@@ -79,18 +79,20 @@ function safeEvict<T>(cache: ResourceCacheAdapter<T> | null): void {
 
 function readValidatedMemory<T>(
   cache: ResourceCacheAdapter<T> | null,
-): { data: T; savedAt: number } | null {
-  if (!cache?.readMemory) return null;
+): { hit: { data: T; savedAt: number } | null; invalid: boolean } {
+  if (!cache?.readMemory) return { hit: null, invalid: false };
   try {
     const hit = cache.readMemory();
-    if (!hit) return null;
+    if (!hit) return { hit: null, invalid: false };
     if (cache.validate) {
-      return { data: cache.validate(hit.data), savedAt: hit.savedAt };
+      return {
+        hit: { data: cache.validate(hit.data), savedAt: hit.savedAt },
+        invalid: false,
+      };
     }
-    return hit;
+    return { hit, invalid: false };
   } catch {
-    safeEvict(cache);
-    return null;
+    return { hit: null, invalid: true };
   }
 }
 
@@ -113,11 +115,22 @@ export function useResource<T>(
   cacheRef.current = cache;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setResult((prev) =>
+        prev.attempt === -1 && prev.value.state === "loading"
+          ? prev
+          : { key, attempt: -1, value: { state: "loading" } },
+      );
+      return;
+    }
     const controller = new AbortController();
     let current = true;
     const activeCache = cacheRef.current;
-    const memoryHit = readValidatedMemory(activeCache);
+    const { hit: memoryHit, invalid: memoryInvalid } =
+      readValidatedMemory(activeCache);
+    if (memoryInvalid) {
+      safeEvict(activeCache);
+    }
 
     if (memoryHit) {
       setResult({
@@ -240,7 +253,7 @@ export function useResource<T>(
   } else if (result.key === key && result.attempt === attempt) {
     resource = result.value;
   } else {
-    const memoryHit = readValidatedMemory(cache);
+    const { hit: memoryHit } = readValidatedMemory(cache);
     resource = memoryHit
       ? {
           state: "ready",

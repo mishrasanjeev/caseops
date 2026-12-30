@@ -10,7 +10,7 @@ import {
   SearchBar,
   StatusMarker,
   useDebouncedValue,
-  useSafeBottomInset,
+  useSafeInsets,
 } from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
@@ -71,7 +71,7 @@ export function MattersScreen({
   initialQuery?: string;
   initialQueryRevision?: number;
 }) {
-  const bottomInset = useSafeBottomInset();
+  const safeInsets = useSafeInsets();
   const [input, setInput] = useState(initialQuery ?? "");
   const debouncedInput = useDebouncedValue(input, 250);
   const lastDebounced = useRef(debouncedInput);
@@ -167,12 +167,14 @@ export function MattersScreen({
     }
   }, [initialQuery, initialQueryRevision]);
   useEffect(() => {
+    if (!active || !visit.active) return;
+    if (debouncedInput !== input) return;
     if (debouncedInput === lastDebounced.current) return;
     lastDebounced.current = debouncedInput;
     const trimmed = debouncedInput.trim();
-    if (!active || !visit.active || trimmed === visit.query) return;
+    if (trimmed === visit.query) return;
     move({ query: trimmed, history: [null], firstPage: 1 }, false);
-  }, [debouncedInput, active, visit]);
+  }, [debouncedInput, input, active, visit]);
   // A repeated continuation is refused when Next is pressed, so the rows the
   // server authorized for this page stay readable until then.
   const next = (continuation: string) => {
@@ -413,6 +415,13 @@ export function MattersScreen({
         visible={filterSheetOpen}
         transparent
         animationType="slide"
+        supportedOrientations={[
+          "portrait",
+          "portrait-upside-down",
+          "landscape",
+          "landscape-left",
+          "landscape-right",
+        ]}
         onRequestClose={() => setFilterSheetOpen(false)}
       >
         <View
@@ -421,6 +430,9 @@ export function MattersScreen({
             flex: 1,
             justifyContent: "flex-end",
             backgroundColor: colors.overlay,
+            paddingTop: safeInsets.top,
+            paddingLeft: safeInsets.left,
+            paddingRight: safeInsets.right,
           }}
         >
           <Pressable
@@ -434,7 +446,7 @@ export function MattersScreen({
               borderTopLeftRadius: 16,
               borderTopRightRadius: 16,
               padding: 20,
-              paddingBottom: 20 + bottomInset,
+              paddingBottom: 20 + safeInsets.bottom,
               gap: 14,
               borderTopWidth: 1,
               borderColor: colors.line,

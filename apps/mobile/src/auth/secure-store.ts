@@ -9,6 +9,11 @@ const options: SecureStore.SecureStoreOptions = {
   keychainService: "ai.caseops.native-session",
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
+const COURTROOM_CACHE_MASTER_KEY = "master-key-v1";
+const courtroomCacheKeyOptions: SecureStore.SecureStoreOptions = {
+  keychainService: "caseops.courtroom-cache.v1",
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
 
 const MARKER_NAME = "caseops-native-install-v1";
 function markerDirectory() {
@@ -23,6 +28,10 @@ export async function resetDeviceStoreBinding(): Promise<void> {
   initialization = null;
   await SecureStore.deleteItemAsync(KEY, options);
   await clearRetainedBiometricInstallation();
+  await SecureStore.deleteItemAsync(
+    COURTROOM_CACHE_MASTER_KEY,
+    courtroomCacheKeyOptions,
+  );
   for (const dir of [Paths.document, Paths.cache]) {
     if (!dir) continue;
     const file = new File(dir, MARKER_NAME);
@@ -98,6 +107,10 @@ async function initializeInstallationInternal(): Promise<string> {
   if (!installation.exists) {
     await SecureStore.deleteItemAsync(KEY, options);
     await clearRetainedBiometricInstallation();
+    await SecureStore.deleteItemAsync(
+      COURTROOM_CACHE_MASTER_KEY,
+      courtroomCacheKeyOptions,
+    );
     installation.create({ overwrite: false });
     const id = randomUUID();
     try {

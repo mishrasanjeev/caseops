@@ -50,6 +50,7 @@ export function WorkScreen({
   available,
   deactivate,
   backHandler,
+  capabilities,
 }: {
   resource: Resource<Today>;
   reload: () => void;
@@ -62,7 +63,13 @@ export function WorkScreen({
   available: () => boolean;
   deactivate: { current: (() => void) | null };
   backHandler?: { current: (() => boolean) | null };
+  capabilities?: readonly string[];
 }) {
+  const canReassign =
+    capabilities === undefined
+      ? true
+      : capabilities.includes("matters:write") ||
+        capabilities.includes("tasks:write");
   const [segment, setSegment] = useState("due");
   const live = useRef({ active, available });
   live.current = { active, available };
@@ -102,6 +109,7 @@ export function WorkScreen({
           deactivate={deactivate}
           openMatter={openMatter}
           backHandler={backHandler}
+          canReassign={canReassign}
         />
       ) : segment === "reviews" ? (
         <ResourceView resource={resource} reload={reload}>
@@ -165,6 +173,7 @@ function MatterTaskQueue({
   deactivate,
   openMatter,
   backHandler,
+  canReassign,
 }: {
   request: AuthorizedRequest;
   memberId: string;
@@ -173,6 +182,7 @@ function MatterTaskQueue({
   deactivate: { current: (() => void) | null };
   openMatter: (matter: MatterRef) => void;
   backHandler?: { current: (() => boolean) | null };
+  canReassign: boolean;
 }) {
   const [entry, setEntry] = useState<QueueEntry | null>(null);
   const authority = useRef({ request, subjectKey, available });
@@ -215,6 +225,7 @@ function MatterTaskQueue({
       current={() => admitted(entry)}
       openMatter={openMatter}
       backHandler={backHandler}
+      canReassign={canReassign}
     />
   ) : null;
 }
@@ -229,16 +240,26 @@ function QueuePanel({
   current,
   openMatter,
   backHandler,
+  canReassign,
 }: {
   entry: QueueEntry;
   memberId: string;
   current: () => boolean;
   openMatter: (matter: MatterRef) => void;
   backHandler?: { current: (() => boolean) | null };
+  canReassign: boolean;
 }) {
   const [reassignOpen, setReassignOpen] = useState(false);
   const [reassigning, setReassigning] = useState(false);
   const [reassignFeedback, setReassignFeedback] = useState<string | null>(null);
+  const reassignBusyRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const controller = entry.controller;
   const view = useSyncExternalStore(
@@ -246,6 +267,11 @@ function QueuePanel({
     controller.getSnapshot,
     controller.getSnapshot,
   );
+  const selectedTaskId = view.selected?.id ?? null;
+  useEffect(() => {
+    setReassignFeedback(null);
+    setReassignOpen(false);
+  }, [selectedTaskId]);
   const latest = useRef({ controller, view, current });
   latest.current = { controller, view, current };
   const live = () =>
@@ -451,16 +477,18 @@ function QueuePanel({
             <Text style={styles.status}>{reassignFeedback}</Text>
           ) : null}
           <View style={{ gap: 10 }}>
-            <NativeButton
-              testID="queue-task-reassign"
-              label={reassigning ? "Reassigning..." : "Reassign task"}
-              disabled={reassigning}
-              secondary
-              onPress={() => {
-                setReassignFeedback(null);
-                setReassignOpen(true);
-              }}
-            />
+            {canReassign ? (
+              <NativeButton
+                testID="queue-task-reassign"
+                label={reassigning ? "Reassigning..." : "Reassign task"}
+                disabled={reassigning}
+                secondary
+                onPress={() => {
+                  setReassignFeedback(null);
+                  setReassignOpen(true);
+                }}
+              />
+            ) : null}
             <NativeButton
               label="Open matter work"
               testID="queue-open-matter"
@@ -478,14 +506,24 @@ function QueuePanel({
               secondary
             />
           </View>
-          {reassignOpen && RecordPickerSheet ? (
+          {canReassign && reassignOpen && RecordPickerSheet ? (
             <RecordPickerSheet
               testID="queue-task-reassign-picker"
               visible={reassignOpen}
               title="Reassign task"
               subtitle="Pick a teammate or clear to leave this task unassigned."
               searchPlaceholder="Search teammates..."
+              selectedId={view.selected.owner_membership_id ?? null}
+              selectedLabel={
+                view.selected.owner_membership_id
+                  ? view.selected.owner_membership_id === memberId
+                    ? "Assigned to you"
+                    : "Assigned team member"
+                  : null
+              }
               allowClear
+              allowClearWhenUnselected={false}
+              clearLabel="Unassign task"
               loadPage={async (query, _cursor, signal) => {
                 const raw = await entry.request<{
                   users?: {
@@ -533,55 +571,65 @@ function QueuePanel({
                 };
               }}
               onSelect={async (option) => {
-                if (!view.selected) return;
+                const selected = view.selected;
+                if (!selected || reassignBusyRef.current) return;
+                reassignBusyRef.current = true;
                 setReassigning(true);
                 setReassignFeedback(null);
                 try {
                   await entry.request<unknown>(
-                    `/api/matters/${encodeURIComponent(view.selected.matter.id)}/tasks/${encodeURIComponent(view.selected.id)}`,
+                    `/api/matters/${encodeURIComponent(selected.matter.id)}/tasks/${encodeURIComponent(selected.id)}`,
                     {
                       method: "PATCH",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         owner_membership_id: option.id,
-                        expected_updated_at: view.selected.updated_at,
+                        expected_updated_at: selected.updated_at,
                         expected_lifecycle_version:
-                          view.selected.matter.lifecycle_version,
+                          selected.matter.lifecycle_version,
                       }),
                     },
                   );
+                  if (!mountedRef.current) return;
                   setReassignFeedback(`Task assigned to ${option.title}.`);
                   if (live()) void controller.firstPage(view);
                 } catch (err) {
-                  setReassignFeedback(workErrorMessage(err));
+                  if (mountedRef.current)
+                    setReassignFeedback(workErrorMessage(err));
                 } finally {
-                  setReassigning(false);
+                  reassignBusyRef.current = false;
+                  if (mountedRef.current) setReassigning(false);
                 }
               }}
               onClear={async () => {
-                if (!view.selected) return;
+                const selected = view.selected;
+                if (!selected || reassignBusyRef.current) return;
+                reassignBusyRef.current = true;
                 setReassigning(true);
                 setReassignFeedback(null);
                 try {
                   await entry.request<unknown>(
-                    `/api/matters/${encodeURIComponent(view.selected.matter.id)}/tasks/${encodeURIComponent(view.selected.id)}`,
+                    `/api/matters/${encodeURIComponent(selected.matter.id)}/tasks/${encodeURIComponent(selected.id)}`,
                     {
                       method: "PATCH",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         owner_membership_id: null,
-                        expected_updated_at: view.selected.updated_at,
+                        expected_updated_at: selected.updated_at,
                         expected_lifecycle_version:
-                          view.selected.matter.lifecycle_version,
+                          selected.matter.lifecycle_version,
                       }),
                     },
                   );
+                  if (!mountedRef.current) return;
                   setReassignFeedback("Task marked unassigned.");
                   if (live()) void controller.firstPage(view);
                 } catch (err) {
-                  setReassignFeedback(workErrorMessage(err));
+                  if (mountedRef.current)
+                    setReassignFeedback(workErrorMessage(err));
                 } finally {
-                  setReassigning(false);
+                  reassignBusyRef.current = false;
+                  if (mountedRef.current) setReassigning(false);
                 }
               }}
               onClose={() => setReassignOpen(false)}

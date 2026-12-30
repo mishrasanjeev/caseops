@@ -10,7 +10,11 @@ export function AccessibleSegments({
   onChange,
 }: SegmentsProps) {
   return (
-    <View accessibilityLabel={label} style={[styles.row, { gap: 4 }]}>
+    <View
+      accessibilityRole="tablist"
+      accessibilityLabel={label}
+      style={[styles.row, { gap: 4 }]}
+    >
       {options.map((option) => (
         <Pressable
           key={option.value}
@@ -51,7 +55,7 @@ export function AdaptiveSegments({
   ...props
 }: SegmentsProps & { children: ReactNode }) {
   const { fontScale } = useWindowDimensions();
-  const [available, setAvailable] = useState(0);
+  const [available, setAvailable] = useState<number | null>(null);
   const minimum = props.options.reduce(
     (sum, option) =>
       sum + Math.max(target, option.label.length * 8 * fontScale + 32),
@@ -62,7 +66,7 @@ export function AdaptiveSegments({
       style={{ width: "100%" }}
       onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}
     >
-      {fontScale > 1.25 || available < minimum ? (
+      {fontScale > 1.25 || (available !== null && available < minimum) ? (
         <AccessibleSegments {...props} />
       ) : (
         children

@@ -134,7 +134,11 @@ function RequestPanel({
     controller.current(view);
   return (
     <View testID="privacy-request-panel" style={{ gap: 12 }}>
-      <Text testID="privacy-request-state" style={styles.muted}>
+      <Text
+        testID="privacy-request-state"
+        accessibilityLiveRegion="polite"
+        style={styles.muted}
+      >
         {view.phase === "received"
           ? "Request received"
           : view.phase === "unknown"

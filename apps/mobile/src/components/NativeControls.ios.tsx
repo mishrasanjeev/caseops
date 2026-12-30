@@ -23,30 +23,38 @@ export function NativeButton({
   fullWidth = true,
   testID,
 }: ButtonProps) {
+  const modifiers = [
+    buttonStyle(secondary ? "bordered" : "borderedProminent"),
+    controlSize("large"),
+    tint(colors.brand),
+    nativeDisabled(!!disabled),
+    frame(
+      fullWidth
+        ? { minWidth: 44, minHeight: 44, maxWidth: Infinity }
+        : { minWidth: 44, minHeight: 44 },
+    ),
+  ];
+
   return (
     <Host
       ignoreSafeArea="container"
-      matchContents={fullWidth ? { vertical: true } : { horizontal: true, vertical: true }}
+      matchContents={{ vertical: true }}
       style={fullWidth ? { width: "100%", minHeight: 44 } : { minWidth: 44, minHeight: 44 }}
       colorScheme="light"
       seedColor={colors.brand}
     >
-      <Button
-        label={label}
-        onPress={onPress}
-        testID={testID}
-        modifiers={[
-          buttonStyle(secondary ? "bordered" : "borderedProminent"),
-          controlSize("large"),
-          tint(colors.brand),
-          nativeDisabled(!!disabled),
-          frame(
-            fullWidth
-              ? { minWidth: 44, minHeight: 44, maxWidth: Infinity }
-              : { minWidth: 44, minHeight: 44 },
-          ),
-        ]}
-      />
+      {fullWidth ? (
+        <Button onPress={onPress} testID={testID} modifiers={modifiers}>
+          <Text modifiers={[frame({ maxWidth: Infinity })]}>{label}</Text>
+        </Button>
+      ) : (
+        <Button
+          label={label}
+          onPress={onPress}
+          testID={testID}
+          modifiers={modifiers}
+        />
+      )}
     </Host>
   );
 }

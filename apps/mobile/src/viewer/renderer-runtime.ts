@@ -503,7 +503,10 @@ export function rendererMain(config: {
     }, 150);
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clear();
+    if (document.hidden && !closed) {
+      clear();
+      send("expired");
+    }
   });
   // CSP is the network fence. These also make accidental API use fail visibly.
   host.fetch = () => Promise.reject(new Error("Network disabled"));

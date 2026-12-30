@@ -56,6 +56,8 @@ export const rnMockControls = {
   alertCalls: [],
   linkingCalls: [],
   shareCalls: [],
+  filePreviewCalls: [],
+  filePreviewFail: false,
   linkingCanOpen: true,
   linkingInitialUrl: null,
   keyboardDismissCount: 0,
@@ -101,6 +103,8 @@ export const rnMockControls = {
     this.alertCalls.length = 0;
     this.linkingCalls.length = 0;
     this.shareCalls.length = 0;
+    this.filePreviewCalls.length = 0;
+    this.filePreviewFail = false;
     this.linkingCanOpen = true;
     this.linkingInitialUrl = null;
     this.keyboardDismissCount = 0;
@@ -256,6 +260,16 @@ class MockFile {
     if (!entry) throw new Error(`File does not exist: ${this.uri}`);
     const algo = String(alg).toLowerCase().replace("-", "");
     return createHash(algo).update(entry.bytes).digest("hex");
+  }
+  async canPreview() {
+    return this.exists && !rnMockControls.filePreviewFail;
+  }
+  async preview(options) {
+    if (!this.exists) throw new Error(`File does not exist: ${this.uri}`);
+    if (rnMockControls.filePreviewFail) {
+      throw new Error("No viewer application is available for this file type.");
+    }
+    rnMockControls.filePreviewCalls.push({ uri: this.uri, options: options ?? null });
   }
   delete() {
     if (rnMockControls.fsFailDeleteUris.has(this.uri)) {
@@ -627,6 +641,8 @@ const MOCKS = {
     usePreventScreenCapture: () => {},
     preventScreenCaptureAsync: async () => {},
     allowScreenCaptureAsync: async () => {},
+    enableAppSwitcherProtectionAsync: async () => {},
+    disableAppSwitcherProtectionAsync: async () => {},
   },
   "expo-secure-store": SecureStoreMock,
   "expo-status-bar": {

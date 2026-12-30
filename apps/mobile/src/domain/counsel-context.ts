@@ -338,6 +338,20 @@ export function decodeCounselContext(
     currencies,
   };
 }
+const ZERO_DECIMAL_CURRENCIES = new Set(["JPY", "KRW", "VND", "CLP", "ISK"]);
+const THREE_DECIMAL_CURRENCIES = new Set(["KWD", "BHD", "OMR", "JOD", "TND"]);
+
+function groupIndianDigits(wholeDigits: string): string {
+  if (wholeDigits.length <= 3) return wholeDigits;
+  const lastThree = wholeDigits.slice(-3);
+  const leading = wholeDigits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+  return `${leading},${lastThree}`;
+}
+
+function groupWesternDigits(wholeDigits: string): string {
+  return wholeDigits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
 export function formatCounselMoney(
   code: string,
   amount: number | null,
@@ -345,10 +359,21 @@ export function formatCounselMoney(
   currency(code);
   if (amount === null) return "Not recorded";
   units(amount);
-  if (code !== "INR")
-    return `${code} ${amount} minor ${amount === 1 ? "unit" : "units"}`;
-  const digits = String(amount).padStart(3, "0");
-  return `INR ${digits.slice(0, -2)}.${digits.slice(-2)} (${amount} ${amount === 1 ? "paisa" : "paise"})`;
+  const normalizedCode = code.trim().toUpperCase();
+  if (normalizedCode === "INR") {
+    const digits = String(amount).padStart(3, "0");
+    const whole = groupIndianDigits(digits.slice(0, -2));
+    const paise = digits.slice(-2);
+    return paise === "00" ? `₹${whole}` : `₹${whole}.${paise}`;
+  }
+  if (ZERO_DECIMAL_CURRENCIES.has(normalizedCode)) {
+    return `${normalizedCode} ${groupWesternDigits(String(amount))}`;
+  }
+  const decimals = THREE_DECIMAL_CURRENCIES.has(normalizedCode) ? 3 : 2;
+  const digits = String(amount).padStart(decimals + 1, "0");
+  const whole = groupWesternDigits(digits.slice(0, -decimals));
+  const fractional = digits.slice(-decimals);
+  return `${normalizedCode} ${whole}.${fractional}`;
 }
 export function advanceCounselPage(
   history: readonly (string | null)[],

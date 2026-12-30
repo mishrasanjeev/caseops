@@ -13,7 +13,7 @@ import {
   createObligationNavigator,
 } from "../domain/contract-obligations";
 import type { SourceRecordsRepository } from "../domain/source-records";
-import { formatEnumLabel } from "./BoundRegister";
+import { formatEnumLabel, formatShortDateTime } from "./BoundRegister";
 import { Fact, RecordRow, ResourceView } from "./Content";
 import { NativeButton } from "./NativeControls";
 import { styles } from "./theme";
@@ -91,7 +91,7 @@ function ObligationList({
   );
   return (
     <View testID="source-obligations" style={[styles.card, { gap: 12 }]}>
-      <Text style={styles.sectionLabel}>Contract Obligations</Text>
+      <Text style={styles.sectionLabel}>Contract obligations</Text>
       <Text accessibilityRole="header" style={styles.heading}>
         Recorded obligations
       </Text>
@@ -141,7 +141,11 @@ function ObligationList({
                     testID="obligation-id"
                     label="Recorded obligation ID"
                     value={selected.id}
-                    mono
+                  />
+                  <Fact
+                    testID="obligation-title"
+                    label="Obligation"
+                    value={selected.title || "Title not recorded"}
                   />
                   <Fact
                     testID="obligation-due"
@@ -157,7 +161,6 @@ function ObligationList({
                     testID="obligation-owner-id"
                     label="Responsible membership ID"
                     value={selected.owner_membership_id}
-                    mono
                   />
                   <Fact
                     testID="obligation-status"
@@ -180,15 +183,21 @@ function ObligationList({
                   />
                   <Fact
                     testID="obligation-created"
-                    label="Created"
-                    value={selected.created_at}
-                    mono
+                    label="Recorded on"
+                    value={
+                      selected.created_at
+                        ? formatShortDateTime(selected.created_at)
+                        : null
+                    }
                   />
                   <Fact
                     testID="obligation-completed"
-                    label="Completed at"
-                    value={selected.completed_at}
-                    mono
+                    label="Completed on"
+                    value={
+                      selected.completed_at
+                        ? formatShortDateTime(selected.completed_at)
+                        : null
+                    }
                   />
                 </View>
               ) : null}

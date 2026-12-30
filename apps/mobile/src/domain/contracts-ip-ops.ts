@@ -145,6 +145,7 @@ export type ContractPlaybookHit = {
   status: string;
   detail: string | null;
   expected_position: string | null;
+  found_clause_id?: string | null;
 };
 
 export type ContractAttachmentItem = {
@@ -203,6 +204,7 @@ export type ContractWorkspace = {
 // --- IP Operations Suite ---
 
 export type IpPortfolioItem = {
+  application_id?: string | null;
   docket_id: string;
   mark_name: string;
   application_number: string | null;
@@ -373,7 +375,11 @@ export type NotificationPreferencesState = {
   event_categories: Record<string, boolean>;
 };
 
+export const PHONE_CONSENT_TEXT_VERSION = "2026-11-22";
+
 export type PhoneChannel = "sms" | "whatsapp";
+
+export type PhoneVerificationMode = "outbound_code" | "inbound_whatsapp";
 
 export type PhoneChannelConsent = {
   channel: PhoneChannel;
@@ -387,15 +393,38 @@ export type PhoneChannelConsent = {
   blocked_reason: string | null;
 };
 
+export type PhoneContactItem = {
+  id: string;
+  label: string | null;
+  phone_masked: string;
+  is_primary: boolean;
+  verified: boolean;
+  verified_at: string | null;
+  verification_pending: boolean;
+  verification_channel: PhoneChannel | null;
+  verification_mode: PhoneVerificationMode | null;
+  verification_expires_at: string | null;
+  verification_inbound_code: string | null;
+  verification_whatsapp_url: string | null;
+  verification_whatsapp_display_number: string | null;
+  channels: Record<PhoneChannel, PhoneChannelConsent>;
+};
+
 export type PhoneContactStatus = {
   phone_masked: string | null;
   verified: boolean;
   verified_at: string | null;
   verification_pending: boolean;
   verification_channel: PhoneChannel | null;
+  verification_mode: PhoneVerificationMode | null;
   verification_expires_at: string | null;
+  verification_inbound_code: string | null;
+  verification_whatsapp_url: string | null;
+  verification_whatsapp_display_number: string | null;
   consent_text_version: string;
   channels: Record<PhoneChannel, PhoneChannelConsent>;
+  contacts: PhoneContactItem[];
+  max_contacts: number;
 };
 
 function decodeContractSummary(raw: unknown): ContractSummary {
@@ -511,6 +540,7 @@ export function decodePlaybookHit(item: unknown): ContractPlaybookHit {
     status: optStr(o.status) ?? "flagged",
     detail: optStr(o.detail) ?? optStr(o.summary),
     expected_position: optStr(o.expected_position),
+    found_clause_id: optStr(o.found_clause_id),
   };
 }
 
@@ -529,7 +559,42 @@ function decodePhoneChannelConsent(raw: unknown, channel: PhoneChannel): PhoneCh
   };
 }
 
-function decodePhoneContact(raw: unknown): PhoneContactStatus {
+function decodeVerificationMode(raw: unknown): PhoneVerificationMode | null {
+  const mode = optStr(raw);
+  if (mode === "outbound_code" || mode === "inbound_whatsapp") {
+    return mode;
+  }
+  return null;
+}
+
+function decodePhoneContactItem(raw: unknown): PhoneContactItem {
+  const o = asObj(raw, "phone contact item");
+  const channels = optObj(o.channels) ?? {};
+  const vc = optStr(o.verification_channel);
+  return {
+    id: reqStr(o.id, "phone contact id"),
+    label: optStr(o.label),
+    phone_masked: optStr(o.phone_masked) ?? "",
+    is_primary: asBool(o.is_primary, false),
+    verified: asBool(o.verified, false),
+    verified_at: optStr(o.verified_at),
+    verification_pending: asBool(o.verification_pending, false),
+    verification_channel: vc === "sms" || vc === "whatsapp" ? vc : null,
+    verification_mode: decodeVerificationMode(o.verification_mode),
+    verification_expires_at: optStr(o.verification_expires_at),
+    verification_inbound_code: optStr(o.verification_inbound_code),
+    verification_whatsapp_url: optStr(o.verification_whatsapp_url),
+    verification_whatsapp_display_number: optStr(
+      o.verification_whatsapp_display_number,
+    ),
+    channels: {
+      sms: decodePhoneChannelConsent(channels.sms, "sms"),
+      whatsapp: decodePhoneChannelConsent(channels.whatsapp, "whatsapp"),
+    },
+  };
+}
+
+export function decodePhoneContact(raw: unknown): PhoneContactStatus {
   const r = asObj(raw, "phone contact");
   const channels = optObj(r.channels) ?? {};
   const vc = optStr(r.verification_channel);
@@ -539,27 +604,113 @@ function decodePhoneContact(raw: unknown): PhoneContactStatus {
     verified_at: optStr(r.verified_at),
     verification_pending: asBool(r.verification_pending, false),
     verification_channel: vc === "sms" || vc === "whatsapp" ? vc : null,
+    verification_mode: decodeVerificationMode(r.verification_mode),
     verification_expires_at: optStr(r.verification_expires_at),
-    consent_text_version: optStr(r.consent_text_version) ?? "v1",
+    verification_inbound_code: optStr(r.verification_inbound_code),
+    verification_whatsapp_url: optStr(r.verification_whatsapp_url),
+    verification_whatsapp_display_number: optStr(
+      r.verification_whatsapp_display_number,
+    ),
+    consent_text_version:
+      optStr(r.consent_text_version) ?? PHONE_CONSENT_TEXT_VERSION,
     channels: {
       sms: decodePhoneChannelConsent(channels.sms, "sms"),
       whatsapp: decodePhoneChannelConsent(channels.whatsapp, "whatsapp"),
     },
+    contacts: asArr(r.contacts, decodePhoneContactItem, 50),
+    max_contacts: optNum(r.max_contacts) ?? 10,
   };
 }
 
 function extractMarkText(obj: Record<string, unknown> | null): string | null {
   if (!obj) return null;
-  return (
+  const direct =
     optStr(obj.word_mark) ??
     optStr(obj.mark_text) ??
     optStr(obj.mark_name) ??
     optStr(obj.mark) ??
     optStr(obj.title) ??
     optStr(obj.label) ??
-    optStr(obj.name) ??
-    null
-  );
+    optStr(obj.name);
+  if (direct) return direct;
+  const wordTerms = asStrArr(obj.word_terms ?? obj.word_terms_json);
+  return wordTerms.length > 0 ? wordTerms.join(", ") : null;
+}
+
+function extractSimilarityScore(
+  simJson: Record<string, unknown> | null,
+  row: Record<string, unknown>,
+): number | null {
+  const scalar =
+    optNum(simJson?.score) ??
+    optNum(simJson?.overall_score) ??
+    optNum(simJson?.similarity_score) ??
+    optNum(row.similarity_score);
+  if (scalar !== null) return scalar;
+  if (Array.isArray(simJson?.word)) {
+    let best: number | null = null;
+    for (const entry of simJson.word.slice(0, 100)) {
+      const wo = optObj(entry);
+      const score = wo ? optNum(wo.score) : null;
+      if (score !== null && (best === null || score > best)) {
+        best = score;
+      }
+    }
+    return best;
+  }
+  return null;
+}
+
+function extractSimilarityReasons(
+  simJson: Record<string, unknown> | null,
+): string[] {
+  if (!simJson) return [];
+  const reasons = [
+    ...asStrArr(simJson.reasons),
+    ...asStrArr(simJson.matched_factors),
+    ...asStrArr(simJson.signals),
+  ];
+  if (Array.isArray(simJson.word)) {
+    for (const entry of simJson.word.slice(0, 20)) {
+      const wo = optObj(entry);
+      if (!wo) continue;
+      const term = optStr(wo.term);
+      const score = optNum(wo.score);
+      const contains = asBool(wo.contains, false);
+      if (contains || (score !== null && score >= 0.6)) {
+        const pct = score !== null ? ` (${Math.round(score * 100)}%)` : "";
+        reasons.push(term ? `Word match: ${term}${pct}` : `Word similarity${pct}`);
+      }
+    }
+  }
+  if (Array.isArray(simJson.phonetic)) {
+    for (const entry of simJson.phonetic.slice(0, 20)) {
+      const po = optObj(entry);
+      if (!po || !asBool(po.matched, false)) continue;
+      const term = optStr(po.term);
+      reasons.push(term ? `Phonetic match: ${term}` : "Phonetic match");
+    }
+  }
+  const overlap = asNumArr(simJson.class_overlap);
+  if (overlap.length > 0) {
+    reasons.push(
+      overlap.length === 1
+        ? `Class ${overlap[0]} overlap`
+        : `Classes ${overlap.join(", ")} overlap`,
+    );
+  }
+  const propMatches = asStrArr(simJson.proprietor_matches);
+  if (propMatches.length > 0) {
+    reasons.push(`Proprietor match: ${propMatches.join(", ")}`);
+  }
+  const deviceObj = optObj(simJson.device);
+  if (deviceObj && asBool(deviceObj.matched, false)) {
+    reasons.push("Device mark match");
+  }
+  if (simJson.jurisdiction_match === true) {
+    reasons.push("Jurisdiction match");
+  }
+  return reasons;
 }
 
 export function createContractsIpOpsRepository(request: AuthorizedRequest) {
@@ -695,7 +846,7 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       return asObj(
         await request<unknown>(
           `/api/ai/contracts/${encodeURIComponent(contractId)}/clauses/extract`,
-          jsonInit("POST", {}),
+          { ...jsonInit("POST", {}), timeoutMs: 90_000 },
         ),
         "extract clauses",
       );
@@ -705,7 +856,7 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       return asObj(
         await request<unknown>(
           `/api/ai/contracts/${encodeURIComponent(contractId)}/obligations/extract`,
-          jsonInit("POST", {}),
+          { ...jsonInit("POST", {}), timeoutMs: 90_000 },
         ),
         "extract obligations",
       );
@@ -745,7 +896,7 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       const raw = asObj(
         await request<unknown>(
           `/api/ai/contracts/${encodeURIComponent(contractId)}/playbook/compare`,
-          jsonInit("POST", {}),
+          { ...jsonInit("POST", {}), timeoutMs: 90_000 },
         ),
         "playbook compare",
       );
@@ -963,6 +1114,7 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
           const proprietors = asStrArr(o.proprietors);
           const appNumbers = asStrArr(o.application_numbers);
           return {
+            application_id: optStr(o.application_id),
             docket_id: reqStr(o.docket_id ?? o.id, "docket id"),
             mark_name:
               optStr(o.docket_title) ??
@@ -1204,16 +1356,8 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
             extractMarkText(comparedJson) ??
             (profile ? extractMarkText(profile) : null);
 
-          const simScore =
-            optNum(simJson?.score) ??
-            optNum(simJson?.overall_score) ??
-            optNum(simJson?.similarity_score) ??
-            optNum(o.similarity_score);
-          const simReasons = [
-            ...asStrArr(simJson?.reasons),
-            ...asStrArr(simJson?.matched_factors),
-            ...asStrArr(simJson?.signals),
-          ];
+          const simScore = extractSimilarityScore(simJson, o);
+          const simReasons = extractSimilarityReasons(simJson);
           const srcStatus = optStr(o.source_status);
 
           return {
@@ -1224,13 +1368,18 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
             candidate_mark: candidateMark,
             compared_mark: comparedMark,
             candidate_classes: asNumArr(
-              classesJson?.candidate_classes ??
+              classesJson?.classes ??
+                snapshotJson?.class_numbers ??
+                pub?.class_numbers_json ??
+                classesJson?.candidate_classes ??
                 candidateJson?.nice_classes ??
                 candidateJson?.classes ??
                 pub?.nice_classes,
             ),
             compared_classes: asNumArr(
-              classesJson?.compared_classes ??
+              profile?.class_numbers_json ??
+                simJson?.class_overlap ??
+                classesJson?.compared_classes ??
                 comparedJson?.nice_classes ??
                 comparedJson?.classes ??
                 profile?.nice_classes,
@@ -1245,15 +1394,19 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
               optStr(snapshotJson?.journal_number) ??
               optStr(o.journal_number),
             published_on:
+              optStr(pub?.journal_date) ??
+              optStr(snapshotJson?.journal_date) ??
               optStr(pub?.published_on) ??
               optStr(pub?.publication_date) ??
               optStr(snapshotJson?.published_on) ??
               optStr(o.published_on) ??
               optStr(o.hit_date),
             applicant_name:
+              optStr(candidateJson?.proprietor_name) ??
               optStr(candidateJson?.applicant_name) ??
-              optStr(pub?.applicant_name) ??
-              optStr(pub?.proprietor_name),
+              optStr(snapshotJson?.proprietor_name) ??
+              optStr(pub?.proprietor_name) ??
+              optStr(pub?.applicant_name),
             similarity_score: simScore,
             similarity_reasons: simReasons,
             profile_name:

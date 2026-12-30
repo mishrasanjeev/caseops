@@ -8,6 +8,7 @@ import {
   RegisterHeader,
   StatusMarker,
   SurfaceCard,
+  formatShortDateTime,
 } from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
 import {
@@ -37,6 +38,7 @@ function isBillingCheckoutAlert(record: InboxRecord): boolean {
     path.startsWith("/app/admin/billing") ||
     path.startsWith("/app/billing") ||
     eventType.startsWith("billing") ||
+    eventType.startsWith("subscription") ||
     eventType.includes("wallet")
   );
 }
@@ -134,15 +136,17 @@ export function InboxScreen({
             lease={lease}
             frame={frame}
             openTarget={(target, record) => {
-              if (record && record.status === "unread") {
-                void repository
-                  .change(record, "read")
-                  .then(() => {
-                    onInboxChanged?.();
-                  })
-                  .catch(() => undefined);
-              }
-              navigate(() => openTarget(target, record));
+              navigate(() => {
+                if (record && record.status === "unread") {
+                  void repository
+                    .change(record, "read")
+                    .then(() => {
+                      onInboxChanged?.();
+                    })
+                    .catch(() => undefined);
+                }
+                openTarget(target, record);
+              });
             }}
             reload={reload}
             report={setMessage}
@@ -267,9 +271,13 @@ function InboxPageContent({
       if (active.current) setBusy(false);
     }
   };
+  const visibleItems =
+    Platform.OS === "ios"
+      ? page.items.filter((record) => !isBillingCheckoutAlert(record))
+      : page.items;
   return (
     <>
-      {!page.items.length ? (
+      {!visibleItems.length ? (
         <Empty
           icon="notifications-outline"
           title={
@@ -284,10 +292,8 @@ function InboxPageContent({
           }
         />
       ) : null}
-      {page.items.map((record) => {
+      {visibleItems.map((record) => {
         const unread = record.status === "unread";
-        const suppressBillingLinkOnIos =
-          Platform.OS === "ios" && isBillingCheckoutAlert(record);
         return (
           <SurfaceCard
             key={record.id}
@@ -308,18 +314,16 @@ function InboxPageContent({
             </Text>
             {record.body ? <Text style={styles.body}>{record.body}</Text> : null}
             <Text style={styles.mono}>
-              {new Date(record.createdAt).toLocaleString()}
+              {formatShortDateTime(record.createdAt)}
             </Text>
             <View style={{ gap: 8, marginTop: 4 }}>
-              {!suppressBillingLinkOnIos ? (
-                <NativeButton
-                  testID={`notification-${record.id}-open-source`}
-                  label="Open source record"
-                  secondary
-                  disabled={busy}
-                  onPress={() => openTarget(record.target, record)}
-                />
-              ) : null}
+              <NativeButton
+                testID={`notification-${record.id}-open-source`}
+                label="Open source record"
+                secondary
+                disabled={busy}
+                onPress={() => openTarget(record.target, record)}
+              />
               <View style={styles.row}>
                 {record.status !== "read" ? (
                   <View style={{ flex: 1 }}>

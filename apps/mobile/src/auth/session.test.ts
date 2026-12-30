@@ -648,25 +648,40 @@ test("logout after stream EOF but before session return zeros the assembled resu
   assert.deepEqual(owned, new Uint8Array(2));
 });
 
-test("expiry is rechecked after streaming and expired-session output is zeroed before local invalidation", async () => {
+test("expiry is rechecked after streaming and expired-session output is zeroed without wiping stored credentials for retry", async () => {
   const { store, current } = memoryStore();
   let now = 0;
+  let refreshes = 0;
   const transport = new JsonTransport(
     "https://caseops.ai",
     false,
     true,
     { platform: "ios", version: "0.1.0" },
-    async (url) =>
-      url.endsWith("/token") ? Response.json(fixture) : bytesResponse(),
+    async (url) => {
+      if (url.endsWith("/token")) return Response.json(fixture);
+      if (url.endsWith("/refresh")) {
+        refreshes++;
+        return Response.json({
+          ...fixture,
+          access_token: "refreshed-access",
+          refresh_token: "refreshed-refresh",
+        });
+      }
+      return bytesResponse();
+    },
   );
   const session = new NativeSession(transport, store, () => now);
   await session.exchange(exchange);
   const read = transport.requestBytes.bind(transport);
   let owned: Uint8Array | undefined;
+  let expireOnce = true;
   transport.requestBytes = async (...args) => {
     const result = await read(...args);
-    owned = result.bytes;
-    now = 300_000;
+    if (expireOnce) {
+      expireOnce = false;
+      owned = result.bytes;
+      now = 300_000;
+    }
     return result;
   };
   await assert.rejects(
@@ -676,8 +691,12 @@ test("expiry is rechecked after streaming and expired-session output is zeroed b
       error.code === "native_session_expired",
   );
   assert.deepEqual(owned, new Uint8Array(2));
-  assert.equal(current(), null);
-  assert.equal(session.identity, null);
+  assert.notEqual(current(), null);
+  assert.notEqual(session.identity, null);
+  const retried = await session.requestBytes(privatePath, { maxBytes: 2 });
+  assert.equal(refreshes, 1);
+  assert.deepEqual(retried.bytes, new Uint8Array([7, 8]));
+  retried.bytes.fill(0);
 });
 
 test("JSON and byte preflights share one rotating refresh without changing sessionKey", async () => {
@@ -1181,3 +1200,230 @@ test("a failing earlier adopt() save cannot wipe a newer adopted session", async
   assert.equal(session.localBinding?.sessionId, "session-2");
   assert.equal((await store.read())?.refreshToken, "refresh-2");
 });
+
+const docxPreviewPath =
+  "/api/matters/11111111-1111-4111-8111-111111111111/attachments/22222222-2222-4222-8222-222222222222/preview";
+
+test("concurrent refresh advances grantEpoch so a late 401 from an older bearer token never invalidates the newer grant", async () => {
+  for (const kind of ["json", "bytes", "docx"] as const) {
+    const { store, current } = memoryStore();
+    const staleGate = deferred<Response>();
+    const staleStarted = deferred<void>();
+    let now = 0;
+    let invalidated = 0;
+    let ended = 0;
+    const transport = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "0.1.0" },
+      async (url, init) => {
+        if (url.endsWith("/token")) return Response.json(fixture);
+        if (url.endsWith("/refresh")) {
+          return Response.json({
+            ...fixture,
+            access_token: "fresh-access-2",
+            refresh_token: "fresh-refresh-2",
+          });
+        }
+        const auth = new Headers(init.headers).get("Authorization");
+        if (auth === "Bearer fixture-access") {
+          staleStarted.resolve();
+          return staleGate.promise;
+        }
+        return Response.json({ ok: true });
+      },
+    );
+    const session = new NativeSession(
+      transport,
+      store,
+      () => now,
+      () => invalidated++,
+      () => {},
+      async () => {
+        ended++;
+      },
+    );
+    await session.exchange(exchange);
+    const keyBefore = session.sessionKey;
+    const staleReq =
+      kind === "json"
+        ? session.request("/api/matters/a")
+        : kind === "bytes"
+          ? session.requestBytes(privatePath, { maxBytes: 100 })
+          : session.requestDocxPreview(docxPreviewPath, { maxBytes: 4096 });
+    await staleStarted.promise;
+
+    // Trigger proactive refresh on a sibling request -> adopts grantEpoch 2
+    now = 290_000;
+    await session.request("/api/matters/b");
+    assert.equal(current()?.refreshToken, "fresh-refresh-2");
+
+    // Late 401 arrives for the stale grantEpoch 1 request
+    staleGate.resolve(
+      Response.json({ detail: "Token expired." }, { status: 401 }),
+    );
+    await assert.rejects(
+      staleReq,
+      (error: unknown) =>
+        error instanceof MobileApiError && error.status === 401,
+    );
+    assert.equal(invalidated, 0, `${kind}: stale 401 must not invalidate`);
+    assert.equal(ended, 0, `${kind}: stale 401 must not end session`);
+    assert.equal(session.sessionKey, keyBefore);
+    assert.notEqual(session.identity, null);
+    assert.equal(current()?.refreshToken, "fresh-refresh-2");
+  }
+});
+
+test("adopt() always calls onInvalidated() even when store.clear() throws after a failed store.write()", async () => {
+  let invalidated = 0;
+  let revoked = 0;
+  const store: CredentialStore = {
+    async read() {
+      return null;
+    },
+    async write() {
+      throw new Error("Keychain write failed");
+    },
+    async clear() {
+      throw new Error("Keychain clear also failed");
+    },
+  };
+  const session = new NativeSession(
+    new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "0.1.0" },
+      async (url) => {
+        if (url.endsWith("/logout")) {
+          revoked++;
+          return new Response(null, { status: 204 });
+        }
+        return Response.json(fixture);
+      },
+    ),
+    store,
+    Date.now,
+    () => invalidated++,
+  );
+  await assert.rejects(
+    session.exchange(exchange),
+    /Secure device storage is unavailable/,
+  );
+  assert.equal(revoked, 1);
+  assert.equal(invalidated, 1);
+  assert.equal(session.identity, null);
+});
+
+test("requestDocxPreview local clock expiry rethrows native_session_expired without destroying stored credentials", async () => {
+  const { store, current } = memoryStore();
+  let now = 0;
+  let refreshes = 0;
+  const previewBody = {
+    attachment_id: "22222222-2222-4222-8222-222222222222",
+    filename: "memo.docx",
+    content_type:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    paragraphs: ["Clause 1"],
+    table_rows: [],
+  };
+  const transport = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "ios", version: "0.1.0" },
+    async (url) => {
+      if (url.endsWith("/token")) return Response.json(fixture);
+      if (url.endsWith("/refresh")) {
+        refreshes++;
+        return Response.json({
+          ...fixture,
+          access_token: "fresh-access",
+          refresh_token: "fresh-refresh",
+        });
+      }
+      return Response.json(previewBody, {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "private, no-store",
+        },
+      });
+    },
+  );
+  const session = new NativeSession(transport, store, () => now);
+  await session.exchange(exchange);
+  const origPreview = transport.requestDocxPreview.bind(transport);
+  let expireOnce = true;
+  transport.requestDocxPreview = async (...args) => {
+    const res = await origPreview(...args);
+    if (expireOnce) {
+      expireOnce = false;
+      now = 300_000;
+    }
+    return res;
+  };
+  await assert.rejects(
+    session.requestDocxPreview(docxPreviewPath, { maxBytes: 4096 }),
+    (error: unknown) =>
+      error instanceof MobileApiError &&
+      error.status === 401 &&
+      error.code === "native_session_expired",
+  );
+  assert.notEqual(current(), null);
+  assert.notEqual(session.identity, null);
+  const retried = await session.requestDocxPreview(docxPreviewPath, {
+    maxBytes: 4096,
+  });
+  assert.equal(refreshes, 1);
+  assert.deepEqual(retried.value, previewBody);
+});
+
+test("requestBytes and requestDocxPreview invalidate credentials and notify root on 403 native_mfa_required", async () => {
+  for (const kind of ["bytes", "docx"] as const) {
+    const { store, current } = memoryStore();
+    let invalidated = 0;
+    const ended: unknown[] = [];
+    const session = new NativeSession(
+      new JsonTransport(
+        "https://caseops.ai",
+        false,
+        true,
+        { platform: "ios", version: "0.1.0" },
+        async (url) => {
+          if (url.endsWith("/token")) return Response.json(fixture);
+          return Response.json(
+            {
+              code: "native_mfa_required",
+              detail: "Native MFA authorization expired.",
+            },
+            { status: 403 },
+          );
+        },
+      ),
+      store,
+      () => 0,
+      () => invalidated++,
+      () => {},
+      async (cause) => {
+        ended.push(cause);
+      },
+    );
+    await session.exchange(exchange);
+    await assert.rejects(
+      kind === "bytes"
+        ? session.requestBytes(privatePath, { maxBytes: 1024 })
+        : session.requestDocxPreview(docxPreviewPath, { maxBytes: 4096 }),
+      (error: unknown) =>
+        error instanceof MobileApiError &&
+        error.status === 403 &&
+        error.code === "native_mfa_required",
+    );
+    assert.equal(invalidated, 1);
+    assert.equal(ended.length, 1);
+    assert.equal(current(), null);
+    assert.equal(session.identity, null);
+  }
+});
+

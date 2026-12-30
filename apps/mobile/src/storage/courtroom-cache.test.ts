@@ -23,6 +23,8 @@ function createHarness() {
   let failDirDelete = false;
   let failFileWrite = false;
   let beforeCryptoDigest: (() => Promise<void> | void) | null = null;
+  let beforeSecureDelete: (() => Promise<void> | void) | null = null;
+  let beforeSecureSet: (() => Promise<void> | void) | null = null;
 
   class MockDirectory {
     uri: string;
@@ -112,11 +114,21 @@ function createHarness() {
       },
       async setItemAsync(key: string, value: string, options: any) {
         secureCalls.push({ op: "set", key, options });
+        if (beforeSecureSet) {
+          const hook = beforeSecureSet;
+          beforeSecureSet = null;
+          await hook();
+        }
         if (failSecureSet) throw new Error("Keychain write denied");
         secureMap.set(secureAddress(key, options), value);
       },
       async deleteItemAsync(key: string, options: any) {
         secureCalls.push({ op: "delete", key, options });
+        if (beforeSecureDelete) {
+          const hook = beforeSecureDelete;
+          beforeSecureDelete = null;
+          await hook();
+        }
         if (failSecureDelete) throw new Error("Keychain delete denied");
         secureMap.delete(secureAddress(key, options));
       },
@@ -193,6 +205,12 @@ function createHarness() {
     },
     setBeforeCryptoDigest: (fn: (() => Promise<void> | void) | null) => {
       beforeCryptoDigest = fn;
+    },
+    setBeforeSecureDelete: (fn: (() => Promise<void> | void) | null) => {
+      beforeSecureDelete = fn;
+    },
+    setBeforeSecureSet: (fn: (() => Promise<void> | void) | null) => {
+      beforeSecureSet = fn;
     },
     loadFreshModule,
   };
@@ -583,3 +601,97 @@ test("createCourtroomResourceCache wires readMemory, readDisk, write, evict, and
   assert.equal(adapter.readMemory?.(), null);
   assert.equal(await adapter.readDisk?.(), null);
 });
+
+test("slow in-flight purgeCourtroomCache cannot delete a master key created by a subsequent sign-in write", async () => {
+  const h = createHarness();
+  const cache = h.loadFreshModule();
+  const now = () => 1_700_000_000_000;
+
+  // First session creates an initial master key
+  await cache.writeCourtroomCache("co-1:u-1:sess-1", "agenda", { s: 1 }, undefined, now);
+  const firstKey = h.secureMap.get("caseops.courtroom-cache.v1::master-key-v1");
+  assert.ok(firstKey);
+
+  // Hold the purge's SecureStore.deleteItemAsync in flight
+  let releaseDelete!: () => void;
+  let deleteStarted!: () => void;
+  const deleteEntered = new Promise<void>((resolve) => {
+    deleteStarted = resolve;
+  });
+  const deleteGate = new Promise<void>((resolve) => {
+    releaseDelete = resolve;
+  });
+  h.setBeforeSecureDelete(async () => {
+    deleteStarted();
+    await deleteGate;
+  });
+
+  const purgePromise = cache.purgeCourtroomCache();
+  await deleteEntered;
+
+  // Subsequent sign-in immediately writes to courtroom cache while old purge is still awaiting SecureStore delete
+  const newWritePromise = cache.writeCourtroomCache(
+    "co-1:u-1:sess-2",
+    "agenda",
+    { s: 2 },
+    undefined,
+    now,
+  );
+
+  // Release the old purge's deleteItemAsync
+  releaseDelete();
+  await Promise.all([purgePromise, newWritePromise]);
+
+  // New master key MUST survive in SecureStore and be distinct from the purged key
+  const secondKey = h.secureMap.get("caseops.courtroom-cache.v1::master-key-v1");
+  assert.ok(secondKey && /^[0-9a-f]{64}$/.test(secondKey));
+  assert.notEqual(secondKey, firstKey);
+
+  // Cold read with a fresh module instance successfully decrypts the new session's cached payload
+  const cold = h.loadFreshModule();
+  const diskHit = await cold.readCourtroomDiskCache<{ s: number }>(
+    "co-1:u-1:sess-2",
+    "agenda",
+    now,
+  );
+  assert.deepEqual(diskHit, { data: { s: 2 }, savedAt: now() });
+});
+
+test("purgeCourtroomCache called while an older setItemAsync is in flight wipes the stale key after it lands", async () => {
+  const h = createHarness();
+  const cache = h.loadFreshModule();
+  const now = () => 1_700_000_000_000;
+
+  let releaseSet!: () => void;
+  let setStarted!: () => void;
+  const setEntered = new Promise<void>((resolve) => {
+    setStarted = resolve;
+  });
+  const setGate = new Promise<void>((resolve) => {
+    releaseSet = resolve;
+  });
+  h.setBeforeSecureSet(async () => {
+    setStarted();
+    await setGate;
+  });
+
+  const staleWrite = cache.writeCourtroomCache(
+    "co-1:u-1:sess-1",
+    "stale",
+    { secret: true },
+    undefined,
+    now,
+  );
+  await setEntered;
+
+  const purge = cache.purgeCourtroomCache();
+  releaseSet();
+  await Promise.all([staleWrite, purge]);
+
+  assert.equal(
+    h.secureMap.has("caseops.courtroom-cache.v1::master-key-v1"),
+    false,
+  );
+  assert.equal(h.fsFiles.size, 0);
+});
+

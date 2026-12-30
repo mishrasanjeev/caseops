@@ -686,3 +686,107 @@ test("Dec 23 validators strip placeholder emails, enforce related search rules, 
   assert.ok(api.calls.some((c) => c.path === "/api/vaults/v-1" && c.method === "DELETE"));
 });
 
+test("syncOfficialCauseList and startBulkOrderImport pass 90s timeoutMs", async () => {
+  const timeouts = new Map<string, number | undefined>();
+  const repo = createDec22ParityRepository(
+    async <T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> => {
+      timeouts.set(path, init?.timeoutMs);
+      if (path === "/api/cause-lists/official/sync") {
+        return {
+          id: "snap-90",
+          court_name: "Delhi High Court",
+          listing_date: "2026-12-30",
+          list_type: "daily",
+          source_name: "DHC",
+          retrieved_at: "2026-12-30T00:00:00Z",
+          connector_status: "synced",
+          entries: [],
+        } as T;
+      }
+      return {
+        id: "boj-90",
+        tracked_case_id: "tc-1",
+        matter_id: "m-1",
+        status: "completed",
+        items: [],
+      } as T;
+    },
+  );
+  await repo.syncOfficialCauseList({
+    court_name: "Delhi High Court",
+    listing_date: "2026-12-30",
+  });
+  await repo.startBulkOrderImport("bm-90", ["u-1"]);
+  assert.equal(timeouts.get("/api/cause-lists/official/sync"), 90_000);
+  assert.equal(
+    timeouts.get("/api/case-tracking/bookmarks/bm-90/bulk-order-import"),
+    90_000,
+  );
+});
+
+test("dec22-parity covers CSV nullish cells, mute_party case/CNR identifiers, sparse VC/search fallbacks, and verified VC save", async () => {
+  // formatPortfolioReportCsv nullish fallback branch
+  const csv = formatPortfolioReportCsv(
+    [{ key: "a", label: undefined as unknown as string }],
+    [{ a: "ok" }],
+  );
+  assert.equal(csv, "\nok");
+
+  const savedPayloads: Array<Record<string, unknown>> = [];
+  const repo = createDec22ParityRepository(async <T>(path: string, init?: RequestInit): Promise<T> => {
+    if (typeof init?.body === "string") {
+      savedPayloads.push(JSON.parse(init.body) as Record<string, unknown>);
+    }
+    if (path.startsWith("/api/matters/active-alerts/")) {
+      return { alert_key: "ak-1", action: "mute_party", is_read: true } as T;
+    }
+    if (path.startsWith("/api/matters/related-search?")) {
+      return {} as T;
+    }
+    if (path.startsWith("/api/matters/vc-links/resolve?")) {
+      return {} as T;
+    }
+    if (path === "/api/matters/vc-links" && init?.method === "POST") {
+      return { court_name: "Delhi High Court", meeting_url: "https://vc.example.in/room" } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  });
+
+  // mute_party allowed when only case_number OR only cnr_number is provided
+  const muteByCase = await repo.actOnActiveAlert("ak-1", {
+    action: "mute_party",
+    case_number: "WP(C) 10/2026",
+  });
+  assert.equal(muteByCase.action, "mute_party");
+
+  const muteByCnr = await repo.actOnActiveAlert("ak-2", {
+    action: "mute_party",
+    cnr_number: "DLHC010123452026",
+  });
+  assert.equal(muteByCnr.action, "mute_party");
+
+  // searchRelatedMatters without params.q or raw.query falls back to ""
+  const rel = await repo.searchRelatedMatters({ court_name: "Delhi High Court" });
+  assert.equal(rel.query, "");
+
+  // decodeVcEndpoint fallback when court_name is omitted
+  const resolved = await repo.resolveVcLink({});
+  assert.equal(resolved.court_name, "Court");
+
+  // saveVcLink with verified omitted (defaults false) and verified: true
+  await repo.saveVcLink({
+    court_name: "Delhi High Court",
+    meeting_url: "https://vc.example.in/room",
+  });
+  await repo.saveVcLink({
+    court_name: "Delhi High Court",
+    meeting_url: "https://vc.example.in/room",
+    verified: true,
+  });
+  const vcPayloads = savedPayloads.filter((p) => "meeting_url" in p);
+  assert.equal(vcPayloads[0].verified, false);
+  assert.equal(vcPayloads[1].verified, true);
+});
+
+
+

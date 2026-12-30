@@ -240,6 +240,10 @@ function deviceStore(initial: Uint8Array | null, failRead = false) {
       events.push("write");
       bytes = new TextEncoder().encode(value);
     }
+    delete() {
+      events.push("delete-marker");
+      bytes = null;
+    }
     open(mode: string) {
       assert.equal(mode, "read-only");
       return {
@@ -257,9 +261,16 @@ function deviceStore(initial: Uint8Array | null, failRead = false) {
   const module = load("./secure-store.ts", {
     "expo-secure-store": {
       WHEN_UNLOCKED_THIS_DEVICE_ONLY: 77,
-      async deleteItemAsync(key: string) {
-        assert.equal(key, "caseops.native.refresh.v1");
-        events.push("delete-refresh");
+      async deleteItemAsync(key: string, options: any) {
+        if (key === "caseops.native.refresh.v1") {
+          assert.equal(options?.keychainService, "ai.caseops.native-session");
+          events.push("delete-refresh");
+        } else if (key === "master-key-v1") {
+          assert.equal(options?.keychainService, "caseops.courtroom-cache.v1");
+          events.push("delete-courtroom-key");
+        } else {
+          assert.fail(`Unexpected SecureStore delete key: ${key}`);
+        }
       },
     },
     "expo-file-system": {
@@ -288,15 +299,28 @@ test("legacy installation marker1 migrates once to a random binding without dele
   assert.equal(new TextDecoder().decode(f.bytes()!), `2:${id}`);
 });
 
-test("missing installation marker purges retained session/local policy before exclusively creating a new marker", async () => {
+test("missing installation marker purges retained session, local policy, and courtroom cache key before exclusively creating a new marker", async () => {
   const f = deviceStore(null);
   assert.equal(await f.module.initializeDeviceStore(), id);
   assert.deepEqual(f.events, [
     "delete-refresh",
     "clear-local-policy",
+    "delete-courtroom-key",
     "create",
     "write",
   ]);
+});
+
+test("resetDeviceStoreBinding clears refresh credential, biometric policy, courtroom cache key, and installation marker", async () => {
+  const f = deviceStore(new TextEncoder().encode(`2:${oldId}`));
+  await f.module.resetDeviceStoreBinding();
+  assert.deepEqual(f.events, [
+    "delete-refresh",
+    "clear-local-policy",
+    "delete-courtroom-key",
+    "delete-marker",
+  ]);
+  assert.equal(f.bytes(), null);
 });
 
 test("existing valid installation identity is stable and does not rotate or clear the server session", async () => {

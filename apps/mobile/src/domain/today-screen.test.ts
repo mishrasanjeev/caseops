@@ -116,6 +116,9 @@ function render(value: ReturnType<typeof decodeToday>) {
         },
       }),
     },
+    react: {
+      useState: <T,>(initial: T) => [initial, () => {}] as const,
+    },
     "../../components/theme": { styles: {}, colors: {}, fonts: {} },
     "../../domain/contracts": { displayDay },
     "../../domain/shared-wording": { SHARED_PAGE_NAMES },

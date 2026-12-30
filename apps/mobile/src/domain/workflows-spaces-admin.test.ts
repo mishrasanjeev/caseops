@@ -1424,3 +1424,24 @@ test("MOB-010: AdminTeam decoders and full lifecycle APIs (detail, update, leade
   assert.throws(() => decodeAdminTeamReassignMatters({}), ContractError);
   assert.throws(() => decodeAdminTeamBulkAssignMatters({}), ContractError);
 });
+
+test("analyzeBrief passes 90s timeoutMs to request transport", async () => {
+  let seenTimeout: number | undefined;
+  const repo = createWorkflowsSpacesAdminRepository(
+    async <T>(_path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> => {
+      seenTimeout = init?.timeoutMs;
+      return {
+        id: "ba-90",
+        title: "Brief",
+        summary: "Done",
+        cited_authorities: [],
+        quote_audits: [],
+        statute_audits: [],
+        counter_authorities: [],
+      } as T;
+    },
+  );
+  await repo.analyzeBrief({ title: "Brief", brief_text: "Sample opposing brief text" });
+  assert.equal(seenTimeout, 90_000);
+});
+

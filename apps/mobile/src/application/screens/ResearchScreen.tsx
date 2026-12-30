@@ -44,7 +44,11 @@ import {
   type StatuteSectionDetail,
   type StatuteSectionSummary,
 } from "../../domain/ai-research";
-import { mutationFailureMessage, readFailure } from "../../domain/repository";
+import {
+  errorStatus,
+  mutationFailureMessage,
+  readFailure,
+} from "../../domain/repository";
 import { detectResearchQueryMode } from "../../domain/research-query-mode";
 import { safeHttpsUrl } from "../../domain/safe-url";
 import { useResource } from "../useResource";
@@ -175,6 +179,7 @@ export function ResearchScreen({
   // --- Research answers ---
   const [answerQuery, setAnswerQuery] = useState("");
   const [creatingAnswer, setCreatingAnswer] = useState(false);
+  const [refreshingAnswer, setRefreshingAnswer] = useState(false);
   const [activeAnswer, setActiveAnswer] = useState<ResearchAnswerRecord | null>(null);
   const [answerError, setAnswerError] = useState<string | null>(null);
   const answers = useResource(
@@ -182,6 +187,8 @@ export function ResearchScreen({
     (signal) => repo.listResearchAnswers(undefined, signal),
     tab === "answers",
   );
+  const answersReloadRef = useRef(answers.reload);
+  answersReloadRef.current = answers.reload;
 
   // --- Bare Acts / Statutes ---
   const [statuteFilter, setStatuteFilter] = useState("");
@@ -216,6 +223,27 @@ export function ResearchScreen({
     tab === "courts",
   );
 
+  const authorityAbortRef = useRef<AbortController | null>(null);
+  const subViewEpochRef = useRef(0);
+  const subViewAbortRef = useRef<AbortController | null>(null);
+
+  const cancelSubViewRequests = useCallback(() => {
+    subViewEpochRef.current += 1;
+    subViewAbortRef.current?.abort();
+    subViewAbortRef.current = null;
+  }, []);
+
+  const handleTabChange = useCallback(
+    (nextTab: ResearchTab) => {
+      cancelSubViewRequests();
+      setLoadingStatute(false);
+      setLoadingCourt(false);
+      setRefreshingAnswer(false);
+      setTab(nextTab);
+    },
+    [cancelSubViewRequests],
+  );
+
   const openAuthority = useCallback((id: string) => {
     setAuthorityStack((prev) => {
       if (prev.length > 0 && prev[prev.length - 1] === id) return prev;
@@ -245,6 +273,8 @@ export function ResearchScreen({
     }
     if (sectionDetail) {
       const handleBack = () => {
+        cancelSubViewRequests();
+        setLoadingStatute(false);
         setSectionDetail(null);
         return true;
       };
@@ -255,6 +285,8 @@ export function ResearchScreen({
     }
     if (selectedStatute) {
       const handleBack = () => {
+        cancelSubViewRequests();
+        setLoadingStatute(false);
         setSelectedStatute(null);
         setSectionFilter("");
         setSectionLimit(60);
@@ -267,6 +299,8 @@ export function ResearchScreen({
     }
     if (courtProfile) {
       const handleBack = () => {
+        cancelSubViewRequests();
+        setLoadingCourt(false);
         setCourtProfile(null);
         setJudgeLimit(30);
         return true;
@@ -278,6 +312,9 @@ export function ResearchScreen({
     }
     if (activeAnswer) {
       const handleBack = () => {
+        cancelSubViewRequests();
+        setRefreshingAnswer(false);
+        setAnswerError(null);
         setActiveAnswer(null);
         return true;
       };
@@ -293,6 +330,7 @@ export function ResearchScreen({
     authorityStack.length,
     initialAuthorityId,
     popAuthority,
+    cancelSubViewRequests,
     sectionDetail,
     selectedStatute,
     courtProfile,
@@ -302,6 +340,9 @@ export function ResearchScreen({
   const loadAuthority = useCallback(
     async (id: string) => {
       const seq = ++authorityReqRef.current;
+      authorityAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      authorityAbortRef.current = ctrl;
       setPageLimit(20);
       setLoadingAuthority(true);
       setAuthorityError(null);
@@ -309,16 +350,19 @@ export function ResearchScreen({
       setAuthorityTreat(null);
       try {
         const [doc, treat] = await Promise.all([
-          repo.authorityDocument(id),
-          repo.authorityTreatments(id).catch(() => null),
+          repo.authorityDocument(id, ctrl.signal),
+          repo.authorityTreatments(id, ctrl.signal).catch(() => null),
         ]);
-        if (authorityReqRef.current !== seq) return;
+        if (authorityReqRef.current !== seq || ctrl.signal.aborted) return;
         setAuthorityDoc(doc);
         setAuthorityTreat(treat);
       } catch (err) {
-        if (authorityReqRef.current !== seq) return;
+        if (authorityReqRef.current !== seq || ctrl.signal.aborted) return;
         setAuthorityError(readFailure(err).message);
       } finally {
+        if (authorityAbortRef.current === ctrl) {
+          authorityAbortRef.current = null;
+        }
         if (authorityReqRef.current === seq) {
           setLoadingAuthority(false);
         }
@@ -341,6 +385,8 @@ export function ResearchScreen({
       void loadAuthority(authorityId);
     } else {
       authorityReqRef.current += 1;
+      authorityAbortRef.current?.abort();
+      authorityAbortRef.current = null;
       setAuthorityDoc(null);
       setAuthorityTreat(null);
       setAuthorityError(null);
@@ -356,10 +402,139 @@ export function ResearchScreen({
       searchSeqRef.current += 1;
       searchAbortRef.current?.abort();
       searchAbortRef.current = null;
+      authorityReqRef.current += 1;
+      authorityAbortRef.current?.abort();
+      authorityAbortRef.current = null;
+      cancelSubViewRequests();
     };
-  }, []);
+  }, [cancelSubViewRequests]);
+
+  const openResearchAnswer = useCallback(
+    async (answerId: string, isRefresh = false) => {
+      cancelSubViewRequests();
+      const epoch = subViewEpochRef.current;
+      const ctrl = new AbortController();
+      subViewAbortRef.current = ctrl;
+      if (isRefresh) setRefreshingAnswer(true);
+      setAnswerError(null);
+      try {
+        const next = await repo.getResearchAnswer(answerId, ctrl.signal);
+        if (subViewEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        setActiveAnswer((prev) => {
+          if (
+            prev &&
+            prev.id === next.id &&
+            ["queued", "running"].includes(prev.status) &&
+            ["completed", "failed"].includes(next.status)
+          ) {
+            answersReloadRef.current();
+          }
+          return next;
+        });
+      } catch (err) {
+        if (subViewEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        setAnswerError(readFailure(err).message);
+      } finally {
+        if (subViewAbortRef.current === ctrl) {
+          subViewAbortRef.current = null;
+        }
+        if (subViewEpochRef.current === epoch && isRefresh) {
+          setRefreshingAnswer(false);
+        }
+      }
+    },
+    [cancelSubViewRequests, repo],
+  );
+
+  const openStatute = useCallback(
+    async (statuteId: string) => {
+      cancelSubViewRequests();
+      const epoch = subViewEpochRef.current;
+      const ctrl = new AbortController();
+      subViewAbortRef.current = ctrl;
+      setLoadingStatute(true);
+      setStatuteError(null);
+      setSectionLimit(60);
+      try {
+        const data = await repo.statuteSections(statuteId, ctrl.signal);
+        if (subViewEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        setSelectedStatute({ id: statuteId, ...data });
+      } catch (err) {
+        if (subViewEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        setStatuteError(readFailure(err).message);
+      } finally {
+        if (subViewAbortRef.current === ctrl) {
+          subViewAbortRef.current = null;
+        }
+        if (subViewEpochRef.current === epoch) {
+          setLoadingStatute(false);
+        }
+      }
+    },
+    [cancelSubViewRequests, repo],
+  );
+
+  const openStatuteSection = useCallback(
+    async (statuteId: string, sectionNumber: string) => {
+      cancelSubViewRequests();
+      const epoch = subViewEpochRef.current;
+      const ctrl = new AbortController();
+      subViewAbortRef.current = ctrl;
+      setLoadingStatute(true);
+      setStatuteError(null);
+      try {
+        const detail = await repo.statuteSectionDetail(
+          statuteId,
+          sectionNumber,
+          ctrl.signal,
+        );
+        if (subViewEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        setSectionDetail(detail);
+      } catch (err) {
+        if (subViewEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        setStatuteError(readFailure(err).message);
+      } finally {
+        if (subViewAbortRef.current === ctrl) {
+          subViewAbortRef.current = null;
+        }
+        if (subViewEpochRef.current === epoch) {
+          setLoadingStatute(false);
+        }
+      }
+    },
+    [cancelSubViewRequests, repo],
+  );
+
+  const openCourtProfile = useCallback(
+    async (courtId: string) => {
+      cancelSubViewRequests();
+      const epoch = subViewEpochRef.current;
+      const ctrl = new AbortController();
+      subViewAbortRef.current = ctrl;
+      setLoadingCourt(true);
+      setCourtError(null);
+      setJudgeLimit(30);
+      try {
+        const profile = await repo.courtProfile(courtId, ctrl.signal);
+        if (subViewEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        setCourtProfile(profile);
+      } catch (err) {
+        if (subViewEpochRef.current !== epoch || ctrl.signal.aborted) return;
+        setCourtError(readFailure(err).message);
+      } finally {
+        if (subViewAbortRef.current === ctrl) {
+          subViewAbortRef.current = null;
+        }
+        if (subViewEpochRef.current === epoch) {
+          setLoadingCourt(false);
+        }
+      }
+    },
+    [cancelSubViewRequests, repo],
+  );
 
   // Poll queued/running research answer safely with 5-blip transient resilience
+  // and immediate stop on non-retryable 401/403/404 responses.
   useEffect(() => {
     if (!activeAnswer || !["queued", "running"].includes(activeAnswer.status)) return;
     const answerId = activeAnswer.id;
@@ -376,9 +551,17 @@ export function ResearchScreen({
         consecutiveErrors = 0;
         setAnswerError(null);
         setActiveAnswer(next);
-        if (!["queued", "running"].includes(next.status)) return;
-      } catch {
+        if (!["queued", "running"].includes(next.status)) {
+          answersReloadRef.current();
+          return;
+        }
+      } catch (err) {
         if (!alive || ctrl.signal.aborted) return;
+        const status = errorStatus(err);
+        if (status === 401 || status === 403 || status === 404) {
+          setAnswerError(readFailure(err).message);
+          return;
+        }
         consecutiveErrors += 1;
         if (consecutiveErrors >= 5) {
           setAnswerError(
@@ -403,6 +586,21 @@ export function ResearchScreen({
       ctrl.abort();
     };
   }, [activeAnswer?.id, activeAnswer?.status, repo]);
+
+  const clearSearchState = useCallback(() => {
+    searchSeqRef.current += 1;
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+    lastSearchKeyRef.current = null;
+    setSubmittedQuery("");
+    setSearchResults(null);
+    setSearchTotal(0);
+    setSearchNotice(null);
+    setSearchError(null);
+    setSearching(false);
+    setLoadingMoreSearch(false);
+    setModePinned(false);
+  }, []);
 
   const executeSearch = useCallback(
     async (
@@ -437,7 +635,16 @@ export function ResearchScreen({
           ctrl.signal,
         );
         if (searchSeqRef.current !== seq || ctrl.signal.aborted) return;
-        setSearchResults((prev) => (append && prev ? [...prev, ...res.results] : res.results));
+        setSearchResults((prev) => {
+          const base = append && prev ? prev : [];
+          const seen = new Set(base.map((item) => item.authority_document_id));
+          const fresh = res.results.filter((item) => {
+            if (seen.has(item.authority_document_id)) return false;
+            seen.add(item.authority_document_id);
+            return true;
+          });
+          return append && prev ? [...prev, ...fresh] : fresh;
+        });
         setSearchTotal(res.total);
         setSearchNotice(res.coverage_notice ?? res.scope_summary);
       } catch (err) {
@@ -461,14 +668,41 @@ export function ResearchScreen({
     ? searchMode
     : detectedQueryMode.mode;
 
-  // Live 250ms debounced query updates for corpus search
+  // Live 250ms debounced query updates for corpus search, clearing cleanly on backspace to empty
+  const prevDebouncedSearchRef = useRef(debouncedSearchQuery);
   useEffect(() => {
     const trimmed = debouncedSearchQuery.trim();
+    const liveTrimmed = searchQuery.trim();
+    const prevTrimmed = prevDebouncedSearchRef.current.trim();
+    prevDebouncedSearchRef.current = debouncedSearchQuery;
     if (tab !== "search") return;
+    if (trimmed === "" && liveTrimmed === "") {
+      if (
+        prevTrimmed !== "" ||
+        submittedQuery !== "" ||
+        searching ||
+        searchResults !== null ||
+        searchNotice !== null ||
+        searchError !== null
+      ) {
+        clearSearchState();
+      }
+      return;
+    }
     if (trimmed.length >= 2 && trimmed !== submittedQuery) {
       setSubmittedQuery(trimmed);
     }
-  }, [debouncedSearchQuery, tab, submittedQuery]);
+  }, [
+    debouncedSearchQuery,
+    searchQuery,
+    tab,
+    submittedQuery,
+    searching,
+    searchResults,
+    searchNotice,
+    searchError,
+    clearSearchState,
+  ]);
 
   const runSearch = () => {
     const q = searchQuery.trim();
@@ -946,21 +1180,9 @@ export function ResearchScreen({
                   key={sec.id}
                   accentColor={verified ? colors.info : colors.warning}
                   padding={12}
-                  onPress={async () => {
-                    setLoadingStatute(true);
-                    setStatuteError(null);
-                    try {
-                      const detail = await repo.statuteSectionDetail(
-                        selectedStatute.id,
-                        sec.section_number,
-                      );
-                      setSectionDetail(detail);
-                    } catch (err) {
-                      setStatuteError(readFailure(err).message);
-                    } finally {
-                      setLoadingStatute(false);
-                    }
-                  }}
+                  onPress={() =>
+                    void openStatuteSection(selectedStatute.id, sec.section_number)
+                  }
                 >
                   <View
                     style={{
@@ -1111,7 +1333,17 @@ export function ResearchScreen({
   // --- Sub-view: Active AI Research Answer Detail ---
   if (activeAnswer) {
     return (
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        testID="research-answer-detail"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshingAnswer}
+            onRefresh={() => void openResearchAnswer(activeAnswer.id, true)}
+            tintColor={colors.brand}
+          />
+        }
+        contentContainerStyle={styles.content}
+      >
         <RegisterHeader
           eyebrow="Grounded Research Memo"
           title={activeAnswer.query}
@@ -1129,19 +1361,24 @@ export function ResearchScreen({
           <StatusMarker status={activeAnswer.status} />
           {["queued", "running"].includes(activeAnswer.status) ? (
             <ActionChip
-              label="Refresh status"
+              testID="research-answer-refresh-btn"
+              label={refreshingAnswer ? "Refreshing..." : "Refresh status"}
               icon="refresh-outline"
               variant="outline"
-              onPress={async () => {
-                try {
-                  setActiveAnswer(await repo.getResearchAnswer(activeAnswer.id));
-                } catch (err) {
-                  setAnswerError(readFailure(err).message);
-                }
-              }}
+              disabled={refreshingAnswer}
+              onPress={() => void openResearchAnswer(activeAnswer.id, true)}
             />
           ) : null}
         </View>
+        {answerError ? (
+          <InlineBanner
+            testID="research-answer-detail-error"
+            tone="danger"
+            message={answerError}
+            actionLabel="Retry"
+            onAction={() => void openResearchAnswer(activeAnswer.id, true)}
+          />
+        ) : null}
         <InlineBanner
           tone="accent"
           message={
@@ -1387,7 +1624,7 @@ export function ResearchScreen({
 
       <HorizontalTabStrip
         value={tab}
-        onChange={setTab}
+        onChange={handleTabChange}
         tabs={[
           { value: "search", label: "Authorities", testID: "research-tab-search" },
           { value: "answers", label: "Answers", testID: "research-tab-answers" },
@@ -1400,7 +1637,7 @@ export function ResearchScreen({
 
   if (tab === "search") {
     const activeFilterCount =
-      (modePinned && searchMode !== "keyword" ? 1 : 0) +
+      (modePinned ? 1 : 0) +
       (forumFilter !== "all" ? 1 : 0) +
       (docTypeFilter !== "all" ? 1 : 0) +
       (languageFilter !== "en" ? 1 : 0);
@@ -1417,10 +1654,7 @@ export function ResearchScreen({
           onSubmit={runSearch}
           onClear={() => {
             setSearchQuery("");
-            setSubmittedQuery("");
-            lastSearchKeyRef.current = null;
-            setSearchResults(null);
-            setSearchError(null);
+            clearSearchState();
           }}
           placeholder="Search case law, citations (AIR 1973 SC 1461), parties (X v. Y), or sections..."
         />
@@ -1569,11 +1803,13 @@ export function ResearchScreen({
         ListFooterComponent={
           !searching && searchResults && searchResults.length < searchTotal ? (
             <ActionChip
+              testID="research-load-more"
               label={loadingMoreSearch ? "Loading..." : "Load more authorities"}
               variant="outline"
               fullWidth
               disabled={loadingMoreSearch}
-              onPress={() =>
+              onPress={() => {
+                if (loadingMoreSearch || searching) return;
                 void executeSearch(
                   submittedQuery,
                   modePinned ? searchMode : detectResearchQueryMode(submittedQuery).mode,
@@ -1582,8 +1818,8 @@ export function ResearchScreen({
                   languageFilter,
                   searchResults.length,
                   true,
-                )
-              }
+                );
+              }}
             />
           ) : undefined
         }
@@ -1669,7 +1905,6 @@ export function ResearchScreen({
                 multiline
                 numberOfLines={4}
               />
-              {answerError ? <InlineBanner tone="danger" message={answerError} /> : null}
               <ActionChip
                 label={creatingAnswer ? "Preparing memo..." : "Generate grounded answer"}
                 icon="sparkles-outline"
@@ -1684,6 +1919,13 @@ export function ResearchScreen({
               message="AI research synthesis requires AI access in this workspace. You can browse saved research memos below."
             />
           )}
+          {answerError ? (
+            <InlineBanner
+              testID="research-answer-error"
+              tone="danger"
+              message={answerError}
+            />
+          ) : null}
           {answers.resource.state === "loading" ? (
             <SkeletonRows count={3} />
           ) : answers.resource.state === "error" ? (
@@ -1709,15 +1951,9 @@ export function ResearchScreen({
               {answers.resource.data.map((item) => (
                 <SurfaceCard
                   key={item.id}
+                  testID={`research-answer-card-${item.id}`}
                   accentColor={colors.brand}
-                  onPress={async () => {
-                    setAnswerError(null);
-                    try {
-                      setActiveAnswer(await repo.getResearchAnswer(item.id));
-                    } catch (err) {
-                      setAnswerError(readFailure(err).message);
-                    }
-                  }}
+                  onPress={() => void openResearchAnswer(item.id)}
                 >
                   <View
                     style={{
@@ -1782,20 +2018,9 @@ export function ResearchScreen({
                   {list.map((st) => (
                     <SurfaceCard
                       key={st.id}
+                      testID={`research-statute-card-${st.id}`}
                       accentColor={colors.info}
-                      onPress={async () => {
-                        setLoadingStatute(true);
-                        setStatuteError(null);
-                        setSectionLimit(60);
-                        try {
-                          const data = await repo.statuteSections(st.id);
-                          setSelectedStatute({ id: st.id, ...data });
-                        } catch (err) {
-                          setStatuteError(readFailure(err).message);
-                        } finally {
-                          setLoadingStatute(false);
-                        }
-                      }}
+                      onPress={() => void openStatute(st.id)}
                     >
                       <View
                         style={{
@@ -1874,19 +2099,9 @@ export function ResearchScreen({
               {courts.resource.data.map((c) => (
                 <SurfaceCard
                   key={c.id}
+                  testID={`research-court-card-${c.id}`}
                   accentColor={colors.inkSecondary}
-                  onPress={async () => {
-                    setLoadingCourt(true);
-                    setCourtError(null);
-                    setJudgeLimit(30);
-                    try {
-                      setCourtProfile(await repo.courtProfile(c.id));
-                    } catch (err) {
-                      setCourtError(readFailure(err).message);
-                    } finally {
-                      setLoadingCourt(false);
-                    }
-                  }}
+                  onPress={() => void openCourtProfile(c.id)}
                 >
                   <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                     {c.name}

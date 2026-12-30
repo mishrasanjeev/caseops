@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import Constants from "expo-constants";
 import {
@@ -66,6 +66,9 @@ export function QuickWorkEditor({
   const [pickedAssigneeLabel, setPickedAssigneeLabel] = useState<string | null>(
     null,
   );
+  const activeControllerRef = useRef<ReturnType<typeof createQuickWorkController> | null>(null);
+  const vcLookupEpochRef = useRef(0);
+  const vcBusyRef = useRef(false);
 
   const controller = useMemo(
     () =>
@@ -83,22 +86,37 @@ export function QuickWorkEditor({
     controller.getSnapshot,
   );
   useEffect(() => {
+    activeControllerRef.current = controller;
+    vcLookupEpochRef.current += 1;
+    vcBusyRef.current = false;
+    setVcSuggestBusy(false);
+    setPickedAssigneeLabel(null);
     void controller.load();
-    return () => controller.dispose();
+    return () => {
+      vcLookupEpochRef.current += 1;
+      if (activeControllerRef.current === controller) {
+        activeControllerRef.current = null;
+      }
+      controller.dispose();
+    };
   }, [controller]);
   useEffect(() => {
-    const blocked = () =>
+    const blocked = (onCancel?: () => void) =>
       Alert.alert(
         "Save in progress",
         "Wait for the current operation before leaving.",
+        [{ text: "OK", onPress: () => onCancel?.() }],
       );
-    const leaveGuard: LeaveGuard = (leave) => {
+    const leaveGuard = (leave: () => void, onCancel?: () => void) => {
       const decision = controller.leaveDecision();
       if (decision === "blocked") {
-        blocked();
+        blocked(onCancel);
         return;
       }
-      if (decision === "closed") return;
+      if (decision === "closed") {
+        onCancel?.();
+        return;
+      }
       if (decision === "confirm") {
         const current = controller.getSnapshot();
         Alert.alert(
@@ -109,7 +127,7 @@ export function QuickWorkEditor({
             ? "This request may already be saved. Leaving does not cancel or replay it. Review current Matter work before starting anything new."
             : "Unsaved fields are held only in memory. Leaving discards them.",
           [
-            { text: "Stay", style: "cancel" },
+            { text: "Stay", style: "cancel", onPress: () => onCancel?.() },
             {
               text: "Leave editor",
               style: "destructive",
@@ -118,16 +136,16 @@ export function QuickWorkEditor({
                   !controller.leave(true, leave) &&
                   controller.leaveDecision() === "blocked"
                 )
-                  blocked();
+                  blocked(onCancel);
               },
             },
           ],
         );
       } else controller.leave(false, leave);
     };
-    guard.current = leaveGuard;
+    guard.current = leaveGuard as LeaveGuard;
     return () => {
-      if (guard.current === leaveGuard) guard.current = null;
+      if (guard.current === (leaveGuard as LeaveGuard)) guard.current = null;
     };
   }, [controller, guard]);
   const task = target.kind === "task";
@@ -551,21 +569,32 @@ export function QuickWorkEditor({
                       variant="outline"
                       disabled={vcSuggestBusy}
                       onPress={async () => {
+                        if (vcBusyRef.current) return;
                         const lookupCourt =
                           (state.fields.forum_name || matter.court_name || "").trim();
+                        const epoch = ++vcLookupEpochRef.current;
+                        const ownerController = controller;
+                        vcBusyRef.current = true;
                         setVcSuggestBusy(true);
                         setVcSuggestNote(null);
                         try {
                           const dir = await dec22.getVcDirectory(lookupCourt || undefined);
+                          if (
+                            vcLookupEpochRef.current !== epoch ||
+                            activeControllerRef.current !== ownerController
+                          ) {
+                            return;
+                          }
                           const best = dir.entries[0];
                           const bestUrl = dir.suggested_url || best?.url || null;
                           if (bestUrl) {
-                            controller.change("meeting_url", bestUrl);
+                            const currentFields = ownerController.getSnapshot().fields;
+                            ownerController.change("meeting_url", bestUrl);
                             if (
-                              !state.fields.hearing_mode ||
-                              state.fields.hearing_mode === "unknown"
+                              !currentFields.hearing_mode ||
+                              currentFields.hearing_mode === "unknown"
                             ) {
-                              controller.change("hearing_mode", "virtual");
+                              ownerController.change("hearing_mode", "virtual");
                             }
                             setVcSuggestNote(
                               `Filled ${best?.platform || "court"} VC link (${formatEnumLabel(best?.verification_status || "manual_unverified")}). Verify before joining.`,
@@ -576,9 +605,20 @@ export function QuickWorkEditor({
                             );
                           }
                         } catch {
-                          setVcSuggestNote("Could not check court VC directory.");
+                          if (
+                            vcLookupEpochRef.current === epoch &&
+                            activeControllerRef.current === ownerController
+                          ) {
+                            setVcSuggestNote("Could not check court VC directory.");
+                          }
                         } finally {
-                          setVcSuggestBusy(false);
+                          vcBusyRef.current = false;
+                          if (
+                            vcLookupEpochRef.current === epoch &&
+                            activeControllerRef.current === ownerController
+                          ) {
+                            setVcSuggestBusy(false);
+                          }
                         }
                       }}
                     />
@@ -655,6 +695,7 @@ export function QuickWorkEditor({
               label="Reload current work"
               testID="quick-reload"
               onPress={() => {
+                setPickedAssigneeLabel(null);
                 void controller.load();
               }}
               disabled={busy}
@@ -677,8 +718,9 @@ export function QuickWorkEditor({
             state.outcome.state === "unknown" ? (
               <Text style={styles.muted}>
                 A missing acknowledgement cannot identify a possibly created
-                record. Return to Matter work and inspect the current records.
-                This editor will not create it again.
+                record. Return to Matter {task ? "tasks" : "hearings"} and
+                inspect the current records. This editor will not create it
+                again.
               </Text>
             ) : null}
           </View>
@@ -702,7 +744,7 @@ export function QuickWorkEditor({
           </View>
         ) : null}
         <NativeButton
-          label="Return to Matter work"
+          label={task ? "Return to Matter tasks" : "Return to Matter hearings"}
           testID="quick-close"
           onPress={() => {
             if (guard.current) guard.current(onClose);

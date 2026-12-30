@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Share, Switch, Text, View } from "react-native";
-import { Directory, File, Paths } from "expo-file-system";
+import React, { useEffect, useRef, useState } from "react";
+import { Switch, Text, View } from "react-native";
 import {
   ActionChip,
   ConfirmSheet,
@@ -8,8 +7,8 @@ import {
   FilterChipRow,
   FocusedInput,
   InlineBanner,
+  InlineRecordPicker,
   RecordPickerField,
-  RecordPickerSheet,
   SearchBar,
   SectionRule,
   SheetModal,
@@ -26,10 +25,11 @@ import { Empty, Fact } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
-import { localDay } from "../../domain/contracts";
+import { dateOnly, localDay } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import { pickBoundedDocumentBytes } from "../../files/native";
+import { openPrivateExportFile } from "../../files/private-export";
 import type { RequestBytes } from "../../viewer/contracts";
 import type {
   CommunicationRecord,
@@ -43,6 +43,17 @@ import type {
 } from "../../domain/workspace-parity";
 import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
+import { NoticesScreen } from "./PracticeOpsScreen";
+
+function isValidIsoDate(raw: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  try {
+    dateOnly(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function shareRenditionPdf(payload: {
   filename: string;
@@ -54,28 +65,19 @@ export async function shareRenditionPdf(payload: {
     if (!payload.bytes.byteLength) {
       throw new Error("The downloaded PDF file was empty.");
     }
-    const safeName = (
-      payload.filename || `rendition-${payload.renditionId}.pdf`
-    ).replace(/[^a-zA-Z0-9._-]+/g, "_");
-    const finalName = safeName.toLowerCase().endsWith(".pdf")
-      ? safeName
-      : `${safeName}.pdf`;
-    const dir = new Directory(Paths.cache, "caseops-rendition-pdfs");
-    if (!dir.exists) dir.create();
-    const targetFile = new File(dir, finalName);
-    await targetFile.write(payload.bytes);
-    const shareUri = targetFile.contentUri || targetFile.uri;
-    await Share.share({
-      title: finalName,
-      message: finalName,
-      url: shareUri,
+    const rawName = payload.filename || `rendition-${payload.renditionId}.pdf`;
+    const exported = await openPrivateExportFile({
+      bytes: payload.bytes,
+      filename: rawName,
+      mimeType: "application/pdf",
+      title: rawName,
+      message: rawName,
     });
-    return finalName;
+    return exported.filename;
   } finally {
     payload.bytes.fill(0);
   }
 }
-import { NoticesScreen } from "./PracticeOpsScreen";
 
 const PAYMENT_MODES = [
   "Bank transfer",
@@ -117,12 +119,13 @@ export function CreateMatterModal({
   const [clientId, setClientId] = useState<string | null>(null);
   const [clientName, setClientName] = useState("");
   const [clientSubtitle, setClientSubtitle] = useState<string | null>(null);
-  const [clientPickerOpen, setClientPickerOpen] = useState(false);
+  const [pickerStep, setPickerStep] = useState<"form" | "client" | "court">(
+    "form",
+  );
 
   const [showMore, setShowMore] = useState(false);
   const [courtName, setCourtName] = useState("");
   const [courtSubtitle, setCourtSubtitle] = useState<string | null>(null);
-  const [courtPickerOpen, setCourtPickerOpen] = useState(false);
   const [opposingParty, setOpposingParty] = useState("");
   const [caseNumber, setCaseNumber] = useState("");
   const [cnrNumber, setCnrNumber] = useState("");
@@ -144,6 +147,40 @@ export function CreateMatterModal({
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const saveBusyRef = useRef(false);
+  const ecourtsBusyRef = useRef(false);
+
+  const resetForm = () => {
+    setTitle("");
+    setCode("");
+    setPracticeArea("Commercial Litigation");
+    setForumLevel("high_court");
+    setClientId(null);
+    setClientName("");
+    setClientSubtitle(null);
+    setPickerStep("form");
+    setShowMore(false);
+    setOpposingParty("");
+    setCourtName("");
+    setCourtSubtitle(null);
+    setCaseNumber("");
+    setCnrNumber("");
+    setFilingDate("");
+    setCourtForumNumber("");
+    setItemNumber("");
+    setJudgeName("");
+    setNextHearingOn("");
+    setEcourtsInput("");
+    setEcourtsNote(null);
+    setCodeCheck(null);
+    setErr(null);
+  };
+
+  useEffect(() => {
+    if (!visible) {
+      resetForm();
+    }
+  }, [visible]);
 
   useEffect(() => {
     const trimmed = code.trim();
@@ -173,7 +210,7 @@ export function CreateMatterModal({
   }, [code, visible, parity]);
 
   const handleFetchEcourts = async () => {
-    if (!dec22) return;
+    if (!dec22 || ecourtsBusyRef.current) return;
     const raw = (ecourtsInput || cnrNumber || caseNumber).trim();
     if (raw.length < 3) {
       setEcourtsNote({
@@ -183,6 +220,7 @@ export function CreateMatterModal({
       return;
     }
     const isCnr = /^[A-Za-z]{4}[0-9A-Za-z]{12}$/.test(raw);
+    ecourtsBusyRef.current = true;
     setFetchingEcourts(true);
     setEcourtsNote(null);
     try {
@@ -219,15 +257,28 @@ export function CreateMatterModal({
     } catch (e) {
       setEcourtsNote({ tone: "danger", message: mutationFailureMessage(e) });
     } finally {
+      ecourtsBusyRef.current = false;
       setFetchingEcourts(false);
     }
   };
 
   const handleSave = async () => {
+    if (saveBusyRef.current || saving) return;
     if (title.trim().length < 3 || code.trim().length < 2) {
       setErr("Enter a matter title (3+ characters) and matter code (e.g., LIT-2026-001).");
       return;
     }
+    const trimmedFilingDate = filingDate.trim();
+    if (trimmedFilingDate && !isValidIsoDate(trimmedFilingDate)) {
+      setErr("Enter filing date in valid YYYY-MM-DD format or choose a date.");
+      return;
+    }
+    const trimmedNextHearing = nextHearingOn.trim();
+    if (trimmedNextHearing && !isValidIsoDate(trimmedNextHearing)) {
+      setErr("Enter next hearing date in valid YYYY-MM-DD format or choose a date.");
+      return;
+    }
+    saveBusyRef.current = true;
     setSaving(true);
     setErr(null);
     try {
@@ -243,40 +294,20 @@ export function CreateMatterModal({
         court_name: courtName.trim() || null,
         case_number: caseNumber.trim() || null,
         cnr_number: cnrNumber.trim().toUpperCase() || null,
-        filing_date: /^\d{4}-\d{2}-\d{2}$/.test(filingDate.trim())
-          ? filingDate.trim()
-          : null,
+        filing_date: trimmedFilingDate || null,
         court_forum_number: courtForumNumber.trim() || null,
         item_number: itemNumber.trim() || null,
         judge_name: judgeName.trim() || null,
-        next_hearing_on: /^\d{4}-\d{2}-\d{2}$/.test(nextHearingOn.trim())
-          ? nextHearingOn.trim()
-          : null,
+        next_hearing_on: trimmedNextHearing || null,
       });
-      setTitle("");
-      setCode("");
-      setClientId(null);
-      setClientName("");
-      setClientSubtitle(null);
-      setOpposingParty("");
-      setCourtName("");
-      setCourtSubtitle(null);
-      setCaseNumber("");
-      setCnrNumber("");
-      setFilingDate("");
-      setCourtForumNumber("");
-      setItemNumber("");
-      setJudgeName("");
-      setNextHearingOn("");
-      setEcourtsInput("");
-      setEcourtsNote(null);
-      setCodeCheck(null);
+      resetForm();
       toast.show("Matter created.", "success");
       onClose();
       onCreated(created);
     } catch (e) {
       setErr(mutationFailureMessage(e));
     } finally {
+      saveBusyRef.current = false;
       setSaving(false);
     }
   };
@@ -286,276 +317,327 @@ export function CreateMatterModal({
       testID="create-matter-modal"
       visible={visible}
       title="Open new matter"
-      subtitle="Enter the essential register fields or auto-fill directly from eCourts."
+      subtitle={
+        pickerStep === "form"
+          ? "Enter the essential register fields or auto-fill directly from eCourts."
+          : undefined
+      }
+      closeDisabled={saving}
       onClose={() => {
-        if (!saving) onClose();
+        if (saving || saveBusyRef.current) return;
+        if (pickerStep !== "form") {
+          setPickerStep("form");
+          return;
+        }
+        resetForm();
+        onClose();
       }}
     >
-      {dec22 ? (
-        <SurfaceCard padding={12} accentColor={colors.info}>
-          <Text style={styles.sectionLabel}>Auto-Fill from eCourts</Text>
-          <FocusedInput
-            testID="create-matter-ecourts-input"
-            label="CNR or Case Number"
-            value={ecourtsInput}
-            onChangeText={setEcourtsInput}
-            placeholder="e.g. DLHC010012342026 or CS(COMM) 412/2026"
-            autoCapitalize="characters"
-          />
-          <ActionChip
-            testID="create-matter-ecourts-fetch"
-            label={fetchingEcourts ? "Fetching..." : "Fetch from eCourts"}
-            icon="cloud-download-outline"
-            variant="secondary"
-            disabled={fetchingEcourts}
-            onPress={() => void handleFetchEcourts()}
-          />
-          {ecourtsNote ? (
-            <InlineBanner tone={ecourtsNote.tone} message={ecourtsNote.message} />
-          ) : null}
-        </SurfaceCard>
-      ) : null}
-
-      <FocusedInput
-        label="Matter title *"
-        value={title}
-        onChangeText={setTitle}
-        placeholder="e.g., Acme Ltd. v. Zenith Infra"
-      />
-      <FocusedInput
-        label="Matter code *"
-        value={code}
-        onChangeText={setCode}
-        placeholder="e.g., LIT-2026-045"
-        autoCapitalize="characters"
-        autoCorrect={false}
-        error={
-          codeCheck && !codeCheck.available
-            ? codeCheck.reason || "This matter code is already in use."
-            : null
-        }
-        helper={
-          codeCheck?.available
-            ? "Matter code is available."
-            : codeCheck?.suggestion
-              ? `Suggested: ${codeCheck.suggestion}`
-              : undefined
-        }
-      />
-      <FocusedInput
-        label="Practice area *"
-        value={practiceArea}
-        onChangeText={setPracticeArea}
-        placeholder="Commercial Litigation / Arbitration / IP"
-      />
-      <View style={{ gap: 6 }}>
-        <Text style={styles.fieldLabel}>Forum level *</Text>
-        <FilterChipRow<MatterCreateInput["forum_level"]>
-          value={forumLevel}
-          onChange={setForumLevel}
-          options={[
-            { value: "high_court", label: "High Court" },
-            { value: "supreme_court", label: "Supreme Court" },
-            { value: "lower_court", label: "District Court" },
-            { value: "tribunal", label: "Tribunal" },
-            { value: "arbitration", label: "Arbitration" },
-            { value: "advisory", label: "Advisory" },
-          ]}
+      {pickerStep === "client" ? (
+        <InlineRecordPicker
+          testID="create-matter-client-picker"
+          visible
+          title="Select Client"
+          subtitle="Search existing firm clients or use a new client name"
+          searchPlaceholder="Search client directory…"
+          selectedId={clientId}
+          selectedLabel={clientName || null}
+          allowClear
+          allowCustom
+          customLabel="Use new client name"
+          customPlaceholder="e.g., Acme Infrastructure Pvt. Ltd."
+          initialCustomValue={clientId ? "" : clientName}
+          loadPage={async (q, cursor, signal) => {
+            const page = await parity.listClients(q, cursor, signal);
+            return {
+              items: page.clients
+                .filter((c) => c.is_active !== false)
+                .map((c) => ({
+                  id: c.id,
+                  title: c.name,
+                  subtitle: [formatEnumLabel(c.client_type), c.city]
+                    .filter(Boolean)
+                    .join(" · "),
+                  badgeStatus: c.is_active ? "active" : "inactive",
+                })),
+              nextCursor: page.next_cursor,
+            };
+          }}
+          onSelect={(opt) => {
+            setClientId(opt.id);
+            setClientName(opt.title);
+            setClientSubtitle(opt.subtitle ?? null);
+          }}
+          onSelectCustom={(val) => {
+            setClientId(null);
+            setClientName(val);
+            setClientSubtitle("Custom client name");
+          }}
+          onClear={() => {
+            setClientId(null);
+            setClientName("");
+            setClientSubtitle(null);
+          }}
+          onBack={() => setPickerStep("form")}
+          onClose={() => setPickerStep("form")}
         />
-      </View>
-      <RecordPickerField
-        testID="create-matter-client-trigger"
-        clearTestID="create-matter-client-clear"
-        label="Client"
-        valueLabel={clientName || null}
-        valueSubtitle={clientSubtitle}
-        placeholder="Select existing client or enter new name…"
-        onPress={() => setClientPickerOpen(true)}
-        onClear={() => {
-          setClientId(null);
-          setClientName("");
-          setClientSubtitle(null);
-        }}
-      />
-
-      <ActionChip
-        testID="create-matter-more-toggle"
-        label={showMore ? "Hide additional details" : "More details (court, room/item, judge, filing date)"}
-        icon={showMore ? "chevron-up" : "chevron-down"}
-        variant="ghost"
-        onPress={() => setShowMore((v) => !v)}
-      />
-
-      {showMore ? (
-        <View style={{ gap: 10 }}>
-          <RecordPickerField
-            testID="create-matter-court-trigger"
-            clearTestID="create-matter-court-clear"
-            label="Court / Forum"
-            valueLabel={courtName || null}
-            valueSubtitle={courtSubtitle}
-            placeholder="Select court / bench or enter unlisted forum…"
-            onPress={() => setCourtPickerOpen(true)}
-            onClear={() => {
-              setCourtName("");
-              setCourtSubtitle(null);
-            }}
-          />
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <FocusedInput
-                testID="create-matter-court-no"
-                label="Court / Room No."
-                value={courtForumNumber}
-                onChangeText={setCourtForumNumber}
-                placeholder="e.g., Court 4"
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <FocusedInput
-                testID="create-matter-item-no"
-                label="Item No."
-                value={itemNumber}
-                onChangeText={setItemNumber}
-                placeholder="e.g., 12"
-              />
-            </View>
-          </View>
-          <FocusedInput
-            testID="create-matter-judge"
-            label="Presiding Judge"
-            value={judgeName}
-            onChangeText={setJudgeName}
-            placeholder="Hon'ble Justice..."
-          />
-          <FocusedInput
-            testID="create-matter-filing-date"
-            label="Date of filing (YYYY-MM-DD)"
-            value={filingDate}
-            onChangeText={setFilingDate}
-            placeholder="2026-01-15"
-            autoCapitalize="none"
-          />
-          <FocusedInput
-            label="Opposing party"
-            value={opposingParty}
-            onChangeText={setOpposingParty}
-            placeholder="Respondent / defendant"
-          />
-          <FocusedInput
-            label="Case number"
-            value={caseNumber}
-            onChangeText={setCaseNumber}
-            placeholder="e.g., CS(COMM) 412/2026"
-          />
-          <FocusedInput
-            label="CNR number"
-            value={cnrNumber}
-            onChangeText={setCnrNumber}
-            placeholder="16-character CNR"
-            autoCapitalize="characters"
-          />
-        </View>
-      ) : null}
-
-      {err ? <InlineBanner tone="danger" message={err} /> : null}
-      <ActionChip
-        label={saving ? "Creating matter..." : "Create matter"}
-        icon="checkmark-outline"
-        variant="primary"
-        fullWidth
-        disabled={saving || (codeCheck !== null && !codeCheck.available)}
-        onPress={() => void handleSave()}
-      />
-
-      <RecordPickerSheet
-        testID="create-matter-client-picker"
-        visible={clientPickerOpen}
-        title="Select Client"
-        subtitle="Search existing firm clients or use a new client name"
-        searchPlaceholder="Search client directory…"
-        selectedId={clientId}
-        selectedLabel={clientName || null}
-        allowClear
-        allowCustom
-        customLabel="Use new client name"
-        customPlaceholder="e.g., Acme Infrastructure Pvt. Ltd."
-        initialCustomValue={clientId ? "" : clientName}
-        loadPage={async (q, cursor, signal) => {
-          const page = await parity.listClients(q, cursor, signal);
-          return {
-            items: page.clients
-              .filter((c) => c.is_active !== false)
-              .map((c) => ({
-                id: c.id,
-                title: c.name,
-                subtitle: [formatEnumLabel(c.client_type), c.city]
+      ) : pickerStep === "court" ? (
+        <InlineRecordPicker
+          testID="create-matter-court-picker"
+          visible
+          title="Select Court / Forum"
+          subtitle={`Catalog courts for ${formatEnumLabel(forumLevel)}`}
+          searchPlaceholder="Search court name, short code, or city…"
+          selectedLabel={courtName || null}
+          allowClear
+          allowCustom
+          customLabel="Use unlisted court / forum"
+          customPlaceholder="e.g., Arbitral Tribunal (DIAC, New Delhi)"
+          initialCustomValue={courtName}
+          loadPage={async (q, _cursor, signal) => {
+            const courts = await parity.listCourts(forumLevel, q, signal);
+            return {
+              items: courts.map((ct) => ({
+                id: ct.id,
+                title: ct.name,
+                subtitle: [ct.short_name, ct.seat_city || ct.jurisdiction]
                   .filter(Boolean)
                   .join(" · "),
-                badgeStatus: c.is_active ? "active" : "inactive",
+                badgeStatus: ct.forum_level,
+                badgeLabel: formatEnumLabel(ct.forum_level),
               })),
-            nextCursor: page.next_cursor,
-          };
-        }}
-        onSelect={(opt) => {
-          setClientId(opt.id);
-          setClientName(opt.title);
-          setClientSubtitle(opt.subtitle ?? null);
-        }}
-        onSelectCustom={(val) => {
-          setClientId(null);
-          setClientName(val);
-          setClientSubtitle("Custom client name");
-        }}
-        onClear={() => {
-          setClientId(null);
-          setClientName("");
-          setClientSubtitle(null);
-        }}
-        onClose={() => setClientPickerOpen(false)}
-      />
+              nextCursor: null,
+            };
+          }}
+          onSelect={(opt) => {
+            setCourtName(opt.title);
+            setCourtSubtitle(opt.subtitle ?? null);
+          }}
+          onSelectCustom={(val) => {
+            setCourtName(val);
+            setCourtSubtitle("Unlisted court / forum");
+          }}
+          onClear={() => {
+            setCourtName("");
+            setCourtSubtitle(null);
+          }}
+          onBack={() => setPickerStep("form")}
+          onClose={() => setPickerStep("form")}
+        />
+      ) : (
+        <>
+          {dec22 ? (
+            <SurfaceCard padding={12} accentColor={colors.info}>
+              <Text style={styles.sectionLabel}>Auto-Fill from eCourts</Text>
+              <FocusedInput
+                testID="create-matter-ecourts-input"
+                label="CNR or Case Number"
+                value={ecourtsInput}
+                onChangeText={setEcourtsInput}
+                placeholder="e.g. DLHC010012342026 or CS(COMM) 412/2026"
+                autoCapitalize="characters"
+              />
+              <ActionChip
+                testID="create-matter-ecourts-fetch"
+                label={fetchingEcourts ? "Fetching..." : "Fetch from eCourts"}
+                icon="cloud-download-outline"
+                variant="secondary"
+                disabled={fetchingEcourts}
+                onPress={() => void handleFetchEcourts()}
+              />
+              {ecourtsNote ? (
+                <InlineBanner tone={ecourtsNote.tone} message={ecourtsNote.message} />
+              ) : null}
+            </SurfaceCard>
+          ) : null}
 
-      <RecordPickerSheet
-        testID="create-matter-court-picker"
-        visible={courtPickerOpen}
-        title="Select Court / Forum"
-        subtitle={`Catalog courts for ${formatEnumLabel(forumLevel)}`}
-        searchPlaceholder="Search court name, short code, or city…"
-        selectedLabel={courtName || null}
-        allowClear
-        allowCustom
-        customLabel="Use unlisted court / forum"
-        customPlaceholder="e.g., Arbitral Tribunal (DIAC, New Delhi)"
-        initialCustomValue={courtName}
-        loadPage={async (q, _cursor, signal) => {
-          const courts = await parity.listCourts(forumLevel, q, signal);
-          return {
-            items: courts.map((ct) => ({
-              id: ct.id,
-              title: ct.name,
-              subtitle: [ct.short_name, ct.seat_city || ct.jurisdiction]
-                .filter(Boolean)
-                .join(" · "),
-              badgeStatus: ct.forum_level,
-              badgeLabel: formatEnumLabel(ct.forum_level),
-            })),
-            nextCursor: null,
-          };
-        }}
-        onSelect={(opt) => {
-          setCourtName(opt.title);
-          setCourtSubtitle(opt.subtitle ?? null);
-        }}
-        onSelectCustom={(val) => {
-          setCourtName(val);
-          setCourtSubtitle("Unlisted court / forum");
-        }}
-        onClear={() => {
-          setCourtName("");
-          setCourtSubtitle(null);
-        }}
-        onClose={() => setCourtPickerOpen(false)}
-      />
+          <FocusedInput
+            label="Matter title *"
+            value={title}
+            onChangeText={setTitle}
+            placeholder="e.g., Acme Ltd. v. Zenith Infra"
+          />
+          <FocusedInput
+            label="Matter code *"
+            value={code}
+            onChangeText={setCode}
+            placeholder="e.g., LIT-2026-045"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            error={
+              codeCheck && !codeCheck.available
+                ? codeCheck.reason || "This matter code is already in use."
+                : null
+            }
+            helper={
+              codeCheck?.available
+                ? "Matter code is available."
+                : codeCheck?.suggestion
+                  ? `Suggested: ${codeCheck.suggestion}`
+                  : undefined
+            }
+          />
+          <FocusedInput
+            label="Practice area *"
+            value={practiceArea}
+            onChangeText={setPracticeArea}
+            placeholder="Commercial Litigation / Arbitration / IP"
+          />
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Forum level *</Text>
+            <FilterChipRow<MatterCreateInput["forum_level"]>
+              value={forumLevel}
+              onChange={setForumLevel}
+              options={[
+                { value: "high_court", label: "High Court" },
+                { value: "supreme_court", label: "Supreme Court" },
+                { value: "lower_court", label: "District Court" },
+                { value: "tribunal", label: "Tribunal" },
+                { value: "arbitration", label: "Arbitration" },
+                { value: "advisory", label: "Advisory" },
+              ]}
+            />
+          </View>
+          <RecordPickerField
+            testID="create-matter-client-trigger"
+            clearTestID="create-matter-client-clear"
+            label="Client"
+            valueLabel={clientName || null}
+            valueSubtitle={clientSubtitle}
+            placeholder="Select existing client or enter new name…"
+            onPress={() => setPickerStep("client")}
+            onClear={() => {
+              setClientId(null);
+              setClientName("");
+              setClientSubtitle(null);
+            }}
+          />
+
+          <ActionChip
+            testID="create-matter-more-toggle"
+            label={
+              showMore
+                ? "Hide additional details"
+                : "More details (court, room/item, judge, filing date)"
+            }
+            icon={showMore ? "chevron-up" : "chevron-down"}
+            variant="ghost"
+            onPress={() => setShowMore((v) => !v)}
+          />
+
+          {showMore ? (
+            <View style={{ gap: 10 }}>
+              <RecordPickerField
+                testID="create-matter-court-trigger"
+                clearTestID="create-matter-court-clear"
+                label="Court / Forum"
+                valueLabel={courtName || null}
+                valueSubtitle={courtSubtitle}
+                placeholder="Select court / bench or enter unlisted forum…"
+                onPress={() => setPickerStep("court")}
+                onClear={() => {
+                  setCourtName("");
+                  setCourtSubtitle(null);
+                }}
+              />
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <FocusedInput
+                    testID="create-matter-court-no"
+                    label="Court / Room No."
+                    value={courtForumNumber}
+                    onChangeText={setCourtForumNumber}
+                    placeholder="e.g., Court 4"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <FocusedInput
+                    testID="create-matter-item-no"
+                    label="Item No."
+                    value={itemNumber}
+                    onChangeText={setItemNumber}
+                    placeholder="e.g., 12"
+                  />
+                </View>
+              </View>
+              <FocusedInput
+                testID="create-matter-judge"
+                label="Presiding Judge"
+                value={judgeName}
+                onChangeText={setJudgeName}
+                placeholder="Hon'ble Justice..."
+              />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Date of filing</Text>
+                <NativeDatePicker
+                  testID="create-matter-filing-date-picker"
+                  value={isValidIsoDate(filingDate.trim()) ? filingDate.trim() : null}
+                  onChange={setFilingDate}
+                  onClear={() => setFilingDate("")}
+                  label="Pick filing date"
+                  confirmLabel="Set filing date"
+                  accessibilityLabel="Choose date of filing"
+                  onInvalidDate={() => setErr("Select a valid filing date.")}
+                />
+                <FocusedInput
+                  testID="create-matter-filing-date"
+                  label="Date of filing (YYYY-MM-DD)"
+                  value={filingDate}
+                  onChangeText={setFilingDate}
+                  placeholder="2026-01-15"
+                  autoCapitalize="none"
+                />
+              </View>
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Next hearing (optional)</Text>
+                <NativeDatePicker
+                  testID="create-matter-next-hearing-picker"
+                  value={
+                    isValidIsoDate(nextHearingOn.trim())
+                      ? nextHearingOn.trim()
+                      : null
+                  }
+                  onChange={setNextHearingOn}
+                  onClear={() => setNextHearingOn("")}
+                  label="Pick next hearing date"
+                  confirmLabel="Set next hearing"
+                  accessibilityLabel="Choose next hearing date"
+                  onInvalidDate={() => setErr("Select a valid next hearing date.")}
+                />
+              </View>
+              <FocusedInput
+                label="Opposing party"
+                value={opposingParty}
+                onChangeText={setOpposingParty}
+                placeholder="Respondent / defendant"
+              />
+              <FocusedInput
+                label="Case number"
+                value={caseNumber}
+                onChangeText={setCaseNumber}
+                placeholder="e.g., CS(COMM) 412/2026"
+              />
+              <FocusedInput
+                label="CNR number"
+                value={cnrNumber}
+                onChangeText={setCnrNumber}
+                placeholder="16-character CNR"
+                autoCapitalize="characters"
+              />
+            </View>
+          ) : null}
+
+          {err ? <InlineBanner tone="danger" message={err} /> : null}
+          <ActionChip
+            label={saving ? "Creating matter..." : "Create matter"}
+            icon="checkmark-outline"
+            variant="primary"
+            fullWidth
+            disabled={saving || (codeCheck !== null && !codeCheck.available)}
+            onPress={() => void handleSave()}
+          />
+        </>
+      )}
     </SheetModal>
   );
 }
@@ -571,6 +653,7 @@ export function MatterBillingPanel({
   capabilities,
   requestBytes,
   defaultClientName,
+  reloadNonce = 0,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
@@ -579,6 +662,7 @@ export function MatterBillingPanel({
   capabilities?: readonly string[];
   requestBytes?: RequestBytes;
   defaultClientName?: string | null;
+  reloadNonce?: number;
 }) {
   const toast = useToast();
   const canIssueInvoice =
@@ -623,11 +707,11 @@ export function MatterBillingPanel({
   const [invErr, setInvErr] = useState<string | null>(null);
 
   // Detail / PDF / Issue / Void / Record Payment state
-  const [detailInvoice, setDetailInvoice] =
-    useState<MatterInvoiceExtended | null>(null);
+  const [detailInvoiceId, setDetailInvoiceId] = useState<string | null>(null);
   const [voidTarget, setVoidTarget] = useState<MatterInvoiceExtended | null>(
     null,
   );
+  const [voidErr, setVoidErr] = useState<string | null>(null);
   const [paymentTarget, setPaymentTarget] =
     useState<MatterInvoiceExtended | null>(null);
   const [payRupees, setPayRupees] = useState("");
@@ -637,12 +721,15 @@ export function MatterBillingPanel({
   const [payNotes, setPayNotes] = useState("");
   const [payErr, setPayErr] = useState<string | null>(null);
   const [invoiceBusyId, setInvoiceBusyId] = useState<string | null>(null);
+  const savingBusyRef = useRef(false);
+  const invoiceBusyRef = useRef(false);
 
-  const billing = useResource(`matter-billing:${matterId}`, (signal) =>
-    parity.matterBilling(matterId, signal),
+  const billing = useResource(
+    `matter-billing:${matterId}:${reloadNonce}`,
+    (signal) => parity.matterBilling(matterId, signal),
   );
   const extInvoicesRes = useResource(
-    `matter-invoices-ext:${matterId}`,
+    `matter-invoices-ext:${matterId}:${reloadNonce}`,
     async (signal) => {
       try {
         return await parity.listMatterInvoicesExtended(matterId, signal);
@@ -652,7 +739,7 @@ export function MatterBillingPanel({
     },
   );
   const emailLogs = useResource(
-    `invoice-email-log:${matterId}:${emailLogInvoice?.id ?? ""}`,
+    `invoice-email-log:${matterId}:${emailLogInvoice?.id ?? ""}:${reloadNonce}`,
     (signal) =>
       dec22 && emailLogInvoice
         ? dec22.listInvoiceNotifications(matterId, emailLogInvoice.id, signal)
@@ -705,6 +792,9 @@ export function MatterBillingPanel({
       line_items: [],
       payments: [],
     }));
+  const detailInvoice = detailInvoiceId
+    ? (invoices.find((inv) => inv.id === detailInvoiceId) ?? null)
+    : null;
 
   const totalMinutes = time_entries.reduce((sum, e) => sum + e.duration_minutes, 0);
   const uninvoicedCount = time_entries.filter((e) => e.billable && !e.is_invoiced).length;
@@ -712,8 +802,21 @@ export function MatterBillingPanel({
   const remainingEntries = Math.max(0, time_entries.length - visibleEntries.length);
 
   const handleGenerateInvoice = async () => {
+    if (savingBusyRef.current || saving) return;
     const items = [...invManualItems];
-    if (invItemDesc.trim() && invItemRupees.trim()) {
+    const hasDesc = invItemDesc.trim().length > 0;
+    const hasAmount = invItemRupees.trim().length > 0;
+    if (hasDesc !== hasAmount) {
+      setInvErr(
+        "Enter both a description and a valid positive amount for the manual line item, or clear both fields.",
+      );
+      return;
+    }
+    if (hasDesc && hasAmount) {
+      if (invItemDesc.trim().length < 2) {
+        setInvErr("Enter a line item description (at least 2 characters).");
+        return;
+      }
       const minor = parseRupeesToMinor(invItemRupees);
       if (!minor) {
         setInvErr("Enter a valid positive amount for the line item.");
@@ -727,6 +830,7 @@ export function MatterBillingPanel({
       );
       return;
     }
+    savingBusyRef.current = true;
     setSaving(true);
     setInvErr(null);
     try {
@@ -755,53 +859,64 @@ export function MatterBillingPanel({
     } catch (e) {
       setInvErr(mutationFailureMessage(e));
     } finally {
+      savingBusyRef.current = false;
       setSaving(false);
     }
   };
 
   const handleIssueInvoice = async (inv: MatterInvoiceExtended) => {
+    if (invoiceBusyRef.current || invoiceBusyId !== null) return;
+    invoiceBusyRef.current = true;
     setInvoiceBusyId(`issue:${inv.id}`);
     try {
-      const updated = await parity.issueMatterInvoice(matterId, inv.id);
-      if (detailInvoice?.id === inv.id) setDetailInvoice(updated);
+      await parity.issueMatterInvoice(matterId, inv.id);
       toast.show("Invoice issued.", "success");
       reloadBilling();
     } catch (e) {
       toast.show(mutationFailureMessage(e), "danger");
     } finally {
+      invoiceBusyRef.current = false;
       setInvoiceBusyId(null);
     }
   };
 
   const handleVoidInvoice = async () => {
-    if (!voidTarget) return;
+    if (!voidTarget || invoiceBusyRef.current || invoiceBusyId !== null) return;
+    invoiceBusyRef.current = true;
     setInvoiceBusyId(`void:${voidTarget.id}`);
+    setVoidErr(null);
     try {
       await parity.voidMatterInvoice(matterId, voidTarget.id, {
         isDraft: voidTarget.status === "draft",
       });
-      if (detailInvoice?.id === voidTarget.id) setDetailInvoice(null);
+      if (detailInvoiceId === voidTarget.id) setDetailInvoiceId(null);
       setVoidTarget(null);
       toast.show("Invoice voided.", "success");
       reloadBilling();
     } catch (e) {
-      toast.show(mutationFailureMessage(e), "danger");
+      const msg = mutationFailureMessage(e);
+      setVoidErr(msg);
+      toast.show(msg, "danger");
     } finally {
+      invoiceBusyRef.current = false;
       setInvoiceBusyId(null);
     }
   };
 
   const handleRecordPayment = async () => {
-    if (!paymentTarget) return;
+    if (!paymentTarget || invoiceBusyRef.current || invoiceBusyId !== null) {
+      return;
+    }
     const minor = parseRupeesToMinor(payRupees);
     if (!minor) {
       setPayErr("Enter a valid positive payment amount.");
       return;
     }
+    invoiceBusyRef.current = true;
     setInvoiceBusyId(`pay:${paymentTarget.id}`);
     setPayErr(null);
     try {
-      const updated = await parity.recordMatterInvoicePayment(
+      await parity.recordMatterInvoicePayment(
         matterId,
         paymentTarget.id,
         {
@@ -812,7 +927,6 @@ export function MatterBillingPanel({
           notes: payNotes.trim() || null,
         },
       );
-      if (detailInvoice?.id === paymentTarget.id) setDetailInvoice(updated);
       setPaymentTarget(null);
       setPayRupees("");
       setPayRef("");
@@ -822,11 +936,13 @@ export function MatterBillingPanel({
     } catch (e) {
       setPayErr(mutationFailureMessage(e));
     } finally {
+      invoiceBusyRef.current = false;
       setInvoiceBusyId(null);
     }
   };
 
   const handleDownloadInvoicePdf = async (inv: MatterInvoiceExtended) => {
+    if (invoiceBusyRef.current || invoiceBusyId !== null) return;
     if (!requestBytes) {
       toast.show(
         "PDF download requires an active binary session transport.",
@@ -834,6 +950,7 @@ export function MatterBillingPanel({
       );
       return;
     }
+    invoiceBusyRef.current = true;
     setInvoiceBusyId(`pdf:${inv.id}`);
     try {
       const fetched = await parity.downloadMatterInvoicePdf(
@@ -850,17 +967,14 @@ export function MatterBillingPanel({
           "_",
         );
         const filename = `caseops-invoice-${safeLabel}.pdf`;
-        const dir = new Directory(Paths.cache, "caseops-matter-invoices");
-        if (!dir.exists) dir.create();
-        const targetFile = new File(dir, filename);
-        await targetFile.write(fetched.bytes);
-        const shareUri = targetFile.contentUri || targetFile.uri;
-        await Share.share({
+        const exported = await openPrivateExportFile({
+          bytes: fetched.bytes,
+          filename,
+          mimeType: "application/pdf",
           title: filename,
           message: `Invoice ${inv.invoice_number || inv.id}`,
-          url: shareUri,
         });
-        toast.show(`Invoice PDF ready (${filename}).`, "success");
+        toast.show(`Invoice PDF ready (${exported.filename}).`, "success");
       } finally {
         fetched.bytes.fill(0);
       }
@@ -870,6 +984,7 @@ export function MatterBillingPanel({
         "danger",
       );
     } finally {
+      invoiceBusyRef.current = false;
       setInvoiceBusyId(null);
     }
   };
@@ -1056,22 +1171,20 @@ export function MatterBillingPanel({
                   label="View details"
                   icon="eye-outline"
                   variant="outline"
-                  onPress={() => setDetailInvoice(inv)}
+                  onPress={() => setDetailInvoiceId(inv.id)}
                 />
-                {canIssueInvoice ? (
-                  <ActionChip
-                    testID={`invoice-pdf-${inv.id}`}
-                    label={
-                      invoiceBusyId === `pdf:${inv.id}`
-                        ? "Downloading..."
-                        : "Download PDF"
-                    }
-                    icon="cloud-download-outline"
-                    variant="secondary"
-                    disabled={invoiceBusyId !== null}
-                    onPress={() => void handleDownloadInvoicePdf(inv)}
-                  />
-                ) : null}
+                <ActionChip
+                  testID={`invoice-pdf-${inv.id}`}
+                  label={
+                    invoiceBusyId === `pdf:${inv.id}`
+                      ? "Downloading..."
+                      : "Download PDF"
+                  }
+                  icon="cloud-download-outline"
+                  variant="secondary"
+                  disabled={invoiceBusyId !== null}
+                  onPress={() => void handleDownloadInvoicePdf(inv)}
+                />
                 {canIssueDraft ? (
                   <ActionChip
                     testID={`invoice-issue-${inv.id}`}
@@ -1111,7 +1224,10 @@ export function MatterBillingPanel({
                     icon="close-circle-outline"
                     variant="danger"
                     disabled={invoiceBusyId !== null}
-                    onPress={() => setVoidTarget(inv)}
+                    onPress={() => {
+                      setVoidErr(null);
+                      setVoidTarget(inv);
+                    }}
                   />
                 ) : null}
                 {dec22 && inv.status !== "draft" ? (
@@ -1295,7 +1411,7 @@ export function MatterBillingPanel({
             ? formatEnumLabel(detailInvoice.status)
             : undefined
         }
-        onClose={() => setDetailInvoice(null)}
+        onClose={() => setDetailInvoiceId(null)}
       >
         {detailInvoice ? (
           <View style={{ gap: 10 }}>
@@ -1453,13 +1569,14 @@ export function MatterBillingPanel({
         visible={Boolean(paymentTarget)}
         title="Record payment"
         subtitle={paymentTarget?.invoice_number || "Issued invoice"}
+        closeDisabled={invoiceBusyId !== null}
         onClose={() => {
           if (!invoiceBusyId) setPaymentTarget(null);
         }}
       >
         <FocusedInput
           testID="invoice-pay-amount"
-          label="Amount received (INR) *"
+          label={`Amount received (${paymentTarget?.currency || "INR"}) *`}
           value={payRupees}
           onChangeText={setPayRupees}
           keyboardType="decimal-pad"
@@ -1520,7 +1637,11 @@ export function MatterBillingPanel({
         confirmLabel="Void invoice"
         destructive
         busy={invoiceBusyId !== null}
-        onCancel={() => setVoidTarget(null)}
+        error={voidErr}
+        onCancel={() => {
+          setVoidErr(null);
+          setVoidTarget(null);
+        }}
         onConfirm={() => void handleVoidInvoice()}
       />
 
@@ -1592,6 +1713,7 @@ export function MatterBillingPanel({
       <SheetModal
         visible={logOpen}
         title="Log billable time"
+        closeDisabled={saving}
         onClose={() => {
           if (!saving) setLogOpen(false);
         }}
@@ -1640,11 +1762,13 @@ export function MatterBillingPanel({
           fullWidth
           disabled={saving}
           onPress={async () => {
+            if (savingBusyRef.current || saving) return;
             const mins = Number.parseInt(minutes.trim(), 10);
             if (!Number.isFinite(mins) || mins < 1 || mins > 1440 || description.trim().length < 2) {
               setErr("Enter valid minutes (1–1440) and a description.");
               return;
             }
+            savingBusyRef.current = true;
             setSaving(true);
             setErr(null);
             try {
@@ -1661,6 +1785,7 @@ export function MatterBillingPanel({
             } catch (e) {
               setErr(mutationFailureMessage(e));
             } finally {
+              savingBusyRef.current = false;
               setSaving(false);
             }
           }}
@@ -1678,11 +1803,13 @@ export function MatterCommsPanel({
   parity,
   canWrite = true,
   capabilities,
+  reloadNonce = 0,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
   canWrite?: boolean;
   capabilities?: readonly string[];
+  reloadNonce?: number;
 }) {
   const toast = useToast();
   const canSendEmail =
@@ -1716,12 +1843,15 @@ export function MatterCommsPanel({
     useState<MatterComposeEmailPreview | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailErr, setEmailErr] = useState<string | null>(null);
+  const emailBusyRef = useRef(false);
+  const logBusyRef = useRef(false);
 
-  const comms = useResource(`matter-comms:${matterId}`, (signal) =>
-    parity.matterCommunications(matterId, signal),
+  const comms = useResource(
+    `matter-comms:${matterId}:${reloadNonce}`,
+    (signal) => parity.matterCommunications(matterId, signal),
   );
   const linkedClients = useResource(
-    `matter-email-clients:${matterId}`,
+    `matter-email-clients:${matterId}:${reloadNonce}`,
     async (signal) => {
       try {
         return await parity.listMatterClients(matterId, signal);
@@ -1732,7 +1862,7 @@ export function MatterCommsPanel({
     emailOpen,
   );
   const emailTemplates = useResource(
-    `matter-email-templates:${matterId}`,
+    `matter-email-templates:${matterId}:${reloadNonce}`,
     async (signal) => {
       try {
         return await parity.listMatterEmailTemplates(matterId, signal);
@@ -1749,6 +1879,8 @@ export function MatterCommsPanel({
   };
 
   const handleAttachEmailFile = async () => {
+    if (emailBusyRef.current || emailBusy) return;
+    emailBusyRef.current = true;
     setEmailBusy(true);
     setEmailErr(null);
     try {
@@ -1770,11 +1902,13 @@ export function MatterCommsPanel({
     } catch (e) {
       setEmailErr(mutationFailureMessage(e));
     } finally {
+      emailBusyRef.current = false;
       setEmailBusy(false);
     }
   };
 
   const handlePreviewEmail = async () => {
+    if (emailBusyRef.current || emailBusy) return;
     const recipientEmail = emailTo.trim();
     if (!recipientEmail || !recipientEmail.includes("@")) {
       setEmailErr("Enter a valid recipient email address.");
@@ -1787,6 +1921,7 @@ export function MatterCommsPanel({
       setEmailErr("Enter a subject and message body, or choose a template.");
       return;
     }
+    emailBusyRef.current = true;
     setEmailBusy(true);
     setEmailErr(null);
     try {
@@ -1803,15 +1938,18 @@ export function MatterCommsPanel({
     } catch (e) {
       setEmailErr(mutationFailureMessage(e));
     } finally {
+      emailBusyRef.current = false;
       setEmailBusy(false);
     }
   };
 
   const handleSendEmail = async () => {
+    if (emailBusyRef.current || emailBusy) return;
     if (!emailPreview?.preview_token) {
       setEmailErr("Preview the email before sending.");
       return;
     }
+    emailBusyRef.current = true;
     setEmailBusy(true);
     setEmailErr(null);
     try {
@@ -1839,6 +1977,7 @@ export function MatterCommsPanel({
     } catch (e) {
       setEmailErr(mutationFailureMessage(e));
     } finally {
+      emailBusyRef.current = false;
       setEmailBusy(false);
     }
   };
@@ -1947,6 +2086,7 @@ export function MatterCommsPanel({
         visible={emailOpen}
         title="Compose & send email"
         subtitle="Select a linked client or enter an external email, preview the rendered message, then send."
+        closeDisabled={emailBusy}
         onClose={() => {
           if (!emailBusy) setEmailOpen(false);
         }}
@@ -1973,9 +2113,7 @@ export function MatterCommsPanel({
                       }
                       onPress={() => {
                         setSelectedClientId(cl.client_id);
-                        if (cl.primary_contact_email) {
-                          setEmailTo(cl.primary_contact_email);
-                        }
+                        setEmailTo(cl.primary_contact_email ?? "");
                         setEmailToName(
                           cl.primary_contact_name || cl.client_name,
                         );
@@ -1992,6 +2130,17 @@ export function MatterCommsPanel({
               value={emailTo}
               onChangeText={(val) => {
                 setEmailTo(val);
+                if (selectedClientId) {
+                  const matched = clientContacts.find(
+                    (cl) => cl.client_id === selectedClientId,
+                  );
+                  const expected = (matched?.primary_contact_email ?? "")
+                    .trim()
+                    .toLowerCase();
+                  if (!expected || val.trim().toLowerCase() !== expected) {
+                    setSelectedClientId(null);
+                  }
+                }
                 resetPreview();
               }}
               placeholder="client@example.com"
@@ -2164,6 +2313,7 @@ export function MatterCommsPanel({
       <SheetModal
         visible={open}
         title="Log communication"
+        closeDisabled={saving}
         onClose={() => {
           if (!saving) setOpen(false);
         }}
@@ -2220,6 +2370,8 @@ export function MatterCommsPanel({
           fullWidth
           disabled={saving || body.trim().length < 2}
           onPress={async () => {
+            if (logBusyRef.current || saving) return;
+            logBusyRef.current = true;
             setSaving(true);
             setErr(null);
             try {
@@ -2239,6 +2391,7 @@ export function MatterCommsPanel({
             } catch (e) {
               setErr(mutationFailureMessage(e));
             } finally {
+              logBusyRef.current = false;
               setSaving(false);
             }
           }}
@@ -2254,13 +2407,16 @@ export function MatterCommsPanel({
 export function MatterTimelinePanel({
   matterId,
   parity,
+  reloadNonce = 0,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
+  reloadNonce?: number;
 }) {
   const [sort, setSort] = useState<"desc" | "asc">("desc");
-  const timeline = useResource(`matter-timeline:${matterId}:${sort}`, (signal) =>
-    parity.matterTimeline(matterId, sort, signal),
+  const timeline = useResource(
+    `matter-timeline:${matterId}:${sort}:${reloadNonce}`,
+    (signal) => parity.matterTimeline(matterId, sort, signal),
   );
 
   return (
@@ -2340,10 +2496,12 @@ export function MatterStatutesPanel({
   matterId,
   parity,
   canWrite = true,
+  reloadNonce = 0,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
   canWrite?: boolean;
+  reloadNonce?: number;
 }) {
   const toast = useToast();
   const [linkOpen, setLinkOpen] = useState(false);
@@ -2363,9 +2521,12 @@ export function MatterStatutesPanel({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<MatterStatuteRef | null>(null);
+  const [removeErr, setRemoveErr] = useState<string | null>(null);
+  const statuteBusyRef = useRef(false);
 
-  const statutes = useResource(`matter-statutes:${matterId}`, (signal) =>
-    parity.matterStatutes(matterId, signal),
+  const statutes = useResource(
+    `matter-statutes:${matterId}:${reloadNonce}`,
+    (signal) => parity.matterStatutes(matterId, signal),
   );
   const catalog = useResource(
     "statutes-lite",
@@ -2389,33 +2550,31 @@ export function MatterStatutesPanel({
       />
     );
 
-  const filteredStatutes =
+  const allMatchingStatutes =
     catalog.resource.state === "ready"
-      ? catalog.resource.data
-          .filter((s) => {
-            const q = statuteFilter.trim().toLowerCase();
-            return (
-              !q ||
-              s.short_name.toLowerCase().includes(q) ||
-              s.long_name.toLowerCase().includes(q)
-            );
-          })
-          .slice(0, 12)
+      ? catalog.resource.data.filter((s) => {
+          const q = statuteFilter.trim().toLowerCase();
+          return (
+            !q ||
+            s.short_name.toLowerCase().includes(q) ||
+            s.long_name.toLowerCase().includes(q)
+          );
+        })
       : [];
+  const filteredStatutes = allMatchingStatutes.slice(0, 12);
 
-  const filteredSections =
+  const allMatchingSections =
     sections.resource.state === "ready"
-      ? sections.resource.data
-          .filter((s) => {
-            const q = sectionFilter.trim().toLowerCase();
-            return (
-              !q ||
-              s.section_number.toLowerCase().includes(q) ||
-              (s.section_label ?? "").toLowerCase().includes(q)
-            );
-          })
-          .slice(0, 15)
+      ? sections.resource.data.filter((s) => {
+          const q = sectionFilter.trim().toLowerCase();
+          return (
+            !q ||
+            s.section_number.toLowerCase().includes(q) ||
+            (s.section_label ?? "").toLowerCase().includes(q)
+          );
+        })
       : [];
+  const filteredSections = allMatchingSections.slice(0, 15);
 
   return (
     <View style={{ gap: 10 }}>
@@ -2476,7 +2635,10 @@ export function MatterStatutesPanel({
                 label="Remove"
                 icon="close-outline"
                 variant="ghost"
-                onPress={() => setRemoveTarget(ref)}
+                onPress={() => {
+                  setRemoveErr(null);
+                  setRemoveTarget(ref);
+                }}
               />
             ) : null}
           </SurfaceCard>
@@ -2487,6 +2649,7 @@ export function MatterStatutesPanel({
         visible={linkOpen}
         title="Link statutory provision"
         subtitle="Pick a bare act and section from the verified catalog."
+        closeDisabled={saving}
         onClose={() => {
           if (!saving) setLinkOpen(false);
         }}
@@ -2514,7 +2677,11 @@ export function MatterStatutesPanel({
                   <SurfaceCard
                     key={st.id}
                     padding={11}
-                    onPress={() => setSelectedStatute({ id: st.id, short_name: st.short_name })}
+                    onPress={() => {
+                      setSectionFilter("");
+                      setSelectedSection(null);
+                      setSelectedStatute({ id: st.id, short_name: st.short_name });
+                    }}
                   >
                     <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14.5 }}>
                       {st.short_name}
@@ -2524,16 +2691,25 @@ export function MatterStatutesPanel({
                     </Text>
                   </SurfaceCard>
                 ))}
+                {allMatchingStatutes.length > filteredStatutes.length ? (
+                  <Text testID="statutes-acts-truncated" style={styles.muted}>
+                    Showing first {filteredStatutes.length} of {allMatchingStatutes.length} matching acts. Type to narrow results.
+                  </Text>
+                ) : null}
               </View>
             )}
           </>
         ) : !selectedSection ? (
           <>
             <ActionChip
+              testID="statutes-change-act"
               label={`Change act (${selectedStatute.short_name})`}
               icon="arrow-back-outline"
               variant="outline"
-              onPress={() => setSelectedStatute(null)}
+              onPress={() => {
+                setSelectedStatute(null);
+                setSectionFilter("");
+              }}
             />
             <SearchBar
               value={sectionFilter}
@@ -2568,6 +2744,11 @@ export function MatterStatutesPanel({
                     ) : null}
                   </SurfaceCard>
                 ))}
+                {allMatchingSections.length > filteredSections.length ? (
+                  <Text testID="statutes-sections-truncated" style={styles.muted}>
+                    Showing first {filteredSections.length} of {allMatchingSections.length} matching sections. Type to narrow results.
+                  </Text>
+                ) : null}
               </View>
             )}
           </>
@@ -2614,6 +2795,8 @@ export function MatterStatutesPanel({
               fullWidth
               disabled={saving}
               onPress={async () => {
+                if (statuteBusyRef.current || saving) return;
+                statuteBusyRef.current = true;
                 setSaving(true);
                 setErr(null);
                 try {
@@ -2628,6 +2811,7 @@ export function MatterStatutesPanel({
                 } catch (e) {
                   setErr(mutationFailureMessage(e));
                 } finally {
+                  statuteBusyRef.current = false;
                   setSaving(false);
                 }
               }}
@@ -2647,19 +2831,27 @@ export function MatterStatutesPanel({
         confirmLabel="Remove link"
         destructive
         busy={saving}
-        onCancel={() => setRemoveTarget(null)}
+        error={removeErr}
+        onCancel={() => {
+          setRemoveErr(null);
+          setRemoveTarget(null);
+        }}
         onConfirm={async () => {
-          if (!removeTarget) return;
+          if (!removeTarget || statuteBusyRef.current || saving) return;
+          statuteBusyRef.current = true;
           setSaving(true);
+          setRemoveErr(null);
           try {
             await parity.removeMatterStatute(matterId, removeTarget.id);
             setRemoveTarget(null);
             toast.show("Provision removed.", "success");
             statutes.reload();
           } catch (e) {
-            toast.show(mutationFailureMessage(e), "danger");
-            setRemoveTarget(null);
+            const msg = mutationFailureMessage(e);
+            setRemoveErr(msg);
+            toast.show(msg, "danger");
           } finally {
+            statuteBusyRef.current = false;
             setSaving(false);
           }
         }}
@@ -2724,11 +2916,13 @@ export function MatterStrategyAiPanel({
   parity,
   asyncJobs,
   canWrite = true,
+  reloadNonce = 0,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
   asyncJobs?: AsyncAiJobsRepository;
   canWrite?: boolean;
+  reloadNonce?: number;
 }) {
   const toast = useToast();
   const [openAdd, setOpenAdd] = useState(false);
@@ -2743,12 +2937,16 @@ export function MatterStrategyAiPanel({
     text: string;
   } | null>(null);
   const [rejectTarget, setRejectTarget] = useState<InteractiveRecommendation | null>(null);
+  const [rejectErr, setRejectErr] = useState<string | null>(null);
+  const strategyBusyRef = useRef(false);
 
-  const strategy = useResource(`matter-strategy:${matterId}`, (signal) =>
-    parity.matterStrategyEntries(matterId, signal),
+  const strategy = useResource(
+    `matter-strategy:${matterId}:${reloadNonce}`,
+    (signal) => parity.matterStrategyEntries(matterId, signal),
   );
-  const recs = useResource(`matter-recs:${matterId}`, (signal) =>
-    parity.matterRecommendations(matterId, signal),
+  const recs = useResource(
+    `matter-recs:${matterId}:${reloadNonce}`,
+    (signal) => parity.matterRecommendations(matterId, signal),
   );
 
   const recJob = useMobileAsyncAiJob({
@@ -2769,7 +2967,9 @@ export function MatterStrategyAiPanel({
     "Recommendation";
 
   const triggerRecommendation = async (recType: MobileRecType) => {
-    if (busy || recJob.submitting || recJob.isActive) return;
+    if (strategyBusyRef.current || busy || recJob.submitting || recJob.isActive) {
+      return;
+    }
     setLastRecType(recType);
     setBanner(null);
     const thinking = lawyerThinking.trim() || undefined;
@@ -2782,6 +2982,7 @@ export function MatterStrategyAiPanel({
       );
       return;
     }
+    strategyBusyRef.current = true;
     setBusy(true);
     try {
       await parity.generateRecommendation(matterId, {
@@ -2795,6 +2996,7 @@ export function MatterStrategyAiPanel({
     } catch (e) {
       setBanner({ tone: "danger", text: mutationFailureMessage(e) });
     } finally {
+      strategyBusyRef.current = false;
       setBusy(false);
     }
   };
@@ -2803,7 +3005,9 @@ export function MatterStrategyAiPanel({
     recId: string,
     decision: "accepted" | "deferred" | "rejected",
     label: string,
-  ): Promise<boolean> => {
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (strategyBusyRef.current || busy) return { ok: false };
+    strategyBusyRef.current = true;
     setBusy(true);
     setBanner(null);
     try {
@@ -2812,11 +3016,13 @@ export function MatterStrategyAiPanel({
       setBanner({ tone: "success", text });
       toast.show(text, "success");
       recs.reload();
-      return true;
+      return { ok: true };
     } catch (e) {
-      setBanner({ tone: "danger", text: mutationFailureMessage(e) });
-      return false;
+      const msg = mutationFailureMessage(e);
+      setBanner({ tone: "danger", text: msg });
+      return { ok: false, error: msg };
     } finally {
+      strategyBusyRef.current = false;
       setBusy(false);
     }
   };
@@ -3017,7 +3223,10 @@ export function MatterStrategyAiPanel({
                     label="Reject"
                     variant="danger"
                     disabled={busy}
-                    onPress={() => setRejectTarget(rec)}
+                    onPress={() => {
+                      setRejectErr(null);
+                      setRejectTarget(rec);
+                    }}
                   />
                 </View>
               ) : null}
@@ -3029,6 +3238,7 @@ export function MatterStrategyAiPanel({
       <SheetModal
         visible={openAdd}
         title="Add strategy entry"
+        closeDisabled={busy}
         onClose={() => {
           if (!busy) setOpenAdd(false);
         }}
@@ -3055,6 +3265,8 @@ export function MatterStrategyAiPanel({
           fullWidth
           disabled={busy || !stTitle.trim() || !stBody.trim()}
           onPress={async () => {
+            if (strategyBusyRef.current || busy) return;
+            strategyBusyRef.current = true;
             setBusy(true);
             setStErr(null);
             try {
@@ -3072,6 +3284,7 @@ export function MatterStrategyAiPanel({
             } catch (e) {
               setStErr(mutationFailureMessage(e));
             } finally {
+              strategyBusyRef.current = false;
               setBusy(false);
             }
           }}
@@ -3079,17 +3292,27 @@ export function MatterStrategyAiPanel({
       </SheetModal>
 
       <ConfirmSheet
+        testID="rec-reject-confirm"
         visible={Boolean(rejectTarget)}
         title="Reject AI recommendation?"
         message="This records an explicit attorney rejection in the matter decision trail."
         confirmLabel="Reject recommendation"
         destructive
         busy={busy}
-        onCancel={() => setRejectTarget(null)}
+        error={rejectErr}
+        onCancel={() => {
+          setRejectErr(null);
+          setRejectTarget(null);
+        }}
         onConfirm={async () => {
           if (!rejectTarget) return;
-          const ok = await decideRec(rejectTarget.id, "rejected", "rejected");
-          if (ok) setRejectTarget(null);
+          setRejectErr(null);
+          const res = await decideRec(rejectTarget.id, "rejected", "rejected");
+          if (res.ok) {
+            setRejectTarget(null);
+          } else if (res.error) {
+            setRejectErr(res.error);
+          }
         }}
       />
     </View>

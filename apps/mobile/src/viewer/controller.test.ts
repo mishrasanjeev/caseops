@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { PrivateViewerController } from "./controller.ts";
 import { VIEWER_LIMITS } from "./contracts.ts";
 import {
@@ -346,3 +347,68 @@ test("native-viewer controller: proactively extends lease silently before expiry
   assert.ok(f.issued.every((bytes) => bytes.every((byte) => byte === 0)));
   f.controller.dispose();
 });
+
+test("native-viewer controller: accepts .docx octet-stream/zip and .txt octet-stream aliases on probe and body", async () => {
+  for (const probeMime of ["application/octet-stream", "application/zip"]) {
+    const docx = {
+      ...source,
+      filename: "agreement.docx",
+      contentType: probeMime,
+    };
+    const f = fixture(
+      {
+        requestDocxPreview: async () => ({
+          cacheControl: "private, no-store",
+          value: {
+            attachment_id: docx.attachmentId,
+            filename: docx.filename,
+            content_type:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            paragraphs: ["Parsed clause"],
+            table_rows: [],
+          },
+        }),
+      },
+      docx,
+    );
+    await f.controller.open();
+    assert.equal(f.controller.getSnapshot().phase, "ready");
+    f.controller.dispose();
+  }
+
+  const txtBytes = new TextEncoder().encode("Plain text note");
+  const txt = {
+    ...source,
+    filename: "memo.txt",
+    contentType: "application/octet-stream",
+    sizeBytes: txtBytes.length,
+    sha256: createHash("sha256").update(txtBytes).digest("hex"),
+  };
+  const fTxt = fixture({}, txt, txtBytes);
+  await fTxt.controller.open();
+  assert.equal(fTxt.controller.getSnapshot().phase, "ready");
+  assert.equal(
+    new TextDecoder().decode(fTxt.controller.copyContent()!.bytes),
+    "Plain text note",
+  );
+  fTxt.controller.dispose();
+});
+
+test("native-viewer controller: rendererTimedOut transitions to retryable blocked state and ignores stale revisions", async () => {
+  const f = fixture();
+  await f.controller.open();
+  const rev = f.controller.getSnapshot().revision;
+  f.controller.rendererTimedOut(rev - 1);
+  assert.equal(f.controller.getSnapshot().phase, "ready");
+
+  f.controller.rendererTimedOut(rev);
+  assert.equal(f.controller.getSnapshot().phase, "blocked");
+  assert.equal(f.controller.copyContent(), null);
+  assert.ok(f.issued.every((bytes) => bytes.every((byte) => byte === 0)));
+
+  // Caller can retry via open() from blocked state
+  await f.controller.open();
+  assert.equal(f.controller.getSnapshot().phase, "ready");
+  f.controller.dispose();
+});
+

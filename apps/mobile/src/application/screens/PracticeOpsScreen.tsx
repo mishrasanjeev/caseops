@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
-import { RefreshControl, ScrollView, Share, Switch, Text, View } from "react-native";
-import { Directory, File, Paths } from "expo-file-system";
+import { RefreshControl, ScrollView, Switch, Text, View } from "react-native";
 import {
   ActionChip,
   ConfirmSheet,
@@ -9,8 +8,8 @@ import {
   FilterChipRow,
   FocusedInput,
   InlineBanner,
+  InlineRecordPicker,
   RecordPickerField,
-  RecordPickerSheet,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -29,6 +28,7 @@ import { colors, fonts, styles } from "../../components/theme";
 import { localDay } from "../../domain/contracts";
 import { mutationFailureMessage } from "../../domain/repository";
 import { pickBoundedDocumentBytes } from "../../files/native";
+import { openPrivateExportFile } from "../../files/private-export";
 import type { RequestBytes } from "../../viewer/contracts";
 import type {
   ClientRecord,
@@ -43,6 +43,18 @@ import { useResource } from "../useResource";
 function hasAnyCap(capabilities: string[] | undefined, required: string[]): boolean {
   if (!capabilities || capabilities.length === 0) return false;
   return required.some((cap) => capabilities.includes(cap));
+}
+
+function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 const NOTICE_TYPES = [
@@ -88,6 +100,8 @@ export function ClientsScreen({
   const [extraClients, setExtraClients] = useState<ClientRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const clientsPageEpochRef = useRef(0);
+  const loadingMoreClientsRef = useRef(false);
 
   const [selectedClientId, setSelectedClientId] = useState<string | null>(
     initialClientId ?? null,
@@ -107,6 +121,7 @@ export function ClientsScreen({
   const [createMatterPrimary, setCreateMatterPrimary] = useState(true);
   const [createMatterPickerOpen, setCreateMatterPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const createClientBusyRef = useRef(false);
   const [formErr, setFormErr] = useState<string | null>(null);
 
   // Client detail -> Link / Unlink matter state
@@ -117,12 +132,14 @@ export function ClientsScreen({
   const [linkRole, setLinkRole] = useState("");
   const [linkPrimary, setLinkPrimary] = useState(false);
   const [linkSaving, setLinkSaving] = useState(false);
+  const linkSavingRef = useRef(false);
   const [linkErr, setLinkErr] = useState<string | null>(null);
   const [unlinkTarget, setUnlinkTarget] = useState<{
     matter_id: string;
     matter_code: string;
     matter_title: string;
   } | null>(null);
+  const [unlinkErr, setUnlinkErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (!backHandler) return;
@@ -144,7 +161,17 @@ export function ClientsScreen({
     !selectedClientId,
   );
   useEffect(() => {
+    clientsPageEpochRef.current += 1;
+    loadingMoreClientsRef.current = false;
+    setLoadingMore(false);
+    setExtraClients([]);
+    setNextCursor(null);
+  }, [appliedQuery]);
+  useEffect(() => {
     if (list.resource.state === "ready") {
+      clientsPageEpochRef.current += 1;
+      loadingMoreClientsRef.current = false;
+      setLoadingMore(false);
       setExtraClients([]);
       setNextCursor(list.resource.data.next_cursor);
     }
@@ -157,10 +184,12 @@ export function ClientsScreen({
   );
 
   const handleCreate = async () => {
-    if (name.trim().length < 2 || saving) {
+    if (saving || createClientBusyRef.current) return;
+    if (name.trim().length < 2) {
       setFormErr("Enter a client name (at least 2 characters).");
       return;
     }
+    createClientBusyRef.current = true;
     setSaving(true);
     setFormErr(null);
     try {
@@ -189,6 +218,7 @@ export function ClientsScreen({
           );
         }
       }
+      setCreateMatterPickerOpen(false);
       setCreateOpen(false);
       setName("");
       setContactName("");
@@ -214,6 +244,7 @@ export function ClientsScreen({
     } catch (err) {
       setFormErr(mutationFailureMessage(err));
     } finally {
+      createClientBusyRef.current = false;
       setSaving(false);
     }
   };
@@ -298,6 +329,7 @@ export function ClientsScreen({
                         onPress={() => {
                           setLinkMatterId(null);
                           setLinkMatterLabel(null);
+                          setLinkMatterPickerOpen(false);
                           setLinkRole("");
                           setLinkPrimary(c.matters.length === 0);
                           setLinkErr(null);
@@ -376,13 +408,14 @@ export function ClientsScreen({
                             label="Unlink"
                             icon="close-outline"
                             variant="danger"
-                            onPress={() =>
+                            onPress={() => {
+                              setUnlinkErr(null);
                               setUnlinkTarget({
                                 matter_id: m.matter_id,
                                 matter_code: m.matter_code,
                                 matter_title: m.matter_title,
-                              })
-                            }
+                              });
+                            }}
                           />
                         </View>
                       ) : null}
@@ -395,112 +428,124 @@ export function ClientsScreen({
                   visible={linkOpen}
                   title="Link client to matter"
                   subtitle={`Associate ${c.name} with an existing matter.`}
+                  closeDisabled={linkSaving}
                   onClose={() => {
-                    if (!linkSaving) setLinkOpen(false);
+                    if (!linkSaving) {
+                      setLinkMatterPickerOpen(false);
+                      setLinkOpen(false);
+                    }
                   }}
                 >
-                  {kycIncomplete ? (
-                    <InlineBanner
-                      tone="warning"
-                      message="KYC verification is pending. Linking is allowed now and does not bypass KYC tracking."
+                  {linkMatterPickerOpen ? (
+                    <InlineRecordPicker
+                      testID="client-link-matter-picker"
+                      title="Select matter"
+                      subtitle="Search workspace matters by title or code."
+                      searchPlaceholder="Search matters..."
+                      selectedId={linkMatterId}
+                      selectedLabel={linkMatterLabel}
+                      loadPage={async (q, cursor, signal) => {
+                        const page = await parity.listMattersLite(q, cursor, signal);
+                        return {
+                          items: page.matters
+                            .filter((m) => !linkedMatterIds.has(m.id))
+                            .map((m) => ({
+                              id: m.id,
+                              title: `${m.matter_code} · ${m.title}`,
+                              subtitle: m.client_name || undefined,
+                              badgeStatus: m.status,
+                            })),
+                          nextCursor: page.next_cursor,
+                        };
+                      }}
+                      onSelect={(opt) => {
+                        setLinkMatterId(opt.id);
+                        setLinkMatterLabel(opt.title);
+                      }}
+                      onBack={() => setLinkMatterPickerOpen(false)}
+                      onClose={() => setLinkMatterPickerOpen(false)}
                     />
-                  ) : null}
-                  <RecordPickerField
-                    testID="client-link-matter-picker-trigger"
-                    clearTestID="client-link-matter-picker-clear"
-                    label="Matter *"
-                    valueLabel={linkMatterLabel}
-                    placeholder="Select a matter to link..."
-                    onPress={() => setLinkMatterPickerOpen(true)}
-                    onClear={() => {
-                      setLinkMatterId(null);
-                      setLinkMatterLabel(null);
-                    }}
-                  />
-                  <FocusedInput
-                    testID="client-link-role-input"
-                    label="Client role on matter (optional)"
-                    value={linkRole}
-                    onChangeText={setLinkRole}
-                    placeholder="e.g., Petitioner / Claimant / Instructing Client"
-                  />
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 12,
-                      paddingVertical: 4,
-                    }}
-                  >
-                    <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
-                      Set as primary client on matter
-                    </Text>
-                    <Switch
-                      testID="client-link-primary-switch"
-                      value={linkPrimary}
-                      onValueChange={setLinkPrimary}
-                      accessibilityLabel="Set as primary client on matter"
-                      accessibilityState={{ checked: linkPrimary }}
-                    />
-                  </View>
-                  {linkErr ? <InlineBanner tone="danger" message={linkErr} /> : null}
-                  <ActionChip
-                    testID="client-link-matter-submit"
-                    label={linkSaving ? "Linking..." : "Link to matter"}
-                    icon="checkmark-outline"
-                    variant="primary"
-                    fullWidth
-                    disabled={linkSaving || !linkMatterId}
-                    onPress={async () => {
-                      if (!linkMatterId) return;
-                      setLinkSaving(true);
-                      setLinkErr(null);
-                      try {
-                        await parity.assignClientToMatter(linkMatterId, {
-                          client_id: c.id,
-                          role: linkRole.trim() || null,
-                          is_primary: linkPrimary,
-                        });
-                        setLinkOpen(false);
-                        toast.show("Client linked to matter.", "success");
-                        detail.reload();
-                        list.reload();
-                      } catch (e) {
-                        setLinkErr(mutationFailureMessage(e));
-                      } finally {
-                        setLinkSaving(false);
-                      }
-                    }}
-                  />
-                  <RecordPickerSheet
-                    testID="client-link-matter-picker"
-                    visible={linkMatterPickerOpen}
-                    title="Select matter"
-                    subtitle="Search workspace matters by title or code."
-                    searchPlaceholder="Search matters..."
-                    selectedId={linkMatterId}
-                    selectedLabel={linkMatterLabel}
-                    loadPage={async (q, cursor, signal) => {
-                      const page = await parity.listMattersLite(q, cursor, signal);
-                      return {
-                        items: page.matters
-                          .filter((m) => !linkedMatterIds.has(m.id))
-                          .map((m) => ({
-                            id: m.id,
-                            title: `${m.matter_code} · ${m.title}`,
-                            subtitle: m.client_name || undefined,
-                            badgeStatus: m.status,
-                          })),
-                        nextCursor: page.next_cursor,
-                      };
-                    }}
-                    onSelect={(opt) => {
-                      setLinkMatterId(opt.id);
-                      setLinkMatterLabel(opt.title);
-                    }}
-                    onClose={() => setLinkMatterPickerOpen(false)}
-                  />
+                  ) : (
+                    <>
+                      {kycIncomplete ? (
+                        <InlineBanner
+                          tone="warning"
+                          message="KYC verification is pending. Linking is allowed now and does not bypass KYC tracking."
+                        />
+                      ) : null}
+                      <RecordPickerField
+                        testID="client-link-matter-picker-trigger"
+                        clearTestID="client-link-matter-picker-clear"
+                        label="Matter *"
+                        valueLabel={linkMatterLabel}
+                        placeholder="Select a matter to link..."
+                        onPress={() => setLinkMatterPickerOpen(true)}
+                        onClear={() => {
+                          setLinkMatterId(null);
+                          setLinkMatterLabel(null);
+                        }}
+                      />
+                      <FocusedInput
+                        testID="client-link-role-input"
+                        label="Client role on matter (optional)"
+                        value={linkRole}
+                        onChangeText={setLinkRole}
+                        placeholder="e.g., Petitioner / Claimant / Instructing Client"
+                      />
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 12,
+                          paddingVertical: 4,
+                        }}
+                      >
+                        <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+                          Set as primary client on matter
+                        </Text>
+                        <Switch
+                          testID="client-link-primary-switch"
+                          value={linkPrimary}
+                          onValueChange={setLinkPrimary}
+                          accessibilityLabel="Set as primary client on matter"
+                          accessibilityState={{ checked: linkPrimary }}
+                        />
+                      </View>
+                      {linkErr ? <InlineBanner tone="danger" message={linkErr} /> : null}
+                      <ActionChip
+                        testID="client-link-matter-submit"
+                        label={linkSaving ? "Linking..." : "Link to matter"}
+                        icon="checkmark-outline"
+                        variant="primary"
+                        fullWidth
+                        disabled={linkSaving || !linkMatterId}
+                        onPress={async () => {
+                          if (!linkMatterId || linkSaving || linkSavingRef.current) return;
+                          linkSavingRef.current = true;
+                          setLinkSaving(true);
+                          setLinkErr(null);
+                          try {
+                            await parity.assignClientToMatter(linkMatterId, {
+                              client_id: c.id,
+                              role: linkRole.trim() || null,
+                              is_primary: linkPrimary,
+                            });
+                            setLinkMatterPickerOpen(false);
+                            setLinkOpen(false);
+                            toast.show("Client linked to matter.", "success");
+                            detail.reload();
+                            list.reload();
+                          } catch (e) {
+                            setLinkErr(mutationFailureMessage(e));
+                          } finally {
+                            linkSavingRef.current = false;
+                            setLinkSaving(false);
+                          }
+                        }}
+                      />
+                    </>
+                  )}
                 </SheetModal>
 
                 <ConfirmSheet
@@ -511,22 +556,32 @@ export function ClientsScreen({
                   confirmLabel="Unlink"
                   destructive
                   busy={linkSaving}
-                  onCancel={() => setUnlinkTarget(null)}
+                  error={unlinkErr}
+                  onCancel={() => {
+                    if (!linkSaving) {
+                      setUnlinkTarget(null);
+                      setUnlinkErr(null);
+                    }
+                  }}
                   onConfirm={async () => {
-                    if (!unlinkTarget) return;
+                    if (!unlinkTarget || linkSaving || linkSavingRef.current) return;
+                    linkSavingRef.current = true;
                     setLinkSaving(true);
+                    setUnlinkErr(null);
                     try {
                       await parity.unassignClientFromMatter(
                         unlinkTarget.matter_id,
                         c.id,
                       );
                       setUnlinkTarget(null);
+                      setUnlinkErr(null);
                       toast.show("Client unlinked from matter.", "success");
                       detail.reload();
                       list.reload();
                     } catch (e) {
-                      toast.show(mutationFailureMessage(e), "danger");
+                      setUnlinkErr(mutationFailureMessage(e));
                     } finally {
+                      linkSavingRef.current = false;
                       setLinkSaving(false);
                     }
                   }}
@@ -541,7 +596,7 @@ export function ClientsScreen({
 
   const allClients =
     list.resource.state === "ready"
-      ? [...list.resource.data.clients, ...extraClients]
+      ? dedupeById([...list.resource.data.clients, ...extraClients])
       : [];
 
   return (
@@ -569,6 +624,7 @@ export function ClientsScreen({
               variant="primary"
               onPress={() => {
                 setFormErr(null);
+                setCreateMatterPickerOpen(false);
                 setCreateOpen(true);
               }}
             />
@@ -608,7 +664,11 @@ export function ClientsScreen({
                 label="Add client"
                 icon="add"
                 variant="primary"
-                onPress={() => setCreateOpen(true)}
+                onPress={() => {
+                  setFormErr(null);
+                  setCreateMatterPickerOpen(false);
+                  setCreateOpen(true);
+                }}
               />
             ) : undefined
           }
@@ -670,24 +730,34 @@ export function ClientsScreen({
           ))}
           {nextCursor ? (
             <ActionChip
+              testID="clients-load-more"
               label={loadingMore ? "Loading..." : "Load more clients"}
               variant="outline"
               fullWidth
               disabled={loadingMore}
               onPress={async () => {
-                if (!nextCursor || loadingMore) return;
+                if (!nextCursor || loadingMore || loadingMoreClientsRef.current) return;
+                const epoch = clientsPageEpochRef.current;
+                const queryAtStart = appliedQuery;
+                const cursorAtStart = nextCursor;
+                loadingMoreClientsRef.current = true;
                 setLoadingMore(true);
                 try {
                   const page = await parity.listClients(
-                    appliedQuery || undefined,
-                    nextCursor,
+                    queryAtStart || undefined,
+                    cursorAtStart,
                   );
-                  setExtraClients((prev) => [...prev, ...page.clients]);
+                  if (epoch !== clientsPageEpochRef.current) return;
+                  setExtraClients((prev) => dedupeById([...prev, ...page.clients]));
                   setNextCursor(page.next_cursor);
                 } catch (err) {
+                  if (epoch !== clientsPageEpochRef.current) return;
                   toast.show(mutationFailureMessage(err), "danger");
                 } finally {
-                  setLoadingMore(false);
+                  if (epoch === clientsPageEpochRef.current) {
+                    loadingMoreClientsRef.current = false;
+                    setLoadingMore(false);
+                  }
                 }
               }}
             />
@@ -696,164 +766,174 @@ export function ClientsScreen({
       )}
 
       <SheetModal
+        testID="create-client-sheet"
         visible={createOpen}
         title="Add a client"
         subtitle="Record client identity and primary contact details."
+        closeDisabled={saving}
         onClose={() => {
-          if (!saving) setCreateOpen(false);
+          if (!saving) {
+            setCreateMatterPickerOpen(false);
+            setCreateOpen(false);
+          }
         }}
       >
-        <FocusedInput
-          label="Client name *"
-          value={name}
-          onChangeText={setName}
-          placeholder="Full legal name or company name"
-        />
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Client type</Text>
-          <FilterChipRow
-            value={clientType}
-            onChange={setClientType}
-            options={[
-              { value: "corporate", label: "Corporate" },
-              { value: "individual", label: "Individual" },
-              { value: "government", label: "Government" },
-              { value: "nonprofit", label: "Non-profit" },
-            ]}
+        {createMatterPickerOpen ? (
+          <InlineRecordPicker
+            testID="create-client-matter-picker"
+            title="Link to matter"
+            subtitle="Optionally associate this new client with an existing matter."
+            searchPlaceholder="Search matters by code or title..."
+            selectedId={createMatterId}
+            selectedLabel={createMatterLabel}
+            allowClear
+            loadPage={async (q, cursor, signal) => {
+              const page = await parity.listMattersLite(q, cursor, signal);
+              return {
+                items: page.matters.map((m) => ({
+                  id: m.id,
+                  title: `${m.matter_code} · ${m.title}`,
+                  subtitle: m.client_name || undefined,
+                  badgeStatus: m.status,
+                })),
+                nextCursor: page.next_cursor,
+              };
+            }}
+            onSelect={(opt) => {
+              setCreateMatterId(opt.id);
+              setCreateMatterLabel(opt.title);
+            }}
+            onClear={() => {
+              setCreateMatterId(null);
+              setCreateMatterLabel(null);
+            }}
+            onBack={() => setCreateMatterPickerOpen(false)}
+            onClose={() => setCreateMatterPickerOpen(false)}
           />
-        </View>
-        <FocusedInput
-          label="Primary contact"
-          value={contactName}
-          onChangeText={setContactName}
-          placeholder="Contact person name"
-        />
-        <FocusedInput
-          label="Email"
-          value={contactEmail}
-          onChangeText={setContactEmail}
-          placeholder="counsel@client.example"
-          autoCapitalize="none"
-          keyboardType="email-address"
-        />
-        <FocusedInput
-          label="Phone"
-          value={contactPhone}
-          onChangeText={setContactPhone}
-          placeholder="+91 ..."
-          keyboardType="phone-pad"
-        />
-        <FocusedInput
-          label="City"
-          value={city}
-          onChangeText={setCity}
-          placeholder="Mumbai / New Delhi / Bengaluru"
-        />
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1 }}>
+        ) : (
+          <>
             <FocusedInput
-              label="PAN (optional)"
-              value={pan}
-              onChangeText={setPan}
-              placeholder="ABCDE1234F"
-              autoCapitalize="characters"
-              maxLength={10}
+              label="Client name *"
+              value={name}
+              onChangeText={setName}
+              placeholder="Full legal name or company name"
             />
-          </View>
-          <View style={{ flex: 1 }}>
-            <FocusedInput
-              label="GSTIN (optional)"
-              value={gstin}
-              onChangeText={setGstin}
-              placeholder="27ABCDE1234F1Z5"
-              autoCapitalize="characters"
-              maxLength={15}
-            />
-          </View>
-        </View>
-        <RecordPickerField
-          testID="create-client-matter-trigger"
-          clearTestID="create-client-matter-clear"
-          label="Link to matter (optional)"
-          valueLabel={createMatterLabel}
-          placeholder="Select an existing matter to associate immediately..."
-          onPress={() => setCreateMatterPickerOpen(true)}
-          onClear={() => {
-            setCreateMatterId(null);
-            setCreateMatterLabel(null);
-          }}
-        />
-        {createMatterId ? (
-          <View style={{ gap: 8 }}>
-            <FocusedInput
-              label="Client role on matter (optional)"
-              value={createMatterRole}
-              onChangeText={setCreateMatterRole}
-              placeholder="e.g., Petitioner / Claimant"
-            />
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                paddingVertical: 2,
-              }}
-            >
-              <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
-                Set as primary client
-              </Text>
-              <Switch
-                testID="create-client-matter-primary"
-                value={createMatterPrimary}
-                onValueChange={setCreateMatterPrimary}
-                accessibilityLabel="Set as primary client"
-                accessibilityState={{ checked: createMatterPrimary }}
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>Client type</Text>
+              <FilterChipRow
+                value={clientType}
+                onChange={setClientType}
+                options={[
+                  { value: "corporate", label: "Corporate" },
+                  { value: "individual", label: "Individual" },
+                  { value: "government", label: "Government" },
+                  { value: "nonprofit", label: "Non-profit" },
+                ]}
               />
             </View>
-          </View>
-        ) : null}
-        {formErr ? <InlineBanner tone="danger" message={formErr} /> : null}
-        <ActionChip
-          testID="create-client-submit"
-          label={saving ? "Saving..." : "Save client"}
-          icon="checkmark-outline"
-          variant="primary"
-          fullWidth
-          disabled={saving}
-          onPress={() => void handleCreate()}
-        />
-        <RecordPickerSheet
-          testID="create-client-matter-picker"
-          visible={createMatterPickerOpen}
-          title="Link to matter"
-          subtitle="Optionally associate this new client with an existing matter."
-          searchPlaceholder="Search matters by code or title..."
-          selectedId={createMatterId}
-          selectedLabel={createMatterLabel}
-          allowClear
-          loadPage={async (q, cursor, signal) => {
-            const page = await parity.listMattersLite(q, cursor, signal);
-            return {
-              items: page.matters.map((m) => ({
-                id: m.id,
-                title: `${m.matter_code} · ${m.title}`,
-                subtitle: m.client_name || undefined,
-                badgeStatus: m.status,
-              })),
-              nextCursor: page.next_cursor,
-            };
-          }}
-          onSelect={(opt) => {
-            setCreateMatterId(opt.id);
-            setCreateMatterLabel(opt.title);
-          }}
-          onClear={() => {
-            setCreateMatterId(null);
-            setCreateMatterLabel(null);
-          }}
-          onClose={() => setCreateMatterPickerOpen(false)}
-        />
+            <FocusedInput
+              label="Primary contact"
+              value={contactName}
+              onChangeText={setContactName}
+              placeholder="Contact person name"
+            />
+            <FocusedInput
+              label="Email"
+              value={contactEmail}
+              onChangeText={setContactEmail}
+              placeholder="counsel@client.example"
+              autoCapitalize="none"
+              keyboardType="email-address"
+            />
+            <FocusedInput
+              label="Phone"
+              value={contactPhone}
+              onChangeText={setContactPhone}
+              placeholder="+91 ..."
+              keyboardType="phone-pad"
+            />
+            <FocusedInput
+              label="City"
+              value={city}
+              onChangeText={setCity}
+              placeholder="Mumbai / New Delhi / Bengaluru"
+            />
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <FocusedInput
+                  label="PAN (optional)"
+                  value={pan}
+                  onChangeText={setPan}
+                  placeholder="ABCDE1234F"
+                  autoCapitalize="characters"
+                  maxLength={10}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <FocusedInput
+                  label="GSTIN (optional)"
+                  value={gstin}
+                  onChangeText={setGstin}
+                  placeholder="27ABCDE1234F1Z5"
+                  autoCapitalize="characters"
+                  maxLength={15}
+                />
+              </View>
+            </View>
+            <RecordPickerField
+              testID="create-client-matter-trigger"
+              clearTestID="create-client-matter-clear"
+              label="Link to matter (optional)"
+              valueLabel={createMatterLabel}
+              placeholder="Select an existing matter to associate immediately..."
+              onPress={() => setCreateMatterPickerOpen(true)}
+              onClear={() => {
+                setCreateMatterId(null);
+                setCreateMatterLabel(null);
+              }}
+            />
+            {createMatterId ? (
+              <View style={{ gap: 8 }}>
+                <FocusedInput
+                  label="Client role on matter (optional)"
+                  value={createMatterRole}
+                  onChangeText={setCreateMatterRole}
+                  placeholder="e.g., Petitioner / Claimant"
+                />
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    paddingVertical: 2,
+                  }}
+                >
+                  <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
+                    Set as primary client
+                  </Text>
+                  <Switch
+                    testID="create-client-matter-primary"
+                    value={createMatterPrimary}
+                    onValueChange={setCreateMatterPrimary}
+                    accessibilityLabel="Set as primary client"
+                    accessibilityState={{ checked: createMatterPrimary }}
+                  />
+                </View>
+              </View>
+            ) : null}
+            {formErr ? <InlineBanner tone="danger" message={formErr} /> : null}
+            <ActionChip
+              testID="create-client-submit"
+              label={saving ? "Saving..." : "Save client"}
+              icon="checkmark-outline"
+              variant="primary"
+              fullWidth
+              disabled={saving}
+              onPress={() => void handleCreate()}
+            />
+          </>
+        )}
       </SheetModal>
     </ScrollView>
   );
@@ -892,6 +972,8 @@ export function NoticesScreen({
   const [extraNotices, setExtraNotices] = useState<NoticeRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const noticesPageEpochRef = useRef(0);
+  const loadingMoreNoticesRef = useRef(false);
 
   const [selectedNoticeId, setSelectedNoticeId] = useState<string | null>(
     initialNoticeId ?? null,
@@ -906,12 +988,14 @@ export function NoticesScreen({
   const [replyDueOn, setReplyDueOn] = useState<string | null>(null);
   const [summaryText, setSummaryText] = useState("");
   const [saving, setSaving] = useState(false);
+  const createNoticeBusyRef = useRef(false);
   const [formErr, setFormErr] = useState<string | null>(null);
   const [updatingNotice, setUpdatingNotice] = useState(false);
   const [detailErr, setDetailErr] = useState<string | null>(null);
 
   // MOB-006: Notice file upload/download & Send notice email state
   const [fileBusy, setFileBusy] = useState(false);
+  const fileBusyRef = useRef(false);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [emailRecipientsData, setEmailRecipientsData] =
     useState<NoticeEmailRecipients | null>(null);
@@ -927,7 +1011,37 @@ export function NoticesScreen({
     null,
   );
   const [emailBusy, setEmailBusy] = useState(false);
+  const emailBusyRef = useRef(false);
   const [emailErr, setEmailErr] = useState<string | null>(null);
+  const emailRecipientsAbortRef = useRef<AbortController | null>(null);
+  const emailRecipientsEpochRef = useRef(0);
+
+  const resetEmailComposerState = () => {
+    emailRecipientsAbortRef.current?.abort();
+    emailRecipientsAbortRef.current = null;
+    emailRecipientsEpochRef.current += 1;
+    setEmailRecipientsLoading(false);
+    setEmailRecipientsData(null);
+    setEmailTo("");
+    setEmailToName("");
+    setEmailSubject("");
+    setEmailBody("");
+    setEmailIncludeFile(false);
+    setEmailClientId(null);
+    setEmailMatterId(null);
+    setEmailPreview(null);
+    setEmailErr(null);
+  };
+
+  useEffect(() => {
+    resetEmailComposerState();
+    setEmailModalOpen(false);
+    return () => {
+      emailRecipientsAbortRef.current?.abort();
+      emailRecipientsAbortRef.current = null;
+      emailRecipientsEpochRef.current += 1;
+    };
+  }, [selectedNoticeId]);
 
   useEffect(() => {
     if (!backHandler || embedded) return;
@@ -964,7 +1078,17 @@ export function NoticesScreen({
     !selectedNoticeId,
   );
   useEffect(() => {
+    noticesPageEpochRef.current += 1;
+    loadingMoreNoticesRef.current = false;
+    setLoadingMore(false);
+    setExtraNotices([]);
+    setNextCursor(null);
+  }, [matterId, filter, appliedQuery]);
+  useEffect(() => {
     if (list.resource.state === "ready") {
+      noticesPageEpochRef.current += 1;
+      loadingMoreNoticesRef.current = false;
+      setLoadingMore(false);
       setExtraNotices([]);
       setNextCursor(list.resource.data.next_cursor);
     }
@@ -977,10 +1101,12 @@ export function NoticesScreen({
   );
 
   const handleCreate = async () => {
-    if (!subject.trim() || saving) {
+    if (saving || createNoticeBusyRef.current) return;
+    if (!subject.trim()) {
       setFormErr("Enter a notice subject.");
       return;
     }
+    createNoticeBusyRef.current = true;
     setSaving(true);
     setFormErr(null);
     try {
@@ -1011,6 +1137,7 @@ export function NoticesScreen({
     } catch (err) {
       setFormErr(mutationFailureMessage(err));
     } finally {
+      createNoticeBusyRef.current = false;
       setSaving(false);
     }
   };
@@ -1225,6 +1352,7 @@ export function NoticesScreen({
                         variant="outline"
                         disabled={fileBusy}
                         onPress={async () => {
+                          if (fileBusy || fileBusyRef.current) return;
                           if (!requestBytes) {
                             toast.show(
                               "Document download requires an active binary session transport.",
@@ -1232,6 +1360,7 @@ export function NoticesScreen({
                             );
                             return;
                           }
+                          fileBusyRef.current = true;
                           setFileBusy(true);
                           setDetailErr(null);
                           try {
@@ -1243,25 +1372,15 @@ export function NoticesScreen({
                               if (!fetched.bytes.byteLength) {
                                 throw new Error("Downloaded file was empty.");
                               }
-                              const safeName = (
-                                n.filename || `notice-${n.id}.pdf`
-                              ).replace(/[^a-zA-Z0-9._-]+/g, "_");
-                              const dir = new Directory(
-                                Paths.cache,
-                                "caseops-notice-files",
-                              );
-                              if (!dir.exists) dir.create();
-                              const targetFile = new File(dir, safeName);
-                              await targetFile.write(fetched.bytes);
-                              const shareUri =
-                                targetFile.contentUri || targetFile.uri;
-                              await Share.share({
-                                title: safeName,
+                              const opened = await openPrivateExportFile({
+                                bytes: fetched.bytes,
+                                filename: n.filename || `notice-${n.id}.pdf`,
+                                mimeType: fetched.contentType || "application/pdf",
+                                title: n.subject,
                                 message: n.subject,
-                                url: shareUri,
                               });
                               toast.show(
-                                `Document ready (${safeName}).`,
+                                `Document ready (${opened.filename}).`,
                                 "success",
                               );
                             } finally {
@@ -1270,6 +1389,7 @@ export function NoticesScreen({
                           } catch (err) {
                             setDetailErr(mutationFailureMessage(err));
                           } finally {
+                            fileBusyRef.current = false;
                             setFileBusy(false);
                           }
                         }}
@@ -1283,15 +1403,24 @@ export function NoticesScreen({
                         variant="primary"
                         disabled={fileBusy}
                         onPress={async () => {
-                          setEmailModalOpen(true);
-                          setEmailPreview(null);
-                          setEmailErr(null);
-                          setEmailRecipientsLoading(true);
+                          resetEmailComposerState();
                           setEmailIncludeFile(n.has_file);
+                          setEmailModalOpen(true);
+                          setEmailRecipientsLoading(true);
+                          const ctrl = new AbortController();
+                          emailRecipientsAbortRef.current = ctrl;
+                          const epoch = ++emailRecipientsEpochRef.current;
                           try {
                             const rec = await parity.getNoticeEmailRecipients(
                               n.id,
+                              ctrl.signal,
                             );
+                            if (
+                              ctrl.signal.aborted ||
+                              epoch !== emailRecipientsEpochRef.current
+                            ) {
+                              return;
+                            }
                             setEmailRecipientsData(rec);
                             setEmailSubject(rec.default_subject || n.subject);
                             setEmailBody(rec.default_body || n.summary || "");
@@ -1311,9 +1440,21 @@ export function NoticesScreen({
                               );
                             }
                           } catch (err) {
+                            if (
+                              ctrl.signal.aborted ||
+                              epoch !== emailRecipientsEpochRef.current
+                            ) {
+                              return;
+                            }
                             setEmailErr(mutationFailureMessage(err));
                           } finally {
-                            setEmailRecipientsLoading(false);
+                            if (
+                              !ctrl.signal.aborted &&
+                              epoch === emailRecipientsEpochRef.current
+                            ) {
+                              emailRecipientsAbortRef.current = null;
+                              setEmailRecipientsLoading(false);
+                            }
                           }
                         }}
                       />
@@ -1326,8 +1467,15 @@ export function NoticesScreen({
                   visible={emailModalOpen}
                   title="Send notice email"
                   subtitle={n.subject}
+                  closeDisabled={emailBusy}
                   onClose={() => {
-                    if (!emailBusy) setEmailModalOpen(false);
+                    if (!emailBusy) {
+                      emailRecipientsAbortRef.current?.abort();
+                      emailRecipientsAbortRef.current = null;
+                      emailRecipientsEpochRef.current += 1;
+                      setEmailRecipientsLoading(false);
+                      setEmailModalOpen(false);
+                    }
                   }}
                 >
                   {emailRecipientsLoading ? (
@@ -1374,6 +1522,18 @@ export function NoticesScreen({
                         onChangeText={(v) => {
                           setEmailTo(v);
                           setEmailPreview(null);
+                          const normalized = v.trim().toLowerCase();
+                          const matchesSelectedSuggested = Boolean(
+                            emailClientId &&
+                              emailRecipientsData?.recipients.some(
+                                (r) =>
+                                  r.client_id === emailClientId &&
+                                  r.email.trim().toLowerCase() === normalized,
+                              ),
+                          );
+                          if (!matchesSelectedSuggested) {
+                            setEmailClientId(null);
+                          }
                         }}
                         placeholder="client@example.com"
                         autoCapitalize="none"
@@ -1446,10 +1606,12 @@ export function NoticesScreen({
                         fullWidth
                         disabled={emailBusy}
                         onPress={async () => {
+                          if (emailBusy || emailBusyRef.current) return;
                           if (!emailTo.trim().includes("@")) {
                             setEmailErr("Enter a valid recipient email address.");
                             return;
                           }
+                          emailBusyRef.current = true;
                           setEmailBusy(true);
                           setEmailErr(null);
                           try {
@@ -1466,6 +1628,7 @@ export function NoticesScreen({
                           } catch (err) {
                             setEmailErr(mutationFailureMessage(err));
                           } finally {
+                            emailBusyRef.current = false;
                             setEmailBusy(false);
                           }
                         }}
@@ -1508,7 +1671,10 @@ export function NoticesScreen({
                           icon="arrow-back-outline"
                           variant="outline"
                           disabled={emailBusy}
-                          onPress={() => setEmailPreview(null)}
+                          onPress={() => {
+                            setEmailErr(null);
+                            setEmailPreview(null);
+                          }}
                         />
                         <ActionChip
                           testID="notice-email-send-submit"
@@ -1517,6 +1683,8 @@ export function NoticesScreen({
                           variant="primary"
                           disabled={emailBusy}
                           onPress={async () => {
+                            if (emailBusy || emailBusyRef.current) return;
+                            emailBusyRef.current = true;
                             setEmailBusy(true);
                             setEmailErr(null);
                             try {
@@ -1531,18 +1699,24 @@ export function NoticesScreen({
                                 client_id: emailClientId,
                                 preview_token: emailPreview.preview_token,
                               });
+                              if (res.status !== "sent") {
+                                setEmailErr(
+                                  res.detail ||
+                                    "Notice email could not be sent.",
+                                );
+                                return;
+                              }
+                              resetEmailComposerState();
                               setEmailModalOpen(false);
-                              setEmailPreview(null);
                               toast.show(
-                                res.status === "sent"
-                                  ? `Notice email sent to ${res.recipient_email}.`
-                                  : res.detail,
-                                res.status === "sent" ? "success" : "danger",
+                                `Notice email sent to ${res.recipient_email}.`,
+                                "success",
                               );
                               detail.reload();
                             } catch (err) {
                               setEmailErr(mutationFailureMessage(err));
                             } finally {
+                              emailBusyRef.current = false;
                               setEmailBusy(false);
                             }
                           }}
@@ -1602,7 +1776,7 @@ export function NoticesScreen({
 
   const allNotices =
     list.resource.state === "ready"
-      ? [...list.resource.data.notices, ...extraNotices]
+      ? dedupeById([...list.resource.data.notices, ...extraNotices])
       : [];
 
   const listBody = (
@@ -1704,7 +1878,10 @@ export function NoticesScreen({
                 label="New notice"
                 icon="add"
                 variant="primary"
-                onPress={() => setCreateOpen(true)}
+                onPress={() => {
+                  setFormErr(null);
+                  setCreateOpen(true);
+                }}
               />
             ) : undefined
           }
@@ -1760,27 +1937,45 @@ export function NoticesScreen({
           ))}
           {nextCursor ? (
             <ActionChip
+              testID="notices-load-more"
               label={loadingMore ? "Loading..." : "Load more notices"}
               variant="outline"
               fullWidth
               disabled={loadingMore}
               onPress={async () => {
-                if (!nextCursor || loadingMore) return;
+                if (!nextCursor || loadingMore || loadingMoreNoticesRef.current) return;
+                const epoch = noticesPageEpochRef.current;
+                const queryAtStart = appliedQuery;
+                const filterAtStart = filter;
+                const matterAtStart = matterId;
+                const cursorAtStart = nextCursor;
+                loadingMoreNoticesRef.current = true;
                 setLoadingMore(true);
                 try {
                   const page = await parity.listNotices({
-                    matter_id: matterId,
-                    query: appliedQuery || undefined,
-                    direction: filter === "received" || filter === "sent" ? filter : undefined,
-                    reply_status: filter === "reply_pending" ? "reply_pending" : undefined,
-                    cursor: nextCursor,
+                    matter_id: matterAtStart,
+                    query: queryAtStart || undefined,
+                    direction:
+                      filterAtStart === "received" || filterAtStart === "sent"
+                        ? filterAtStart
+                        : undefined,
+                    reply_status:
+                      filterAtStart === "reply_pending"
+                        ? "reply_pending"
+                        : undefined,
+                    cursor: cursorAtStart,
                   });
-                  setExtraNotices((prev) => [...prev, ...page.notices]);
+                  if (epoch !== noticesPageEpochRef.current) return;
+                  setExtraNotices((prev) => dedupeById([...prev, ...page.notices]));
                   setNextCursor(page.next_cursor);
                 } catch (err) {
+                  if (epoch !== noticesPageEpochRef.current) return;
                   toast.show(mutationFailureMessage(err), "danger");
                 } finally {
-                  setLoadingMore(false);
+                  if (epoch === noticesPageEpochRef.current) {
+                    loadingMoreNoticesRef.current = false;
+                    setLoadingMore(false);
+                  }
                 }
               }}
             />
@@ -1792,6 +1987,7 @@ export function NoticesScreen({
         visible={createOpen}
         title="Record legal notice"
         subtitle="Log a received or sent legal notice and optional reply deadline."
+        closeDisabled={saving}
         onClose={() => {
           if (!saving) setCreateOpen(false);
         }}
@@ -1826,6 +2022,7 @@ export function NoticesScreen({
             {direction === "received" ? "Received date" : "Sent date"}
           </Text>
           <NativeDatePicker
+            testID="notice-event-date-picker"
             value={eventDate}
             onChange={setEventDate}
             label={direction === "received" ? "Pick received date" : "Pick sent date"}
@@ -1849,6 +2046,7 @@ export function NoticesScreen({
             <View style={{ gap: 6 }}>
               <Text style={styles.fieldLabel}>Reply due date (optional)</Text>
               <NativeDatePicker
+                testID="notice-reply-due-date-picker"
                 value={replyDueOn}
                 onChange={setReplyDueOn}
                 onClear={() => setReplyDueOn(null)}
@@ -1924,6 +2122,7 @@ export function IntakeScreen({
   const [createOpen, setCreateOpen] = useState(false);
   const [promoteTarget, setPromoteTarget] = useState<IntakeRequest | null>(null);
   const [triageBusy, setTriageBusy] = useState(false);
+  const triageBusyRef = useRef(false);
   const [triageErr, setTriageErr] = useState<string | null>(null);
   const [confirmReject, setConfirmReject] = useState(false);
 
@@ -1934,6 +2133,7 @@ export function IntakeScreen({
   const [priority, setPriority] = useState<IntakeRequest["priority"]>("medium");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
+  const createIntakeBusyRef = useRef(false);
   const [formErr, setFormErr] = useState<string | null>(null);
 
   // Promote form with live matter-code availability check & forum level
@@ -1946,6 +2146,7 @@ export function IntakeScreen({
     suggestion: string | null;
   } | null>(null);
   const [promoting, setPromoting] = useState(false);
+  const promoteBusyRef = useRef(false);
   const [promoteErr, setPromoteErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -2000,10 +2201,12 @@ export function IntakeScreen({
   );
 
   const handleCreate = async () => {
+    if (saving || createIntakeBusyRef.current) return;
     if (title.trim().length < 3 || requesterName.trim().length < 2 || description.trim().length < 10) {
       setFormErr("Enter a title (3+ chars), requester name, and description (10+ chars).");
       return;
     }
+    createIntakeBusyRef.current = true;
     setSaving(true);
     setFormErr(null);
     try {
@@ -2024,12 +2227,16 @@ export function IntakeScreen({
     } catch (err) {
       setFormErr(mutationFailureMessage(err));
     } finally {
+      createIntakeBusyRef.current = false;
       setSaving(false);
     }
   };
 
-  const applyTriageStatus = async (nextStatus: IntakeRequest["status"]) => {
-    if (!selected || triageBusy) return;
+  const applyTriageStatus = async (
+    nextStatus: IntakeRequest["status"],
+  ): Promise<boolean> => {
+    if (!selected || triageBusy || triageBusyRef.current) return false;
+    triageBusyRef.current = true;
     setTriageBusy(true);
     setTriageErr(null);
     try {
@@ -2037,18 +2244,23 @@ export function IntakeScreen({
       setSelected(next);
       toast.show(`Status updated to ${formatEnumLabel(nextStatus)}.`, "success");
       list.reload();
+      return true;
     } catch (err) {
       setTriageErr(mutationFailureMessage(err));
+      return false;
     } finally {
+      triageBusyRef.current = false;
       setTriageBusy(false);
     }
   };
 
   const handlePromote = async () => {
-    if (!promoteTarget || promoteCode.trim().length < 2 || promoting) {
+    if (promoting || promoteBusyRef.current) return;
+    if (!promoteTarget || promoteCode.trim().length < 2) {
       setPromoteErr("Enter a valid matter code (letters, digits, hyphens).");
       return;
     }
+    promoteBusyRef.current = true;
     setPromoting(true);
     setPromoteErr(null);
     try {
@@ -2065,6 +2277,7 @@ export function IntakeScreen({
     } catch (err) {
       setPromoteErr(mutationFailureMessage(err));
     } finally {
+      promoteBusyRef.current = false;
       setPromoting(false);
     }
   };
@@ -2126,6 +2339,7 @@ export function IntakeScreen({
                       disabled={triageBusy}
                       onPress={() => {
                         if (st === "rejected") {
+                          setTriageErr(null);
                           setConfirmReject(true);
                         } else {
                           void applyTriageStatus(st);
@@ -2154,16 +2368,23 @@ export function IntakeScreen({
         ) : null}
 
         <ConfirmSheet
+          testID="intake-reject-confirm"
           visible={confirmReject}
           title="Reject intake request?"
           message="This marks the request as rejected and removes it from active legal triage."
           confirmLabel="Reject request"
           destructive
           busy={triageBusy}
-          onCancel={() => setConfirmReject(false)}
+          error={triageErr}
+          onCancel={() => {
+            if (!triageBusy) {
+              setConfirmReject(false);
+              setTriageErr(null);
+            }
+          }}
           onConfirm={async () => {
-            await applyTriageStatus("rejected");
-            setConfirmReject(false);
+            const ok = await applyTriageStatus("rejected");
+            if (ok) setConfirmReject(false);
           }}
         />
 
@@ -2171,6 +2392,7 @@ export function IntakeScreen({
           visible={Boolean(promoteTarget)}
           title="Promote intake to matter"
           subtitle="Creates a tracked matter linked directly to this intake request."
+          closeDisabled={promoting}
           onClose={() => {
             if (!promoting) setPromoteTarget(null);
           }}
@@ -2288,12 +2510,18 @@ export function IntakeScreen({
           title="Intake queue is clear"
           message="File a new intake request or switch status filters to inspect past requests."
           action={
-            <ActionChip
-              label="New request"
-              icon="add"
-              variant="primary"
-              onPress={() => setCreateOpen(true)}
-            />
+            canSubmit ? (
+              <ActionChip
+                testID="intake-empty-new-request"
+                label="New request"
+                icon="add"
+                variant="primary"
+                onPress={() => {
+                  setFormErr(null);
+                  setCreateOpen(true);
+                }}
+              />
+            ) : undefined
           }
         />
       ) : (
@@ -2337,6 +2565,7 @@ export function IntakeScreen({
         visible={createOpen}
         title="File a legal intake request"
         subtitle="Capture the business request for legal triage."
+        closeDisabled={saving}
         onClose={() => {
           if (!saving) setCreateOpen(false);
         }}

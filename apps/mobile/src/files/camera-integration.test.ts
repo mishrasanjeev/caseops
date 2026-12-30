@@ -389,6 +389,9 @@ function render(
       },
     },
     "../../components/BoundRegister": { formatEnumLabel },
+    "../../domain/contracts": {
+      dateOnly: (value: string) => value,
+    },
     "../../files/camera": { CAMERA_PERMISSION_DENIED_MESSAGE },
     "../../files/contracts": {
       matchesSelection() {

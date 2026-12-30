@@ -90,6 +90,9 @@ export function useMobileAsyncAiJob(
   const notifiedTerminalIdRef = useRef<string | null>(null);
   const consecutivePollErrorsRef = useRef(0);
   const mountedRef = useRef(true);
+  const scopeEpochRef = useRef(0);
+  const startBusyRef = useRef(false);
+  const cancelBusyRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -122,6 +125,12 @@ export function useMobileAsyncAiJob(
   const resumeResourceId = autoResume?.resourceId;
 
   useEffect(() => {
+    scopeEpochRef.current += 1;
+    const epoch = scopeEpochRef.current;
+    startBusyRef.current = false;
+    cancelBusyRef.current = false;
+    setSubmitting(false);
+    setCancelling(false);
     setJob(null);
     setError(null);
     setPollWarning(null);
@@ -142,7 +151,13 @@ export function useMobileAsyncAiJob(
         ctrl.signal,
       )
       .then((res) => {
-        if (!mountedRef.current || ctrl.signal.aborted) return;
+        if (
+          !mountedRef.current ||
+          ctrl.signal.aborted ||
+          scopeEpochRef.current !== epoch
+        ) {
+          return;
+        }
         const firstActive = res.jobs.find((row) => isActiveAsyncAiJob(row));
         if (firstActive) {
           setJob((prev) => (prev && isActiveAsyncAiJob(prev) ? prev : firstActive));
@@ -176,13 +191,14 @@ export function useMobileAsyncAiJob(
   useEffect(() => {
     if (!activeJobId || !repoRef.current) return;
     let alive = true;
+    const epoch = scopeEpochRef.current;
     const ctrl = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let inFlight = false;
     let pendingResumeRefresh = false;
 
     const scheduleNext = (delayMs: number) => {
-      if (!alive || ctrl.signal.aborted) return;
+      if (!alive || ctrl.signal.aborted || scopeEpochRef.current !== epoch) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
@@ -191,7 +207,14 @@ export function useMobileAsyncAiJob(
     };
 
     const tick = async () => {
-      if (!alive || !repoRef.current || ctrl.signal.aborted) return;
+      if (
+        !alive ||
+        !repoRef.current ||
+        ctrl.signal.aborted ||
+        scopeEpochRef.current !== epoch
+      ) {
+        return;
+      }
       if (inFlight) {
         pendingResumeRefresh = true;
         return;
@@ -201,7 +224,7 @@ export function useMobileAsyncAiJob(
       let delayMs = pollIntervalMs;
       try {
         const fresh = await repoRef.current.getJob(activeJobId, ctrl.signal);
-        if (!alive || ctrl.signal.aborted) {
+        if (!alive || ctrl.signal.aborted || scopeEpochRef.current !== epoch) {
           shouldReschedule = false;
           return;
         }
@@ -215,7 +238,7 @@ export function useMobileAsyncAiJob(
         }
         delayMs = pollIntervalMs;
       } catch (err) {
-        if (!alive || ctrl.signal.aborted) {
+        if (!alive || ctrl.signal.aborted || scopeEpochRef.current !== epoch) {
           shouldReschedule = false;
           return;
         }
@@ -242,7 +265,14 @@ export function useMobileAsyncAiJob(
         inFlight = false;
       }
 
-      if (!alive || ctrl.signal.aborted || !shouldReschedule) return;
+      if (
+        !alive ||
+        ctrl.signal.aborted ||
+        !shouldReschedule ||
+        scopeEpochRef.current !== epoch
+      ) {
+        return;
+      }
       if (pendingResumeRefresh) {
         pendingResumeRefresh = false;
         void tick();
@@ -254,7 +284,12 @@ export function useMobileAsyncAiJob(
     scheduleNext(pollIntervalMs);
 
     const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active" && alive && !ctrl.signal.aborted) {
+      if (
+        nextState === "active" &&
+        alive &&
+        !ctrl.signal.aborted &&
+        scopeEpochRef.current === epoch
+      ) {
         if (timer) {
           clearTimeout(timer);
           timer = null;
@@ -275,14 +310,16 @@ export function useMobileAsyncAiJob(
     async (
       enqueue: (r: AsyncAiJobsRepository) => Promise<AsyncAiJobRecord>,
     ): Promise<AsyncAiJobRecord | null> => {
-      if (!repoRef.current) return null;
+      if (!repoRef.current || startBusyRef.current) return null;
+      startBusyRef.current = true;
+      const epoch = scopeEpochRef.current;
       setSubmitting(true);
       setError(null);
       setPollWarning(null);
       consecutivePollErrorsRef.current = 0;
       try {
         const created = await enqueue(repoRef.current);
-        if (!mountedRef.current) return created;
+        if (!mountedRef.current || scopeEpochRef.current !== epoch) return null;
         notifiedTerminalIdRef.current = null;
         setJob(created);
         if (!isActiveAsyncAiJob(created)) {
@@ -290,13 +327,16 @@ export function useMobileAsyncAiJob(
         }
         return created;
       } catch (err) {
-        if (mountedRef.current) {
+        if (mountedRef.current && scopeEpochRef.current === epoch) {
           setError(err);
         }
         return null;
       } finally {
-        if (mountedRef.current) {
-          setSubmitting(false);
+        if (scopeEpochRef.current === epoch) {
+          startBusyRef.current = false;
+          if (mountedRef.current) {
+            setSubmitting(false);
+          }
         }
       }
     },
@@ -304,17 +344,27 @@ export function useMobileAsyncAiJob(
   );
 
   const cancel = useCallback(async () => {
-    if (!repoRef.current || !job || !isActiveAsyncAiJob(job) || cancelling) {
+    if (
+      !repoRef.current ||
+      !job ||
+      !isActiveAsyncAiJob(job) ||
+      cancelling ||
+      cancelBusyRef.current
+    ) {
       return;
     }
+    cancelBusyRef.current = true;
+    const epoch = scopeEpochRef.current;
     setCancelling(true);
     try {
       const updated = await repoRef.current.cancelJob(job.id);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || scopeEpochRef.current !== epoch) return;
       setJob(updated);
-      handleTerminal(updated);
+      if (!isActiveAsyncAiJob(updated)) {
+        handleTerminal(updated);
+      }
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && scopeEpochRef.current === epoch) {
         setPollWarning(
           err instanceof Error && err.message
             ? err.message
@@ -322,17 +372,21 @@ export function useMobileAsyncAiJob(
         );
       }
     } finally {
-      if (mountedRef.current) {
-        setCancelling(false);
+      if (scopeEpochRef.current === epoch) {
+        cancelBusyRef.current = false;
+        if (mountedRef.current) {
+          setCancelling(false);
+        }
       }
     }
   }, [job, cancelling, handleTerminal]);
 
   const refresh = useCallback(async () => {
     if (!repoRef.current || !job) return;
+    const epoch = scopeEpochRef.current;
     try {
       const fresh = await repoRef.current.getJob(job.id);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || scopeEpochRef.current !== epoch) return;
       consecutivePollErrorsRef.current = 0;
       setPollWarning(null);
       setJob(fresh);
@@ -340,7 +394,7 @@ export function useMobileAsyncAiJob(
         handleTerminal(fresh);
       }
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || scopeEpochRef.current !== epoch) return;
       if (isTerminalPollError(err)) {
         setPollWarning(null);
         setJob(null);
@@ -356,6 +410,11 @@ export function useMobileAsyncAiJob(
   }, [job, handleTerminal]);
 
   const reset = useCallback(() => {
+    scopeEpochRef.current += 1;
+    startBusyRef.current = false;
+    cancelBusyRef.current = false;
+    setSubmitting(false);
+    setCancelling(false);
     setJob(null);
     setError(null);
     setPollWarning(null);

@@ -20,6 +20,8 @@ export const rnMockControls: {
   fsDirs: Set<string>;
   fsFailWriteUris: Set<string>;
   fsFailDeleteUris: Set<string>;
+  filePreviewCalls: Array<{ uri: string; options: { mimeType?: string; title?: string } | null }>;
+  filePreviewFail: boolean;
   documentPickerResult: any;
   imagePickerPermission: any;
   imagePickerResult: any;

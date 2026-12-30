@@ -767,3 +767,445 @@ test("contracts-ip-ops sparse/fallback decoder branches across IP, contracts, no
   assert.equal(attWs.attachments[3].original_filename, "document");
   assert.equal(attWs.attachments[3].processing_status, "pending");
 });
+
+test("decodePhoneContact decodes inbound_whatsapp, contacts array, max_contacts, and 2026-11-22 consent fallback", async () => {
+  const { decodePhoneContact, decodePlaybookHit, PHONE_CONSENT_TEXT_VERSION } = await import(
+    "./contracts-ip-ops.ts"
+  );
+  assert.equal(PHONE_CONSENT_TEXT_VERSION, "2026-11-22");
+
+  const inbound = decodePhoneContact({
+    phone_masked: "+91******4321",
+    verified: false,
+    verified_at: null,
+    verification_pending: true,
+    verification_channel: "whatsapp",
+    verification_mode: "inbound_whatsapp",
+    verification_expires_at: "2026-12-30T07:00:00Z",
+    verification_inbound_code: "847291",
+    verification_whatsapp_url: "https://wa.me/919999000000?text=VERIFY%20847291",
+    verification_whatsapp_display_number: "+91 99990 00000",
+    channels: {
+      sms: { opted_in: false, tenant_enabled: true, provider_ready: true, deliverable: false },
+      whatsapp: { opted_in: true, tenant_enabled: true, provider_ready: true, deliverable: false },
+    },
+    contacts: [
+      {
+        id: "pc-1",
+        label: "Primary Mobile",
+        phone_masked: "+91******4321",
+        is_primary: true,
+        verified: false,
+        verified_at: null,
+        verification_pending: true,
+        verification_channel: "whatsapp",
+        verification_mode: "inbound_whatsapp",
+        verification_expires_at: "2026-12-30T07:00:00Z",
+        verification_inbound_code: "847291",
+        verification_whatsapp_url: "https://wa.me/919999000000?text=VERIFY%20847291",
+        verification_whatsapp_display_number: "+91 99990 00000",
+        channels: {
+          sms: { opted_in: false, tenant_enabled: true, provider_ready: true, deliverable: false },
+          whatsapp: { opted_in: true, tenant_enabled: true, provider_ready: true, deliverable: false },
+        },
+      },
+      {
+        id: "pc-2",
+        label: "Backup SMS",
+        phone_masked: "+91******9999",
+        is_primary: false,
+        verified: true,
+        verified_at: "2026-12-20T00:00:00Z",
+        verification_pending: false,
+        verification_channel: "sms",
+        verification_mode: "outbound_code",
+        channels: {},
+      },
+    ],
+    max_contacts: 10,
+  });
+
+  assert.equal(inbound.verification_mode, "inbound_whatsapp");
+  assert.equal(inbound.verification_inbound_code, "847291");
+  assert.equal(
+    inbound.verification_whatsapp_url,
+    "https://wa.me/919999000000?text=VERIFY%20847291",
+  );
+  assert.equal(inbound.verification_whatsapp_display_number, "+91 99990 00000");
+  assert.equal(inbound.consent_text_version, "2026-11-22");
+  assert.equal(inbound.max_contacts, 10);
+  assert.equal(inbound.contacts.length, 2);
+  assert.equal(inbound.contacts[0].id, "pc-1");
+  assert.equal(inbound.contacts[0].is_primary, true);
+  assert.equal(inbound.contacts[0].verification_mode, "inbound_whatsapp");
+  assert.equal(inbound.contacts[0].verification_inbound_code, "847291");
+  assert.equal(inbound.contacts[1].verification_mode, "outbound_code");
+
+  // Unknown verification_mode normalizes to null, omitted max_contacts defaults to 10
+  const fallback = decodePhoneContact({ verification_mode: "unknown_mode" });
+  assert.equal(fallback.verification_mode, null);
+  assert.equal(fallback.consent_text_version, "2026-11-22");
+  assert.deepEqual(fallback.contacts, []);
+  assert.equal(fallback.max_contacts, 10);
+
+  // decodePlaybookHit preserves optional found_clause_id
+  const hitWithClause = decodePlaybookHit({
+    rule_id: "r-1",
+    rule_name: "Indemnity cap",
+    clause_type: "indemnity",
+    severity: "high",
+    status: "matched",
+    summary: "Capped at 12 months fees",
+    found_clause_id: "clause-42",
+  });
+  assert.equal(hitWithClause.found_clause_id, "clause-42");
+  assert.equal(decodePlaybookHit({ rule_id: "r-2" }).found_clause_id, null);
+});
+
+test("ipWatchWorkspace decodes real backend similarity, classes, word_terms, proprietor_name, journal_date and contract AI methods set 90s timeoutMs", async () => {
+  const seenTimeouts = new Map<string, number | undefined>();
+  const repo = createContractsIpOpsRepository(
+    async <T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> => {
+      seenTimeouts.set(path, init?.timeoutMs);
+      if (path.startsWith("/api/ip/watch?")) {
+        return {
+          profile_total: 1,
+          hit_total: 2,
+          profiles: [
+            {
+              id: "prof-real",
+              name: "Core Brand Watch",
+              word_terms_json: ["caseops", "kaseops"],
+              class_numbers_json: [9, 42],
+            },
+          ],
+          publications: [
+            {
+              id: "pub-real",
+              journal_number: "2195",
+              journal_date: "2026-12-18",
+              application_number: "6543210",
+              mark_text: "CASEOPS PRO",
+              proprietor_name: "Zenith Innovations Pvt Ltd",
+              class_numbers_json: [9, 35],
+              source_url: "https://ipindia.gov.in/journal/2195",
+            },
+          ],
+          hits: [
+            {
+              id: "hit-real-1",
+              version: 2,
+              disposition: "new",
+              profile_id: "prof-real",
+              publication_id: "pub-real",
+              compared_mark_json: {
+                word_terms: ["caseops", "kaseops"],
+                phonetic_terms: ["caseops"],
+                device_references: ["https://cdn.example/logo.png"],
+              },
+              candidate_mark_json: {
+                mark_text: "CASEOPS PRO",
+                application_number: "6543210",
+                proprietor_name: "Zenith Innovations Pvt Ltd",
+              },
+              classes_goods_json: {
+                classes: [9, 35],
+                goods_services: { "9": ["Software"] },
+              },
+              similarity_evidence_json: {
+                version: "1",
+                matched: true,
+                word: [
+                  { term: "kaseops", score: 0.45, contains: false },
+                  { term: "caseops", score: 0.88, contains: true },
+                ],
+                phonetic: [
+                  { term: "caseops", term_code: "C212", candidate_code: "C212", matched: true },
+                  { term: "other", matched: false },
+                ],
+                device: { matched: true },
+                class_overlap: [9],
+                proprietor_matches: ["zenith"],
+                jurisdiction_match: true,
+              },
+              source_snapshot_json: {
+                journal_number: "2195",
+                journal_date: "2026-12-18",
+                proprietor_name: "Zenith Innovations Pvt Ltd",
+                class_numbers: [9, 35],
+              },
+              source_status: "available",
+              hit_date: "2026-12-19",
+            },
+            {
+              id: "hit-real-2",
+              version: 1,
+              candidate_mark_json: { mark_text: "SNAPSHOT MARK" },
+              compared_mark_json: { word_terms: ["solo"] },
+              similarity_evidence_json: {
+                word: [{ score: 0.65, contains: false }],
+                phonetic: [{ matched: true }],
+                class_overlap: [9, 42],
+                device: { matched: false },
+                jurisdiction_match: false,
+              },
+              source_snapshot_json: {
+                journal_date: "2026-12-15",
+                proprietor_name: "Snapshot Proprietor",
+                class_numbers: [42],
+              },
+              hit_date: "2026-12-16",
+            },
+          ],
+        } as T;
+      }
+      if (path.endsWith("/playbook/compare")) {
+        return {
+          findings: [{ rule_id: "r-1", found_clause_id: "cl-9", summary: "Aligned" }],
+          provider: "vertex",
+          model: "gemini",
+        } as T;
+      }
+      return { ok: true } as T;
+    },
+  );
+
+  const watch = await repo.ipWatchWorkspace();
+  const h1 = watch.hits[0];
+  assert.deepEqual(h1.candidate_classes, [9, 35]);
+  assert.deepEqual(h1.compared_classes, [9, 42]);
+  assert.equal(h1.compared_mark, "caseops, kaseops");
+  assert.equal(h1.similarity_score, 0.88);
+  assert.equal(h1.applicant_name, "Zenith Innovations Pvt Ltd");
+  assert.equal(h1.published_on, "2026-12-18");
+  assert.deepEqual(h1.similarity_reasons, [
+    "Word match: caseops (88%)",
+    "Phonetic match: caseops",
+    "Class 9 overlap",
+    "Proprietor match: zenith",
+    "Device mark match",
+    "Jurisdiction match",
+  ]);
+
+  const h2 = watch.hits[1];
+  assert.deepEqual(h2.candidate_classes, [42]);
+  assert.deepEqual(h2.compared_classes, [9, 42]);
+  assert.equal(h2.compared_mark, "solo");
+  assert.equal(h2.similarity_score, 0.65);
+  assert.equal(h2.applicant_name, "Snapshot Proprietor");
+  assert.equal(h2.published_on, "2026-12-15");
+  assert.deepEqual(h2.similarity_reasons, [
+    "Word similarity (65%)",
+    "Phonetic match",
+    "Classes 9, 42 overlap",
+  ]);
+
+  await repo.extractContractClauses("c-90");
+  await repo.extractContractObligations("c-90");
+  const cmp = await repo.compareContractPlaybook("c-90");
+  assert.equal(cmp.findings[0].found_clause_id, "cl-9");
+  assert.equal(seenTimeouts.get("/api/ai/contracts/c-90/clauses/extract"), 90_000);
+  assert.equal(seenTimeouts.get("/api/ai/contracts/c-90/obligations/extract"), 90_000);
+  assert.equal(seenTimeouts.get("/api/ai/contracts/c-90/playbook/compare"), 90_000);
+});
+
+test("contracts-ip-ops covers remaining phone, redline, upload bytes, IP portfolio/renewals/watch, and notification preference edge branches", async () => {
+  let redlineCall = 0;
+  let portfolioCall = 0;
+  let watchCall = 0;
+  let prefsCall = 0;
+  const uploadedPaths: string[] = [];
+
+  const repo = createContractsIpOpsRepository(async <T>(path: string, init?: RequestInit): Promise<T> => {
+    if (init?.body instanceof FormData) {
+      uploadedPaths.push(path);
+      return {
+        id: "att-up",
+        original_filename: "agreement.pdf",
+        size_bytes: 3,
+        sha256_hex: "abc",
+      } as T;
+    }
+    if (path === "/api/notification-preferences/phone") {
+      return {
+        contacts: [
+          { id: "pc-min" },
+          {
+            id: "pc-wa",
+            phone_masked: "+91******1234",
+            verification_channel: "whatsapp",
+            channels: { sms: { opted_in: true }, whatsapp: { opted_in: false } },
+          },
+          { id: "pc-sms", verification_channel: "sms" },
+          { id: "pc-bad", verification_channel: "email" },
+        ],
+      } as T;
+    }
+    if (path.endsWith("/redline")) {
+      redlineCall++;
+      if (redlineCall === 1) {
+        return {} as T;
+      }
+      return {
+        author_counts: JSON.parse(
+          '{"__proto__":1,"constructor":2,"prototype":3,"Alice":4,"Bad":"x"}',
+        ),
+        changes: [],
+      } as T;
+    }
+    if (path.startsWith("/api/ip/portfolio?")) {
+      portfolioCall++;
+      if (portfolioCall === 1) {
+        return {
+          rows: [
+            {
+              id: "dk-1",
+              proprietors: ["   ", 123, Number.NaN, null, "Acme Labs"],
+            },
+          ],
+          counts: null,
+        } as T;
+      }
+      return {
+        rows: [],
+        counts: {},
+      } as T;
+    }
+    if (path === "/api/ip/renewals/portfolio") {
+      return {
+        items: [{ term: { id: "term-1", state: "grace_period" } }],
+      } as T;
+    }
+    if (path.startsWith("/api/ip/watch?")) {
+      watchCall++;
+      if (watchCall === 1) {
+        return {} as T;
+      }
+      return {
+        profiles: [
+          null,
+          {},
+          { id: "prof-json", word_terms_json: ["alpha", 99] },
+          { id: "prof-empty" },
+        ],
+        publications: [
+          null,
+          {},
+          { id: "pub-app", applicant_name: "Pub Applicant Ltd" },
+        ],
+        hits: [
+          {
+            id: "hit-1",
+            profile_id: "prof-json",
+            publication_id: "pub-app",
+            candidate_mark_json: {},
+            compared_mark_json: {},
+            similarity_evidence_json: {
+              word: [
+                null,
+                { term: "exact", contains: true },
+                { score: 0.4 },
+                { score: 0.9 },
+                { score: 0.2 },
+              ],
+            },
+          },
+          {
+            id: "hit-missing-refs",
+            profile_id: "prof-nonexistent",
+            publication_id: "pub-nonexistent",
+          },
+          {
+            id: "hit-empty-profile",
+            profile_id: "prof-empty",
+          },
+        ],
+      } as T;
+    }
+    if (path === "/api/notification-preferences") {
+      prefsCall++;
+      if (prefsCall === 1) {
+        return {} as T;
+      }
+      return {
+        user: {
+          event_categories: JSON.parse(
+            '{"__proto__":true,"constructor":true,"prototype":true,"hearings":true,"bad":"yes"}',
+          ),
+        },
+      } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  });
+
+  // Phone contact items (missing channels/phone_masked, sms, whatsapp, invalid channel)
+  const phone = await repo.getPhoneContact();
+  assert.equal(phone.contacts[0].phone_masked, "");
+  assert.equal(phone.contacts[0].verification_channel, null);
+  assert.equal(phone.contacts[1].verification_channel, "whatsapp");
+  assert.equal(phone.contacts[2].verification_channel, "sms");
+  assert.equal(phone.contacts[3].verification_channel, null);
+
+  // Attachment upload & replace snapshot bytes callback
+  await repo.uploadContractAttachment("c-1", {
+    name: "doc.pdf",
+    mimeType: "application/pdf",
+    bytes: new Uint8Array([1, 2, 3]),
+  });
+  await repo.replaceContractAttachment("c-1", "att-up", {
+    name: "doc-v2.pdf",
+    mimeType: "",
+    bytes: new Uint8Array([4, 5]),
+  });
+  assert.deepEqual(uploadedPaths, [
+    "/api/contracts/c-1/attachments",
+    "/api/contracts/c-1/attachments/att-up/replace",
+  ]);
+
+  // Redline missing author_counts + prototype-pollution key guard
+  const r1 = await repo.getContractAttachmentRedline("c-1", "att-1");
+  assert.deepEqual(r1.author_counts, {});
+  const r2 = await repo.getContractAttachmentRedline("c-1", "att-1");
+  assert.deepEqual(r2.author_counts, { Alice: 4 });
+  assert.equal(Object.prototype.hasOwnProperty.call(r2.author_counts, "constructor"), false);
+
+  // IP portfolio: asStrArr edge items + counts null vs counts empty object
+  const p1 = await repo.ipPortfolio();
+  assert.deepEqual(p1.rows[0].proprietors, ["123", "Acme Labs"]);
+  assert.equal(p1.total, null);
+  assert.equal(p1.counts, null);
+  const p2 = await repo.ipPortfolio();
+  assert.equal(p2.total, null);
+  assert.deepEqual(p2.counts, {
+    total: 0,
+    overdue_records: 0,
+    incomplete_records: 0,
+    unconfirmed_deadline_records: 0,
+  });
+
+  // IP renewals: missing counts + term.state fallback
+  const ren = await repo.ipRenewals();
+  assert.equal(ren.items[0].state, "grace_period");
+  assert.equal(ren.counts.total, 1);
+
+  // IP watch: completely empty payload + null entries, word_terms_json, score comparison, missing refs, pub applicant_name
+  const w1 = await repo.ipWatchWorkspace();
+  assert.equal(w1.profile_total, 0);
+  assert.equal(w1.hit_total, 0);
+  const w2 = await repo.ipWatchWorkspace();
+  assert.equal(w2.hits[0].compared_mark, "alpha, 99");
+  assert.equal(w2.hits[0].applicant_name, "Pub Applicant Ltd");
+  assert.equal(w2.hits[0].similarity_score, 0.9);
+  assert.ok(w2.hits[0].similarity_reasons.includes("Word match: exact"));
+  assert.equal(w2.hits[1].compared_mark, null);
+  assert.equal(w2.hits[2].compared_mark, null);
+
+  // Notification preferences: missing user + prototype-pollution event_categories guard
+  const np1 = await repo.getNotificationPreferences();
+  assert.equal(np1.digest_frequency, "immediate");
+  const np2 = await repo.getNotificationPreferences();
+  assert.deepEqual(np2.event_categories, { hearings: true });
+  assert.equal(Object.prototype.hasOwnProperty.call(np2.event_categories, "constructor"), false);
+});
+
+

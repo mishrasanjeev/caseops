@@ -1218,3 +1218,287 @@ test("checkedBytesRequest and JsonTransport allow rendition, matter invoice, cas
   }
 });
 
+test("requestBytes uses 120s deadline for full downloads on default timeout and keeps 20s for range probes", async (context) => {
+  context.mock.timers.enable({
+    apis: ["Date", "setTimeout"],
+    now: 1_700_000_000_000,
+  });
+  try {
+    // 1. Full byte download (default timeoutMs = 20_000) stays open past 20s and times out at 120s
+    let fullAborted = false;
+    const transport = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "0.1.0" },
+      async (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener(
+            "abort",
+            () => {
+              fullAborted = true;
+              reject(new Error("aborted"));
+            },
+            { once: true },
+          );
+        }),
+    );
+    const fullReq = assert.rejects(
+      transport.requestBytes(privatePath, { maxBytes: 1024 }, "tok"),
+      byteError("request_aborted"),
+    );
+    context.mock.timers.tick(20_000);
+    await Promise.resolve();
+    assert.equal(fullAborted, false, "Full download must not abort at 20s");
+    context.mock.timers.tick(99_999);
+    await Promise.resolve();
+    assert.equal(fullAborted, false, "Full download must not abort before 120s");
+    context.mock.timers.tick(1);
+    await fullReq;
+    assert.equal(fullAborted, true);
+
+    // 2. rangeProbe: true keeps the 20s deadline
+    let probeAborted = false;
+    const probeTransport = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "0.1.0" },
+      async (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener(
+            "abort",
+            () => {
+              probeAborted = true;
+              reject(new Error("aborted"));
+            },
+            { once: true },
+          );
+        }),
+    );
+    const probeReq = assert.rejects(
+      probeTransport.requestBytes(
+        privatePath,
+        { maxBytes: 1, rangeProbe: true },
+        "tok",
+      ),
+      byteError("request_aborted"),
+    );
+    context.mock.timers.tick(19_999);
+    await Promise.resolve();
+    assert.equal(probeAborted, false);
+    context.mock.timers.tick(1);
+    await probeReq;
+    assert.equal(probeAborted, true);
+  } finally {
+    context.mock.timers.reset();
+  }
+});
+
+test("requestBytes and requestDocxPreview inspect bounded 403/426 JSON problems without exposing ordinary 403 text or unbounded bodies", async () => {
+  const previewPath =
+    "/api/matters/11111111-1111-4111-8111-111111111111/attachments/22222222-2222-4222-8222-222222222222/preview";
+
+  const makeStreamJson = (
+    payload: string,
+    status: number,
+    headers: Record<string, string> = {},
+  ) => {
+    const bytes = new TextEncoder().encode(payload);
+    return new Response(
+      new ReadableStream({
+        start(ctrl) {
+          ctrl.enqueue(bytes);
+          ctrl.close();
+        },
+      }),
+      {
+        status,
+        headers: {
+          "Content-Type": "application/problem+json; charset=utf-8",
+          ...headers,
+        },
+      },
+    );
+  };
+
+  for (const mode of ["bytes", "preview"] as const) {
+    const call = (transport: JsonTransport) =>
+      mode === "bytes"
+        ? transport.requestBytes(privatePath, { maxBytes: 1024 }, "tok")
+        : transport.requestDocxPreview(previewPath, { maxBytes: 4096 }, "tok");
+    const fallbackCode =
+      mode === "bytes" ? "private_bytes_rejected" : "private_preview_rejected";
+
+    // 1. 403 native_mfa_required preserves exact code
+    const mfaTransport = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "1.0.0" },
+      async () =>
+        makeStreamJson(
+          JSON.stringify({
+            type: "native_mfa_required",
+            detail: "Native MFA session expired.",
+          }),
+          403,
+        ),
+    );
+    await assert.rejects(
+      call(mfaTransport),
+      (err: unknown) =>
+        err instanceof MobileApiError &&
+        err.status === 403 &&
+        err.code === "native_mfa_required" &&
+        err.message === "Native MFA session expired.",
+    );
+
+    // 2. 403 MFA step-up preserves detail message and step-up code
+    const stepUpTransport = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "1.0.0" },
+      async () =>
+        makeStreamJson(
+          JSON.stringify({
+            detail: "Complete MFA step-up to continue. Purpose: attachment_download.",
+          }),
+          403,
+        ),
+    );
+    await assert.rejects(
+      call(stepUpTransport),
+      (err: unknown) =>
+        err instanceof MobileApiError &&
+        err.status === 403 &&
+        err.code === "mfa_step_up_required" &&
+        err.message.includes("Purpose: attachment_download"),
+    );
+
+    // 3. Ordinary 403 JSON does not leak server detail and preserves existing fallback
+    const ordinary403 = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "1.0.0" },
+      async () =>
+        makeStreamJson(
+          JSON.stringify({ detail: "Sensitive internal ACL rule #42" }),
+          403,
+        ),
+    );
+    await assert.rejects(
+      call(ordinary403),
+      (err: unknown) =>
+        err instanceof MobileApiError &&
+        err.status === 403 &&
+        err.code === fallbackCode &&
+        err.message === "You no longer have access to this file.",
+    );
+
+    // 4. Oversize (> 4096 bytes) 403 JSON is ignored safely
+    const huge403 = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "1.0.0" },
+      async () =>
+        makeStreamJson(
+          JSON.stringify({
+            code: "native_mfa_required",
+            detail: "x".repeat(5000),
+          }),
+          403,
+        ),
+    );
+    await assert.rejects(
+      call(huge403),
+      (err: unknown) =>
+        err instanceof MobileApiError &&
+        err.status === 403 &&
+        err.code === fallbackCode,
+    );
+
+    // 5. 426 JSON passes parsed problem body to admission.incompatible(body)
+    const incompatibleCalls: unknown[] = [];
+    const body426 = {
+      code: "native_client_update_required",
+      status: 426,
+      platform: "ios",
+      minimum_supported_version: "2.0.0",
+    };
+    const compat426 = new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "ios", version: "1.0.0" },
+      async () => makeStreamJson(JSON.stringify(body426), 426),
+      20_000,
+      {
+        admit: () => {},
+        incompatible: (b) => incompatibleCalls.push(b),
+      },
+    );
+    await assert.rejects(
+      call(compat426),
+      (err: unknown) => err instanceof MobileApiError && err.status === 426,
+    );
+    assert.deepEqual(incompatibleCalls, [body426]);
+  }
+});
+
+test("JsonTransport.request calls admission.incompatible once with parsed 426 body and only passes null if JSON parsing fails", async () => {
+  const parsedCalls: unknown[] = [];
+  const body426 = {
+    code: "native_client_update_required",
+    status: 426,
+    platform: "android",
+    minimum_supported_version: "3.0.0",
+  };
+  const valid426 = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "android", version: "1.0.0" },
+    async () => Response.json(body426, { status: 426 }),
+    20_000,
+    {
+      admit: () => {},
+      incompatible: (b) => parsedCalls.push(b),
+    },
+  );
+  await assert.rejects(
+    valid426.request("/api/matters/"),
+    (err: unknown) =>
+      err instanceof MobileApiError &&
+      err.status === 426 &&
+      err.code === "native_client_update_required",
+  );
+  assert.deepEqual(parsedCalls, [body426]);
+
+  const invalidCalls: unknown[] = [];
+  const malformed426 = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "android", version: "1.0.0" },
+    async () => new Response("not-json", { status: 426 }),
+    20_000,
+    {
+      admit: () => {},
+      incompatible: (b) => invalidCalls.push(b),
+    },
+  );
+  await assert.rejects(
+    malformed426.request("/api/matters/"),
+    (err: unknown) =>
+      err instanceof MobileApiError &&
+      err.status === 426 &&
+      err.code === "invalid_response",
+  );
+  assert.deepEqual(invalidCalls, [null]);
+});
+
+

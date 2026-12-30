@@ -5,8 +5,8 @@ import {
   ActionChip,
   FocusedInput,
   InlineBanner,
+  InlineRecordPicker,
   RecordPickerField,
-  RecordPickerSheet,
   SheetModal,
   formatEnumLabel,
   useToast,
@@ -39,6 +39,13 @@ import {
 import type { LeaveGuard } from "../types";
 import { useResource } from "../useResource";
 import { OutsideCounselDirectorySheet } from "./CourtIntelScreens";
+
+function formatCounselStatus(status: string | null | undefined): string {
+  if ((status ?? "").trim().toLowerCase() === "closed") {
+    return "Closed";
+  }
+  return formatEnumLabel(status);
+}
 
 export function CounselScreen({
   request,
@@ -86,6 +93,7 @@ export function CounselScreen({
   >(null);
   const [assignRole, setAssignRole] = useState("Outside Counsel");
   const [assignBusy, setAssignBusy] = useState(false);
+  const assignBusyRef = useRef(false);
   const [assignErr, setAssignErr] = useState<string | null>(null);
   const [detail, setDetail] = useState<{
     kind: "assignment" | "spend" | "currency";
@@ -171,6 +179,7 @@ export function CounselScreen({
               setSelectedCounselLabel(null);
               setAssignRole("Outside Counsel");
               setAssignErr(null);
+              setAssignPickerOpen(false);
               setAssignSheetOpen(true);
             }}
           />
@@ -202,94 +211,110 @@ export function CounselScreen({
         visible={assignSheetOpen}
         title="Assign outside counsel"
         subtitle="Select an active counsel from your workspace panel to assign to this matter."
+        closeDisabled={assignBusy}
         onClose={() => {
-          if (!assignBusy) setAssignSheetOpen(false);
+          if (!assignBusy) {
+            setAssignPickerOpen(false);
+            setAssignSheetOpen(false);
+          }
         }}
       >
-        <RecordPickerField
-          testID="counsel-assign-picker-trigger"
-          clearTestID="counsel-assign-picker-clear"
-          label="Workspace counsel *"
-          valueLabel={selectedCounselLabel}
-          placeholder="Select counsel from workspace panel..."
-          onPress={() => setAssignPickerOpen(true)}
-          onClear={() => {
-            setSelectedCounselId(null);
-            setSelectedCounselLabel(null);
-          }}
-        />
-        <FocusedInput
-          testID="counsel-assign-role-input"
-          label="Role summary"
-          value={assignRole}
-          onChangeText={setAssignRole}
-          placeholder="e.g., Arguing Counsel / Local Counsel"
-        />
-        {assignErr ? <InlineBanner tone="danger" message={assignErr} /> : null}
-        <ActionChip
-          testID="counsel-assign-submit"
-          label={assignBusy ? "Assigning..." : "Assign to matter"}
-          icon="checkmark-outline"
-          variant="primary"
-          fullWidth
-          disabled={assignBusy || !selectedCounselId}
-          onPress={async () => {
-            if (!selectedCounselId) return;
-            setAssignBusy(true);
-            setAssignErr(null);
-            try {
-              await contractsIp.assignOutsideCounsel({
-                matter_id: matterId,
-                counsel_id: selectedCounselId,
-                role_summary: assignRole.trim() || "Outside Counsel",
-              });
-              setAssignSheetOpen(false);
-              toast.show("Outside counsel assigned to matter.", "success");
-              reload();
-            } catch (err) {
-              setAssignErr(mutationFailureMessage(err));
-            } finally {
-              setAssignBusy(false);
-            }
-          }}
-        />
-        <RecordPickerSheet
-          testID="counsel-assign-picker"
-          visible={assignPickerOpen}
-          title="Select counsel"
-          subtitle="Active and preferred counsel on your workspace panel."
-          searchPlaceholder="Search counsel name or city..."
-          selectedId={selectedCounselId}
-          selectedLabel={selectedCounselLabel}
-          loadPage={async (query, _cursor, signal) => {
-            const ws = await contractsIp.outsideCounselWorkspace(signal);
-            const needle = query.trim().toLowerCase();
-            const filtered = ws.profiles
-              .filter((p) => p.panel_status !== "inactive")
-              .filter(
-                (p) =>
-                  !needle ||
-                  p.name.toLowerCase().includes(needle) ||
-                  (p.firm_city ?? "").toLowerCase().includes(needle),
-              );
-            return {
-              items: filtered.map((p) => ({
-                id: p.id,
-                title: p.name,
-                subtitle: [p.firm_city, p.primary_contact_email]
-                  .filter(Boolean)
-                  .join(" · "),
-                badgeStatus: p.panel_status,
-              })),
-              nextCursor: null,
-            };
-          }}
-          onSelect={(opt) => {
-            setSelectedCounselId(opt.id);
-            setSelectedCounselLabel(opt.title);
-          }}
-          onClose={() => setAssignPickerOpen(false)}
-        />
+        {assignPickerOpen ? (
+          <InlineRecordPicker
+            testID="counsel-assign-picker"
+            title="Select counsel"
+            subtitle="Active and preferred counsel on your workspace panel."
+            searchPlaceholder="Search counsel name or city..."
+            selectedId={selectedCounselId}
+            selectedLabel={selectedCounselLabel}
+            loadPage={async (query, _cursor, signal) => {
+              const ws = await contractsIp.outsideCounselWorkspace(signal);
+              const needle = query.trim().toLowerCase();
+              const filtered = ws.profiles
+                .filter((p) => p.panel_status !== "inactive")
+                .filter(
+                  (p) =>
+                    !needle ||
+                    p.name.toLowerCase().includes(needle) ||
+                    (p.firm_city ?? "").toLowerCase().includes(needle),
+                );
+              return {
+                items: filtered.map((p) => ({
+                  id: p.id,
+                  title: p.name,
+                  subtitle: [p.firm_city, p.primary_contact_email]
+                    .filter(Boolean)
+                    .join(" · "),
+                  badgeStatus: p.panel_status,
+                })),
+                nextCursor: null,
+              };
+            }}
+            onSelect={(opt) => {
+              setSelectedCounselId(opt.id);
+              setSelectedCounselLabel(opt.title);
+            }}
+            onBack={() => setAssignPickerOpen(false)}
+            onClose={() => setAssignPickerOpen(false)}
+          />
+        ) : (
+          <>
+            <RecordPickerField
+              testID="counsel-assign-picker-trigger"
+              clearTestID="counsel-assign-picker-clear"
+              label="Workspace counsel *"
+              valueLabel={selectedCounselLabel}
+              placeholder="Select counsel from workspace panel..."
+              onPress={() => setAssignPickerOpen(true)}
+              onClear={() => {
+                setSelectedCounselId(null);
+                setSelectedCounselLabel(null);
+              }}
+            />
+            <FocusedInput
+              testID="counsel-assign-role-input"
+              label="Role summary"
+              value={assignRole}
+              onChangeText={setAssignRole}
+              placeholder="e.g., Arguing Counsel / Local Counsel"
+            />
+            {assignErr ? (
+              <InlineBanner tone="danger" message={assignErr} />
+            ) : null}
+            <ActionChip
+              testID="counsel-assign-submit"
+              label={assignBusy ? "Assigning..." : "Assign to matter"}
+              icon="checkmark-outline"
+              variant="primary"
+              fullWidth
+              disabled={assignBusy || !selectedCounselId}
+              onPress={async () => {
+                if (!selectedCounselId || assignBusy || assignBusyRef.current) {
+                  return;
+                }
+                assignBusyRef.current = true;
+                setAssignBusy(true);
+                setAssignErr(null);
+                try {
+                  await contractsIp.assignOutsideCounsel({
+                    matter_id: matterId,
+                    counsel_id: selectedCounselId,
+                    role_summary: assignRole.trim() || "Outside Counsel",
+                  });
+                  setAssignPickerOpen(false);
+                  setAssignSheetOpen(false);
+                  toast.show("Outside counsel assigned to matter.", "success");
+                  reload();
+                } catch (err) {
+                  setAssignErr(mutationFailureMessage(err));
+                } finally {
+                  assignBusyRef.current = false;
+                  setAssignBusy(false);
+                }
+              }}
+            />
+          </>
+        )}
       </SheetModal>
       <ResourceView
         resource={lease.isActive() ? data.resource : { state: "loading" }}
@@ -445,7 +470,7 @@ export function CounselScreen({
                             record.counsel_name || "Counsel name not supplied"
                           }
                           subtitle={record.role_summary || "Role not recorded"}
-                          meta={`${formatEnumLabel(record.status)} · ${formatCounselMoney(record.currency, record.budget_amount_minor)}`}
+                          meta={`${formatCounselStatus(record.status)} · ${formatCounselMoney(record.currency, record.budget_amount_minor)}`}
                           onPress={() =>
                             lease.navigate(frame, () =>
                               setDetail({ kind: "assignment", id: record.id }),
@@ -514,7 +539,7 @@ export function CounselScreen({
                             record.counsel_name || "Counsel name not supplied"
                           }
                           subtitle={record.description}
-                          meta={`${formatEnumLabel(record.status)} · ${formatCounselMoney(record.currency, record.amount_minor)}`}
+                          meta={`${formatCounselStatus(record.status)} · ${formatCounselMoney(record.currency, record.amount_minor)}`}
                           onPress={() =>
                             lease.navigate(frame, () =>
                               setDetail({ kind: "spend", id: record.id }),
@@ -606,7 +631,7 @@ function Assignment({ record }: { record: CounselAssignment }) {
       <Fact
         testID="counsel-assignment-status"
         label="Status"
-        value={formatEnumLabel(record.status)}
+        value={formatCounselStatus(record.status)}
       />
       <Fact
         testID="counsel-assignment-role"
@@ -774,7 +799,7 @@ function Spend({ record }: { record: CounselSpend }) {
       <Fact
         testID="counsel-spend-status"
         label="Record status"
-        value={formatEnumLabel(record.status)}
+        value={formatCounselStatus(record.status)}
       />
       <Fact
         testID="counsel-spend-payment-status"

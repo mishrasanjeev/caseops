@@ -30,6 +30,11 @@ if (
 )
   throw new Error("STORE_BUILD_REQUIRES_NATIVE_LINK_CONFIG");
 const storeBuild = links ? readStoreBuildSettings(process.env, links) : null;
+if (
+  process.env.CASEOPS_MOBILE_AUTOMATED_TEST === "1" &&
+  (storeBuild || (links && !links.config.syntheticDataOnly))
+)
+  throw new Error("AUTOMATED_TEST_FORBIDDEN_IN_STORE_BUILD");
 const productionApiOrigin = "https://api.caseops.ai";
 const apiOrigin = process.env.EXPO_PUBLIC_API_ORIGIN || productionApiOrigin;
 const webOrigin =
