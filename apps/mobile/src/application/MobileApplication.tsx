@@ -44,6 +44,7 @@ import { createContractsIpOpsRepository } from "../domain/contracts-ip-ops";
 import { createLegalIntelVaultsRepository } from "../domain/legal-intel-vaults";
 import { createWorkflowsSpacesAdminRepository } from "../domain/workflows-spaces-admin";
 import { createDec22ParityRepository } from "../domain/dec22-parity";
+import { createMattersBulkLitigantRepository } from "../domain/matters-bulk-litigant";
 import { createSourceRecordsRepository } from "../domain/source-records";
 import { sourceListEntries } from "../domain/source-navigation";
 import {
@@ -72,6 +73,9 @@ import {
 
 import { TodayScreen } from "./screens/TodayScreen";
 import { MattersScreen } from "./screens/MattersScreen";
+import { BulkMatterImportScreen } from "./screens/BulkMatterImportScreen";
+import { BulkMatterUpdateScreen } from "./screens/BulkMatterUpdateScreen";
+import { LitigantLookupScreen } from "./screens/LitigantLookupScreen";
 import { CalendarScreen } from "./screens/CalendarScreen";
 import { WorkScreen } from "./screens/WorkScreen";
 import { MatterScreen } from "./screens/MatterScreen";
@@ -187,6 +191,9 @@ type Route =
   | { type: "active-alerts" }
   | { type: "court-cards" }
   | { type: "related-matters" }
+  | { type: "bulk-matter-import" }
+  | { type: "bulk-matter-update" }
+  | { type: "litigant-lookup"; initialQuery?: string }
   | { type: "clients"; initialClientId?: string }
   | { type: "notices"; initialNoticeId?: string }
   | { type: "intake" }
@@ -308,6 +315,17 @@ function recordLinkToAppRoute(
       return { route: { type: "pit-statutes" } };
     case "brief-analyzer":
       return { route: { type: "brief-analyzer" } };
+    case "bulk-matter-import":
+      return { route: { type: "bulk-matter-import" } };
+    case "bulk-matter-update":
+      return { route: { type: "bulk-matter-update" } };
+    case "litigant-lookup":
+      return {
+        route: {
+          type: "litigant-lookup",
+          ...(target.initialQuery ? { initialQuery: target.initialQuery } : {}),
+        },
+      };
     case "account":
       return { route: { type: "account" } };
   }
@@ -390,6 +408,12 @@ function routeToRecordLink(route: Route): RecordLinkRoute | null {
         : { type: "notices" };
     case "cause-list":
       return { type: "cause-list" };
+    case "bulk-matter-import":
+      return { type: "bulk-matter-import" };
+    case "bulk-matter-update":
+      return { type: "bulk-matter-update" };
+    case "litigant-lookup":
+      return { type: "litigant-lookup" };
     case "assistant":
       return route.initialSessionId
         ? { type: "assistant", sessionId: route.initialSessionId }
@@ -461,6 +485,12 @@ function routeTitle(route: Route): string {
       return "Court reports";
     case "related-matters":
       return "Find related cases";
+    case "bulk-matter-import":
+      return "Bulk create matters";
+    case "bulk-matter-update":
+      return "Bulk update matters";
+    case "litigant-lookup":
+      return "Litigant lookup";
     case "clients":
       return "Clients";
     case "notices":
@@ -754,6 +784,10 @@ function ApplicationContent({
   const dec22Parity = useMemo(
     () => createDec22ParityRepository(request),
     [request],
+  );
+  const mattersBulkLitigant = useMemo(
+    () => createMattersBulkLitigantRepository(request, viewer?.requestBytes),
+    [request, viewer],
   );
   const asyncJobs = useMemo(
     () => createAsyncAiJobsRepository(request),
@@ -1230,6 +1264,15 @@ function ApplicationContent({
         break;
       case "related-matters":
         push({ type: "related-matters" });
+        break;
+      case "bulk-matter-import":
+        push({ type: "bulk-matter-import" });
+        break;
+      case "bulk-matter-update":
+        push({ type: "bulk-matter-update" });
+        break;
+      case "litigant-lookup":
+        push({ type: "litigant-lookup" });
         break;
       case "contracts":
         push({ type: "contracts-hub" });
@@ -1806,7 +1849,9 @@ function ApplicationContent({
                 repository={repository}
                 parity={parity}
                 dec22={dec22Parity}
+                bulkRepo={mattersBulkLitigant}
                 canWrite={canWriteMatters}
+                capabilities={identity.capabilities}
                 active={
                   (tab === "matters" && route.type === "home") ||
                   isMattersTabletSplit
@@ -1819,6 +1864,9 @@ function ApplicationContent({
                 openMatter={openMatterFromList}
                 openRelatedMatters={() => push({ type: "related-matters" })}
                 openCourtCards={() => push({ type: "court-cards" })}
+                openBulkImport={() => push({ type: "bulk-matter-import" })}
+                openBulkUpdate={() => push({ type: "bulk-matter-update" })}
+                openLitigantLookup={() => push({ type: "litigant-lookup" })}
                 createTrigger={createMatterSignal}
                 initialQuery={mattersFilter.query}
                 initialQueryRevision={mattersFilter.rev}
@@ -2426,6 +2474,35 @@ function ApplicationContent({
                 capabilities={identity.capabilities}
                 onOpenMatter={openMatter}
               />
+            ) : route.type === "bulk-matter-import" ? (
+              <BulkMatterImportScreen
+                repo={mattersBulkLitigant}
+                capabilities={identity.capabilities}
+                onImported={() => setRevision((value) => value + 1)}
+                onOpenMatter={openMatter}
+              />
+            ) : route.type === "bulk-matter-update" ? (
+              <BulkMatterUpdateScreen
+                repo={mattersBulkLitigant}
+                capabilities={identity.capabilities}
+                onUpdated={() => setRevision((value) => value + 1)}
+              />
+            ) : route.type === "litigant-lookup" ? (
+              <LitigantLookupScreen
+                key={route.initialQuery ?? "litigant-lookup"}
+                repo={mattersBulkLitigant}
+                dec22={dec22Parity}
+                capabilities={identity.capabilities}
+                initialQuery={route.initialQuery}
+                onOpenMatter={openMatter}
+                onOpenAuthority={(authorityId) =>
+                  push({
+                    type: "research",
+                    initialTab: "search",
+                    initialAuthorityId: authorityId,
+                  })
+                }
+              />
             ) : route.type === "clients" ? (
               <ClientsScreen
                 key={route.initialClientId ?? "all"}
@@ -2466,6 +2543,7 @@ function ApplicationContent({
               <IpSuiteScreen
                 key={route.initialDocketId ?? "all"}
                 repo={contractsIp}
+                requestBytes={viewer?.requestBytes}
                 capabilities={identity.capabilities}
                 initialDocketId={route.initialDocketId}
                 backHandler={screenBackRef}

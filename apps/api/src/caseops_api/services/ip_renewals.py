@@ -134,11 +134,12 @@ def portfolio_source_renewal_details(
     result = {}
     if not docket_ids:
         return result
-    for docket_id, representation, version_id in session.execute(
+    for docket_id, representation, version_id, current_ver in session.execute(
         select(
             IpDocketRecord.id,
             IpTrademarkParticularVersion.representation_json,
             IpTrademarkParticularVersion.id,
+            IpDocketRecord.current_version,
         )
         .join(
             IpTrademarkParticularVersion,
@@ -150,13 +151,26 @@ def portfolio_source_renewal_details(
         )
         .where(IpDocketRecord.company_id == company_id, IpDocketRecord.id.in_(docket_ids))
     ):
-        raw = _portfolio_source(representation).get("renewal_due_date")
+        rep_dict = representation if isinstance(representation, dict) else {}
+        manual_dates = rep_dict.get("portfolio_dates")
+        manual_renewal = (
+            manual_dates.get("renewal_due_date") if isinstance(manual_dates, dict) else None
+        )
+        raw = (
+            manual_renewal.get("value")
+            if isinstance(manual_renewal, dict) and manual_renewal.get("origin") == "manual"
+            else _portfolio_source(rep_dict).get("renewal_due_date")
+        )
         if raw:
             try:
                 due_on = date.fromisoformat(raw)
             except (TypeError, ValueError):
                 continue
-            result[docket_id] = {"source_renewal_due_on": due_on, "_version_id": version_id}
+            result[docket_id] = {
+                "source_renewal_due_on": due_on,
+                "_version_id": version_id,
+                "_current_version": current_ver,
+            }
     keys = {data["_version_id"]: docket_id for docket_id, data in result.items()}
     if keys:
         for source_id, status, scheduled_for in session.execute(
@@ -284,6 +298,7 @@ def portfolio_source_renewal_details(
                 data["source_renewal_alert_body"] = body
     for data in result.values():
         data.pop("_version_id", None)
+        data.pop("_current_version", None)
     return result
 
 
@@ -349,11 +364,27 @@ def schedule_imported_renewal_reminder(
         return None
     scheduled_for = max(portfolio_renewal_alert_at(due_on, timezone=timezone), now)
     # The import row is provenance, not the facts of a corrected current version.
-    mark_text = version.representation_json.get("text")
-    label = mark_text if isinstance(mark_text, str) and mark_text else docket.title
-    classes = ", ".join(str(scope["class_number"]) for scope in version.classes_json or [])
+    rep = (version.representation_json if version is not None else None) or {}
+    mark_raw = rep.get("word_mark") or rep.get("text")
+    mark_text = mark_raw.strip() if isinstance(mark_raw, str) else ""
+    label = mark_text if mark_text else (docket.title or "IP record").strip()
+    class_nums: list[int] = []
+    for scope in (version.classes_json if version is not None else None) or []:
+        raw_cls = scope.get("class_number") if isinstance(scope, dict) else scope
+        if type(raw_cls) is int and 1 <= raw_cls <= 45:
+            class_nums.append(raw_cls)
+        elif isinstance(raw_cls, str) and raw_cls.strip().isdigit():
+            parsed_cls = int(raw_cls.strip())
+            if 1 <= parsed_cls <= 45:
+                class_nums.append(parsed_cls)
+    classes = ", ".join(str(n) for n in sorted(set(class_nums)))
     applicants = ", ".join(
-        party["name"] for party in version.parties_json or [] if party.get("role") == "applicant"
+        party.get("name", "").strip()
+        for party in ((version.parties_json if version is not None else None) or [])
+        if isinstance(party, dict)
+        and str(party.get("role") or "").strip().lower() in {"applicant", "owner", "proprietor"}
+        and isinstance(party.get("name"), str)
+        and party.get("name", "").strip()
     )
     application_number = session.scalar(
         select(IpIdentifier.raw_value)
@@ -377,6 +408,11 @@ def schedule_imported_renewal_reminder(
         .limit(1)
     )
     days_remaining = (due_on - scheduled_for.astimezone(ZoneInfo(timezone)).date()).days
+    if days_remaining < 0:
+        overdue = abs(days_remaining)
+        days_text = f"{overdue} {'day' if overdue == 1 else 'days'} overdue on the alert date."
+    else:
+        days_text = f"{days_remaining} days remaining on the alert date."
     intent = enqueue_notification_delivery_intent(
         session,
         context=context,
@@ -393,7 +429,7 @@ def schedule_imported_renewal_reminder(
             f"classes {classes or 'not recorded'}; "
             f"applicant {applicants or 'not recorded'}. "
             f"Source renewal date {format_display_date(due_on)} (not a verified legal deadline). "
-            f"{days_remaining} days remaining on the alert date. "
+            f"{days_text} "
             f"/app/ip?docket={docket.id}"
         ),
         scheduled_for=scheduled_for,

@@ -5332,5 +5332,34 @@ requirements when using the fallback.
   Native horizontal card row to prevent Yoga overflow; and (g) keep mobile
   binary download allowlists (`http.ts`) and RBAC payload stripping (owner-only
   employee `role`/`employment_status`) synchronized with Web feature parity.
-
-
+- Never wire a paid LLM fallback only in application code while leaving
+  `deploy-prod.sh` / `.github/workflows/deploy-prod.yml` unconfigured: add a
+  fail-closed readiness probe (`probe_vertex_gemini_fallback`) that validates
+  managed Vertex AI access before setting `CASEOPS_LLM_FALLBACK_ENABLED=true`,
+  preserve `PURPOSE_ASSISTANT` retry budgets (`120.0s` total) so quota
+  exhaustion fails fast into fallback, and emit structured content-free
+  warning logs whenever `workspace_assistant` catches `LLMProviderError`
+  instead of returning silent opaque 503s.
+- Keep PostgreSQL `matter_attachment_chunks.embedding_vector` and
+  `embedding_json` in full parity inside
+  `sync_matter_attachment_private_projections_if_indexed` (validating
+  `PRIVATE_PGVECTOR_DIMENSIONS == 1024` and propagating `embedding_model`),
+  require `provider.model in active_models` before applying a query vector,
+  match `PrivateIndexProjection.label` filenames alongside `content_text`, and
+  carry forward ACL-visible prior-turn cited document/matter anchors through a
+  bounded `require_lexical_match=False` retrieval pass while keeping document
+  chunks prioritized ahead of metadata rows.
+- Order recipient in-app alerts newest-first (`created_at DESC, id DESC` with
+  backward-compatible UUID cursor seek), never by random UUID sort; parse
+  alert bodies with entity-abbreviation-safe boundaries (preserving `M/S.`,
+  `PVT. LTD.`), format ISO dates as `DD-MM-YYYY`, strip internal `/app/...`
+  paths and negative `"Renewal due in -N days"` copy in both the docket card
+  and top-bar bell, keep email hearing reminders strictly content-free while
+  enriching in-app hearing alerts, and never backfill single-shot
+  `source_renewal_alert_status` from recurring renewal series.
+- Mobile feature parity is incomplete until create, live detail-read (`GET
+  /api/ip/dockets/{id}` + exact `expectedId` match for patent family decoders),
+  document upload/download allowlists (`http.ts`), bulk CSV/XLSX import/update,
+  and Litigant Lookup screens all pass the full `apps/mobile` `npm test` suite
+  (including `ICON_MAP`, `<Switch>` a11y props, `formatEnumLabel`, scoped 503
+  redaction, and the `>=65%` combined branch coverage floor) locally before PR.

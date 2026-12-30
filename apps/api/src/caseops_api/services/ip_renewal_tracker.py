@@ -605,11 +605,34 @@ def legacy_occurrence_is_current(session, *, intent, now):
     )
 
 
+def _format_bounded_classes(class_numbers: list[int], *, max_chars: int = 55) -> str:
+    if not class_numbers:
+        return ""
+    tokens = [str(n) for n in class_numbers]
+    joined = ", ".join(tokens)
+    if len(joined) <= max_chars:
+        return joined
+    included: list[str] = []
+    for idx, token in enumerate(tokens):
+        remaining_count = len(tokens) - (idx + 1)
+        suffix = f" (+{remaining_count} more)" if remaining_count > 0 else ""
+        candidate = ", ".join([*included, token]) + suffix
+        if len(candidate) > max_chars and included:
+            rest = len(tokens) - len(included)
+            return f"{', '.join(included)} (+{rest} more)"
+        included.append(token)
+    return ", ".join(included)
+
+
 def occurrence_body(session, *, occurrence, version, docket, now, timezone, _batch=None):
-    data = version.representation_json or {}
-    mark = data.get("text")
-    label = (mark if isinstance(mark, str) and mark else docket.title)[:120]
-    classes = ", ".join(str(number) for number in source_class_numbers(version.classes_json))[:55]
+    data = (version.representation_json if version is not None else None) or {}
+    mark_raw = data.get("word_mark") or data.get("text")
+    mark = mark_raw.strip() if isinstance(mark_raw, str) else ""
+    label = (mark or docket.title or "IP record").strip()[:120]
+    classes = _format_bounded_classes(
+        source_class_numbers(version.classes_json if version is not None else None),
+        max_chars=55,
+    )
     if _batch is not None and docket.id in _batch.primary_app_numbers_by_docket:
         number = _batch.primary_app_numbers_by_docket[docket.id]
     else:
@@ -623,11 +646,19 @@ def occurrence_body(session, *, occurrence, version, docket, now, timezone, _bat
                 IpIdentifier.effective_until.is_(None),
                 IpIdentifier.superseded_by_identifier_id.is_(None),
             )
-            .order_by(IpIdentifier.id)
+            .order_by(IpIdentifier.created_at.desc(), IpIdentifier.id.desc())
             .limit(1)
         )
     remaining = (occurrence.due_on - now.astimezone(ZoneInfo(timezone)).date()).days
-    urgency = "Renewal due today" if remaining == 0 else f"Renewal due in {remaining} days"
+    if remaining < 0:
+        overdue_days = abs(remaining)
+        urgency = f"Renewal overdue by {overdue_days} {'day' if overdue_days == 1 else 'days'}"
+    elif remaining == 0:
+        urgency = "Renewal due today"
+    elif remaining == 1:
+        urgency = "Renewal due in 1 day"
+    else:
+        urgency = f"Renewal due in {remaining} days"
     return (
         f"{label}; application {str(number or 'not recorded')[:65]}; "
         f"classes {classes or 'not recorded'}. "
@@ -638,8 +669,16 @@ def occurrence_body(session, *, occurrence, version, docket, now, timezone, _bat
 
 
 def source_class_numbers(rows):
-    values = (row.get("class_number") if isinstance(row, dict) else row for row in rows or [])
-    return sorted({value for value in values if type(value) is int and 1 <= value <= 45})
+    parsed: set[int] = set()
+    for row in rows or []:
+        raw = row.get("class_number") if isinstance(row, dict) else row
+        if type(raw) is int and 1 <= raw <= 45:
+            parsed.add(raw)
+        elif isinstance(raw, str) and raw.strip().isdigit():
+            value = int(raw.strip())
+            if 1 <= value <= 45:
+                parsed.add(value)
+    return sorted(parsed)
 
 
 def advance_series(session, *, context, docket_id, now=None, _batch=None):

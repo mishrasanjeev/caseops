@@ -205,11 +205,18 @@ function Timestamp({ value, timezone }: { value: string | null; timezone: string
 
 function ReminderState({ row }: { row: IpRenewalTrackerRow }) {
   const status = { scheduled: "Scheduled", active: "Active", sent: "Sent", failed: "Failed", missing_date: "Missing Date", overdue: "Overdue", cancelled: "Cancelled" }[row.status];
+  const remainingLabel =
+    row.days_remaining === null
+      ? null
+      : row.days_remaining < 0
+        ? `${-row.days_remaining} ${-row.days_remaining === 1 ? "day" : "days"} overdue`
+        : row.days_remaining === 0
+          ? "Due today"
+          : `${row.days_remaining} ${row.days_remaining === 1 ? "day" : "days"} remaining`;
   return (
     <div className="min-w-0 space-y-1 text-xs">
       <Badge tone={row.status === "failed" || row.status === "overdue" ? "warning" : "neutral"}>{status}</Badge>
-      {row.days_remaining !== null ? <p>{row.days_remaining < 0 ? `${-row.days_remaining} days overdue`
-        : row.days_remaining === 0 ? "Due today" : `${row.days_remaining} days remaining`}</p> : null}
+      {remainingLabel ? <p>{remainingLabel}</p> : null}
       {row.last_attempt_at ? <p>Last attempt: <Timestamp value={row.last_attempt_at} timezone={row.timezone} /></p> : null}
       {row.delivered_at ? <p>Delivered: <Timestamp value={row.delivered_at} timezone={row.timezone} /></p> : null}
       {row.last_error ? <p role="status" className="break-words text-[var(--color-danger-700)]">{row.last_error}</p> : null}
@@ -337,7 +344,9 @@ export function IpPortfolioRenewalTracker({ category, query = null, dateFilters 
                   <td data-label="Renewal Due Date" className="px-3 py-3"><PortfolioDateValue value={row.source_renewal_due_on} state={row.source_renewal_state} /></td>
                   <td data-label="Reminder Start Date" className="px-3 py-3"><PortfolioDateValue value={row.reminder_start_on} /></td>
                   <td data-label="Next Reminder" className="px-3 py-3"><Timestamp value={row.next_reminder_at} timezone={row.timezone} />
-                    <p className="mt-1 break-words text-xs text-[var(--color-mute)]">{row.timezone} · {row.delivery_time} · {row.cadence_days === 1 ? "Daily" : `Every ${row.cadence_days} days`}</p>
+                    {row.next_reminder_at && row.status !== "cancelled" && row.status !== "missing_date" && row.status !== "overdue" ? (
+                      <p className="mt-1 break-words text-xs text-[var(--color-mute)]">{row.timezone} · {row.delivery_time} · {row.cadence_days === 1 ? "Daily" : `Every ${row.cadence_days} days`}</p>
+                    ) : null}
                   </td>
                   <td data-label="Reminder Status" className="px-3 py-3"><ReminderState row={row} /></td>
                   <td data-label="Actions" className="px-3 py-3"><PortfolioDateEditButton row={row} onEdit={onEdit} disabled={!row.docket_operational} /></td>

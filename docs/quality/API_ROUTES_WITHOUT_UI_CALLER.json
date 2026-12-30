@@ -162,11 +162,6 @@
       "reason": "Writes data a user may need; no screen calls it yet.",
       "ledger": "EH-UI-PARITY-01"
     },
-    "POST /api/ip/dockets/{docket_id}/versions": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
     "PUT /api/ip/document-taxonomy/{key}": {
       "class": "user-facing-gap",
       "reason": "Writes data a user may need; no screen calls it yet.",

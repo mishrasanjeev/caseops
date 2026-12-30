@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 942, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 925, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 945, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 928, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -605,6 +605,13 @@ DEC29_BUGS_DESKTOP_CASES = (
     (DEC29_BUGS_FILE, "Case Tracking accepts partial court and state search and exposes Find matching case on incomplete bookmarks"),
     (DEC29_BUGS_FILE, "Ask Workspace keeps explicit matter scope across multi-turn follow-up queries and tracks async insights jobs"),
 )
+# Dec 30 Bugs & Enhancements (Web & Mobile — 30 Dec 2026).
+DEC30_BUGS_FILE = "dec30-2026-bugs-and-enhancements.spec.ts"
+DEC30_BUGS_DESKTOP_CASES = (
+    (DEC30_BUGS_FILE, "Ask Workspace retains matter document grounding across multi-turn natural follow-ups without unavailable errors"),
+    (DEC30_BUGS_FILE, "IP docket in-app alerts render newest first with formatted DD-MM-YYYY dates and unverified source badges"),
+    (DEC30_BUGS_FILE, "Matters menu exposes Bulk upload, Bulk update, and Litigant lookup flows cleanly"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -1026,6 +1033,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in ALERTS_DEC29_DESKTOP_CASES),
     # Dec 29 Bugs & Enhancements (Ram Web, Ram Mobile & Uday Mobile — 29 Dec 2026).
     *(("app-chromium", file, (file, title)) for file, title in DEC29_BUGS_DESKTOP_CASES),
+    # Dec 30 Bugs & Enhancements (Web & Mobile — 30 Dec 2026).
+    *(("app-chromium", file, (file, title)) for file, title in DEC30_BUGS_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

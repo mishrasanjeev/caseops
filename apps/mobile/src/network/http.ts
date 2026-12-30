@@ -78,6 +78,16 @@ export function checkedBytesRequest(
   const isBillingPdf = new RegExp(
     `^/api/billing/invoices/${uuid}/(?:download|receipt)$`,
   ).test(path);
+  const isMatterBulkTemplate =
+    /^\/api\/matters\/(?:imports|bulk-update)\/template\?format=(?:csv|xlsx)$/.test(
+      path,
+    );
+  const isMatterImportErrors = new RegExp(
+    `^/api/matters/imports/${uuid}/errors$`,
+  ).test(path);
+  const isIpDocument = new RegExp(
+    `^/api/ip/documents/${uuid}/versions/\\d+/download$`,
+  ).test(path);
   if (isBillingPdf) {
     if (clientPlatform !== "android") {
       throw new Error(
@@ -90,7 +100,10 @@ export function checkedBytesRequest(
     !isMatterInvoicePdf &&
     !isCaseTrackingSource &&
     !isNoticeAttachment &&
-    !isContractAttachment
+    !isContractAttachment &&
+    !isMatterBulkTemplate &&
+    !isMatterImportErrors &&
+    !isIpDocument
   ) {
     throw new Error(
       "Only an exact private CaseOps download path is allowed.",

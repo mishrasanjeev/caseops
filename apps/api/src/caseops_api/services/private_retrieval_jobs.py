@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import (
     Text,
     and_,
+    bindparam,
     cast,
     delete,
     exists,
@@ -1805,13 +1806,50 @@ def sync_matter_attachment_private_projections_if_indexed(
     )
     if not chunks:
         return 0
+    pg_vectors_by_chunk_id: dict[str, tuple[float, ...]] = {}
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        has_chunk_vec = bool(
+            session.scalar(
+                text(
+                    "SELECT 1 FROM pg_attribute a "
+                    "JOIN pg_class c ON c.oid = a.attrelid "
+                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE c.relname = 'matter_attachment_chunks' "
+                    "AND a.attname = 'embedding_vector' "
+                    "AND NOT a.attisdropped "
+                    "AND n.nspname = current_schema() "
+                    "LIMIT 1"
+                )
+            )
+        )
+        if has_chunk_vec:
+            chunk_ids = [chunk.id for chunk in chunks]
+            vec_stmt = text(
+                "SELECT id, embedding_vector::text "
+                "FROM matter_attachment_chunks "
+                "WHERE id IN :chunk_ids AND embedding_vector IS NOT NULL"
+            ).bindparams(bindparam("chunk_ids", expanding=True))
+            for row_id, raw_vec in session.execute(vec_stmt, {"chunk_ids": chunk_ids}).all():
+                if not raw_vec:
+                    continue
+                try:
+                    parsed_vec = json.loads(raw_vec)
+                    if (
+                        isinstance(parsed_vec, list)
+                        and len(parsed_vec) == PRIVATE_PGVECTOR_DIMENSIONS
+                        and all(isinstance(v, (int, float)) for v in parsed_vec)
+                    ):
+                        pg_vectors_by_chunk_id[str(row_id)] = tuple(float(v) for v in parsed_vec)
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
     written = 0
     for chunk in chunks:
         content = (chunk.content or "")[:MAX_PRIVATE_EMBED_TEXT_CHARS].strip()
         if not content:
             continue
-        embedding: tuple[float, ...] | None = None
-        if chunk.embedding_json:
+        embedding: tuple[float, ...] | None = pg_vectors_by_chunk_id.get(chunk.id)
+        if embedding is None and chunk.embedding_json:
             try:
                 parsed = json.loads(chunk.embedding_json)
                 if (
@@ -1820,8 +1858,9 @@ def sync_matter_attachment_private_projections_if_indexed(
                     and all(isinstance(v, (int, float)) for v in parsed)
                 ):
                     embedding = tuple(float(v) for v in parsed)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, json.JSONDecodeError):
                 embedding = None
+        embedding_model = chunk.embedding_model if embedding is not None else None
         upsert_private_projection(
             session,
             company_id=company_id,
@@ -1842,6 +1881,7 @@ def sync_matter_attachment_private_projections_if_indexed(
                         access_policy_version=matter.access_policy_version,
                     ),
                 ),
+                embedding_model=embedding_model,
                 embedding=embedding,
             ),
         )

@@ -231,10 +231,19 @@ for (const width of [1280, 393]) {
     expect(receipt.body).toContain(due.split("-").reverse().join("-"));
     expect(receipt.body).toContain(`/app/ip?docket=${alertDocketId}`);
     expect(receipt.body).not.toContain("private import remark");
+    const expectedDisplayBody = receipt.body
+      .replace(/\s*\/app\/[A-Za-z0-9/_?=&-]+\s*$/g, "")
+      .trim()
+      .replace(/\b1 days remaining\b/gi, "1 day remaining")
+      .replace(/;\s*application\s+/gi, "; Application ")
+      .replace(/;\s*classes\s+(\d+)(?=[.;]|$)/gi, "; Class $1")
+      .replace(/;\s*classes\s+/gi, "; Classes ")
+      .replace(/;\s*applicant\s+/gi, "; Applicant ");
     await openSchedule(page, workspace, alertDocketId);
     const center = page.getByTestId("ip-recipient-notifications");
     const note = center.getByTestId(`in-app-notification-${receipt.id}`);
-    await expect(note.getByTestId(`in-app-notification-body-${receipt.id}`)).toHaveText(receipt.body);
+    await expect(note.getByTestId(`in-app-notification-body-${receipt.id}`)).toHaveText(expectedDisplayBody);
+    await expect(note.getByTestId(`in-app-notification-body-${receipt.id}`)).not.toContainText(`/app/ip?docket=${alertDocketId}`);
     const dismissing = page.waitForResponse(response => new URL(response.url()).pathname === `/api/in-app-notifications/${receipt.id}` && response.request().method() === "PATCH");
     await note.getByRole("button", { name: "Dismiss alert", exact: true }).click();
     expect(await json(await dismissing)).toMatchObject({ id: receipt.id, body: receipt.body, status: "dismissed" });
@@ -242,7 +251,7 @@ for (const width of [1280, 393]) {
     await page.reload();
     await expect(note).toHaveCount(0);
     await center.getByRole("tab", { name: "Dismissed alerts", exact: true }).click();
-    await expect(note.getByTestId(`in-app-notification-body-${receipt.id}`)).toHaveText(receipt.body);
+    await expect(note.getByTestId(`in-app-notification-body-${receipt.id}`)).toHaveText(expectedDisplayBody);
     expect((await list(true)).items.find((row: { id: string }) => row.id === receipt.id)).toMatchObject({ status: "dismissed", body: receipt.body });
     const restoring = page.waitForResponse(response => new URL(response.url()).pathname === `/api/in-app-notifications/${receipt.id}` && response.request().method() === "PATCH");
     await note.getByRole("button", { name: "Restore alert", exact: true }).click();
@@ -250,7 +259,7 @@ for (const width of [1280, 393]) {
     await center.getByRole("tab", { name: "Active alerts", exact: true }).click();
     await expect(note.getByTestId(`in-app-notification-body-${receipt.id}`)).toBeVisible();
     await page.reload();
-    await expect(note.getByTestId(`in-app-notification-body-${receipt.id}`)).toHaveText(receipt.body);
+    await expect(note.getByTestId(`in-app-notification-body-${receipt.id}`)).toHaveText(expectedDisplayBody);
     expect((await list()).items.find((row: { id: string }) => row.id === receipt.id)).toMatchObject({ status: "unread", body: receipt.body });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
     await workspace.release();

@@ -35,12 +35,32 @@ import type {
   AiResearchRepository,
   AssistantCitation,
   AssistantScopeOption,
+  AssistantSessionAttachmentRecord,
   AssistantSessionSummary,
   AssistantTurn,
 } from "../../domain/ai-research";
 import { filterAssistantSuggestions } from "../../domain/dec22-parity";
-import { mutationFailureMessage, readFailure } from "../../domain/repository";
+import { errorStatus, mutationFailureMessage, readFailure } from "../../domain/repository";
+import { pickBoundedDocumentBytes } from "../../files/native";
 import { useResource } from "../useResource";
+
+const MAX_ASSISTANT_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ASSISTANT_ATTACHMENT_MIME_TYPES = [
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "image/png",
+  "image/jpeg",
+];
+
+function extractErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== "object") return null;
+  const code = (error as Record<string, unknown>).code;
+  return typeof code === "string" && code.trim() ? code.trim() : null;
+}
 
 export type AssistantScreenProps = {
   repo: AiResearchRepository;
@@ -183,15 +203,50 @@ export function AssistantScreen({
   const [archiving, setArchiving] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
 
+  // Bug-005A: persisted chat attachments & mid-chat scope editing
+  const [sessionAttachments, setSessionAttachments] = useState<AssistantSessionAttachmentRecord[]>([]);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
+  const [manageScopeOpen, setManageScopeOpen] = useState(false);
+  const [editScopes, setEditScopes] = useState<SelectedAssistantScope[]>([]);
+  const [editScopeQuery, setEditScopeQuery] = useState("");
+  const [editScopeResults, setEditScopeResults] = useState<AssistantScopeOption[]>([]);
+  const [savingScope, setSavingScope] = useState(false);
+  const [scopeEditError, setScopeEditError] = useState<string | null>(null);
+
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const sessionEpochRef = useRef(0);
   const sessionAbortRef = useRef<AbortController | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
+  const scopeLabelsRef = useRef<Map<string, string>>(new Map());
 
   const defaultTenantScope: SelectedAssistantScope = {
     scope_type: "tenant",
     scope_id: companyId,
     label: `${companyName} (Workspace)`,
+  };
+  scopeLabelsRef.current.set(`tenant:${companyId}`, defaultTenantScope.label);
+  if (initialScope) {
+    scopeLabelsRef.current.set(
+      `${initialScope.scope_type}:${initialScope.scope_id}`,
+      initialScope.label,
+    );
+  }
+
+  const resolveScopeLabel = (sc: {
+    scope_type: AssistantScopeOption["scope_type"];
+    scope_id: string;
+    label?: string | null;
+  }): string => {
+    const key = `${sc.scope_type}:${sc.scope_id}`;
+    if (sc.label?.trim()) {
+      scopeLabelsRef.current.set(key, sc.label.trim());
+      return sc.label.trim();
+    }
+    const cached = scopeLabelsRef.current.get(key);
+    if (cached) return cached;
+    if (sc.scope_type === "tenant") return defaultTenantScope.label;
+    return formatEnumLabel(sc.scope_type);
   };
 
   // New session modal — auto-open when navigated from a Matter with initialScope
@@ -217,6 +272,17 @@ export function AssistantScreen({
 
   useEffect(() => {
     if (!backHandler) return;
+    if (manageScopeOpen) {
+      backHandler.current = () => {
+        if (savingScope) return true;
+        setManageScopeOpen(false);
+        setScopeEditError(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
     if (confirmArchive) {
       backHandler.current = () => {
         if (archiving) return true;
@@ -238,6 +304,11 @@ export function AssistantScreen({
         setConfirmArchive(false);
         setArchiveError(null);
         setArchiving(false);
+        setManageScopeOpen(false);
+        setScopeEditError(null);
+        setSessionAttachments([]);
+        setUploadingAttachment(false);
+        setDeletingAttachmentId(null);
         setActiveSession(null);
         setTurns([]);
         setTurnsCursor(null);
@@ -253,7 +324,7 @@ export function AssistantScreen({
       };
     }
     backHandler.current = null;
-  }, [backHandler, activeSession, confirmArchive, archiving]);
+  }, [backHandler, activeSession, confirmArchive, archiving, manageScopeOpen, savingScope]);
 
   const sessions = useResource(
     `assistant-sessions:${statusFilter}`,
@@ -271,6 +342,21 @@ export function AssistantScreen({
     }
   }, [statusFilter, sessions.resource]);
 
+  const loadSessionAttachmentsSafe = async (
+    sessionId: string,
+    embedded?: AssistantSessionAttachmentRecord[],
+    signal?: AbortSignal,
+  ): Promise<AssistantSessionAttachmentRecord[]> => {
+    if (typeof repo.listAssistantSessionAttachments === "function") {
+      try {
+        return await repo.listAssistantSessionAttachments(sessionId, signal);
+      } catch {
+        return embedded ?? [];
+      }
+    }
+    return embedded ?? [];
+  };
+
   const openSession = async (session: AssistantSessionSummary) => {
     const epoch = ++sessionEpochRef.current;
     sessionAbortRef.current?.abort();
@@ -281,6 +367,11 @@ export function AssistantScreen({
     setConfirmArchive(false);
     setArchiveError(null);
     setArchiving(false);
+    setManageScopeOpen(false);
+    setScopeEditError(null);
+    setUploadingAttachment(false);
+    setDeletingAttachmentId(null);
+    setSessionAttachments(session.attachments ?? []);
     setActiveSession(session);
     setLoadingTurns(true);
     setSending(false);
@@ -294,8 +385,13 @@ export function AssistantScreen({
         repo.getAssistantSession(session.id, ctrl.signal),
         repo.listAssistantTurns(session.id, { latest: true, limit: 50 }, ctrl.signal),
       ]);
+      const attachments =
+        fresh.attachments && fresh.attachments.length > 0
+          ? fresh.attachments
+          : await loadSessionAttachmentsSafe(session.id, fresh.attachments, ctrl.signal);
       if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
       setActiveSession(fresh);
+      setSessionAttachments(attachments);
       setTurns(loaded.items);
       setTurnsCursor(loaded.next_cursor);
       setHasMoreTurns(loaded.has_more);
@@ -326,10 +422,15 @@ export function AssistantScreen({
       repo.getAssistantSession(initialSessionId, ctrl.signal),
       repo.listAssistantTurns(initialSessionId, { latest: true, limit: 50 }, ctrl.signal),
     ])
-      .then(([fresh, loaded]) => {
+      .then(async ([fresh, loaded]) => {
+        const attachments =
+          fresh.attachments && fresh.attachments.length > 0
+            ? fresh.attachments
+            : await loadSessionAttachmentsSafe(initialSessionId, fresh.attachments, ctrl.signal);
         if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
         settled = true;
         setActiveSession(fresh);
+        setSessionAttachments(attachments);
         setTurns(loaded.items);
         setTurnsCursor(loaded.next_cursor);
         setHasMoreTurns(loaded.has_more);
@@ -400,11 +501,31 @@ export function AssistantScreen({
     askAbortRef.current = null;
   };
 
+  const syncActiveSessionVersion = async (sessionId: string, epoch: number) => {
+    try {
+      const [fresh, loaded] = await Promise.all([
+        repo.getAssistantSession(sessionId),
+        repo.listAssistantTurns(sessionId, { latest: true, limit: 50 }),
+      ]);
+      if (sessionEpochRef.current !== epoch) return;
+      setActiveSession(fresh);
+      if (fresh.attachments) {
+        setSessionAttachments(fresh.attachments);
+      }
+      setTurns(loaded.items);
+      setTurnsCursor(loaded.next_cursor);
+      setHasMoreTurns(loaded.has_more);
+    } catch {
+      // Keep the primary error banner visible if background sync fails.
+    }
+  };
+
   const handleAsk = async () => {
     if (!activeSession || sending) return;
     const text = question.trim();
     if (text.length < 2) return;
     const epoch = sessionEpochRef.current;
+    const targetSessionId = activeSession.id;
     askAbortRef.current?.abort();
     const ctrl = new AbortController();
     askAbortRef.current = ctrl;
@@ -415,7 +536,7 @@ export function AssistantScreen({
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
     try {
       const result = await repo.askAssistant(
-        activeSession.id,
+        targetSessionId,
         activeSession.version,
         text,
         ctrl.signal,
@@ -423,6 +544,9 @@ export function AssistantScreen({
       );
       if (sessionEpochRef.current !== epoch || ctrl.signal.aborted) return;
       setActiveSession(result.session);
+      if (result.session.attachments) {
+        setSessionAttachments(result.session.attachments);
+      }
       setTurns((prev) => [...prev, result.user_turn, result.assistant_turn]);
       setOptimisticPrompt(null);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
@@ -434,6 +558,18 @@ export function AssistantScreen({
         setTurnsError("Cancelled waiting for assistant response. Pull to refresh if it already saved.");
       } else {
         setTurnsError(mutationFailureMessage(err));
+        const status = errorStatus(err);
+        const code = extractErrorCode(err);
+        if (
+          status === 503 ||
+          status === 409 ||
+          code === "workspace_assistant_unavailable" ||
+          code === "assistant_session_version_conflict"
+        ) {
+          // Resync session.version & turns so the next retry uses the server's incremented version
+          // instead of cascading into HTTP 409 assistant_session_version_conflict (Bug-004).
+          await syncActiveSessionVersion(targetSessionId, epoch);
+        }
       }
     } finally {
       if (askAbortRef.current === ctrl) {
@@ -445,13 +581,146 @@ export function AssistantScreen({
     }
   };
 
+  const runScopeSearch = async (queryText: string): Promise<AssistantScopeOption[]> => {
+    const trimmed = queryText.trim();
+    if (trimmed.length < 2) return [];
+    const results =
+      typeof repo.searchAssistantScopes === "function"
+        ? await repo.searchAssistantScopes(trimmed, 12)
+        : await repo.searchScopeOptions(trimmed);
+    for (const opt of results) {
+      scopeLabelsRef.current.set(`${opt.scope_type}:${opt.scope_id}`, opt.label);
+    }
+    return results;
+  };
+
   const searchScopes = async () => {
     if (scopeQuery.trim().length < 2) return;
     try {
-      const found = await repo.searchScopeOptions(scopeQuery.trim());
-      setScopeResults(found);
+      setScopeResults(await runScopeSearch(scopeQuery));
     } catch {
       setScopeResults([]);
+    }
+  };
+
+  const openManageScopes = () => {
+    if (!activeSession) return;
+    const currentScopes: SelectedAssistantScope[] = activeSession.scopes.length
+      ? activeSession.scopes.map((sc) => ({
+          scope_type: sc.scope_type,
+          scope_id: sc.scope_id,
+          label: resolveScopeLabel(sc),
+        }))
+      : [defaultTenantScope];
+    setEditScopes(currentScopes);
+    setEditScopeQuery("");
+    setEditScopeResults([]);
+    setScopeEditError(null);
+    setManageScopeOpen(true);
+  };
+
+  const searchEditScopes = async () => {
+    if (editScopeQuery.trim().length < 2) return;
+    try {
+      setEditScopeResults(await runScopeSearch(editScopeQuery));
+    } catch {
+      setEditScopeResults([]);
+    }
+  };
+
+  const handleSaveScopes = async () => {
+    if (!activeSession || savingScope) return;
+    if (!editScopes.length) {
+      setScopeEditError("Select at least one workspace or record scope.");
+      return;
+    }
+    const epoch = sessionEpochRef.current;
+    const targetSessionId = activeSession.id;
+    setSavingScope(true);
+    setScopeEditError(null);
+    try {
+      for (const sc of editScopes) {
+        scopeLabelsRef.current.set(`${sc.scope_type}:${sc.scope_id}`, sc.label);
+      }
+      const updated = await repo.replaceAssistantScopes(
+        targetSessionId,
+        activeSession.version,
+        editScopes.map(({ scope_type, scope_id }) => ({ scope_type, scope_id })),
+      );
+      if (sessionEpochRef.current !== epoch) return;
+      setActiveSession(updated);
+      setManageScopeOpen(false);
+      toast.show("Conversation scope updated.", "success");
+    } catch (err) {
+      if (sessionEpochRef.current !== epoch) return;
+      setScopeEditError(mutationFailureMessage(err));
+      if (errorStatus(err) === 409) {
+        await syncActiveSessionVersion(targetSessionId, epoch);
+      }
+    } finally {
+      if (sessionEpochRef.current === epoch) {
+        setSavingScope(false);
+      }
+    }
+  };
+
+  const handleAttachFile = async () => {
+    if (!activeSession || uploadingAttachment || sending) return;
+    const epoch = sessionEpochRef.current;
+    const targetSessionId = activeSession.id;
+    setUploadingAttachment(true);
+    setTurnsError(null);
+    try {
+      const picked = await pickBoundedDocumentBytes({
+        types: ASSISTANT_ATTACHMENT_MIME_TYPES,
+        maxBytes: MAX_ASSISTANT_ATTACHMENT_BYTES,
+      });
+      if (!picked || sessionEpochRef.current !== epoch) return;
+      const uploaded = await repo.uploadAssistantSessionAttachment(targetSessionId, {
+        name: picked.name,
+        mimeType: picked.mimeType,
+        bytes: picked.bytes,
+      });
+      if (sessionEpochRef.current !== epoch) return;
+      setSessionAttachments((prev) => [
+        ...prev.filter((item) => item.id !== uploaded.id),
+        uploaded,
+      ]);
+      toast.show(`Attached ${uploaded.filename} for follow-up turns.`, "success");
+    } catch (err) {
+      if (sessionEpochRef.current !== epoch) return;
+      const msg = mutationFailureMessage(err, "Could not attach file to this conversation.");
+      setTurnsError(msg);
+      toast.show(msg, "danger");
+    } finally {
+      if (sessionEpochRef.current === epoch) {
+        setUploadingAttachment(false);
+      }
+    }
+  };
+
+  const handleDeleteAttachment = async (attachmentId: string) => {
+    if (!activeSession || deletingAttachmentId) return;
+    const epoch = sessionEpochRef.current;
+    setDeletingAttachmentId(attachmentId);
+    setTurnsError(null);
+    try {
+      const remaining = await repo.deleteAssistantSessionAttachment(
+        activeSession.id,
+        attachmentId,
+      );
+      if (sessionEpochRef.current !== epoch) return;
+      setSessionAttachments(remaining);
+      toast.show("Attachment removed from conversation.", "info");
+    } catch (err) {
+      if (sessionEpochRef.current !== epoch) return;
+      const msg = mutationFailureMessage(err, "Could not remove attachment.");
+      setTurnsError(msg);
+      toast.show(msg, "danger");
+    } finally {
+      if (sessionEpochRef.current === epoch) {
+        setDeletingAttachmentId(null);
+      }
     }
   };
 
@@ -465,6 +734,9 @@ export function AssistantScreen({
     setCreating(true);
     setCreateError(null);
     try {
+      for (const sc of selectedScopes) {
+        scopeLabelsRef.current.set(`${sc.scope_type}:${sc.scope_id}`, sc.label);
+      }
       const created = await repo.createAssistantSession(
         title,
         selectedScopes.map(({ scope_type, scope_id }) => ({ scope_type, scope_id })),
@@ -512,22 +784,35 @@ export function AssistantScreen({
               </Text>
             </View>
             {activeSession.status === "active" ? (
-              <ActionChip
-                testID="assistant-archive-btn"
-                label="Archive"
-                icon="archive-outline"
-                variant="outline"
-                disabled={sending || archiving}
-                onPress={() => {
-                  setArchiveError(null);
-                  setConfirmArchive(true);
-                }}
-              />
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <ActionChip
+                  testID="assistant-manage-scope-btn"
+                  label="Manage scope"
+                  icon="options-outline"
+                  variant="outline"
+                  disabled={sending || archiving}
+                  onPress={openManageScopes}
+                />
+                <ActionChip
+                  testID="assistant-archive-btn"
+                  label="Archive"
+                  icon="archive-outline"
+                  variant="outline"
+                  disabled={sending || archiving}
+                  onPress={() => {
+                    setArchiveError(null);
+                    setConfirmArchive(true);
+                  }}
+                />
+              </View>
             ) : null}
           </View>
           {activeSession.scopes.length > 0 ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {activeSession.scopes.slice(0, 4).map((sc, i) => (
+            <View
+              testID="assistant-active-scope-chips"
+              style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+            >
+              {activeSession.scopes.slice(0, 6).map((sc, i) => (
                 <View
                   key={`${sc.scope_type}:${sc.scope_id}:${i}`}
                   style={{
@@ -544,7 +829,7 @@ export function AssistantScreen({
                       fontSize: 12,
                     }}
                   >
-                    {sc.label || formatEnumLabel(sc.scope_type)}
+                    {resolveScopeLabel(sc)}
                   </Text>
                 </View>
               ))}
@@ -861,6 +1146,65 @@ export function AssistantScreen({
                 thumbColor={colors.surface}
               />
             </View>
+            {sessionAttachments.length > 0 ? (
+              <View
+                testID="assistant-attachments-strip"
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: 6,
+                  paddingHorizontal: 14,
+                  paddingTop: 6,
+                }}
+              >
+                {sessionAttachments.map((att) => (
+                  <View
+                    key={att.id}
+                    testID={`assistant-attachment-chip-${att.id}`}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      backgroundColor: colors.tonal,
+                      borderWidth: 1,
+                      borderColor: colors.line,
+                      borderRadius: radii.pill,
+                      paddingLeft: 10,
+                      paddingRight: 6,
+                      paddingVertical: 4,
+                      maxWidth: "100%",
+                    }}
+                  >
+                    <ChamberIcon name="document-attach-outline" size={14} color={colors.brand} />
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: colors.ink,
+                        fontFamily: fonts.sansMedium,
+                        fontSize: 12,
+                        maxWidth: 180,
+                      }}
+                    >
+                      {att.filename}
+                      {att.page_count > 0 ? ` · ${att.page_count}p` : ""}
+                    </Text>
+                    <Pressable
+                      testID={`assistant-attachment-remove-${att.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove attachment ${att.filename}`}
+                      disabled={deletingAttachmentId === att.id || sending}
+                      onPress={() => void handleDeleteAttachment(att.id)}
+                      style={{
+                        padding: 4,
+                        opacity: deletingAttachmentId === att.id ? 0.5 : 1,
+                      }}
+                    >
+                      <ChamberIcon name="close-circle" size={16} color={colors.muted} />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             <View
               style={{
                 paddingHorizontal: 14,
@@ -870,6 +1214,30 @@ export function AssistantScreen({
                 gap: 8,
               }}
             >
+              <Pressable
+                testID="assistant-attach-file-btn"
+                accessibilityRole="button"
+                accessibilityLabel="Attach file"
+                disabled={uploadingAttachment || sending}
+                onPress={() => void handleAttachFile()}
+                style={({ pressed }) => ({
+                  minWidth: target,
+                  minHeight: target,
+                  borderRadius: radii.md,
+                  borderWidth: 1,
+                  borderColor: colors.rule,
+                  backgroundColor: pressed ? colors.surfaceMuted : colors.paper,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  opacity: uploadingAttachment || sending ? 0.45 : 1,
+                })}
+              >
+                <ChamberIcon
+                  name={uploadingAttachment ? "hourglass-outline" : "attach-outline"}
+                  size={20}
+                  color={colors.brand}
+                />
+              </Pressable>
               <TextInput
                 testID="assistant-question-input"
                 accessibilityLabel="Ask Workspace"
@@ -936,6 +1304,118 @@ export function AssistantScreen({
             </View>
           </View>
         ) : null}
+
+        <SheetModal
+          testID="assistant-manage-scope-sheet"
+          visible={manageScopeOpen}
+          title="Manage conversation scope"
+          subtitle="Narrow this conversation to specific matters, clients, or IP dockets, or return to the whole workspace."
+          closeDisabled={savingScope}
+          onClose={() => {
+            if (!savingScope) {
+              setManageScopeOpen(false);
+              setScopeEditError(null);
+            }
+          }}
+        >
+          <View style={{ gap: 6 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <Text style={styles.fieldLabel}>Active scopes ({editScopes.length})</Text>
+              <ActionChip
+                testID="assistant-manage-scope-whole-workspace"
+                label="Whole workspace"
+                icon="globe-outline"
+                variant={
+                  editScopes.length === 1 && editScopes[0].scope_type === "tenant"
+                    ? "selected"
+                    : "outline"
+                }
+                onPress={() => setEditScopes([defaultTenantScope])}
+              />
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {editScopes.map((sc) => (
+                <ActionChip
+                  key={`${sc.scope_type}:${sc.scope_id}`}
+                  testID={`assistant-edit-scope-${sc.scope_type}-${sc.scope_id}`}
+                  label={sc.label}
+                  icon="close-circle-outline"
+                  variant="selected"
+                  onPress={() =>
+                    setEditScopes((prev) =>
+                      removeAssistantScope(prev, sc, defaultTenantScope),
+                    )
+                  }
+                />
+              ))}
+            </View>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Pin a matter, client, IP docket, or document</Text>
+            <SearchBar
+              testID="assistant-manage-scope-search-input"
+              submitTestID="assistant-manage-scope-search-submit"
+              value={editScopeQuery}
+              onChangeText={setEditScopeQuery}
+              onSubmit={() => void searchEditScopes()}
+              onClear={() => {
+                setEditScopeQuery("");
+                setEditScopeResults([]);
+              }}
+              placeholder="Search records to pin..."
+            />
+            {editScopeResults.map((opt) => (
+              <Pressable
+                key={`${opt.scope_type}:${opt.scope_id}`}
+                testID={`assistant-manage-scope-option-${opt.scope_type}-${opt.scope_id}`}
+                onPress={() =>
+                  setEditScopes((prev) =>
+                    addAssistantScope(prev, {
+                      scope_type: opt.scope_type,
+                      scope_id: opt.scope_id,
+                      label: opt.label,
+                    }),
+                  )
+                }
+                style={{
+                  backgroundColor: colors.surface,
+                  borderWidth: 1,
+                  borderColor: colors.line,
+                  borderRadius: radii.md,
+                  padding: 11,
+                  gap: 2,
+                }}
+              >
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14 }}>
+                  {opt.label}
+                </Text>
+                <Text style={styles.label}>
+                  {[formatEnumLabel(opt.scope_type), opt.secondary_text].filter(Boolean).join(" · ")}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {scopeEditError ? <InlineBanner tone="danger" message={scopeEditError} /> : null}
+
+          <ActionChip
+            testID="assistant-manage-scope-save"
+            label={savingScope ? "Updating scope..." : "Apply scope"}
+            icon="checkmark-circle-outline"
+            variant="primary"
+            fullWidth
+            disabled={savingScope}
+            onPress={() => void handleSaveScopes()}
+          />
+        </SheetModal>
 
         <ConfirmSheet
           testID="assistant-archive-confirm"

@@ -143,7 +143,9 @@ export function mapGuideHrefToDestination(href: string): WorkspaceDestination | 
   if (path.includes("/statutes")) return "statutes";
   if (path.includes("/courts/litigation-analytics")) return "litigation-analytics";
   if (path.includes("/courts")) return "courts";
-  if (path.includes("/litigation-search")) return "related-matters";
+  if (path.includes("/litigation-search")) return "litigant-lookup";
+  if (path.includes("/matters/imports")) return "bulk-matter-import";
+  if (path.includes("/matters/bulk-update")) return "bulk-matter-update";
   if (path.includes("/mailbox")) return "inbox";
   if (path.includes("/guide")) return "product-guide";
   if (path.includes("/vaults")) return "vaults";
@@ -5616,7 +5618,7 @@ export function AdminGovernanceScreen({
 
               <InlineBanner
                 tone="info"
-                message="Desktop IT configuration (SAML/OIDC/SCIM secrets, Outlook/M365/Google OAuth credentials, GST letterhead profiles, and bulk CSV imports) is managed in CaseOps Web Admin."
+                message="Desktop IT configuration (SAML/OIDC/SCIM secrets, Outlook/M365/Google OAuth credentials, and GST letterhead profiles) is managed in CaseOps Web Admin. Bulk matter creation and bulk updates are available directly on mobile from Matters."
               />
             </View>
           )}

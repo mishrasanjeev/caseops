@@ -152,6 +152,10 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
         == "${{ inputs.probe_vertex_gemini_drafting }}"
     )
     assert (
+        deploy_step["env"]["CASEOPS_PROBE_VERTEX_FALLBACK"]
+        == "${{ inputs.probe_vertex_gemini_fallback }}"
+    )
+    assert (
         deploy_step["env"]["CASEOPS_RUN_MISSING_HC_INGEST"]
         == "${{ inputs.run_missing_hc_ingest }}"
     )
@@ -171,6 +175,8 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert inputs["probe_vertex_gemini_drafting"]["default"] is False
     assert inputs["probe_vertex_gemini_drafting"]["type"] == "boolean"
+    assert inputs["probe_vertex_gemini_fallback"]["default"] is False
+    assert inputs["probe_vertex_gemini_fallback"]["type"] == "boolean"
     assert inputs["run_missing_hc_ingest"]["default"] is False
     assert inputs["run_missing_hc_ingest"]["type"] == "boolean"
     assert inputs["run_s3_metadata_graph_sync"]["default"] is False

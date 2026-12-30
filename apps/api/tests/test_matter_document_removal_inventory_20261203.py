@@ -143,6 +143,9 @@ _REVIEWED_RAW_TABLE_NAMES = {
     ),
     "services/matter_document_removal.py": "dependency inventory keys",
     "services/outside_counsel_tasks.py": "documentation",
+    "services/private_retrieval_jobs.py": (
+        "pgvector read by ORM-filtered active chunk ids (MatterAttachment.removed_at.is_(None))"
+    ),
 }
 
 

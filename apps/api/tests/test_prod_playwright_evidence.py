@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 942, "app-mobile": 98}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 945, "app-mobile": 98}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 925, "app-mobile": 88}
+APP_COUNTS = {"app-chromium": 928, "app-mobile": 88}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3810,6 +3810,7 @@ ASYNC_AI_JOBS_DEC26_FILE = "async-ai-jobs-timeout-resilience.spec.ts"
 DEC28_FILE = "dec28-2026-bugs-and-enhancements.spec.ts"
 ALERTS_DEC29_FILE = "alerts-action-links-wallet-2026-12-29.spec.ts"
 DEC29_BUGS_FILE = "dec29-2026-bugs-and-enhancements.spec.ts"
+DEC30_BUGS_FILE = "dec30-2026-bugs-and-enhancements.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4843,6 +4844,20 @@ APP_REQUIRED_NATIVE_CASES = (
         "Ask Workspace keeps explicit matter scope across multi-turn "
         "follow-up queries and tracks async insights jobs",
     )),
+    ("app-chromium", DEC30_BUGS_FILE, (
+        DEC30_BUGS_FILE,
+        "Ask Workspace retains matter document grounding across multi-turn "
+        "natural follow-ups without unavailable errors",
+    )),
+    ("app-chromium", DEC30_BUGS_FILE, (
+        DEC30_BUGS_FILE,
+        "IP docket in-app alerts render newest first with formatted DD-MM-YYYY "
+        "dates and unverified source badges",
+    )),
+    ("app-chromium", DEC30_BUGS_FILE, (
+        DEC30_BUGS_FILE,
+        "Matters menu exposes Bulk upload, Bulk update, and Litigant lookup flows cleanly",
+    )),
 )
 
 
@@ -5164,7 +5179,7 @@ def test_app_capture_and_union_bind_all942_native_json_xml_progress_and_preserve
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 1013
+    assert sum(APP_COUNTS.values()) == 1016
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

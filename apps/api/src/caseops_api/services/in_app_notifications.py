@@ -35,7 +35,13 @@ from caseops_api.services.matter_access import visible_ip_dockets_filter
 
 
 def _eligible_receipt_links(
-    session, *, context, docket_id=None, candidate_ids=None, intent_ids=None
+    session,
+    *,
+    context,
+    docket_id=None,
+    candidate_ids=None,
+    intent_ids=None,
+    include_operational: bool = False,
 ):
     due = date_expression("renewal_due_date")
     occurrence = (
@@ -127,6 +133,21 @@ def _eligible_receipt_links(
         .correlate(InAppNotification, NotificationDeliveryIntent, IpDocketRecord)
         .exists()
     )
+    receipt_predicates = [
+        and_(or_(occurrence, legacy), source_stop_reason_expression(due).is_(None)),
+        hearing,
+    ]
+    if include_operational:
+        receipt_predicates.append(
+            InAppNotification.source_type.in_(
+                (
+                    "ip_renewal_term",
+                    "ip_deadline",
+                    "ip_watch_hit",
+                    "ip_foreign_associate_instruction",
+                )
+            )
+        )
     # Filter before pagination; ambiguous links fail closed rather than selecting a body.
     eligible = (
         select(
@@ -203,9 +224,7 @@ def _eligible_receipt_links(
             NotificationDeliveryIntent.delivered_at.is_not(None),
             NotificationDeliveryIntent.neutralized_at.is_(None),
             NotificationDeliveryIntent.superseded_by_intent_id.is_(None),
-            or_(
-                and_(or_(occurrence, legacy), source_stop_reason_expression(due).is_(None)), hearing
-            ),
+            or_(*receipt_predicates),
         )
     )
     if docket_id is not None:
@@ -222,7 +241,9 @@ def _eligible_receipt_links(
 
 
 def _current_receipts(session, *, context, docket_id):
-    eligible = _eligible_receipt_links(session, context=context, docket_id=docket_id)
+    eligible = _eligible_receipt_links(
+        session, context=context, docket_id=docket_id, include_operational=True
+    )
     return (
         select(InAppNotification)
         .join(eligible, eligible.c.id == InAppNotification.id)
@@ -235,7 +256,11 @@ def _current_receipts(session, *, context, docket_id):
 def current_receipt_targets(session, *, context, candidate_ids, intent_ids):
     """Current IP receipt targets for an already bounded recipient-owned page."""
     eligible = _eligible_receipt_links(
-        session, context=context, candidate_ids=candidate_ids, intent_ids=intent_ids
+        session,
+        context=context,
+        candidate_ids=candidate_ids,
+        intent_ids=intent_ids,
+        include_operational=False,
     )
     return select(eligible.c.id, eligible.c.docket_id, eligible.c.target_label).where(
         eligible.c.links == 1
@@ -270,8 +295,32 @@ def list_recipient_notifications(
         else InAppNotification.status.in_(("unread", "read")),
     )
     if cursor:
-        statement = statement.where(InAppNotification.id > cursor)
-    notes = list(session.scalars(statement.order_by(InAppNotification.id).limit(limit + 1)))
+        cursor_created_at = session.scalar(
+            select(InAppNotification.created_at).where(
+                InAppNotification.id == cursor,
+                InAppNotification.company_id == context.company.id,
+                InAppNotification.recipient_membership_id == context.membership.id,
+            )
+        )
+        if cursor_created_at is None:
+            return RecipientNotificationPage(items=[], next_cursor=None)
+        statement = statement.where(
+            or_(
+                InAppNotification.created_at < cursor_created_at,
+                and_(
+                    InAppNotification.created_at == cursor_created_at,
+                    InAppNotification.id < cursor,
+                ),
+            )
+        )
+    notes = list(
+        session.scalars(
+            statement.order_by(
+                InAppNotification.created_at.desc(),
+                InAppNotification.id.desc(),
+            ).limit(limit + 1)
+        )
+    )
     return RecipientNotificationPage(
         items=[_record(note, docket_id) for note in notes[:limit]],
         next_cursor=notes[limit - 1].id if len(notes) > limit else None,

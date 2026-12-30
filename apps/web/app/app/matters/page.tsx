@@ -1194,23 +1194,27 @@ export default function MattersPage() {
                     <SlidersHorizontal className="h-4 w-4" aria-hidden />
                     Customise report
                   </DropdownMenuItem>
-                  {canBulkImportMatters ? (
+                  {canBulkImportMatters || canEditMatters ? (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        data-testid="matter-import-trigger"
-                        onSelect={() => router.push("/app/matters/imports")}
-                      >
-                        <UploadCloud className="h-4 w-4" aria-hidden />
-                        Bulk upload matters
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        data-testid="matter-bulk-update-trigger"
-                        onSelect={() => router.push("/app/matters/bulk-update")}
-                      >
-                        <UploadCloud className="h-4 w-4" aria-hidden />
-                        Bulk update matters
-                      </DropdownMenuItem>
+                      {canBulkImportMatters ? (
+                        <DropdownMenuItem
+                          data-testid="matter-import-trigger"
+                          onSelect={() => router.push("/app/matters/imports")}
+                        >
+                          <UploadCloud className="h-4 w-4" aria-hidden />
+                          Bulk upload matters
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canEditMatters ? (
+                        <DropdownMenuItem
+                          data-testid="matter-bulk-update-trigger"
+                          onSelect={() => router.push("/app/matters/bulk-update")}
+                        >
+                          <UploadCloud className="h-4 w-4" aria-hidden />
+                          Bulk update matters
+                        </DropdownMenuItem>
+                      ) : null}
                     </>
                   ) : null}
                 </DropdownMenuContent>
