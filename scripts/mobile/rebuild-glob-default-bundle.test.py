@@ -1,4 +1,4 @@
-"""Offline derivation, scope and refusal controls for private glob 14.0.6-caseops.3."""
+"""Offline derivation, scope and refusal controls for private glob 14.0.6-caseops.4."""
 from pathlib import Path
 import importlib.util
 import json
@@ -7,7 +7,7 @@ import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[2]
 NPM = ROOT / "apps/mobile/vendor/npm-11.12.1-caseops-security"
-PREVIOUS = ROOT / "apps/mobile/vendor/glob-14.0.6-caseops.2/glob-14.0.6-caseops.2.tgz"
+PREVIOUS = ROOT / "apps/mobile/vendor/glob-14.0.6-caseops.3/glob-14.0.6-caseops.3.tgz"
 spec = importlib.util.spec_from_file_location("glob_default_bundle", Path(__file__).with_name("rebuild-glob-default-bundle.py"))
 factory = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(factory)
@@ -17,10 +17,12 @@ class GlobDefaultBundle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.previous = PREVIOUS.read_bytes()
-        cls.old = (NPM / "upstream/minimatch-11.0.8.tgz").read_bytes()
-        cls.new = (NPM / "upstream/minimatch-11.0.10.tgz").read_bytes()
-        cls.brace = (NPM / "upstream/brace-expansion-5.0.13.tgz").read_bytes()
-        cls.nonrecursive = (NPM / "upstream/nonrecursive-glob-match-1.1.0.tgz").read_bytes()
+        cls.old = (NPM / "upstream/minimatch-11.0.10.tgz").read_bytes()
+        cls.new = (NPM / "upstream/minimatch-11.0.31.tgz").read_bytes()
+        cls.old_brace = (NPM / "upstream/brace-expansion-5.0.13.tgz").read_bytes()
+        cls.new_brace = (NPM / "upstream/brace-expansion-5.1.6.tgz").read_bytes()
+        cls.old_nonrecursive = (NPM / "upstream/nonrecursive-glob-match-1.1.0.tgz").read_bytes()
+        cls.new_nonrecursive = (NPM / "upstream/nonrecursive-glob-match-1.1.14.tgz").read_bytes()
         cls.committed = (NPM / ("upstream/" + factory.ARCHIVE)).read_bytes()
         cls.provenance = (NPM / ("upstream/" + factory.PROVENANCE)).read_bytes()
         members = factory.members(cls.committed)
@@ -28,7 +30,9 @@ class GlobDefaultBundle(unittest.TestCase):
 
     def derive(self, **changes):
         inputs = {"previous_raw": self.previous, "old_minimatch_raw": self.old, "new_minimatch_raw": self.new,
-                  "brace_raw": self.brace, "nonrecursive_raw": self.nonrecursive, "leaves": self.leaves}
+                  "old_brace_raw": self.old_brace, "new_brace_raw": self.new_brace,
+                  "old_nonrecursive_raw": self.old_nonrecursive, "new_nonrecursive_raw": self.new_nonrecursive,
+                  "leaves": self.leaves}
         inputs.update(changes)
         return factory.derive(**inputs)
 
@@ -37,7 +41,7 @@ class GlobDefaultBundle(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first, {factory.ARCHIVE: self.committed, factory.PROVENANCE: self.provenance})
 
-    def test_packer_reproduces_the_reviewed_caseops2_archive(self):
+    def test_packer_reproduces_the_reviewed_caseops3_archive(self):
         self.assertEqual(factory.pack(factory.members(self.previous)), self.previous)
 
     def test_only_the_four_leaves_and_caseops_records_change(self):
@@ -47,25 +51,35 @@ class GlobDefaultBundle(unittest.TestCase):
         self.assertEqual(changed, set(factory.LEAVES) | set(factory.RECORDS))
         self.assertEqual(sorted(changed), json.loads(self.provenance)["changedMembers"])
         old_manifest, new_manifest = json.loads(before["package.json"][0]), json.loads(after["package.json"][0])
-        self.assertEqual(new_manifest.pop("version"), "14.0.6-caseops.3")
+        self.assertEqual(new_manifest.pop("version"), "14.0.6-caseops.4")
         old_manifest.pop("version")
         self.assertEqual(new_manifest, old_manifest)
-        # Only the minimatch attribution block changes; its licence text is unchanged.
+        # Only the three replaced supplier attribution blocks change; their licence texts are unchanged.
         old_blocks = factory.split_licences(before["CASEOPS-BUNDLE-LICENSES.txt"][0].decode())
         new_blocks = factory.split_licences(after["CASEOPS-BUNDLE-LICENSES.txt"][0].decode())
-        position = factory.EMBEDDED.index("minimatch")
+        replaced = {
+            factory.EMBEDDED.index("minimatch"): ("minimatch", "11.0.31", self.new),
+            factory.EMBEDDED.index("@isaacs/nonrecursive-glob-match"): ("@isaacs/nonrecursive-glob-match", "1.1.14", self.new_nonrecursive),
+            factory.EMBEDDED.index("brace-expansion"): ("brace-expansion", "5.1.6", self.new_brace),
+        }
         for index, (old, new) in enumerate(zip(old_blocks, new_blocks)):
-            if index != position:
+            if index not in replaced:
                 self.assertEqual(new, old)
-        self.assertEqual(new_blocks[position], factory.licence_block(self.new, "minimatch", "11.0.10"))
-        self.assertEqual(old_blocks[position].split("\n", 4)[4], new_blocks[position].split("\n", 4)[4])
+            else:
+                name, ver, raw = replaced[index]
+                self.assertEqual(new, factory.licence_block(raw, name, ver))
+                self.assertEqual(old.split("\n", 4)[4], new.split("\n", 4)[4])
 
     def test_bundled_minimatch_is_the_official_fixed_release(self):
         sources = json.loads(factory.members(self.committed)["CASEOPS-BUNDLE-SOURCES.json"][0])
         rows = {row["name"]: row for row in sources["sourceArchives"]}
-        self.assertEqual(rows["minimatch"]["version"], "11.0.10")
+        self.assertEqual(rows["minimatch"]["version"], "11.0.31")
         self.assertEqual(rows["minimatch"]["reference"]["sha256"], factory.digest(self.new))
-        self.assertEqual(sources["localVersion"], "14.0.6-caseops.3")
+        self.assertEqual(rows["brace-expansion"]["version"], "5.1.6")
+        self.assertEqual(rows["brace-expansion"]["reference"]["sha256"], factory.digest(self.new_brace))
+        self.assertEqual(rows["@isaacs/nonrecursive-glob-match"]["version"], "1.1.14")
+        self.assertEqual(rows["@isaacs/nonrecursive-glob-match"]["reference"]["sha256"], factory.digest(self.new_nonrecursive))
+        self.assertEqual(sources["localVersion"], "14.0.6-caseops.4")
         official = factory.official_sources(self.new)
         for leaf in ("dist/commonjs/index.min.js.map", "dist/esm/index.min.js.map"):
             value = json.loads(self.leaves[leaf])
@@ -77,7 +91,7 @@ class GlobDefaultBundle(unittest.TestCase):
                 self.assertEqual(content, official[source[len("../../node_modules/minimatch/"):]])
         self.assertNotEqual(official["src/index.ts"], factory.official_sources(self.old)["src/index.ts"])
 
-    def test_leaves_still_embedding_minimatch_11_0_8_are_refused(self):
+    def test_leaves_still_embedding_minimatch_11_0_10_are_refused(self):
         previous = factory.members(self.previous)
         with self.assertRaisesRegex(ValueError, "BUNDLED_SOURCE_NOT_REFERENCE"):
             self.derive(leaves={leaf: previous[leaf][0] for leaf in factory.LEAVES})
@@ -105,14 +119,15 @@ class GlobDefaultBundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "EXACT_OFFICIAL_INPUT_REQUIRED"):
             self.derive(old_minimatch_raw=self.new)
         with self.assertRaisesRegex(ValueError, "EXACT_OFFICIAL_INPUT_REQUIRED"):
-            self.derive(brace_raw=self.brace + b"x")
+            self.derive(new_brace_raw=self.old_brace)
+        with self.assertRaisesRegex(ValueError, "EXACT_OFFICIAL_INPUT_REQUIRED"):
+            self.derive(new_nonrecursive_raw=self.old_nonrecursive)
 
-    def test_compiler_identity_matches_the_reviewed_caseops2_record(self):
+    def test_compiler_identity_matches_the_reviewed_caseops3_record(self):
         recorded = json.loads(factory.members(self.previous)["CASEOPS-BUNDLE-SOURCES.json"][0])["compiler"]
-        package, _, _, _, member, sha, size = factory.ESBUILD["darwin-arm64"]
-        self.assertEqual((recorded["version"], recorded["sha256"], recorded["sizeBytes"]),
-                         (factory.ESBUILD_VERSION, sha, size))
-        self.assertEqual(recorded["flags"], factory.FLAGS)
+        self.assertEqual(recorded["version"], factory.ESBUILD_VERSION)
+        self.assertEqual(recorded["officialPlatformBinaries"], factory.COMPILER["officialPlatformBinaries"])
+        self.assertEqual(recorded["flags"], factory.CONTROL_FLAGS)
         with self.assertRaisesRegex(ValueError, "EXACT_OFFICIAL_ESBUILD_PACKAGE_REQUIRED"):
             factory.esbuild_binary(b"not the official package", "linux-x64")
 

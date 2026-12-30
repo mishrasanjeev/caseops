@@ -153,6 +153,56 @@ POSTCSS_SELECTOR_PARSER_FIXED_VERSION = "7.1.8"
 POSTCSS_SELECTOR_PARSER_FIXED_SHA256 = "be2f20b744f4324c5b28d83cdc31d1ea3560e9202a14e9e50253d40380d309ff"
 POSTCSS_SELECTOR_PARSER_FIXED_INTEGRITY = "sha512-4CrD1SdKVx3bWOXG6Mh5YI9s/NTEgMq4T+O0T4wj2JqGhxbi8BAPc8BJYDVrVOqXBbWGX7YMO3f3ldOSscdCew=="
 POSTCSS_SELECTOR_PARSER_ORPHAN_PREFIXES = ("package/node_modules/cssesc/",)
+# December 30 layer: official tar 8.2.3 (as private tar 8.2.3-caseops.1 with
+# tar-compat/caseops-v7-compat-8.2.3.cjs), official minimatch 11.0.31
+# (GHSA-p9q2-3w37-w9wr affects >=11.0.0 <11.0.25), brace-expansion 5.1.6,
+# @isaacs/nonrecursive-glob-match 1.1.14, and private glob 14.0.6-caseops.4
+# over the exact December 22b artifact.
+NPM_DEC22B_SHA256 = "e8ffbf914baef5639b50d3193b618378ab53a255c7f25cba3577b0bb3a15ad17"
+TAR_823_UPSTREAM_VERSION = "8.2.3"
+TAR_823_UPSTREAM_SHA256 = "6daf1985a393659648aa9a3a7d845fb5157f88cb511437a943008ccecae65ea8"
+TAR_823_UPSTREAM_INTEGRITY = "sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ=="
+TAR_823_COMPAT_NAME = "caseops-v7-compat-8.2.3.cjs"
+TAR_823_COMPAT_SHA256 = "7c8d38d0b6c3fa45b3b790d27f17789fab5c6399e1a762ae163c1e57c6f2a030"
+TAR_823_PRIVATE_VERSION = "8.2.3-caseops.1"
+TAR_823_ADVISORIES = (
+    "GHSA-2h56-6pjq-xv8m", "GHSA-4fq2-59rh-c7cw", "GHSA-5vw7-xqq4-x9hg",
+    "GHSA-9pfw-68pj-348w", "GHSA-h4px-73qx-fmc4", "GHSA-hjrx-998g-jwmr",
+    "GHSA-q375-c72j-q2hj", "GHSA-q6pp-gp3x-fc7h", "GHSA-qxp6-2fh7-hvwj",
+)
+TAR_823_NOTICE = """tar 8.2.3-caseops.1: private CaseOps packaging of tar 8.2.3, not an upstream release.
+Original tar 8.2.3: https://registry.npmjs.org/tar/-/tar-8.2.3.tgz
+Every file of the original package is retained byte-for-byte, including its
+BlueOak-1.0.0 LICENSE.md. package.json changes only "version", "main", the
+"." export and the added "caseops" record. The added caseops-v7-compat.cjs
+gives npm 11.12.1, pacote 21, node-gyp 12 and libnpmdiff 8 the tar 7 stream
+forms of x/extract, t/list and c/create that they call. Archive parsing, path
+checks and file system work stay in the unmodified tar 8.2.3 code.
+
+tar 8.0.5 is affected by advisories fixed in tar 8.2.1..8.2.2 (including high
+GHSA-qxp6-2fh7-hvwj and GHSA-q6pp-gp3x-fc7h). The private version names modified
+packaging, not an upstream fix or a scanner waiver. The advisory inventory
+maps it to upstream tar 8.2.3, so advisories for tar 8.2.3 still fail the audit.
+"""
+MINIMATCH_11031_ADVISORY = "GHSA-p9q2-3w37-w9wr"
+MINIMATCH_11031_VERSION = "11.0.31"
+MINIMATCH_11031_SHA256 = "fbfb998d076616014b0c0a0c6c5a7ec497cf86e94fbd5d38e5acd7af0a341f6f"
+MINIMATCH_11031_INTEGRITY = "sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA=="
+BRACE_516_VERSION = "5.1.6"
+BRACE_516_SHA256 = "b48af9ac230f8fc465a12e6d71dc825fad1816d006e8bddbb324d96b80ec85d5"
+BRACE_516_INTEGRITY = "sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw=="
+NONRECURSIVE_1114_VERSION = "1.1.14"
+NONRECURSIVE_1114_SHA256 = "4af8d31b918f985641bf6defbe90a6985e505e0fd227734827483ba1e5f2d296"
+NONRECURSIVE_1114_INTEGRITY = "sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q=="
+GLOB_CASEOPS4_VERSION = "14.0.6-caseops.4"
+GLOB_CASEOPS4_SHA256 = "3243ec0598f144c410c6deb8b6e53636b0d5bdd34276aab567394232699ed966"
+GLOB_CASEOPS4_PROVENANCE_SHA256 = "7f464698ab56061b9802c5c2e64b9e66761c891c369b7bc7ae6d746e4a84b251"
+DEC30_REPLACED = {
+    "minimatch": (MINIMATCH_FIXED_VERSION, MINIMATCH_11031_VERSION),
+    "brace-expansion": ("5.0.13", BRACE_516_VERSION),
+    "@isaacs/nonrecursive-glob-match": ("1.1.0", NONRECURSIVE_1114_VERSION),
+    "glob": (GLOB_FIXED_VERSION, GLOB_CASEOPS4_VERSION),
+}
 
 
 
@@ -1210,6 +1260,221 @@ def build_npm_postcss_selector_parser(previous, postcss_selector_parser_raw):
     return result
 
 
+def build_npm_tar823_minimatch11031(previous, tar_raw, compat_raw, minimatch_raw, brace_raw,
+                                    nonrecursive_raw, glob_raw, glob_provenance_raw):
+    """Upgrade tar 8.0.5-caseops.1 -> 8.2.3-caseops.1 and minimatch/glob/brace/nonrecursive over Dec 22b."""
+    if digest(compat_raw) != TAR_823_COMPAT_SHA256 or len(compat_raw) > 65536:
+        raise ValueError("EXACT_TAR_COMPAT_INPUT_REQUIRED")
+    for raw, expected_sri in (
+        (tar_raw, TAR_823_UPSTREAM_INTEGRITY),
+        (minimatch_raw, MINIMATCH_11031_INTEGRITY),
+        (brace_raw, BRACE_516_INTEGRITY),
+        (nonrecursive_raw, NONRECURSIVE_1114_INTEGRITY),
+    ):
+        if "sha512-" + base64.b64encode(hashlib.sha512(raw).digest()).decode() != expected_sri:
+            raise ValueError("EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED")
+    tar_files, tar_modes = _regular_package(tar_raw, TAR_823_UPSTREAM_SHA256, "tar", TAR_823_UPSTREAM_VERSION)
+    replacements = {
+        "minimatch": _regular_package(minimatch_raw, MINIMATCH_11031_SHA256, "minimatch", MINIMATCH_11031_VERSION),
+        "brace-expansion": _regular_package(brace_raw, BRACE_516_SHA256, "brace-expansion", BRACE_516_VERSION),
+        "@isaacs/nonrecursive-glob-match": _regular_package(
+            nonrecursive_raw, NONRECURSIVE_1114_SHA256, "@isaacs/nonrecursive-glob-match", NONRECURSIVE_1114_VERSION),
+        "glob": _regular_package(glob_raw, GLOB_CASEOPS4_SHA256, "glob", GLOB_CASEOPS4_VERSION),
+    }
+    if digest(glob_provenance_raw) != GLOB_CASEOPS4_PROVENANCE_SHA256:
+        raise ValueError("EXACT_GLOB_PROVENANCE_INPUT_REQUIRED")
+    glob_record = json.loads(glob_provenance_raw)
+    if (glob_record["artifact"]["sha256"] != GLOB_CASEOPS4_SHA256
+            or glob_record["version"] != GLOB_CASEOPS4_VERSION
+            or glob_record["replacedEmbeddedPackage"] != {"name": "minimatch", "from": MINIMATCH_FIXED_VERSION,
+                                                          "to": MINIMATCH_11031_VERSION}):
+        raise ValueError("EXACT_GLOB_PROVENANCE_INPUT_REQUIRED")
+    artifact_name = "npm-11.12.1-caseops-security.tgz"
+    files, modes = _regular_package(previous[artifact_name], NPM_DEC22B_SHA256, "npm", "11.12.1")
+    original, original_modes = dict(files), dict(modes)
+    tar_prefix = "package/node_modules/tar/"
+    if json.loads(files[tar_prefix + "package.json"]).get("version") != TAR_PRIVATE_VERSION:
+        raise ValueError("EXACT_CURRENT_TAR_REQUIRED")
+    for member in [m for m in files if m.startswith(tar_prefix)]:
+        del files[member]
+        del modes[member]
+    for member, body in tar_files.items():
+        files[tar_prefix + member[8:]], modes[tar_prefix + member[8:]] = body, tar_modes[member]
+    files[tar_prefix + TAR_COMPAT_ENTRY], modes[tar_prefix + TAR_COMPAT_ENTRY] = compat_raw, 0o644
+    files[tar_prefix + "CASEOPS-MODIFICATIONS.txt"] = TAR_823_NOTICE.encode()
+    modes[tar_prefix + "CASEOPS-MODIFICATIONS.txt"] = 0o644
+    tar_manifest = json.loads(files[tar_prefix + "package.json"])
+    if (tar_manifest.get("main") != "./dist/commonjs/index.min.js"
+            or set(tar_manifest["exports"]) != {"./package.json", "./core", ".", "./core/raw", "./raw"}
+            or any(tar_manifest.get(field) for field in ("dependencies", "optionalDependencies", "peerDependencies"))):
+        raise ValueError("EXACT_TAR_ENTRY_REQUIRED")
+    tar_manifest["version"] = TAR_823_PRIVATE_VERSION
+    tar_manifest["main"] = "./" + TAR_COMPAT_ENTRY
+    tar_manifest["exports"]["."] = {"types": tar_manifest["exports"]["."]["require"]["types"],
+                                    "default": "./" + TAR_COMPAT_ENTRY}
+    tar_manifest["caseops"] = {"upstream": {"name": "tar", "version": TAR_823_UPSTREAM_VERSION,
+                                            "sha256": TAR_823_UPSTREAM_SHA256},
+                               "compatEntry": {"path": TAR_COMPAT_ENTRY, "sha256": TAR_823_COMPAT_SHA256},
+                               "notice": "CASEOPS-MODIFICATIONS.txt"}
+    files[tar_prefix + "package.json"] = (json.dumps(tar_manifest, indent=2) + "\n").encode()
+    for name, (before, _) in DEC30_REPLACED.items():
+        prefix = "package/node_modules/" + name + "/"
+        manifest = json.loads(files[prefix + "package.json"])
+        if manifest.get("version") != before or any(m.startswith(prefix + "node_modules/") for m in files):
+            raise ValueError("EXACT_CURRENT_DEPENDENCY_REQUIRED")
+        for member in [m for m in files if m.startswith(prefix)]:
+            del files[member]
+            del modes[member]
+        selected, selected_modes = replacements[name]
+        for member, body in selected.items():
+            files[prefix + member[8:]], modes[prefix + member[8:]] = body, selected_modes[member]
+        after = json.loads(files[prefix + "package.json"])
+        if name == "minimatch":
+            if (after.get("dependencies") != {"@isaacs/nonrecursive-glob-match": "^1.1.14", "brace-expansion": "^5.1.6"}
+                    or any(manifest.get(field) != after.get(field)
+                           for field in ("optionalDependencies", "peerDependencies"))):
+                raise ValueError("EXACT_DEPENDENCY_RANGES_REQUIRED")
+        elif any(manifest.get(field) != after.get(field)
+                 for field in ("dependencies", "optionalDependencies", "peerDependencies")):
+            raise ValueError("EXACT_DEPENDENCY_RANGES_REQUIRED")
+    edits = []
+    for member in TAR_PARENT_RANGES:
+        parent = json.loads(files[member])
+        if parent["dependencies"].get("tar") != TAR_PRIVATE_VERSION:
+            raise ValueError("EXACT_CURRENT_PARENT_RANGE_REQUIRED")
+        parent["dependencies"]["tar"] = TAR_823_PRIVATE_VERSION
+        edits.append({"path": member, "field": "dependencies.tar", "from": TAR_PRIVATE_VERSION,
+                      "to": TAR_823_PRIVATE_VERSION})
+        files[member] = (json.dumps(parent, indent=2) + "\n").encode()
+    for member, name in MINIMATCH_PARENT_EDGES:
+        before, after = DEC30_REPLACED[name]
+        parent = json.loads(files[member])
+        if parent["dependencies"].get(name) != before:
+            raise ValueError("EXACT_CURRENT_PARENT_RANGE_REQUIRED")
+        parent["dependencies"][name] = after
+        edits.append({"path": member, "field": "dependencies." + name, "from": before, "to": after})
+        files[member] = (json.dumps(parent, indent=2) + "\n").encode()
+    allowed_prefixes = (tar_prefix,) + tuple("package/node_modules/" + name + "/" for name in DEC30_REPLACED)
+    parents = set(TAR_PARENT_RANGES) | {member for member, _ in MINIMATCH_PARENT_EDGES}
+    changed = sorted(name for name in files
+                     if files[name] != original.get(name) or modes[name] != original_modes.get(name))
+    removed = sorted(set(original) - set(files))
+    if (any(not name.startswith(allowed_prefixes) and name not in parents for name in changed)
+            or any(not name.startswith(allowed_prefixes) for name in removed)):
+        raise ValueError("NPM_OWN_CODE_CHANGE_REFUSED")
+    if len(files) > 4096 or sum(map(len, files.values())) > 33554432:
+        raise ValueError("CURRENT_NPM_PAYLOAD_BOUND")
+    packed = pack(files, modes)
+    provenance = json.loads(previous["PROVENANCE.json"])
+    old_artifact = provenance["artifact"]
+    provenance["artifact"] = {"file": artifact_name, "sha256": digest(packed), "sizeBytes": len(packed),
+                              "integrity": "sha512-" + base64.b64encode(hashlib.sha512(packed).digest()).decode()}
+    current_rows = {
+        "tar": {
+            "name": "tar", "version": TAR_823_UPSTREAM_VERSION, "kind": "official",
+            "privateVersion": TAR_823_PRIVATE_VERSION, "targetPrefix": tar_prefix,
+            "archive": {"sha256": TAR_823_UPSTREAM_SHA256, "sizeBytes": len(tar_raw)},
+            "url": "https://registry.npmjs.org/tar/-/tar-" + TAR_823_UPSTREAM_VERSION + ".tgz",
+            "integrity": TAR_823_UPSTREAM_INTEGRITY,
+        },
+        "minimatch": {
+            "name": "minimatch", "version": MINIMATCH_11031_VERSION, "kind": "official",
+            "targetPrefix": "package/node_modules/minimatch/",
+            "archive": {"sha256": MINIMATCH_11031_SHA256, "sizeBytes": len(minimatch_raw)},
+            "integrity": MINIMATCH_11031_INTEGRITY,
+            "url": "https://registry.npmjs.org/minimatch/-/minimatch-" + MINIMATCH_11031_VERSION + ".tgz",
+        },
+        "brace-expansion": {
+            "name": "brace-expansion", "version": BRACE_516_VERSION, "kind": "official",
+            "targetPrefix": "package/node_modules/brace-expansion/",
+            "archive": {"sha256": BRACE_516_SHA256, "sizeBytes": len(brace_raw)},
+            "integrity": BRACE_516_INTEGRITY,
+            "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-" + BRACE_516_VERSION + ".tgz",
+        },
+        "@isaacs/nonrecursive-glob-match": {
+            "name": "@isaacs/nonrecursive-glob-match", "version": NONRECURSIVE_1114_VERSION, "kind": "official",
+            "targetPrefix": "package/node_modules/@isaacs/nonrecursive-glob-match/",
+            "archive": {"sha256": NONRECURSIVE_1114_SHA256, "sizeBytes": len(nonrecursive_raw)},
+            "integrity": NONRECURSIVE_1114_INTEGRITY,
+            "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-" + NONRECURSIVE_1114_VERSION + ".tgz",
+        },
+        "glob": {
+            "name": "glob", "version": GLOB_CASEOPS4_VERSION, "kind": "verified-local-glob",
+            "targetPrefix": "package/node_modules/glob/",
+            "archive": {"sha256": GLOB_CASEOPS4_SHA256, "sizeBytes": len(glob_raw)},
+            "integrity": "sha512-" + base64.b64encode(hashlib.sha512(glob_raw).digest()).decode(),
+            "localArtifact": "upstream/glob-" + GLOB_CASEOPS4_VERSION + ".tgz",
+            "provenance": "upstream/glob-" + GLOB_CASEOPS4_VERSION + ".provenance.json",
+            "factory": "scripts/mobile/rebuild-glob-default-bundle.py",
+        },
+    }
+    def _matches_replaced(row):
+        name = row.get("name")
+        if name == "tar":
+            return row.get("version") == "8.0.5"
+        return name in current_rows
+
+    replaced_rows = [row for row in provenance["upstreamInputs"] if _matches_replaced(row)]
+    if sorted(row["name"] for row in replaced_rows) != sorted(current_rows):
+        raise ValueError("EXACT_CURRENT_UPSTREAM_INPUTS_REQUIRED")
+    provenance["upstreamInputs"] = [
+        current_rows[row["name"]] if _matches_replaced(row) else row
+        for row in provenance["upstreamInputs"]
+    ]
+    provenance["dependencySecurityLayer20261230"] = {
+        "previousArtifact": old_artifact,
+        "previousLayerReproducer": "build_npm_postcss_selector_parser",
+        "npmOwnCodeChanged": False,
+        "dependentCodeChanged": False,
+        "changedMembers": changed, "removedMembers": removed, "manifestEdits": edits,
+        "memberCount": len(files),
+        "replaced": [
+            {"name": "tar", "from": TAR_PRIVATE_VERSION, "to": TAR_823_PRIVATE_VERSION,
+             "upstreamVersion": TAR_823_UPSTREAM_VERSION},
+            {"name": "minimatch", "from": MINIMATCH_FIXED_VERSION, "to": MINIMATCH_11031_VERSION},
+            {"name": "brace-expansion", "from": "5.0.13", "to": BRACE_516_VERSION},
+            {"name": "@isaacs/nonrecursive-glob-match", "from": "1.1.0", "to": NONRECURSIVE_1114_VERSION},
+            {"name": "glob", "from": GLOB_FIXED_VERSION, "to": GLOB_CASEOPS4_VERSION,
+             "embeddedMinimatch": {"from": MINIMATCH_FIXED_VERSION, "to": MINIMATCH_11031_VERSION}},
+        ],
+        "advisoriesResolved": [MINIMATCH_11031_ADVISORY] + list(TAR_823_ADVISORIES),
+        "compatEntry": {"path": "tar-compat/" + TAR_823_COMPAT_NAME, "sha256": TAR_823_COMPAT_SHA256,
+                        "sizeBytes": len(compat_raw), "packagedAs": tar_prefix + TAR_COMPAT_ENTRY},
+        "replacedUpstreamInputs": replaced_rows,
+        "globProvenanceSha256": GLOB_CASEOPS4_PROVENANCE_SHA256,
+        "advisoryMapping": "The audit inventory adds upstream tar 8.2.3 for the private version.",
+        "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required.",
+    }
+    provenance["manifestEdits"].extend(edits)
+    catalogue = {"kind": "exact-npm-rebundle-member-catalogue", "artifactSha256": digest(packed),
+                 "members": [{"path": name, "sha256": digest(body), "sizeBytes": len(body), "mode": modes[name]}
+                             for name, body in sorted(files.items())]}
+    result = dict(previous)
+    result.update({
+        artifact_name: packed,
+        "PROVENANCE.json": (json.dumps(provenance, indent=2) + "\n").encode(),
+        "MEMBERS.json": (json.dumps(catalogue, indent=2) + "\n").encode(),
+        "upstream/tar-" + TAR_823_UPSTREAM_VERSION + ".tgz": tar_raw,
+        "tar-compat/" + TAR_823_COMPAT_NAME: compat_raw,
+        "upstream/minimatch-" + MINIMATCH_11031_VERSION + ".tgz": minimatch_raw,
+        "upstream/brace-expansion-" + BRACE_516_VERSION + ".tgz": brace_raw,
+        "upstream/nonrecursive-glob-match-" + NONRECURSIVE_1114_VERSION + ".tgz": nonrecursive_raw,
+        "upstream/glob-" + GLOB_CASEOPS4_VERSION + ".tgz": glob_raw,
+        "upstream/glob-" + GLOB_CASEOPS4_VERSION + ".provenance.json": glob_provenance_raw,
+    })
+    result["README.md"] += (
+        b"\nDecember30 successor: official tar 8.2.3 (as private tar 8.2.3-caseops.1 with\n"
+        b"tar-compat/caseops-v7-compat-8.2.3.cjs) replaces tar 8.0.5-caseops.1\n"
+        b"(GHSA-qxp6-2fh7-hvwj, GHSA-q6pp-gp3x-fc7h, GHSA-4fq2-59rh-c7cw,\n"
+        b"GHSA-5vw7-xqq4-x9hg, GHSA-9pfw-68pj-348w, GHSA-hjrx-998g-jwmr,\n"
+        b"GHSA-2h56-6pjq-xv8m, GHSA-q375-c72j-q2hj, GHSA-h4px-73qx-fmc4),\n"
+        b"official minimatch 11.0.31 (GHSA-p9q2-3w37-w9wr), brace-expansion 5.1.6,\n"
+        b"@isaacs/nonrecursive-glob-match 1.1.14 and private glob 14.0.6-caseops.4\n"
+        b"replace their predecessors. Only fourteen parent ranges change; npm's and\n"
+        b"its dependents' JavaScript remain unchanged.\n")
+    return result
+
+
 
 def verify_output(root, expected, deadline):
     expected_entries = {"."} | set(expected)
@@ -1307,21 +1572,24 @@ def main():
     parser.add_argument("--semver-fixed-tarball", type=Path)
     parser.add_argument("--http-cache-semantics-fixed-tarball", type=Path)
     parser.add_argument("--postcss-selector-parser-fixed-tarball", type=Path)
+    parser.add_argument("--tar-823-tarball", type=Path)
+    parser.add_argument("--tar-823-compat", type=Path)
+    parser.add_argument("--minimatch-11031-tarball", type=Path)
+    parser.add_argument("--brace-516-tarball", type=Path)
+    parser.add_argument("--nonrecursive-1114-tarball", type=Path)
+    parser.add_argument("--glob-caseops4-tarball", type=Path)
+    parser.add_argument("--glob-caseops4-provenance", type=Path)
     args = parser.parse_args()
-    if ((args.npm_baseline is None) != (args.npm_provenance is None)
-            or (args.npm_baseline is None) != (args.arborist_tarball is None)
-            or (args.npm_baseline is None) != (args.glob_tarball is None)
-            or (args.npm_baseline is None) != (args.minimatch_tarball is None)
-            or (args.npm_baseline is None) != (args.nonrecursive_tarball is None)
-            or (args.npm_baseline is None) != (args.brace_tarball is None)
-            or (args.npm_baseline is None) != (args.tar_tarball is None)
-            or (args.npm_baseline is None) != (args.tar_compat is None)
-            or (args.npm_baseline is None) != (args.minimatch_fixed_tarball is None)
-            or (args.npm_baseline is None) != (args.glob_fixed_tarball is None)
-            or (args.npm_baseline is None) != (args.glob_fixed_provenance is None)
-            or (args.npm_baseline is None) != (args.semver_fixed_tarball is None)
-            or (args.npm_baseline is None) != (args.http_cache_semantics_fixed_tarball is None)
-            or (args.npm_baseline is None) != (args.postcss_selector_parser_fixed_tarball is None)):
+    npm_flags = (
+        args.npm_provenance, args.arborist_tarball, args.glob_tarball, args.minimatch_tarball,
+        args.nonrecursive_tarball, args.brace_tarball, args.tar_tarball, args.tar_compat,
+        args.minimatch_fixed_tarball, args.glob_fixed_tarball, args.glob_fixed_provenance,
+        args.semver_fixed_tarball, args.http_cache_semantics_fixed_tarball,
+        args.postcss_selector_parser_fixed_tarball, args.tar_823_tarball, args.tar_823_compat,
+        args.minimatch_11031_tarball, args.brace_516_tarball, args.nonrecursive_1114_tarball,
+        args.glob_caseops4_tarball, args.glob_caseops4_provenance,
+    )
+    if any((args.npm_baseline is None) != (flag is None) for flag in npm_flags):
         raise ValueError("COMPLETE_NPM_INPUT_DOMAIN_REQUIRED")
     if not args.output.is_absolute() or args.output.parent.resolve() != args.output.parent:
         raise ValueError("NEW_CANONICAL_OUTPUT_REQUIRED")
@@ -1350,6 +1618,16 @@ def main():
             files, read_pinned(
                 args.postcss_selector_parser_fixed_tarball,
                 POSTCSS_SELECTOR_PARSER_FIXED_SHA256, 1048576, POSTCSS_SELECTOR_PARSER_FIXED_INTEGRITY))
+        files = build_npm_tar823_minimatch11031(
+            files,
+            read_pinned(args.tar_823_tarball, TAR_823_UPSTREAM_SHA256, 2097152, TAR_823_UPSTREAM_INTEGRITY),
+            read_pinned(args.tar_823_compat, TAR_823_COMPAT_SHA256, 65536),
+            read_pinned(args.minimatch_11031_tarball, MINIMATCH_11031_SHA256, 1048576, MINIMATCH_11031_INTEGRITY),
+            read_pinned(args.brace_516_tarball, BRACE_516_SHA256, 1048576, BRACE_516_INTEGRITY),
+            read_pinned(args.nonrecursive_1114_tarball, NONRECURSIVE_1114_SHA256, 1048576, NONRECURSIVE_1114_INTEGRITY),
+            read_pinned(args.glob_caseops4_tarball, GLOB_CASEOPS4_SHA256, 2097152),
+            read_pinned(args.glob_caseops4_provenance, GLOB_CASEOPS4_PROVENANCE_SHA256, 65536),
+        )
         artifact_name = "npm-11.12.1-caseops-security.tgz"
     deadline = time.monotonic() + 5
     args.output.mkdir()

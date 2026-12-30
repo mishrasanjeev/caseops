@@ -134,9 +134,9 @@ test('actual installed Expo consumer resolves the protected runtime with unchang
 
 // The mobile-only glob backport shares this already selected installed-artifact
 // module; the original deepmerge graph and every original assertion stay intact.
-const globVendor = path.join(app, 'vendor/glob-14.0.6-caseops.3');
+const globVendor = path.join(app, 'vendor/glob-14.0.6-caseops.4');
 const globProvenance = json(path.join(globVendor, 'provenance.json'));
-const globArchiveSpec = 'file:vendor/glob-14.0.6-caseops.3/glob-14.0.6-caseops.3.tgz';
+const globArchiveSpec = 'file:vendor/glob-14.0.6-caseops.4/glob-14.0.6-caseops.4.tgz';
 
 function mobileMatcherCopies() {
   const found = { glob: [], minimatch: [] }, visited = new Set();
@@ -193,7 +193,7 @@ test('every mobile locked hidden-lock and physical glob or minimatch copy is the
   const declared = json(path.join(app, 'package.json'));
   assert.equal(declared.devDependencies.glob, globArchiveSpec);
   assert.equal(declared.overrides.glob, '$glob');
-  assert.equal(declared.overrides.minimatch, '11.0.10');
+  assert.equal(declared.overrides.minimatch, '11.0.31');
   const lock = json(path.join(app, 'package-lock.json'));
   const hidden = json(path.join(app, 'node_modules/.package-lock.json'));
   const physical = mobileMatcherCopies();
@@ -204,7 +204,7 @@ test('every mobile locked hidden-lock and physical glob or minimatch copy is the
     assert.deepEqual(Object.keys(hidden.packages).filter(file => file.endsWith('/' + name)).sort(), rows.map(([file]) => file).sort());
     for (const [file, identity] of rows) {
       const directory = path.join(app, file);
-      assert.equal(identity.version, name === 'glob' ? '14.0.6-caseops.3' : '11.0.10');
+      assert.equal(identity.version, name === 'glob' ? '14.0.6-caseops.4' : '11.0.31');
       const actual = json(path.join(directory, 'package.json'));
       assert.equal(actual.name, name);
       assert.equal(actual.version, identity.version);
@@ -218,7 +218,7 @@ test('every mobile locked hidden-lock and physical glob or minimatch copy is the
     }
   }
   const archive = bytes(path.join(globVendor, globProvenance.artifact.filename));
-  assert.equal(sha(archive), '5276e0b13328feede786c2f3ab40c26580572c46fdaddb4376f3fa8fd5010a86');
+  assert.equal(sha(archive), '3243ec0598f144c410c6deb8b6e53636b0d5bdd34276aab567394232699ed966');
   assert.equal(sha(archive), globProvenance.artifact.sha256);
   assert.equal('sha512-' + createHash('sha512').update(archive).digest('base64'), globProvenance.artifact.integrity);
 });
@@ -229,7 +229,7 @@ test('both installed default glob bundles contain fixed matcher source and actua
   const manifest = json(path.join(directory, 'package.json'));
   assert.equal(manifest.exports['.'].import.default, './dist/esm/index.min.js');
   assert.equal(manifest.exports['.'].require.default, './dist/commonjs/index.min.js');
-  const oldSources = new Set(['624aa1c8da8c65303c7577450fc608ced3309906401546dfeaeee3a7c2100362', '6c8a59770ce01698ea22b1e6d1b4df403017c5af1b17c155f42578058781c16c', 'fb8314de5dd6c29ad1cb44c8822077aa1baf1ac514eaae2cc4d9b9c5414de13c', '62dbfc462e99d7a11fec1768d139657b1d94e14a5cc9e1f47d31d842c27a4e95']);
+  const oldSources = new Set(['624aa1c8da8c65303c7577450fc608ced3309906401546dfeaeee3a7c2100362', '6c8a59770ce01698ea22b1e6d1b4df403017c5af1b17c155f42578058781c16c', 'fb8314de5dd6c29ad1cb44c8822077aa1baf1ac514eaae2cc4d9b9c5414de13c', '62dbfc462e99d7a11fec1768d139657b1d94e14a5cc9e1f47d31d842c27a4e95', '3ba9cc667845f53a21f620cbc4a4b51abc3afa7e95d58e5e7586a1a69b0278be']);
   for (const format of ['commonjs', 'esm']) {
     const file = path.join(directory, 'dist', format, 'index.min.js');
     const code = bytes(file).toString('utf8');
@@ -243,13 +243,13 @@ test('both installed default glob bundles contain fixed matcher source and actua
       const digest = sha(Buffer.from(map.sourcesContent[i]));
       assert.equal(oldSources.has(digest), false);
       if (map.sources[i].endsWith('/brace-expansion/src/index.ts')) {
-        assert.equal(digest, '604f4419e411f11308e5d8ec5cffbcab8385f33f855823ec7e5409edad02035d'); fixedBrace = true;
+        assert.equal(digest, '952522523a9ea4ef2850e33de688d05fcad2ad839980981448b5a5b6610dc99e'); fixedBrace = true;
       }
       if (map.sources[i].endsWith('/minimatch/src/index.ts')) {
-        assert.equal(digest, '3ba9cc667845f53a21f620cbc4a4b51abc3afa7e95d58e5e7586a1a69b0278be'); fixedMinimatch = true;
+        assert.equal(digest, '609dc702d543b15fd7a1fbd966d34f5f37a40207e02a8dde8a99c185cd44ca65'); fixedMinimatch = true;
       }
       if (map.sources[i].endsWith('/@isaacs/nonrecursive-glob-match/src/index.ts')) {
-        assert.equal(digest, 'f3e15136137f81cbafa23ee1f43414c3b068943ffc79cfc41a01ca8ce1d0686c'); fixedMatcher = true;
+        assert.equal(digest, 'b9a3685d9a7188e304893787c4e80367de33231eb96eb0af868c182620929bb6'); fixedMatcher = true;
       }
     }
     assert.equal(fixedMinimatch, true);
@@ -304,7 +304,7 @@ test('glob private artifact preserves complete embedded licences without changin
   assert.equal(globProvenance.auditExceptionAdded, false);
   const attributes = bytes(path.join(repo, '.gitattributes')).toString('utf8');
   for (const rule of ['*.tgz -text', '*.json text eol=lf', '*.md text eol=lf', '*.txt text eol=lf'])
-    assert.equal(attributes.includes('apps/mobile/vendor/glob-14.0.6-caseops.3/' + rule), true);
+    assert.equal(attributes.includes('apps/mobile/vendor/glob-14.0.6-caseops.4/' + rule), true);
   const names = globProvenance.embeddedPackages.map(row => row.name).sort();
   assert.deepEqual(names, ['@isaacs/nonrecursive-glob-match', 'balanced-match', 'brace-expansion', 'glob', 'lru-cache', 'minimatch', 'minipass', 'path-scurry']);
   const licences = bytes(path.join(globVendor, 'BUNDLED-LICENSES.txt'));
@@ -312,12 +312,12 @@ test('glob private artifact preserves complete embedded licences without changin
   assert.equal(bytes(path.join(app, 'BUILD_TOOL_NOTICES.txt')).includes(licences), true);
   const officialInputs = {
     glob: ['14.0.6', '25783530017d408140b709492053f419379b272ecd6ec36b09e23b65bc2e7467'],
-    minimatch: ['11.0.10', 'd40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258'],
-    '@isaacs/nonrecursive-glob-match': ['1.1.0', 'd8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658'],
+    minimatch: ['11.0.31', 'fbfb998d076616014b0c0a0c6c5a7ec497cf86e94fbd5d38e5acd7af0a341f6f'],
+    '@isaacs/nonrecursive-glob-match': ['1.1.14', '4af8d31b918f985641bf6defbe90a6985e505e0fd227734827483ba1e5f2d296'],
     'path-scurry': ['3.0.0', '28d5862f70595973f00d63bb219083d6ed7a28488685a73a1c3340ba55688675'],
     minipass: ['7.1.3', '52ac61be743755e3fdc98e560086d0d4a1e2c7fd3643387792db38e322d27d12'],
     'lru-cache': ['11.5.3', 'd18739bbd7d0091d30d2cca58e120c8b70ac09a5a21aa4b2b3e9afb2dc4084d8'],
-    'brace-expansion': ['5.0.13', '015c8761629e59fc31f3a6e472a940f6d759fc8227e67882c399dfb9a703ae6e'],
+    'brace-expansion': ['5.1.6', 'b48af9ac230f8fc465a12e6d71dc825fad1816d006e8bddbb324d96b80ec85d5'],
     'balanced-match': ['4.0.4', '9025508d9125eee531bbc49ce3ae560183975ad595f058c378bd56af4152fb16'],
   };
   for (const row of globProvenance.embeddedPackages) {
@@ -369,5 +369,5 @@ test('brace expansion preserves ordinary literals at a tiny explicit parser-work
     assert.deepEqual(api.expand('{alpha,beta}', { maxSteps: 0 }), ['{alpha,beta}']);
     assert.deepEqual(api.expand('{alpha,beta}', { maxSteps: 1000 }), ['alpha', 'beta']);
   }
-  assert.equal(json(path.join(directory, 'package.json')).version, '5.0.13');
+  assert.equal(json(path.join(directory, 'package.json')).version, '5.1.6');
 });
