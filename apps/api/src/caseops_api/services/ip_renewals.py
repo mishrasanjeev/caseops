@@ -411,8 +411,6 @@ def schedule_imported_renewal_reminder(
     if days_remaining < 0:
         overdue = abs(days_remaining)
         days_text = f"{overdue} {'day' if overdue == 1 else 'days'} overdue on the alert date."
-    elif days_remaining == 1:
-        days_text = "1 day remaining on the alert date."
     else:
         days_text = f"{days_remaining} days remaining on the alert date."
     intent = enqueue_notification_delivery_intent(

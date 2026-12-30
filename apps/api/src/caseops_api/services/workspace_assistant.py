@@ -2601,13 +2601,16 @@ def _sources_for_scopes_with_context(
                 for row in private_rows
                 if row.source_type in {"matter_document", "ip_document"}
             }
+            effective_prior_anchors = (
+                {} if has_explicit_private_scope else (prior_anchors or {})
+            )
             anchor_doc_refs: dict[str, list[str]] = {}
             for doc_type in ("matter_document", "ip_document"):
                 merged_ids = list(
                     dict.fromkeys(
                         [
                             *explicit_source_refs.get(doc_type, ()),
-                            *((prior_anchors or {}).get(doc_type, ())),
+                            *(effective_prior_anchors.get(doc_type, ())),
                         ]
                     )
                 )
@@ -2642,7 +2645,7 @@ def _sources_for_scopes_with_context(
                     dict.fromkeys(
                         [
                             *explicit_scope_ids.get(stype, ()),
-                            *((prior_anchors or {}).get(stype, ())),
+                            *(effective_prior_anchors.get(stype, ())),
                         ]
                     )
                 )
@@ -2667,17 +2670,24 @@ def _sources_for_scopes_with_context(
                         seen_proj_ids.add(row.projection_id)
                         private_rows.append(row)
         if len(private_rows) > MAX_RETRIEVAL_SOURCES:
-            doc_private = [
-                row
+            doc_ids = {
+                row.projection_id
                 for row in private_rows
                 if row.source_type in {"matter_document", "ip_document"}
-            ]
-            other_private = [
-                row
+            }
+            kept_doc_ids = [
+                row.projection_id
                 for row in private_rows
-                if row.source_type not in {"matter_document", "ip_document"}
-            ]
-            private_rows = [*doc_private, *other_private][:MAX_RETRIEVAL_SOURCES]
+                if row.projection_id in doc_ids
+            ][:MAX_RETRIEVAL_SOURCES]
+            remaining_slots = max(0, MAX_RETRIEVAL_SOURCES - len(kept_doc_ids))
+            kept_other_ids = [
+                row.projection_id
+                for row in private_rows
+                if row.projection_id not in doc_ids
+            ][:remaining_slots]
+            kept_proj_ids = set(kept_doc_ids) | set(kept_other_ids)
+            private_rows = [row for row in private_rows if row.projection_id in kept_proj_ids]
         private_by_source: dict[str, list[str]] = defaultdict(list)
         private_projection_ids: dict[str, list[str]] = defaultdict(list)
         private_metadata: dict[str, tuple[str, str, str]] = {}
@@ -2801,19 +2811,26 @@ def _sources_for_scopes_with_context(
         matter_ids=record_matter_ids,
     )
     all_base_candidates = list(candidates.values())
-    doc_candidates = [
-        cand
-        for cand in all_base_candidates
-        if cand.source_type in {"matter_document", "ip_document"}
-    ]
-    non_doc_candidates = [
-        cand
-        for cand in all_base_candidates
-        if cand.source_type not in {"matter_document", "ip_document"}
-    ]
-    # Preserve indexed document chunks ahead of general metadata records so
-    # large workspaces never crowd document evidence past MAX_RETRIEVAL_SOURCES.
-    ordered_base = [*doc_candidates, *non_doc_candidates][:MAX_RETRIEVAL_SOURCES]
+    if len(all_base_candidates) <= MAX_RETRIEVAL_SOURCES:
+        ordered_base = all_base_candidates
+    else:
+        doc_candidates = [
+            cand
+            for cand in all_base_candidates
+            if cand.source_type in {"matter_document", "ip_document"}
+        ]
+        non_doc_candidates = [
+            cand
+            for cand in all_base_candidates
+            if cand.source_type not in {"matter_document", "ip_document"}
+        ]
+        # Preserve indexed document chunks when large workspaces exceed
+        # MAX_RETRIEVAL_SOURCES without disturbing explicit-scope ordering.
+        kept_doc_keys = {cand.key for cand in doc_candidates[:MAX_RETRIEVAL_SOURCES]}
+        remaining_slots = max(0, MAX_RETRIEVAL_SOURCES - len(kept_doc_keys))
+        kept_non_doc_keys = {cand.key for cand in non_doc_candidates[:remaining_slots]}
+        kept_keys = kept_doc_keys | kept_non_doc_keys
+        ordered_base = [cand for cand in all_base_candidates if cand.key in kept_keys]
     return (
         [*ordered_base, *record_sources],
         retrieval_query,
