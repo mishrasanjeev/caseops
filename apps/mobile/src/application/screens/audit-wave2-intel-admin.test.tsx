@@ -2735,7 +2735,11 @@ test("ResearchScreen: search auto-mode/filters/errors/pagination, authority judg
   assert.match(tree.textContent(), /Provisional statutory record/);
   assert.match(tree.textContent(), /Checked against India Code/);
   await tree.press(tree.findPressableByLabel(/Open official publication/i)!);
-  assert.ok(rnMockControls.linkingCalls.includes("https://www.indiacode.nic.in/handle/123456789/2187"));
+  assert.ok(
+    rnMockControls.linkingCalls.some(
+      (url) => url === "https://www.indiacode.nic.in/handle/123456789/2187",
+    ),
+  );
 
   assert.equal(backRef.current?.(), true);
   await tree.flush(4);
@@ -2958,8 +2962,16 @@ test("CourtIntelScreens: OutsideCounselDirectorySheet full CRUD/assign/error/rea
 
   await ocTree.press(ocTree.findPressableByLabel(/Open LawRato Directory/i)!);
   await ocTree.press(ocTree.findPressableByLabel(/Profile Source/i)!);
-  assert.ok(rnMockControls.linkingCalls.includes("https://lawrato.com/advocates"));
-  assert.ok(rnMockControls.linkingCalls.includes("https://lawrato.com/advocate/mrao"));
+  assert.ok(
+    rnMockControls.linkingCalls.some(
+      (url) => url === "https://lawrato.com/advocates",
+    ),
+  );
+  assert.ok(
+    rnMockControls.linkingCalls.some(
+      (url) => url === "https://lawrato.com/advocate/mrao",
+    ),
+  );
 
   // Add workspace counsel: blank validation -> create error -> create ok + assign fails -> retry assignment succeeds
   await ocTree.press("oc-dir-add-workspace-btn");
@@ -3288,7 +3300,11 @@ test("CourtIntelScreens: OutsideCounselDirectorySheet full CRUD/assign/error/rea
   assert.match(aTree.textContent(), /Open this order from Case Tracking/);
   await aTree.press("alert-source-al-2");
   await aTree.flush(2);
-  assert.ok(rnMockControls.linkingCalls.includes("https://ecourts.gov.in/orders/2"));
+  assert.ok(
+    rnMockControls.linkingCalls.some(
+      (url) => url === "https://ecourts.gov.in/orders/2",
+    ),
+  );
 
   // Toggle read error -> success; Acknowledge; Restore dismissed
   await aTree.press("alert-toggle-read-al-1");
@@ -3963,7 +3979,11 @@ test("CourtIntelScreens: CourtMonitoringCards + PortfolioReportSheet + RelatedMa
   await bulkTree.flush(4);
   assert.match(bulkTree.textContent(), /Order source ready/);
   await bulkTree.press("bulk-order-source-u-2");
-  assert.ok(rnMockControls.linkingCalls.includes("https://delhihighcourt.nic.in/order/u-2"));
+  assert.ok(
+    rnMockControls.linkingCalls.some(
+      (url) => url === "https://delhihighcourt.nic.in/order/u-2",
+    ),
+  );
 
   // ConfirmSheet cancel -> confirm error -> confirm success -> retry failed error -> retry success
   await bulkTree.press("bulk-order-start-btn");

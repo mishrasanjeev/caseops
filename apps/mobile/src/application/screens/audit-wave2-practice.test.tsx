@@ -3709,7 +3709,11 @@ test("ContractsIpScreen ContractsHubScreen & IpSuiteScreen: list/create/docs/red
   await ipTree.flush(4);
   await ipTree.press(ipTree.findPressableByLabel(/Inspect official source/i)!);
   await ipTree.flush(2);
-  assert.ok(rnMockControls.linkingCalls.includes("https://ipindia.gov.in/journal/2180"));
+  assert.ok(
+    rnMockControls.linkingCalls.some(
+      (url) => url === "https://ipindia.gov.in/journal/2180",
+    ),
+  );
 
   const reasonInput = ipTree
     .findAllByType("TextInput")
