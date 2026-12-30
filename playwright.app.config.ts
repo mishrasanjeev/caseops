@@ -140,6 +140,8 @@ export default defineConfig({
     /alerts-action-links-wallet-2026-12-29\.spec\.ts$/,
     // Dec 29 Bugs & Enhancements (Ram Web, Ram Mobile & Uday Mobile): User Guide clean steps & trailing-slash mode sync, /app/court-reports Pin Cards, Case Tracking partial search & Ready to search bookmarks, and Ask Workspace matter scope continuity & async insights jobs.
     /dec29-2026-bugs-and-enhancements\.spec\.ts$/,
+    // Dec 30 Bugs & Enhancements (Web & Mobile): Ask Workspace multi-turn document continuity & fallback resilience, IP docket in-app alerts newest-first formatting, and Matters bulk/litigant lookup parity.
+    /dec30-2026-bugs-and-enhancements\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

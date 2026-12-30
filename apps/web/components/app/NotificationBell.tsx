@@ -22,6 +22,8 @@ import { formatLegalDateTime } from "@/lib/dates";
 import { internalAppHref } from "@/lib/safe-href";
 import { useSession } from "@/lib/use-session";
 
+import { parseAlertCardDetails } from "./InAppNotificationCenter";
+
 export const NOTIFICATION_BELL_IDLE_MS = 1200;
 export const NOTIFICATION_BELL_POLL_INTERVAL_MS = 30_000;
 const NOTIFICATION_BELL_LIMIT = 25;
@@ -382,7 +384,7 @@ function LiveNotificationBell() {
                           ) : null}
                           {item.body ? (
                             <p className="mt-1 line-clamp-2 text-xs text-[var(--color-mute)]">
-                              {item.body}
+                              {parseAlertCardDetails(item.body).cleanedBody || item.body}
                             </p>
                           ) : null}
                         </div>

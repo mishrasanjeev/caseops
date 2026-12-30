@@ -1975,7 +1975,7 @@ test("BriefGuideAdminScreens: ProductGuideScreen route map orders specific route
   assert.equal(mapGuideHrefToDestination("/app/courts"), "courts");
   assert.equal(
     mapGuideHrefToDestination("/app/litigation-search"),
-    "related-matters",
+    "litigant-lookup",
   );
   assert.equal(mapGuideHrefToDestination("/app/mailbox"), "inbox");
   assert.equal(mapGuideHrefToDestination("/app/guide"), "product-guide");
@@ -2532,7 +2532,7 @@ test("ResearchScreen: search auto-mode/filters/errors/pagination, authority judg
         effective_from: "1872-09-01",
         effective_to: null,
         source_reference: "Act No. 9 of 1872",
-        section_url: "https://www.indiacode.nic.in/handle/123456789/2187",
+        section_url: "https://www.indiacode.gov.in/handle/123456789/2187",
       } as any;
     },
     listCourts: async (forum) => {
@@ -2737,7 +2737,7 @@ test("ResearchScreen: search auto-mode/filters/errors/pagination, authority judg
   await tree.press(tree.findPressableByLabel(/Open official publication/i)!);
   assert.ok(
     rnMockControls.linkingCalls.some(
-      (url) => url === "https://www.indiacode.nic.in/handle/123456789/2187",
+      (url) => url === "https://www.indiacode.gov.in/handle/123456789/2187",
     ),
   );
 
@@ -4028,7 +4028,7 @@ test("BriefGuideAdminScreens: BriefAnalyzerScreen (upload/picker/draft/errors/al
     ["/statutes", "statutes"],
     ["/courts/litigation-analytics", "litigation-analytics"],
     ["/courts", "courts"],
-    ["/litigation-search", "related-matters"],
+    ["/litigation-search", "litigant-lookup"],
     ["/mailbox", "inbox"],
     ["/guide", "product-guide"],
     ["/vaults", "vaults"],

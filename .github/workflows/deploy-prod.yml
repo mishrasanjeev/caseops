@@ -34,6 +34,11 @@ on:
         required: false
         default: false
         type: boolean
+      probe_vertex_gemini_fallback:
+        description: "Enable aiplatform.googleapis.com, run zero-cost Vertex AI gemini-3.8-flash readiness probe as caseops-runtime, and activate managed Vertex AI availability fallback (INR 10,000/month cap) if admitted (default false)"
+        required: false
+        default: false
+        type: boolean
       run_missing_hc_ingest:
         description: "Update and asynchronously execute caseops-hc-missing-ingest Cloud Run Job to vector-ingest missing Indian High Courts with voyage-4-large (default false)"
         required: false
@@ -170,6 +175,7 @@ jobs:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD: ${{ inputs.private_projection_scheduler_hold }}
           CASEOPS_PROBE_VERTEX_DRAFTING: ${{ inputs.probe_vertex_gemini_drafting }}
+          CASEOPS_PROBE_VERTEX_FALLBACK: ${{ inputs.probe_vertex_gemini_fallback }}
           CASEOPS_RUN_MISSING_HC_INGEST: ${{ inputs.run_missing_hc_ingest }}
           CASEOPS_RUN_S3_METADATA_GRAPH_SYNC: ${{ inputs.run_s3_metadata_graph_sync }}
           CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL: ${{ inputs.run_judgment_crawler_backfill }}

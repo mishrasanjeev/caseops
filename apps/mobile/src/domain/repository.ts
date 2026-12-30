@@ -98,9 +98,16 @@ export function mutationFailureMessage(
     return "Request timed out — pull to refresh to check if the server saved your update before retrying.";
   }
   const status = errorStatus(error);
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
+  const allow503 =
+    status === 503 &&
+    ["workspace_assistant_unavailable", "assistant_unavailable"].includes(code);
   if (
     status !== null &&
-    [400, 403, 404, 409, 422, 429].includes(status) &&
+    ([400, 403, 404, 409, 422, 429].includes(status) || allow503) &&
     error instanceof Error &&
     error.message.trim()
   ) {

@@ -510,6 +510,8 @@ function readerHarness(loadReader: () => unknown) {
         return { createWorkflowsSpacesAdminRepository: () => ({}) };
       case "../domain/dec22-parity":
         return { createDec22ParityRepository: () => ({}) };
+      case "../domain/matters-bulk-litigant":
+        return { createMattersBulkLitigantRepository: () => ({}) };
       case "../domain/source-records":
         return { createSourceRecordsRepository: () => ({}) };
       case "../domain/billing":

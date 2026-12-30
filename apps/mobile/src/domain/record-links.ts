@@ -56,6 +56,9 @@ export type RecordLinkRoute =
   | Readonly<{ type: "litigation-analytics" }>
   | Readonly<{ type: "pit-statutes" }>
   | Readonly<{ type: "brief-analyzer" }>
+  | Readonly<{ type: "bulk-matter-import" }>
+  | Readonly<{ type: "bulk-matter-update" }>
+  | Readonly<{ type: "litigant-lookup"; initialQuery?: string }>
   | Readonly<{ type: "account" }>;
 
 export type RecordLinkTarget = Readonly<{
@@ -145,6 +148,12 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
 
   if (parts[0] === "matters") {
     if (parts.length === 1) return Object.freeze({ type: "matters" });
+    if (parts[1] === "imports") {
+      return Object.freeze({ type: "bulk-matter-import" });
+    }
+    if (parts[1] === "bulk-update") {
+      return Object.freeze({ type: "bulk-matter-update" });
+    }
     const matterId = validLowerUuid(parts[1]);
     if (!matterId) return Object.freeze({ type: "matters" });
     if (parts.length === 2) {
@@ -288,6 +297,14 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
   if (parts[0] === "case-tracking") {
     return Object.freeze({ type: "case-tracking" });
   }
+  if (parts[0] === "litigation-search") {
+    const q = (search.get("q") ?? "").trim();
+    return Object.freeze(
+      q.length >= 2 && q.length <= 200
+        ? { type: "litigant-lookup", initialQuery: q }
+        : { type: "litigant-lookup" },
+    );
+  }
   if (parts[0] === "intake") {
     return Object.freeze({ type: "intake" });
   }
@@ -410,6 +427,12 @@ export function parseRecordLink(
     else return null;
   } else if (parts[2] === "cause-list" && parts.length === 3) {
     route = { type: "cause-list" };
+  } else if (parts[2] === "matters" && parts.length === 4 && parts[3] === "imports") {
+    route = { type: "bulk-matter-import" };
+  } else if (parts[2] === "matters" && parts.length === 4 && parts[3] === "bulk-update") {
+    route = { type: "bulk-matter-update" };
+  } else if (parts[2] === "litigation-search" && parts.length === 3) {
+    route = { type: "litigant-lookup" };
   } else if (parts[2] === "assistant") {
     if (parts.length === 3) route = { type: "assistant" };
     else if (parts.length === 4 && uuid.test(parts[3]))
@@ -516,6 +539,18 @@ export function buildRecordShareUrl(
     }
     case "cause-list": {
       path = "cause-list";
+      break;
+    }
+    case "bulk-matter-import": {
+      path = "matters/imports";
+      break;
+    }
+    case "bulk-matter-update": {
+      path = "matters/bulk-update";
+      break;
+    }
+    case "litigant-lookup": {
+      path = "litigation-search";
       break;
     }
     case "assistant": {

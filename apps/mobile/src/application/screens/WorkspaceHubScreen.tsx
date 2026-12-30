@@ -33,6 +33,9 @@ export type WorkspaceDestination =
   | "active-alerts"
   | "court-cards"
   | "related-matters"
+  | "bulk-matter-import"
+  | "bulk-matter-update"
+  | "litigant-lookup"
   | "contracts"
   | "ip-hub"
   | "outside-counsel"
@@ -273,6 +276,29 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Search court records and import a case",
         icon: "search-outline",
         accent: colors.info,
+      },
+      {
+        key: "litigant-lookup",
+        title: "Litigant lookup",
+        subtitle: "Search all cases filed against or by any company",
+        icon: "business-outline",
+        accent: colors.brand,
+      },
+      {
+        key: "bulk-matter-import",
+        title: "Bulk create matters",
+        subtitle: "Upload CSV/Excel or add multiple matters at once",
+        icon: "cloud-upload-outline",
+        accent: colors.success,
+        anyCapability: ["matters:bulk_import", "matters:write"],
+      },
+      {
+        key: "bulk-matter-update",
+        title: "Bulk update matters",
+        subtitle: "Preview and apply spreadsheet updates by Matter Code",
+        icon: "create-outline",
+        accent: colors.brand,
+        anyCapability: ["matters:edit", "matters:write"],
       },
     ],
   },

@@ -1522,11 +1522,16 @@ def prefilter_private_projection_ids(
 
     def _lexical_candidates(cap: int) -> tuple[str, ...]:
         lowered = func.lower(PrivateIndexProjection.content_text)
+        lowered_label = func.lower(PrivateIndexProjection.label)
+
+        def _term_clause(term: str):
+            return or_(lowered.contains(term), lowered_label.contains(term))
+
         all_term_ids: tuple[str, ...] = ()
         if len(terms) > 1:
             all_term_ids = tuple(
                 session.scalars(
-                    statement.where(and_(*(lowered.contains(term) for term in terms)))
+                    statement.where(and_(*(_term_clause(term) for term in terms)))
                     .order_by(*order_by)
                     .limit(cap)
                 ).all()
@@ -1535,7 +1540,7 @@ def prefilter_private_projection_ids(
                 return all_term_ids[:cap]
         any_term_ids = tuple(
             session.scalars(
-                statement.where(or_(*(lowered.contains(term) for term in terms)))
+                statement.where(or_(*(_term_clause(term) for term in terms)))
                 .order_by(*order_by)
                 .limit(cap)
             ).all()
@@ -1799,7 +1804,7 @@ def _rank_authorized_projections(
     terms = _query_terms(query)
     ranked: list[tuple[float, PrivateIndexProjection]] = []
     for row in rows:
-        lowered = row.content_text.casefold()
+        lowered = f"{row.label} {row.content_text}".casefold()
         lexical = sum(lowered.count(term) for term in terms) / max(1, len(terms))
         vector = 0.0
         if query_embedding is not None:
@@ -1881,6 +1886,7 @@ def private_retrieval_cache_key(
     locale: str,
     required_capability: str = "ai:generate",
     query_embedding_sha256: str | None = None,
+    require_lexical_match: bool | None = None,
 ) -> str:
     payload_dict: dict[str, object] = {
         "company_id": company_id,
@@ -1896,6 +1902,8 @@ def private_retrieval_cache_key(
     }
     if query_embedding_sha256 is not None:
         payload_dict["query_embedding_sha256"] = query_embedding_sha256
+    if require_lexical_match is not None:
+        payload_dict["require_lexical_match"] = bool(require_lexical_match)
     material = json.dumps(
         payload_dict,
         sort_keys=True,
@@ -1924,6 +1932,7 @@ def retrieve_private_content(
     query_embedding: Sequence[float] | None = None,
     required_capability: str = "ai:generate",
     require_activation: bool = False,
+    require_lexical_match: bool | None = None,
     limit: int = MAX_PRIVATE_RESULTS,
 ) -> tuple[HydratedPrivateResult, ...]:
     fence = capture_private_retrieval_fence(
@@ -1939,6 +1948,9 @@ def retrieve_private_content(
         if query_embedding is not None
         else None
     )
+    effective_require_lexical = (
+        query_embedding is None if require_lexical_match is None else bool(require_lexical_match)
+    )
     key = private_retrieval_cache_key(
         company_id=context.company.id,
         membership_id=context.membership.id,
@@ -1951,6 +1963,7 @@ def retrieve_private_content(
         locale=locale,
         required_capability=required_capability,
         query_embedding_sha256=query_embedding_sha256,
+        require_lexical_match=require_lexical_match,
     )
     now = datetime.now(UTC)
     with _CACHE_LOCK:
@@ -1971,7 +1984,7 @@ def retrieve_private_content(
             filters=filters,
             query_embedding=query_embedding,
             required_capability=required_capability,
-            require_lexical_match=query_embedding is None,
+            require_lexical_match=effective_require_lexical,
         )
         with _CACHE_LOCK:
             _CANDIDATE_CACHE[key] = (now, candidate_ids)

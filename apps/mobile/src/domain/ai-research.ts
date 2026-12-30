@@ -1,5 +1,6 @@
 import { ContractError } from "./contracts.ts";
 import type { AuthorizedRequest } from "./repository.ts";
+import { multipartFilename } from "../files/api.ts";
 
 function jsonInit(method: string, body: unknown, signal?: AbortSignal): RequestInit {
   return {
@@ -198,6 +199,15 @@ export type AssistantScopeOption = {
   secondary_text: string | null;
 };
 
+export type AssistantSessionAttachmentRecord = {
+  id: string;
+  filename: string;
+  char_count: number;
+  page_count: number;
+  content_sha256: string;
+  created_at: string;
+};
+
 export type AssistantSessionSummary = {
   id: string;
   title: string;
@@ -205,6 +215,7 @@ export type AssistantSessionSummary = {
   version: number;
   scope_state: "current" | "permission_changed";
   scopes: { scope_type: AssistantScopeType; scope_id: string; label?: string | null }[];
+  attachments?: AssistantSessionAttachmentRecord[];
   created_at: string;
   updated_at: string;
 };
@@ -493,6 +504,28 @@ export type CourtProfile = {
   }[];
 };
 
+function decodeSessionAttachment(raw: unknown): AssistantSessionAttachmentRecord {
+  const o = asObj(raw, "assistant session attachment");
+  return {
+    id: reqStr(o.id, "attachment id"),
+    filename: optStr(o.filename) ?? "Attachment",
+    char_count: optNum(o.char_count) ?? 0,
+    page_count: optNum(o.page_count) ?? 0,
+    content_sha256: optStr(o.content_sha256) ?? "",
+    created_at: optStr(o.created_at) ?? "",
+  };
+}
+
+function decodeScopeOption(raw: unknown): AssistantScopeOption {
+  const o = asObj(raw, "scope option");
+  return {
+    scope_type: (optStr(o.scope_type) as AssistantScopeType) ?? "matter",
+    scope_id: reqStr(o.scope_id, "scope_id"),
+    label: optStr(o.label) ?? "Record",
+    secondary_text: optStr(o.secondary_text),
+  };
+}
+
 function decodeSession(raw: unknown): AssistantSessionSummary {
   const r = asObj(raw, "assistant session");
   return {
@@ -509,6 +542,7 @@ function decodeSession(raw: unknown): AssistantSessionSummary {
         label: optStr(so.label),
       };
     }),
+    attachments: asArr(r.attachments, decodeSessionAttachment),
     created_at: optStr(r.created_at) ?? "",
     updated_at: optStr(r.updated_at) ?? "",
   };
@@ -760,15 +794,26 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
         ),
         "scope options",
       );
-      return asArr(raw.items, (item) => {
-        const o = asObj(item, "scope option");
-        return {
-          scope_type: (optStr(o.scope_type) as AssistantScopeType) ?? "matter",
-          scope_id: reqStr(o.scope_id, "scope_id"),
-          label: optStr(o.label) ?? "Record",
-          secondary_text: optStr(o.secondary_text),
-        };
-      });
+      return asArr(raw.items, decodeScopeOption);
+    },
+
+    async searchAssistantScopes(
+      q: string,
+      limit = 12,
+      signal?: AbortSignal,
+    ): Promise<AssistantScopeOption[]> {
+      const bounded = Math.max(1, Math.min(20, Math.round(limit)));
+      const raw = asObj(
+        await get(
+          `/api/workspace-assistant/scope-options?${new URLSearchParams({
+            q: q.trim(),
+            limit: String(bounded),
+          })}`,
+          signal,
+        ),
+        "scope options",
+      );
+      return asArr(raw.items, decodeScopeOption);
     },
 
     async listAssistantSessions(
@@ -805,6 +850,72 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
       return decodeSession(
         await get(`/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}`, signal),
       );
+    },
+
+    async replaceAssistantScopes(
+      sessionId: string,
+      expectedVersion: number,
+      scopes: { scope_type: AssistantScopeType; scope_id: string }[],
+    ): Promise<AssistantSessionSummary> {
+      return decodeSession(
+        await request<unknown>(
+          `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/scopes`,
+          jsonInit("PUT", { expected_version: expectedVersion, scopes }),
+        ),
+      );
+    },
+
+    async listAssistantSessionAttachments(
+      sessionId: string,
+      signal?: AbortSignal,
+    ): Promise<AssistantSessionAttachmentRecord[]> {
+      const raw = asObj(
+        await get(
+          `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/attachments`,
+          signal,
+        ),
+        "assistant session attachments",
+      );
+      return asArr(raw.items, decodeSessionAttachment);
+    },
+
+    async uploadAssistantSessionAttachment(
+      sessionId: string,
+      file: { name: string; mimeType?: string; bytes: Uint8Array },
+      signal?: AbortSignal,
+    ): Promise<AssistantSessionAttachmentRecord> {
+      const snapshot = new Uint8Array(file.bytes);
+      const body = new FormData();
+      const part = {
+        name: multipartFilename(file.name),
+        type: file.mimeType || "application/octet-stream",
+        bytes: async () => snapshot,
+      };
+      body.append("file", part as unknown as Blob);
+      try {
+        return decodeSessionAttachment(
+          await request<unknown>(
+            `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/attachments`,
+            { method: "POST", body, signal },
+          ),
+        );
+      } finally {
+        snapshot.fill(0);
+      }
+    },
+
+    async deleteAssistantSessionAttachment(
+      sessionId: string,
+      attachmentId: string,
+    ): Promise<AssistantSessionAttachmentRecord[]> {
+      const raw = asObj(
+        await request<unknown>(
+          `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}`,
+          { method: "DELETE" },
+        ),
+        "assistant session attachments",
+      );
+      return asArr(raw.items, decodeSessionAttachment);
     },
 
     async listAssistantTurns(

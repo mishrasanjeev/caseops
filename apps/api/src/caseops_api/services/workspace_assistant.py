@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import tempfile
 from collections import defaultdict
@@ -13,7 +14,7 @@ from typing import Literal
 from urllib.parse import quote_plus
 
 from fastapi import HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -146,12 +147,36 @@ MAX_MATTER_RECORD_MATTERS = 3
 MAX_MATTER_RECORD_SOURCES = MAX_MATTER_RECORD_MATTERS * len(MATTER_RECORD_SOURCE_TYPES)
 
 
+logger = logging.getLogger(__name__)
+
+
 class _AssistantLLMResponse(BaseModel):
     status: Literal["answered", "abstained"]
-    answer: str = Field(max_length=4000)
+    answer: str = Field(max_length=12000)
     confidence: Literal["high", "medium", "low", "insufficient"]
     used_source_ids: list[str] = Field(default_factory=list, max_length=20)
     suggested_searches: list[str] = Field(default_factory=list, max_length=5)
+
+    @field_validator("answer", mode="before")
+    @classmethod
+    def _clamp_answer(cls, value: object) -> object:
+        if isinstance(value, str) and len(value) > 12000:
+            return value[:11997].rstrip() + "..."
+        return value
+
+    @field_validator("used_source_ids", mode="before")
+    @classmethod
+    def _clamp_used_source_ids(cls, value: object) -> object:
+        if isinstance(value, list):
+            return list(dict.fromkeys(str(item) for item in value if isinstance(item, str)))[:20]
+        return value
+
+    @field_validator("suggested_searches", mode="before")
+    @classmethod
+    def _clamp_suggested_searches(cls, value: object) -> object:
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str)][:5]
+        return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -2113,28 +2138,33 @@ def _private_query_embedding(
     company_id: str,
     query: str,
 ) -> list[float] | None:
-    """Compute a query embedding only when the active private index has embeddings."""
+    """Compute a query embedding only when the active private index has matching embeddings."""
     from caseops_api.db.models import PrivateIndexProjection
     from caseops_api.services.private_retrieval import _query_terms
 
     if not _query_terms(query):
         return None
-    has_embedded = session.scalar(
-        select(PrivateIndexProjection.id)
-        .join(
-            PrivateIndexGeneration,
-            PrivateIndexGeneration.id == PrivateIndexProjection.generation_id,
-        )
-        .where(
-            PrivateIndexProjection.company_id == company_id,
-            PrivateIndexGeneration.company_id == company_id,
-            PrivateIndexGeneration.state == "active",
-            PrivateIndexProjection.is_tombstoned.is_(False),
-            PrivateIndexProjection.embedding_model.is_not(None),
-        )
-        .limit(1)
-    )
-    if has_embedded is None:
+    active_models = {
+        str(model_name)
+        for model_name in session.scalars(
+            select(PrivateIndexProjection.embedding_model)
+            .distinct()
+            .join(
+                PrivateIndexGeneration,
+                PrivateIndexGeneration.id == PrivateIndexProjection.generation_id,
+            )
+            .where(
+                PrivateIndexProjection.company_id == company_id,
+                PrivateIndexGeneration.company_id == company_id,
+                PrivateIndexGeneration.state == "active",
+                PrivateIndexProjection.is_tombstoned.is_(False),
+                PrivateIndexProjection.embedding_model.is_not(None),
+            )
+            .limit(10)
+        ).all()
+        if model_name
+    }
+    if not active_models:
         return None
     try:
         from caseops_api.services.authorities import embed_queries_cached
@@ -2146,6 +2176,9 @@ def _private_query_embedding(
         )
 
         provider = build_embedding_provider()
+        provider_model = getattr(provider, "model", None)
+        if not provider_model or str(provider_model) not in active_models:
+            return None
         vectors = embed_queries_cached(provider, [query], input_type="query")
         if vectors and vectors[0]:
             return list(vectors[0])
@@ -2154,14 +2187,14 @@ def _private_query_embedding(
     return None
 
 
-def _load_visible_conversation_history(
+def _load_visible_conversation_context(
     session: Session,
     *,
     context: SessionContext,
     assistant_session_id: str,
     limit: int = MAX_CONVERSATION_HISTORY_TURNS,
-) -> list[tuple[str, str]]:
-    """Return up to ``limit`` recent ACL-visible (role, content) conversation turns."""
+) -> tuple[list[tuple[str, str]], dict[str, list[str]]]:
+    """Return recent ACL-visible conversation turns and their cited document/matter anchors."""
     recent_desc = list(
         session.scalars(
             select(AssistantTurn)
@@ -2174,10 +2207,19 @@ def _load_visible_conversation_history(
         ).all()
     )
     if not recent_desc:
-        return []
+        return [], {}
     recent_turns = list(reversed(recent_desc))
     serialized = _serialize_turns(session, context=context, turns=recent_turns)
     history: list[tuple[str, str]] = []
+    anchors_by_type: dict[str, list[str]] = defaultdict(list)
+
+    def _record_visible_citations(reply: AssistantTurnRecord) -> None:
+        for citation in reply.citations:
+            if citation.source_type in {"matter_document", "ip_document", "matter", "ip_docket"}:
+                bucket = anchors_by_type[citation.source_type]
+                if citation.source_id not in bucket:
+                    bucket.append(citation.source_id)
+
     idx = 0
     while idx < len(serialized):
         turn = serialized[idx]
@@ -2197,6 +2239,7 @@ def _load_visible_conversation_history(
                 history.append(
                     ("assistant", " ".join(reply.content.split())[:MAX_HISTORY_TURN_CHARS])
                 )
+                _record_visible_citations(reply)
             idx += 2
             continue
         if (
@@ -2206,7 +2249,30 @@ def _load_visible_conversation_history(
         ):
             history.append(("user", " ".join(turn.content.split())[:MAX_HISTORY_TURN_CHARS]))
         idx += 1
-    return history[-limit:]
+
+    # Keep the most recent anchors first and cap tightly.
+    prior_anchors: dict[str, list[str]] = {}
+    for source_type, ids in anchors_by_type.items():
+        cap = 8 if source_type in {"matter_document", "ip_document"} else 4
+        prior_anchors[source_type] = list(reversed(ids))[:cap]
+    return history[-limit:], prior_anchors
+
+
+def _load_visible_conversation_history(
+    session: Session,
+    *,
+    context: SessionContext,
+    assistant_session_id: str,
+    limit: int = MAX_CONVERSATION_HISTORY_TURNS,
+) -> list[tuple[str, str]]:
+    """Return up to ``limit`` recent ACL-visible (role, content) conversation turns."""
+    history, _anchors = _load_visible_conversation_context(
+        session,
+        context=context,
+        assistant_session_id=assistant_session_id,
+        limit=limit,
+    )
+    return history
 
 
 def _enrich_retrieval_query(
@@ -2223,11 +2289,14 @@ def _enrich_retrieval_query(
     if not history and not (is_followup_or_summary and explicit_matter_hints):
         return clean_q
     extra_parts: list[str] = []
-    if history and is_followup_or_summary:
-        # Include the most recent user prompt and assistant summary snippet so
-        # pronoun / follow-up queries retrieve the same underlying records.
-        for _role, text in history[-2:]:
-            snippet = " ".join(text.split())[:140]
+    if history:
+        # Always carry concise prior-turn context on subsequent turns (not only
+        # <=5 word prompts) so natural follow-up questions keep matching the
+        # active conversation's matter and documents while preserving clean_q first.
+        turn_window = history[-2:] if is_followup_or_summary else history[-4:]
+        snippet_limit = 140 if is_followup_or_summary else 90
+        for _role, text in turn_window:
+            snippet = " ".join(text.split())[:snippet_limit]
             if snippet and snippet.casefold() != clean_q.casefold():
                 extra_parts.append(snippet)
     if is_followup_or_summary and explicit_matter_hints:
@@ -2245,6 +2314,7 @@ def _sources_for_scopes_with_context(
     scope_rows: list[AssistantSessionScope],
     question: str,
     history: Sequence[tuple[str, str]] = (),
+    prior_anchors: dict[str, list[str]] | None = None,
 ) -> tuple[list[_SourceCandidate], str, list[float] | None]:
     inputs = _scope_inputs(scope_rows)
     resolved = _resolve_scope_versions(
@@ -2502,7 +2572,7 @@ def _sources_for_scopes_with_context(
             company_id=context.company.id,
             query=retrieval_query,
         )
-        private_rows = (
+        private_rows = list(
             retrieve_private_content(
                 session,
                 context=context,
@@ -2514,6 +2584,100 @@ def _sources_for_scopes_with_context(
             if tenant_scope or filters
             else ()
         )
+        # Bug-005A: When a session is explicitly scoped to a matter/IP docket or
+        # has visible prior-turn cited document/matter anchors, a follow-up prompt
+        # may not repeat exact lexical tokens from the document body. Run a
+        # bounded, 100% ACL- and tombstone-checked private_retrieval pass scoped
+        # strictly to those explicit/prior-cited anchors so indexed document
+        # content remains consistently available across follow-up turns without
+        # ever bypassing private_retrieval or leaking revoked sources.
+        clean_q_terms = " ".join(question.split()).strip()
+        if clean_q_terms and (
+            explicit_scope_ids or explicit_source_refs or prior_anchors
+        ):
+            seen_proj_ids = {row.projection_id for row in private_rows}
+            retrieved_doc_ids = {
+                (row.source_type, row.source_id)
+                for row in private_rows
+                if row.source_type in {"matter_document", "ip_document"}
+            }
+            anchor_doc_refs: dict[str, list[str]] = {}
+            for doc_type in ("matter_document", "ip_document"):
+                merged_ids = list(
+                    dict.fromkeys(
+                        [
+                            *explicit_source_refs.get(doc_type, ()),
+                            *((prior_anchors or {}).get(doc_type, ())),
+                        ]
+                    )
+                )
+                missing_ids = [
+                    doc_id for doc_id in merged_ids if (doc_type, doc_id) not in retrieved_doc_ids
+                ]
+                if missing_ids:
+                    anchor_doc_refs[doc_type] = missing_ids[:8]
+            if anchor_doc_refs:
+                anchored_rows = retrieve_private_content(
+                    session,
+                    context=context,
+                    query=retrieval_query,
+                    source_types=set(anchor_doc_refs.keys()),  # type: ignore[arg-type]
+                    filters={"source_refs": anchor_doc_refs},
+                    query_embedding=query_embedding,
+                    require_lexical_match=False,
+                    limit=MAX_RETRIEVAL_SOURCES,
+                )
+                for row in anchored_rows:
+                    if row.projection_id not in seen_proj_ids:
+                        seen_proj_ids.add(row.projection_id)
+                        private_rows.append(row)
+                        retrieved_doc_ids.add((row.source_type, row.source_id))
+
+            # Also ensure explicitly scoped (or prior-cited) matters / IP dockets
+            # surface their indexed document chunks on follow-up/summary prompts
+            # even when lexical matching only matched the matter metadata row.
+            doc_scope_ids: dict[str, list[str]] = {}
+            for stype in ("matter", "ip_docket"):
+                scoped_ids = list(
+                    dict.fromkeys(
+                        [
+                            *explicit_scope_ids.get(stype, ()),
+                            *((prior_anchors or {}).get(stype, ())),
+                        ]
+                    )
+                )
+                if scoped_ids:
+                    doc_scope_ids[stype] = scoped_ids[:4]
+            doc_chunk_count = sum(
+                1 for row in private_rows if row.source_type in {"matter_document", "ip_document"}
+            )
+            if doc_scope_ids and doc_chunk_count < 4:
+                scoped_doc_rows = retrieve_private_content(
+                    session,
+                    context=context,
+                    query=retrieval_query,
+                    source_types={"matter_document", "ip_document"},
+                    filters={"scope_ids": doc_scope_ids},
+                    query_embedding=query_embedding,
+                    require_lexical_match=False,
+                    limit=MAX_RETRIEVAL_SOURCES,
+                )
+                for row in scoped_doc_rows:
+                    if row.projection_id not in seen_proj_ids:
+                        seen_proj_ids.add(row.projection_id)
+                        private_rows.append(row)
+        if len(private_rows) > MAX_RETRIEVAL_SOURCES:
+            doc_private = [
+                row
+                for row in private_rows
+                if row.source_type in {"matter_document", "ip_document"}
+            ]
+            other_private = [
+                row
+                for row in private_rows
+                if row.source_type not in {"matter_document", "ip_document"}
+            ]
+            private_rows = [*doc_private, *other_private][:MAX_RETRIEVAL_SOURCES]
         private_by_source: dict[str, list[str]] = defaultdict(list)
         private_projection_ids: dict[str, list[str]] = defaultdict(list)
         private_metadata: dict[str, tuple[str, str, str]] = {}
@@ -2636,8 +2800,22 @@ def _sources_for_scopes_with_context(
         context=context,
         matter_ids=record_matter_ids,
     )
+    all_base_candidates = list(candidates.values())
+    doc_candidates = [
+        cand
+        for cand in all_base_candidates
+        if cand.source_type in {"matter_document", "ip_document"}
+    ]
+    non_doc_candidates = [
+        cand
+        for cand in all_base_candidates
+        if cand.source_type not in {"matter_document", "ip_document"}
+    ]
+    # Preserve indexed document chunks ahead of general metadata records so
+    # large workspaces never crowd document evidence past MAX_RETRIEVAL_SOURCES.
+    ordered_base = [*doc_candidates, *non_doc_candidates][:MAX_RETRIEVAL_SOURCES]
     return (
-        [*list(candidates.values())[:MAX_RETRIEVAL_SOURCES], *record_sources],
+        [*ordered_base, *record_sources],
         retrieval_query,
         query_embedding,
     )
@@ -5041,7 +5219,7 @@ def _run_assistant_ask_steps(
         ).all()
     )
     starting_source_epochs = _assistant_source_epochs(session, company_id=context.company.id)
-    conversation_history = _load_visible_conversation_history(
+    conversation_history, prior_anchors = _load_visible_conversation_context(
         session,
         context=context,
         assistant_session_id=assistant_session_id,
@@ -5052,6 +5230,7 @@ def _run_assistant_ask_steps(
         scope_rows=scope_rows,
         question=question,
         history=conversation_history,
+        prior_anchors=prior_anchors,
     )
     ephemeral_sources = _ephemeral_attachment_sources(
         question=retrieval_query,
@@ -5172,6 +5351,15 @@ def _run_assistant_ask_steps(
                     include_public_law=include_public_law,
                 )
         except LLMProviderError as exc:
+            logger.warning(
+                "workspace_assistant provider failure session_id=%s provider=%s model=%s "
+                "error_type=%s has_fallback_refusal=%s",
+                assistant_session_id,
+                getattr(provider, "name", "unknown"),
+                getattr(provider, "model", "unknown"),
+                type(exc).__name__,
+                bool(getattr(exc, "fallback_refusal", None)),
+            )
             session.rollback()
             context = _final_assistant_context(session, context=context)
             locked_policy = _locked_assistant_policy(session, context=context)
@@ -5282,7 +5470,7 @@ def _run_assistant_ask_steps(
                 projection_ids=expected_projection_ids,
                 query=retrieval_query,
                 query_embedding=retrieval_embedding,
-                limit=MAX_RETRIEVAL_SOURCES,
+                limit=max(MAX_RETRIEVAL_SOURCES, len(expected_projection_ids)),
             )
         }
         if hydrated.keys() != expected_projection_ids or any(

@@ -82,6 +82,93 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+def _build_in_app_hearing_reminder_copy(
+    session: Session,
+    *,
+    company_id: str,
+    hearing: MatterHearing,
+    matter: object | None,
+    ip_docket: IpDocketRecord | None,
+) -> tuple[str, str]:
+    """Compose complete, non-stub in-app hearing reminder text for authorized recipients."""
+    from caseops_api.db.models import IpIdentifier, IpTrademarkParticularVersion
+
+    title = "Hearing reminder"
+    parts: list[str] = []
+    if ip_docket is not None:
+        version = session.scalar(
+            select(IpTrademarkParticularVersion).where(
+                IpTrademarkParticularVersion.company_id == company_id,
+                IpTrademarkParticularVersion.docket_id == ip_docket.id,
+                IpTrademarkParticularVersion.version == ip_docket.current_version,
+            )
+        )
+        rep = (version.representation_json if version is not None else None) or {}
+        mark_raw = rep.get("word_mark") or rep.get("text")
+        mark = mark_raw.strip() if isinstance(mark_raw, str) else ""
+        label = (mark or ip_docket.title or "IP docket").strip()[:120]
+        app_no = session.scalar(
+            select(IpIdentifier.raw_value)
+            .where(
+                IpIdentifier.company_id == company_id,
+                IpIdentifier.docket_id == ip_docket.id,
+                IpIdentifier.identifier_kind == "application",
+                IpIdentifier.is_primary.is_(True),
+                IpIdentifier.effective_until.is_(None),
+                IpIdentifier.superseded_by_identifier_id.is_(None),
+            )
+            .order_by(IpIdentifier.created_at.desc(), IpIdentifier.id.desc())
+            .limit(1)
+        )
+        classes_list: list[str] = []
+        for row in (version.classes_json if version is not None else None) or []:
+            raw = row.get("class_number") if isinstance(row, dict) else row
+            if type(raw) is int and 1 <= raw <= 45:
+                classes_list.append(str(raw))
+            elif isinstance(raw, str) and raw.strip().isdigit() and 1 <= int(raw.strip()) <= 45:
+                classes_list.append(raw.strip())
+        unique_classes = ", ".join(sorted(set(classes_list), key=int))
+        header_bits = [label]
+        if app_no:
+            header_bits.append(f"Application {str(app_no)[:65]}")
+        if unique_classes:
+            cls_label = "Class" if len(set(classes_list)) == 1 else "Classes"
+            header_bits.append(f"{cls_label} {unique_classes[:55]}")
+        parts.append("; ".join(header_bits))
+    elif matter is not None:
+        matter_title = (getattr(matter, "title", None) or "").strip()
+        matter_code = (getattr(matter, "matter_code", None) or "").strip()
+        if matter_title and matter_code:
+            parts.append(f"{matter_code}: {matter_title[:120]}")
+        elif matter_title:
+            parts.append(matter_title[:120])
+
+    date_text = format_display_date(hearing.hearing_on)
+    if hearing.time_status == "exact" and hearing.hearing_time is not None:
+        tz_label = hearing.timezone or "Asia/Kolkata"
+        time_label = hearing.hearing_time.strftime("%H:%M")
+        when_text = f"Hearing on {date_text} at {time_label} ({tz_label})"
+    elif hearing.time_status == "session" and (hearing.session_label or "").strip():
+        when_text = f"Hearing on {date_text} ({(hearing.session_label or '').strip()[:40]})"
+    else:
+        when_text = f"Hearing on {date_text} (time not yet published)"
+    parts.append(when_text)
+
+    forum = (hearing.forum_name or "").strip()
+    purpose = (hearing.purpose or "").strip()
+    if forum:
+        parts.append(f"Forum: {forum[:100]}")
+    if purpose:
+        parts.append(f"Purpose: {purpose[:120]}")
+
+    body = ". ".join(p.rstrip(".") for p in parts if p).strip()
+    if body:
+        body = f"{body}."
+    else:
+        body = "A hearing reminder is due. Open CaseOps for the details."
+    return title, body[:1000]
+
+
 def _eligible_recipients(
     session: Session, *, hearing: MatterHearing,
 ) -> list[tuple[str | None, str | None]]:
@@ -395,6 +482,16 @@ def schedule_reminders_for_hearing(
                         membership=membership,
                         user=membership.user,
                     )
+                    in_app_title = "Hearing reminder"
+                    in_app_body = "A hearing reminder is due. Open CaseOps for the details."
+                    if channel == HearingReminderChannel.IN_APP:
+                        in_app_title, in_app_body = _build_in_app_hearing_reminder_copy(
+                            session,
+                            company_id=company_id,
+                            hearing=hearing,
+                            matter=matter,
+                            ip_docket=ip_docket,
+                        )
                     intent = enqueue_notification_delivery_intent(
                         session,
                         context=context,
@@ -405,8 +502,8 @@ def schedule_reminders_for_hearing(
                         source_id=f"{reminder.id}:v1",
                         matter=matter,
                         ip_docket=ip_docket,
-                        title="Hearing reminder",
-                        body="A hearing reminder is due. Open CaseOps for the details.",
+                        title=in_app_title,
+                        body=in_app_body,
                         scheduled_for=send_at,
                         critical=bool(policy.get("critical", True)),
                         escalation_membership=escalation,

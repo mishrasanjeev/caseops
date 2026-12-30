@@ -978,6 +978,7 @@
         "apps/api/src/caseops_api/services/alert_dispatcher.py",
         "apps/api/src/caseops_api/services/notification_links.py",
         "apps/api/src/caseops_api/services/notification_delivery.py",
+        "apps/api/src/caseops_api/services/hearing_reminders.py",
         "apps/api/src/caseops_api/services/phone_notifications.py",
         "apps/api/src/caseops_api/services/phone_providers.py",
         "apps/api/src/caseops_api/services/portal_mailer.py",

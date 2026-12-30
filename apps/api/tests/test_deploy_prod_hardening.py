@@ -2708,6 +2708,7 @@ def _run_deploy_with_fakes(
     native_secret_state: str = "ENABLED",
     sarvam_secret_state: str = "ENABLED",
     probe_vertex_drafting: str | None = None,
+    probe_vertex_fallback: str | None = None,
     vertex_probe_mode: str = "ok",
     run_missing_hc_ingest: str | None = None,
     run_judgment_crawler_backfill: str | None = None,
@@ -3594,6 +3595,8 @@ exec "${FAKE_REAL_PYTHON}" "$@"
         env["CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD"] = private_projection_scheduler_hold
     if probe_vertex_drafting is not None:
         env["CASEOPS_PROBE_VERTEX_DRAFTING"] = probe_vertex_drafting
+    if probe_vertex_fallback is not None:
+        env["CASEOPS_PROBE_VERTEX_FALLBACK"] = probe_vertex_fallback
     if run_missing_hc_ingest is not None:
         env["CASEOPS_RUN_MISSING_HC_INGEST"] = run_missing_hc_ingest
     if run_judgment_crawler_backfill is not None:
@@ -5651,6 +5654,45 @@ def test_deploy_prod_vertex_probe_activates_gemini_4_neon_only_when_admitted(
     assert "CASEOPS_LLM_GEMINI_PROJECT=" not in denied_api
 
 
+def test_deploy_prod_vertex_fallback_probe_activates_only_when_admitted(
+    tmp_path: Path,
+) -> None:
+    admitted_dir = tmp_path / "fallback-admitted"
+    admitted_dir.mkdir()
+    admitted = _run_deploy_with_fakes(
+        admitted_dir,
+        probe_vertex_fallback="true",
+        vertex_probe_mode="ok",
+    )
+    assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+    assert "availability fallback LLM: gemini/gemini-3.8-flash via Vertex AI" in admitted.stdout
+    admitted_calls = (admitted_dir / "gcloud.log").read_text(encoding="utf-8")
+    assert "services enable aiplatform.googleapis.com" in admitted_calls
+    assert "run jobs execute caseops-probe-vertex-gemini-fallback" in admitted_calls
+    admitted_api = _api_deploy_call(admitted_dir)
+    assert (
+        "|CASEOPS_LLM_FALLBACK_ENABLED=true"
+        "|CASEOPS_LLM_GEMINI_PROJECT=perfect-period-305406"
+        "|CASEOPS_LLM_GEMINI_LOCATION=global"
+    ) in admitted_api
+
+    denied_dir = tmp_path / "fallback-denied"
+    denied_dir.mkdir()
+    denied = _run_deploy_with_fakes(
+        denied_dir,
+        probe_vertex_fallback="true",
+        vertex_probe_mode="fail",
+    )
+    assert denied.returncode == 0, denied.stdout + denied.stderr
+    assert (
+        "availability fallback LLM: disabled (Vertex AI probe did not admit gemini-3.8-flash)"
+        in denied.stdout
+    )
+    denied_api = _api_deploy_call(denied_dir)
+    assert "CASEOPS_LLM_FALLBACK_ENABLED=true" not in denied_api
+    assert "CASEOPS_LLM_GEMINI_PROJECT=" not in denied_api
+
+
 def test_deploy_prod_missing_hc_ingest_job_pins_voyage_4_large_and_launches_async(
     tmp_path: Path,
 ) -> None:
@@ -5707,6 +5749,7 @@ def test_deploy_prod_crawler_and_s3_regular_sync_triggers_verify_digest_and_laun
     ("env_kwargs", "expected_error"),
     [
         ({"probe_vertex_drafting": "yes"}, "CASEOPS_PROBE_VERTEX_DRAFTING must be true or false"),
+        ({"probe_vertex_fallback": "yes"}, "CASEOPS_PROBE_VERTEX_FALLBACK must be true or false"),
         ({"run_missing_hc_ingest": "1"}, "CASEOPS_RUN_MISSING_HC_INGEST must be true or false"),
         (
             {"run_judgment_crawler_backfill": "yes"},

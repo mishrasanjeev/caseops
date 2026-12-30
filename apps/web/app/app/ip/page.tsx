@@ -1922,7 +1922,24 @@ function DocketWorkspace({
         <TabsContent value="schedule">
           {activeView === "schedule" ? (
             <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-              <InAppNotificationCenter key={`${docket.id}:${currentMembershipId}`} docketId={docket.id} membershipId={currentMembershipId} />
+              <InAppNotificationCenter
+                key={`${docket.id}:${currentMembershipId}`}
+                docketId={docket.id}
+                membershipId={currentMembershipId}
+                docketContext={{
+                  markName:
+                    typeof docket.current_particulars?.representation_json?.word_mark === "string"
+                      ? docket.current_particulars.representation_json.word_mark.trim() || null
+                      : typeof docket.current_particulars?.representation_json?.text === "string"
+                        ? docket.current_particulars.representation_json.text.trim() || null
+                        : null,
+                  docketTitle: docket.title,
+                  applicationNumber: docket.primary_identifier,
+                  classes: (classes ?? [])
+                    .map((item) => item.class_number)
+                    .filter((num): num is number => typeof num === "number" && Number.isFinite(num)),
+                }}
+              />
               <HearingWorkflowCard
                 key={`hearing-${docket.id}`}
                 docket={docket}

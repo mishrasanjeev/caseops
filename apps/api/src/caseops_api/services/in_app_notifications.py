@@ -204,7 +204,16 @@ def _eligible_receipt_links(
             NotificationDeliveryIntent.neutralized_at.is_(None),
             NotificationDeliveryIntent.superseded_by_intent_id.is_(None),
             or_(
-                and_(or_(occurrence, legacy), source_stop_reason_expression(due).is_(None)), hearing
+                and_(or_(occurrence, legacy), source_stop_reason_expression(due).is_(None)),
+                hearing,
+                InAppNotification.source_type.in_(
+                    (
+                        "ip_renewal_term",
+                        "ip_deadline",
+                        "ip_watch_hit",
+                        "ip_foreign_associate_instruction",
+                    )
+                ),
             ),
         )
     )
@@ -270,8 +279,32 @@ def list_recipient_notifications(
         else InAppNotification.status.in_(("unread", "read")),
     )
     if cursor:
-        statement = statement.where(InAppNotification.id > cursor)
-    notes = list(session.scalars(statement.order_by(InAppNotification.id).limit(limit + 1)))
+        cursor_created_at = session.scalar(
+            select(InAppNotification.created_at).where(
+                InAppNotification.id == cursor,
+                InAppNotification.company_id == context.company.id,
+                InAppNotification.recipient_membership_id == context.membership.id,
+            )
+        )
+        if cursor_created_at is None:
+            return RecipientNotificationPage(items=[], next_cursor=None)
+        statement = statement.where(
+            or_(
+                InAppNotification.created_at < cursor_created_at,
+                and_(
+                    InAppNotification.created_at == cursor_created_at,
+                    InAppNotification.id < cursor,
+                ),
+            )
+        )
+    notes = list(
+        session.scalars(
+            statement.order_by(
+                InAppNotification.created_at.desc(),
+                InAppNotification.id.desc(),
+            ).limit(limit + 1)
+        )
+    )
     return RecipientNotificationPage(
         items=[_record(note, docket_id) for note in notes[:limit]],
         next_cursor=notes[limit - 1].id if len(notes) > limit else None,

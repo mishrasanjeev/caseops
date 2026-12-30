@@ -3810,6 +3810,7 @@ ASYNC_AI_JOBS_DEC26_FILE = "async-ai-jobs-timeout-resilience.spec.ts"
 DEC28_FILE = "dec28-2026-bugs-and-enhancements.spec.ts"
 ALERTS_DEC29_FILE = "alerts-action-links-wallet-2026-12-29.spec.ts"
 DEC29_BUGS_FILE = "dec29-2026-bugs-and-enhancements.spec.ts"
+DEC30_BUGS_FILE = "dec30-2026-bugs-and-enhancements.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4842,6 +4843,20 @@ APP_REQUIRED_NATIVE_CASES = (
         DEC29_BUGS_FILE,
         "Ask Workspace keeps explicit matter scope across multi-turn "
         "follow-up queries and tracks async insights jobs",
+    )),
+    ("app-chromium", DEC30_BUGS_FILE, (
+        DEC30_BUGS_FILE,
+        "Ask Workspace retains matter document grounding across multi-turn "
+        "natural follow-ups without unavailable errors",
+    )),
+    ("app-chromium", DEC30_BUGS_FILE, (
+        DEC30_BUGS_FILE,
+        "IP docket in-app alerts render newest first with formatted DD-MM-YYYY "
+        "dates and unverified source badges",
+    )),
+    ("app-chromium", DEC30_BUGS_FILE, (
+        DEC30_BUGS_FILE,
+        "Matters menu exposes Bulk upload, Bulk update, and Litigant lookup flows cleanly",
     )),
 )
 
