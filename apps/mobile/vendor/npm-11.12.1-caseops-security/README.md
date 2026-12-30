@@ -58,3 +58,13 @@ December22b successor: official postcss-selector-parser 7.1.8 replaces 7.1.6
 (7.1.8 replaces cssesc with an internal linear copy). @npmcli/query's ^7.0.0
 range already admits 7.1.8; npm's and its dependents' JavaScript and manifests
 are unchanged.
+
+December30 successor: official tar 8.2.3 (as private tar 8.2.3-caseops.1 with
+tar-compat/caseops-v7-compat-8.2.3.cjs) replaces tar 8.0.5-caseops.1
+(GHSA-qxp6-2fh7-hvwj, GHSA-q6pp-gp3x-fc7h, GHSA-4fq2-59rh-c7cw,
+GHSA-5vw7-xqq4-x9hg, GHSA-9pfw-68pj-348w, GHSA-hjrx-998g-jwmr,
+GHSA-2h56-6pjq-xv8m, GHSA-q375-c72j-q2hj, GHSA-h4px-73qx-fmc4),
+official minimatch 11.0.31 (GHSA-p9q2-3w37-w9wr), brace-expansion 5.1.6,
+@isaacs/nonrecursive-glob-match 1.1.14 and private glob 14.0.6-caseops.4
+replace their predecessors. Only fourteen parent ranges change; npm's and
+its dependents' JavaScript remain unchanged.

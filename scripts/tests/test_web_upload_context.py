@@ -43,13 +43,13 @@ ARBORIST_MATERIALS = {
 MOBILE_MATCHER_MATERIALS = {
     "license-policy/upstream/glob_14.0.6/LICENSE.md",
     "license-policy/upstream/glob_14.0.6/upstream-package.json",
-    "license-policy/upstream/minimatch_11.0.10/LICENSE.md",
-    "license-policy/upstream/minimatch_11.0.10/upstream-package.json",
-    "license-policy/upstream/nonrecursive-glob-match_1.1.0/LICENSE.md",
-    "license-policy/upstream/nonrecursive-glob-match_1.1.0/upstream-package.json",
-    "license-policy/upstream/brace-expansion_5.0.13/LICENSE",
-    "license-policy/upstream/brace-expansion_5.0.13/upstream-package.json",
-    "license-policy/upstream/brace-expansion_5.0.13/brace-expansion-5.0.13.tgz",
+    "license-policy/upstream/minimatch_11.0.31/LICENSE.md",
+    "license-policy/upstream/minimatch_11.0.31/upstream-package.json",
+    "license-policy/upstream/nonrecursive-glob-match_1.1.14/LICENSE.md",
+    "license-policy/upstream/nonrecursive-glob-match_1.1.14/upstream-package.json",
+    "license-policy/upstream/brace-expansion_5.1.6/LICENSE",
+    "license-policy/upstream/brace-expansion_5.1.6/upstream-package.json",
+    "license-policy/upstream/brace-expansion_5.1.6/brace-expansion-5.1.6.tgz",
 }
 ROOT_SECURITY_MATERIALS = {
     "license-policy/upstream/vite_8.2.6/upstream-package.json",

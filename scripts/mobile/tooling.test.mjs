@@ -6604,8 +6604,8 @@ test('iOS npm version uses the actual held public constructor and deregisters it
     try { m = await import('data:text/javascript;base64,' + held.bytes.toString('base64')); } finally { held.bytes.fill(0); }
     f.admitted.npmRuntime = await m.prepareIosNpmRuntime(f.policy);
     // Both full payload reads include the archive, registry entry and two POSIX shims.
-    // 2 * (17204277 + 8542 + 113 + 113); archive-only bytes are not the complete inventory.
-    assert.deepEqual(f.admitted.npmRuntime.inventory, { entries: 2668, observations: 8004, bytesRead: 34426090 });
+    // 2 * (16466387 + 8542 + 113 + 113); archive-only bytes are not the complete inventory.
+    assert.deepEqual(f.admitted.npmRuntime.inventory, { entries: 2728, observations: 8184, bytesRead: 32950310 });
     assert.equal(registered, 1); assert.equal(deregistered, 1);
     const command = m.iosHostCommandProjection(f.admitted, f.ref, 'npm', ['--version'], { CASEOPS_IOS_HOST_OUTER_DEADLINE: String(f.policy.deadlineEpochMs) }), hostile = path.join(f.root, 'hostile');
     fs.mkdirSync(hostile, { mode: 0o700 }); const sentinel = path.join(hostile, 'USED_GLOBAL');
@@ -6656,10 +6656,42 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   const currentStaleForge = JSON.parse(bytes); revertForge(currentStaleForge);
   const currentStaleForgeBytes = Buffer.from(JSON.stringify(currentStaleForge, null, 2) + '\n');
   assert.equal(currentStaleForgeBytes.length, bytes.length);
-  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), 'ef422e0123eb7b60f353c2a9203265a3945f1d011607dca36eff597753348956');
+  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '95108dd3c28a19e017f5c93eb06ab7a05fbbae8141f6d0171aff5ee4b968cd39');
+  // The exact pre-GHSA-p9q2-3w37-w9wr lock (glob 14.0.6-caseops.3, minimatch 11.0.10,
+  // brace-expansion 5.0.13, @isaacs/nonrecursive-glob-match 1.1.0) must be refused,
+  // and every earlier witness below is derived from it so all historical hashes stay pinned.
+  const preDec30 = JSON.parse(bytes);
+  preDec30.packages[''].devDependencies.glob = 'file:vendor/glob-14.0.6-caseops.3/glob-14.0.6-caseops.3.tgz';
+  Object.assign(preDec30.packages['node_modules/@isaacs/nonrecursive-glob-match'], {
+    version: '1.1.0',
+    resolved: 'https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz',
+    integrity: 'sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==',
+  });
+  Object.assign(preDec30.packages['node_modules/brace-expansion'], {
+    version: '5.0.13',
+    resolved: 'https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.0.13.tgz',
+    integrity: 'sha512-Vh3dmFbc4wZeox7M9I/0L9GfFd83Su4+yCck/OF9Gi/P/dAHn0RT7X4K9R7gMNMhDck3DvhR6QXsnQdjjgwNvQ==',
+  });
+  Object.assign(preDec30.packages['node_modules/glob'], {
+    version: '14.0.6-caseops.3',
+    resolved: 'file:vendor/glob-14.0.6-caseops.3/glob-14.0.6-caseops.3.tgz',
+    integrity: 'sha512-AVR8Uvk27V2eE3Wse+9CB481eFcbeaDJ5bQhOc0tAUvirLEKA4HW5flF2WHgIqN2q58GuRn7npJh6VSFN1Adqg==',
+  });
+  Object.assign(preDec30.packages['node_modules/minimatch'], {
+    version: '11.0.10',
+    resolved: 'https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz',
+    integrity: 'sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==',
+    dependencies: {
+      '@isaacs/nonrecursive-glob-match': '^1.1.0',
+      'brace-expansion': '^5.0.12',
+    },
+  });
+  const preDec30Bytes = Buffer.from(JSON.stringify(preDec30, null, 2) + '\n');
+  assert.equal(preDec30Bytes.length, 266676);
+  assert.equal(createHash('sha256').update(preDec30Bytes).digest('hex'), '7c41beeeecaa33123978980cc111f2660218689a29f95915699a66aaef56b7a5');
   // The exact pre-GHSA-q5xr-2c22-5qfr / GHSA-9qhm-wq3j-j774 lock (node-forge 1.4.4) must be refused,
   // and every earlier witness below is derived from it so all historical hashes stay pinned.
-  const preForge150 = JSON.parse(bytes);
+  const preForge150 = structuredClone(preDec30);
   Object.assign(preForge150.packages['node_modules/node-forge'], {
     version: '1.4.4',
     resolved: 'https://registry.npmjs.org/node-forge/-/node-forge-1.4.4.tgz',
@@ -6815,7 +6847,7 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   assert.equal(oldBytes.length, 266715);
   assert.equal(createHash('sha256').update(oldBytes).digest('hex'), '53c67dc370ed29978716f044794098ef3f67ad16cb888eab02c3618a7df72cdc');
   for (const [rejectedBytes, expectedError] of [[oldBytes, /IOS_HOST_FILE_IDENTITY/], [historicalForgeBytes, /IOS_HOST_FILE_IDENTITY/], [staleForgeBytes, /IOS_HOST_FILE_IDENTITY/],
-    [preCrossSpawnBytes, /IOS_HOST_FILE_IDENTITY/], [preWsBytes, /IOS_HOST_FILE_IDENTITY/], [pre20261206Bytes, /IOS_HOST_FILE_IDENTITY/], [preSemverBytes, /IOS_HOST_FILE_IDENTITY/], [prePlistBytes, /IOS_HOST_FILE_IDENTITY/], [preForge150Bytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
+    [preCrossSpawnBytes, /IOS_HOST_FILE_IDENTITY/], [preWsBytes, /IOS_HOST_FILE_IDENTITY/], [pre20261206Bytes, /IOS_HOST_FILE_IDENTITY/], [preSemverBytes, /IOS_HOST_FILE_IDENTITY/], [prePlistBytes, /IOS_HOST_FILE_IDENTITY/], [preForge150Bytes, /IOS_HOST_HASH_CHANGED/], [preDec30Bytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
     try {
       fs.writeFileSync(lock, rejectedBytes);
       fs.openSync = (file, ...rest) => { if (file === path.join(root, relative)) archiveOpens++; return open(file, ...rest); };

@@ -1,4 +1,4 @@
-// tar 7 call contracts of the tar 8.0.5-caseops.1 entry inside the pinned npm.
+// tar 7 call contracts of the tar 8.2.3-caseops.1 entry inside the pinned npm.
 // npm 11.12.1, pacote 21, node-gyp 12 and libnpmdiff 8 depend on each of them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ function loadTar(t) {
     fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, row.bytes);
   }
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'tar/package.json'), 'utf8'));
-  assert.equal(manifest.version, '8.0.5-caseops.1'); assert.equal(manifest.main, './caseops-v7-compat.cjs');
+  assert.equal(manifest.version, '8.2.3-caseops.1'); assert.equal(manifest.main, './caseops-v7-compat.cjs');
   return createRequire(path.join(root, 'index.cjs'))('./tar');
 }
 

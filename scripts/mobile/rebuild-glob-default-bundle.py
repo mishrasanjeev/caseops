@@ -1,12 +1,14 @@
-"""Offline deterministic rebuild of private glob 14.0.6-caseops.3.
+"""Offline deterministic rebuild of private glob 14.0.6-caseops.4.
 
-glob 14.0.6-caseops.3 is glob 14.0.6-caseops.2 with its four default
+glob 14.0.6-caseops.4 is glob 14.0.6-caseops.3 with its four default
 CommonJS/ESM minified bundle leaves rebuilt by official esbuild 0.28.2 against
-official minimatch 11.0.10 instead of 11.0.8 (GHSA-3924-r96c-gp9w). Every other
-member is retained byte-for-byte except the version and the CaseOps records.
+official minimatch 11.0.31, @isaacs/nonrecursive-glob-match 1.1.14 and
+brace-expansion 5.1.6 instead of 11.0.10 / 1.1.0 / 5.0.13 (GHSA-p9q2-3w37-w9wr).
+Every other member is retained byte-for-byte except the version and the CaseOps
+records.
 
-The build first requires a minimatch 11.0.8 control build to reproduce the
-reviewed caseops.2 leaves exactly, then two fresh minimatch 11.0.10 builds to be
+The build first requires a minimatch 11.0.10 control build to reproduce the
+reviewed caseops.3 leaves exactly, then two fresh minimatch 11.0.31 builds to be
 byte-equal. Every bundled source must equal its official package source. No
 network access, npm lifecycle or package script is used.
 """
@@ -34,50 +36,64 @@ _rebundle = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_rebundle)
 read_pinned, verify_output = _rebundle.read_pinned, _rebundle.verify_output
 
-PREVIOUS_PATH = ROOT / "apps/mobile/vendor/glob-14.0.6-caseops.2/glob-14.0.6-caseops.2.tgz"
-PREVIOUS_VERSION = "14.0.6-caseops.2"
-PREVIOUS_SHA256 = "f9c33abe2f13a5965bd3c32d70955742821d4e5e8ee6edb7a7f16d1c0aaaf374"
-VERSION = "14.0.6-caseops.3"
+PREVIOUS_PATH = ROOT / "apps/mobile/vendor/glob-14.0.6-caseops.3/glob-14.0.6-caseops.3.tgz"
+PREVIOUS_VERSION = "14.0.6-caseops.3"
+PREVIOUS_SHA256 = "5276e0b13328feede786c2f3ab40c26580572c46fdaddb4376f3fa8fd5010a86"
+VERSION = "14.0.6-caseops.4"
 ARCHIVE = "glob-" + VERSION + ".tgz"
 PROVENANCE = "glob-" + VERSION + ".provenance.json"
-ADVISORY = "GHSA-3924-r96c-gp9w"
-OLD_MINIMATCH, NEW_MINIMATCH = "11.0.8", "11.0.10"
+ADVISORY = "GHSA-p9q2-3w37-w9wr"
+OLD_MINIMATCH, NEW_MINIMATCH = "11.0.10", "11.0.31"
+OLD_BRACE, NEW_BRACE = "5.0.13", "5.1.6"
+OLD_NONRECURSIVE, NEW_NONRECURSIVE = "1.1.0", "1.1.14"
+REPLACED_EMBEDDED = {
+    "minimatch": (OLD_MINIMATCH, NEW_MINIMATCH),
+    "@isaacs/nonrecursive-glob-match": (OLD_NONRECURSIVE, NEW_NONRECURSIVE),
+    "brace-expansion": (OLD_BRACE, NEW_BRACE),
+}
 REGISTRY = "https://registry.npmjs.org/"
 # Official registry archives, named by their registry leaf: sha256, integrity, size.
 OFFICIAL = {
     ("glob", "14.0.6"): ("25783530017d408140b709492053f419379b272ecd6ec36b09e23b65bc2e7467",
                          "sha512-OwXjVP2svY5EyLY75Vek96C8qK43gqrt4xsZ+qSILdnaEiJPXkd62mcfUSNx/TQErQRdu5uM5kF67sfONragKw==", 445513),
-    ("minimatch", OLD_MINIMATCH): ("1dc838a033c6105308d3d49c1881f9304b2b6821683dfe4815c37f8e19e7956a",
-                                   "sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==", 121657),
-    ("minimatch", NEW_MINIMATCH): ("d40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258",
+    ("minimatch", OLD_MINIMATCH): ("d40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258",
                                    "sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==", 123772),
-    ("@isaacs/nonrecursive-glob-match", "1.1.0"): (
+    ("minimatch", NEW_MINIMATCH): ("fbfb998d076616014b0c0a0c6c5a7ec497cf86e94fbd5d38e5acd7af0a341f6f",
+                                   "sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==", 210176),
+    ("@isaacs/nonrecursive-glob-match", OLD_NONRECURSIVE): (
         "d8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658",
         "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==", 106359),
+    ("@isaacs/nonrecursive-glob-match", NEW_NONRECURSIVE): (
+        "4af8d31b918f985641bf6defbe90a6985e505e0fd227734827483ba1e5f2d296",
+        "sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==", 56304),
     ("path-scurry", "3.0.0"): ("28d5862f70595973f00d63bb219083d6ed7a28488685a73a1c3340ba55688675",
                                "sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==", 103785),
     ("minipass", "7.1.3"): ("52ac61be743755e3fdc98e560086d0d4a1e2c7fd3643387792db38e322d27d12",
                             "sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==", 83605),
     ("lru-cache", "11.5.3"): ("d18739bbd7d0091d30d2cca58e120c8b70ac09a5a21aa4b2b3e9afb2dc4084d8",
                               "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==", 697866),
-    ("brace-expansion", "5.0.13"): ("015c8761629e59fc31f3a6e472a940f6d759fc8227e67882c399dfb9a703ae6e",
-                                    "sha512-Vh3dmFbc4wZeox7M9I/0L9GfFd83Su4+yCck/OF9Gi/P/dAHn0RT7X4K9R7gMNMhDck3DvhR6QXsnQdjjgwNvQ==", 32333),
+    ("brace-expansion", OLD_BRACE): ("015c8761629e59fc31f3a6e472a940f6d759fc8227e67882c399dfb9a703ae6e",
+                                     "sha512-Vh3dmFbc4wZeox7M9I/0L9GfFd83Su4+yCck/OF9Gi/P/dAHn0RT7X4K9R7gMNMhDck3DvhR6QXsnQdjjgwNvQ==", 32333),
+    ("brace-expansion", NEW_BRACE): ("b48af9ac230f8fc465a12e6d71dc825fad1816d006e8bddbb324d96b80ec85d5",
+                                     "sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==", 51499),
     ("balanced-match", "4.0.4"): ("9025508d9125eee531bbc49ce3ae560183975ad595f058c378bd56af4152fb16",
                                   "sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==", 4199),
 }
 # Order of CASEOPS-BUNDLE-SOURCES.json sourceArchives and the attribution blocks.
 EMBEDDED = ("glob", "minimatch", "@isaacs/nonrecursive-glob-match", "path-scurry", "minipass",
             "lru-cache", "brace-expansion", "balanced-match")
-UNCHANGED_VERSIONS = {"glob": "14.0.6", "@isaacs/nonrecursive-glob-match": "1.1.0", "path-scurry": "3.0.0",
-                      "minipass": "7.1.3", "lru-cache": "11.5.3", "brace-expansion": "5.0.13",
-                      "balanced-match": "4.0.4"}
+UNCHANGED_VERSIONS = {"glob": "14.0.6", "path-scurry": "3.0.0", "minipass": "7.1.3",
+                      "lru-cache": "11.5.3", "balanced-match": "4.0.4"}
 # Security-fixed suppliers whose bundled sources are listed as proofs.
 FIXED = ("brace-expansion", "@isaacs/nonrecursive-glob-match", "minimatch")
 LEAVES = ("dist/commonjs/index.min.js", "dist/commonjs/index.min.js.map",
           "dist/esm/index.min.js", "dist/esm/index.min.js.map")
 RECORDS = ("CASEOPS-BACKPORT-NOTICE.txt", "CASEOPS-BUNDLE-LICENSES.txt", "CASEOPS-BUNDLE-SOURCES.json",
            "package.json")
-FLAGS = ["--minify", "--platform=node", "--sourcemap", "--bundle", "--outfile", "--format"]
+CONTROL_FLAGS = ["--minify", "--platform=node", "--sourcemap", "--bundle", "--outfile", "--format"]
+RAW_ALIAS_FLAGS = ["--alias:minimatch=minimatch/raw",
+                   "--alias:@isaacs/nonrecursive-glob-match=@isaacs/nonrecursive-glob-match/raw"]
+FLAGS = CONTROL_FLAGS + RAW_ALIAS_FLAGS
 ESBUILD_VERSION = "0.28.2"
 # Official esbuild 0.28.2 platform packages. All three produce identical output;
 # the darwin-arm64 binary is the compiler recorded for caseops.2.
@@ -106,10 +122,10 @@ SEPARATOR = "=" * 72 + "\n"
 LICENCE_HEADER = "CaseOps glob bundle dependency attributions\nOriginal package notices are retained verbatim.\n\n"
 NOTICE = """CaseOps dependency artifact repair
 
-glob 14.0.6-caseops.3 retains official glob 14.0.6 source, raw dist, types and APIs.
+glob 14.0.6-caseops.4 retains official glob 14.0.6 source, raw dist, types and APIs.
 Only the default CommonJS/ESM minified bundles and maps are rebuilt with official
-minimatch 11.0.10, @isaacs/nonrecursive-glob-match 1.1.0 and brace-expansion 5.0.13 inputs.
-minimatch 11.0.10 fixes GHSA-3924-r96c-gp9w; 14.0.6-caseops.2 embedded minimatch 11.0.8.
+minimatch 11.0.31, @isaacs/nonrecursive-glob-match 1.1.14 and brace-expansion 5.1.6 inputs.
+minimatch 11.0.31 fixes GHSA-p9q2-3w37-w9wr; 14.0.6-caseops.3 embedded minimatch 11.0.10.
 Glob's upstream main and Ignore braceExpandMax guards are retained unchanged.
 Full bundled notices and immutable official input identities are retained.
 No network access or npm lifecycle is used during rebuilding.
@@ -256,14 +272,17 @@ def join_licences(blocks):
     return LICENCE_HEADER + SEPARATOR + ("\n" + SEPARATOR).join(blocks)
 
 
-def derive(previous_raw, old_minimatch_raw, new_minimatch_raw, brace_raw, nonrecursive_raw, leaves):
-    """Compose caseops.3 from caseops.2, the official fixed suppliers and rebuilt leaves."""
+def derive(previous_raw, old_minimatch_raw, new_minimatch_raw, old_brace_raw, new_brace_raw,
+           old_nonrecursive_raw, new_nonrecursive_raw, leaves):
+    """Compose caseops.4 from caseops.3, the official fixed suppliers and rebuilt leaves."""
     if digest(previous_raw) != PREVIOUS_SHA256:
         raise ValueError("EXACT_PREVIOUS_GLOB_REQUIRED")
     official(old_minimatch_raw, "minimatch", OLD_MINIMATCH)
     official(new_minimatch_raw, "minimatch", NEW_MINIMATCH)
-    official(brace_raw, "brace-expansion", "5.0.13")
-    official(nonrecursive_raw, "@isaacs/nonrecursive-glob-match", "1.1.0")
+    official(old_brace_raw, "brace-expansion", OLD_BRACE)
+    official(new_brace_raw, "brace-expansion", NEW_BRACE)
+    official(old_nonrecursive_raw, "@isaacs/nonrecursive-glob-match", OLD_NONRECURSIVE)
+    official(new_nonrecursive_raw, "@isaacs/nonrecursive-glob-match", NEW_NONRECURSIVE)
     if set(leaves) != set(LEAVES):
         raise ValueError("EXACT_REBUILT_LEAVES_REQUIRED")
     previous = members(previous_raw)
@@ -278,7 +297,7 @@ def derive(previous_raw, old_minimatch_raw, new_minimatch_raw, brace_raw, nonrec
         raise ValueError("EXACT_PREVIOUS_RECORDS_REQUIRED")
     # Unchanged suppliers are referenced by the previous reviewed bundle text;
     # the fixed suppliers by their official package sources.
-    def previous_references(minimatch_raw):
+    def previous_references(minimatch_raw, brace_raw, nonrecursive_raw):
         references = {}
         for directory in ("commonjs", "esm"):
             value = json.loads(previous["dist/" + directory + "/index.min.js.map"][0])
@@ -298,25 +317,38 @@ def derive(previous_raw, old_minimatch_raw, new_minimatch_raw, brace_raw, nonrec
                            "@isaacs/nonrecursive-glob-match": official_sources(nonrecursive_raw)})
         return references
     previous_leaves = {leaf: previous[leaf][0] for leaf in LEAVES}
-    if bundle_proofs(previous_leaves, previous_references(old_minimatch_raw)) != sources["defaultBundles"]:
+    if bundle_proofs(previous_leaves, previous_references(old_minimatch_raw, old_brace_raw, old_nonrecursive_raw)) != sources["defaultBundles"]:
         raise ValueError("PREVIOUS_BUNDLE_PROOFS_NOT_REPRODUCED")
-    proofs = bundle_proofs(leaves, previous_references(new_minimatch_raw))
+    proofs = bundle_proofs(leaves, previous_references(new_minimatch_raw, new_brace_raw, new_nonrecursive_raw))
     blocks = split_licences(previous["CASEOPS-BUNDLE-LICENSES.txt"][0].decode("utf-8"))
-    position = EMBEDDED.index("minimatch")
-    if blocks[position] != licence_block(old_minimatch_raw, "minimatch", OLD_MINIMATCH):
-        raise ValueError("EXACT_PREVIOUS_MINIMATCH_ATTRIBUTION_REQUIRED")
-    blocks[position] = licence_block(new_minimatch_raw, "minimatch", NEW_MINIMATCH)
-    old_row = sources["sourceArchives"][position]
-    old_sha, old_sri, old_size = OFFICIAL[("minimatch", OLD_MINIMATCH)]
-    if (old_row["version"] != OLD_MINIMATCH or old_row["sri"] != old_sri
-            or old_row["reference"]["sha256"] != old_sha or old_row["reference"]["sizeBytes"] != old_size):
-        raise ValueError("EXACT_PREVIOUS_MINIMATCH_SOURCE_REQUIRED")
-    new_row = {"name": "minimatch", "reference": {"path": registry_url("minimatch", NEW_MINIMATCH),
-                                                  "sha256": digest(new_minimatch_raw),
-                                                  "sizeBytes": len(new_minimatch_raw)},
-               "sri": sri(new_minimatch_raw), "version": NEW_MINIMATCH}
+    old_inputs = {
+        "minimatch": (OLD_MINIMATCH, old_minimatch_raw),
+        "@isaacs/nonrecursive-glob-match": (OLD_NONRECURSIVE, old_nonrecursive_raw),
+        "brace-expansion": (OLD_BRACE, old_brace_raw),
+    }
+    new_inputs = {
+        "minimatch": (NEW_MINIMATCH, new_minimatch_raw),
+        "@isaacs/nonrecursive-glob-match": (NEW_NONRECURSIVE, new_nonrecursive_raw),
+        "brace-expansion": (NEW_BRACE, new_brace_raw),
+    }
+    for name in ("minimatch", "@isaacs/nonrecursive-glob-match", "brace-expansion"):
+        position = EMBEDDED.index(name)
+        old_ver, old_raw = old_inputs[name]
+        new_ver, new_raw = new_inputs[name]
+        if blocks[position] != licence_block(old_raw, name, old_ver):
+            raise ValueError("EXACT_PREVIOUS_SUPPLIER_ATTRIBUTION_REQUIRED")
+        blocks[position] = licence_block(new_raw, name, new_ver)
+        old_row = sources["sourceArchives"][position]
+        old_sha, old_sri, old_size = OFFICIAL[(name, old_ver)]
+        if (old_row["version"] != old_ver or old_row["sri"] != old_sri
+                or old_row["reference"]["sha256"] != old_sha or old_row["reference"]["sizeBytes"] != old_size):
+            raise ValueError("EXACT_PREVIOUS_SUPPLIER_SOURCE_REQUIRED")
+        sources["sourceArchives"][position] = {
+            "name": name,
+            "reference": {"path": registry_url(name, new_ver), "sha256": digest(new_raw), "sizeBytes": len(new_raw)},
+            "sri": sri(new_raw), "version": new_ver,
+        }
     sources.update(localVersion=VERSION, compiler=COMPILER, defaultBundles=proofs)
-    sources["sourceArchives"][position] = new_row
     manifest["version"] = VERSION
     files = dict(previous)
     files.update({leaf: (leaves[leaf], previous[leaf][1]) for leaf in LEAVES})
@@ -330,7 +362,7 @@ def derive(previous_raw, old_minimatch_raw, new_minimatch_raw, brace_raw, nonrec
     archive = pack(files)
     embedded = []
     for name in EMBEDDED:
-        version = NEW_MINIMATCH if name == "minimatch" else UNCHANGED_VERSIONS[name]
+        version = new_inputs[name][0] if name in new_inputs else UNCHANGED_VERSIONS[name]
         sha, integrity, size = OFFICIAL[(name, version)]
         embedded.append({"integrity": integrity, "name": name, "sha256": sha, "sizeBytes": size,
                          "url": registry_url(name, version), "version": version})
@@ -340,7 +372,9 @@ def derive(previous_raw, old_minimatch_raw, new_minimatch_raw, brace_raw, nonrec
         "artifact": {"filename": ARCHIVE, "integrity": sri(archive), "sha256": digest(archive),
                      "sizeBytes": len(archive)},
         "auditExceptionAdded": False, "changedMembers": changed, "compiler": COMPILER,
-        "controlBuild": {"minimatch": OLD_MINIMATCH, "reproducedArtifactSha256": PREVIOUS_SHA256,
+        "controlBuild": {"minimatch": OLD_MINIMATCH, "brace-expansion": OLD_BRACE,
+                         "@isaacs/nonrecursive-glob-match": OLD_NONRECURSIVE,
+                         "reproducedArtifactSha256": PREVIOUS_SHA256,
                          "leaves": {leaf: digest(previous[leaf][0]) for leaf in LEAVES}},
         "embeddedPackages": embedded, "fixedDefaultBundleProofs": proofs,
         "fullBundledAttributions": "CASEOPS-BUNDLE-LICENSES.txt", "modifiedRuntimeLeaves": list(LEAVES),
@@ -350,6 +384,9 @@ def derive(previous_raw, old_minimatch_raw, new_minimatch_raw, brace_raw, nonrec
                              "sizeBytes": len(previous_raw), "version": PREVIOUS_VERSION},
         "privateCompatibilityBackport": True,
         "replacedEmbeddedPackage": {"name": "minimatch", "from": OLD_MINIMATCH, "to": NEW_MINIMATCH},
+        "replacedEmbeddedPackages": [
+            {"name": name, "from": old_v, "to": new_v} for name, (old_v, new_v) in REPLACED_EMBEDDED.items()
+        ],
         "twoIndependentBuildsByteEqual": True,
         "upstream": {"integrity": glob_sri, "sha256": glob_sha, "sizeBytes": glob_size,
                      "url": registry_url("glob", "14.0.6")},
@@ -369,12 +406,12 @@ def esbuild_binary(raw, host):
     return body
 
 
-def bundle(archives, minimatch_version, compiler, deadline):
+def bundle(archives, versions, compiler, deadline, raw_aliases=False):
     """Run official esbuild over freshly extracted official inputs in a new directory."""
     with tempfile.TemporaryDirectory(prefix="caseops-glob-build-") as temporary:
         root = Path(temporary).resolve()
         layout = [("glob", "14.0.6", root)] + [
-            (name, minimatch_version if name == "minimatch" else UNCHANGED_VERSIONS[name], root / "node_modules" / name)
+            (name, versions.get(name, UNCHANGED_VERSIONS.get(name)), root / "node_modules" / name)
             for name in EMBEDDED if name != "glob"]
         for name, version, target in layout:
             for relative, (body, _) in members(official(archives[(name, version)], name, version)).items():
@@ -385,12 +422,14 @@ def bundle(archives, minimatch_version, compiler, deadline):
                 with path.open("xb") as output:
                     output.write(body)
         environment = {key: os.environ[key] for key in ("SYSTEMROOT",) if key in os.environ}
+        extra_flags = list(RAW_ALIAS_FLAGS) if raw_aliases else []
         for directory, form in (("commonjs", "cjs"), ("esm", "esm")):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ValueError("BUILD_DEADLINE")
             result = subprocess.run(
                 [str(compiler), "--minify", "--platform=node", "--sourcemap", "--bundle",
+                 *extra_flags,
                  "dist/" + directory + "/index.js", "--outfile=dist/" + directory + "/index.min.js",
                  "--format=" + form],
                 cwd=root, env=environment, stdin=subprocess.DEVNULL, capture_output=True, timeout=remaining)
@@ -422,6 +461,10 @@ def main():
                                                 integrity), host)
     previous_raw = read_pinned(PREVIOUS_PATH, PREVIOUS_SHA256, 1048576)
     previous = members(previous_raw)
+    old_versions = {"minimatch": OLD_MINIMATCH, "brace-expansion": OLD_BRACE,
+                    "@isaacs/nonrecursive-glob-match": OLD_NONRECURSIVE}
+    new_versions = {"minimatch": NEW_MINIMATCH, "brace-expansion": NEW_BRACE,
+                    "@isaacs/nonrecursive-glob-match": NEW_NONRECURSIVE}
     with tempfile.TemporaryDirectory(prefix="caseops-esbuild-") as tools:
         compiler = Path(tools).resolve() / posixpath.basename(member)
         with compiler.open("xb") as output:
@@ -429,20 +472,20 @@ def main():
         compiler.chmod(0o755)
         if digest(compiler.read_bytes()) != binary_sha:
             raise ValueError("EXACT_OFFICIAL_ESBUILD_BINARY_REQUIRED")
-        control = bundle(archives, OLD_MINIMATCH, compiler, deadline)
+        control = bundle(archives, old_versions, compiler, deadline, raw_aliases=False)
         if control != {leaf: previous[leaf][0] for leaf in LEAVES}:
             raise ValueError("CONTROL_BUILD_DID_NOT_REPRODUCE_PREVIOUS")
-        first = bundle(archives, NEW_MINIMATCH, compiler, deadline)
-        second = bundle(archives, NEW_MINIMATCH, compiler, deadline)
+        first = bundle(archives, new_versions, compiler, deadline, raw_aliases=True)
+        second = bundle(archives, new_versions, compiler, deadline, raw_aliases=True)
     if first != second:
         raise ValueError("INDEPENDENT_BUILDS_DIFFER")
     # Beyond derive's checks, every bundled source equals its official package.
-    bundle_proofs(first, {name: official_sources(archives[(name, NEW_MINIMATCH if name == "minimatch"
-                                                            else UNCHANGED_VERSIONS[name])])
+    bundle_proofs(first, {name: official_sources(archives[(name, new_versions.get(name, UNCHANGED_VERSIONS.get(name)))])
                           for name in EMBEDDED})
     files = derive(previous_raw, archives[("minimatch", OLD_MINIMATCH)], archives[("minimatch", NEW_MINIMATCH)],
-                   archives[("brace-expansion", "5.0.13")],
-                   archives[("@isaacs/nonrecursive-glob-match", "1.1.0")], first)
+                   archives[("brace-expansion", OLD_BRACE)], archives[("brace-expansion", NEW_BRACE)],
+                   archives[("@isaacs/nonrecursive-glob-match", OLD_NONRECURSIVE)],
+                   archives[("@isaacs/nonrecursive-glob-match", NEW_NONRECURSIVE)], first)
     args.output.mkdir()
     for name, body in sorted(files.items()):
         with (args.output / name).open("xb") as output:

@@ -36,20 +36,20 @@ BUILD_TOOL_SOURCES = {
         "a49c9ba464796f65b59fca3f1e6ca40912df1e859f575383223f7ec6c5baae09",
     "license-policy/upstream/glob_14.0.6/upstream-package.json":
         "46065b223266140254eb17d347469ab824681beaa843516bc1e0008eec612157",
-    "license-policy/upstream/minimatch_11.0.10/LICENSE.md":
+    "license-policy/upstream/minimatch_11.0.31/LICENSE.md":
         "2c7c5d22ed5a8ee968c64757710979afcd77438c48b4a265b94e615babd8a901",
-    "license-policy/upstream/minimatch_11.0.10/upstream-package.json":
-        "61fb2aeeb35887e9235d34ac6826005ee347406b93cc859e16d223bfdd2c8cca",
-    "license-policy/upstream/nonrecursive-glob-match_1.1.0/LICENSE.md":
+    "license-policy/upstream/minimatch_11.0.31/upstream-package.json":
+        "53befd64314191dca0cefa251dbd021ffea3be8cee438d16a1310438f79389a3",
+    "license-policy/upstream/nonrecursive-glob-match_1.1.14/LICENSE.md":
         "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004",
-    "license-policy/upstream/nonrecursive-glob-match_1.1.0/upstream-package.json":
-        "8c5a050303b8ac93b506cbd1e67cc8e1a77b331b8fb16309581f4e4c97b20f60",
-    "license-policy/upstream/brace-expansion_5.0.13/LICENSE":
+    "license-policy/upstream/nonrecursive-glob-match_1.1.14/upstream-package.json":
+        "b279db85a208ab8e0f7e37c0301b2c10096d6d6ae8724dbb635f99f4802d5fcf",
+    "license-policy/upstream/brace-expansion_5.1.6/LICENSE":
         "9c63a23124d68cd30cd316a94a1a0bca34f032786df6df69fc4b5f136bac8d2e",
-    "license-policy/upstream/brace-expansion_5.0.13/upstream-package.json":
-        "f3003567866767f2685b97136c99c47886a09be0b2d82ad9818b5b390cc38988",
-    "license-policy/upstream/brace-expansion_5.0.13/brace-expansion-5.0.13.tgz":
-        "015c8761629e59fc31f3a6e472a940f6d759fc8227e67882c399dfb9a703ae6e",
+    "license-policy/upstream/brace-expansion_5.1.6/upstream-package.json":
+        "d3e931e5b0bf8b8a9ae2c8736b54ba3e3edf223bb1b53706c1eda24fd962ede5",
+    "license-policy/upstream/brace-expansion_5.1.6/brace-expansion-5.1.6.tgz":
+        "b48af9ac230f8fc465a12e6d71dc825fad1816d006e8bddbb324d96b80ec85d5",
     "license-policy/upstream/vite_8.2.6/upstream-package.json":
         "f1102d5b963ba5120abb1efbaceee5ae0dea89b4b1ed3d965c6bc9e77c965606",
     "license-policy/upstream/vite_8.2.6/LICENSE.md":
