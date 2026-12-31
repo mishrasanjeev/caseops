@@ -128,9 +128,11 @@ def _dispatch_pending_task_emails(session: Session) -> None:
         return
 
     from caseops_api.services import sendgrid_transport
+    from caseops_api.services.notification_delivery import (
+        maybe_notify_low_wallet_balance,
+    )
     from caseops_api.services.saas_wallet_and_invoicing import (
         charge_wallet_for_alert,
-        maybe_notify_low_wallet_balance,
         refund_wallet_for_failed_usage,
     )
 

@@ -40,6 +40,7 @@ Security & legal-access invariants (mirroring ``causelist_official_fetchers.py``
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import html
 import json
@@ -2036,10 +2037,8 @@ def _sync_single_portal(
                 continue
             finally:
                 if tmp_path is not None:
-                    try:
+                    with contextlib.suppress(OSError):
                         tmp_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
 
             if parsed is None:
                 if not allow_ocr:

@@ -544,7 +544,6 @@ export function datetimeLocalError(
   return null;
 }
 
-const DISALLOWED_IDENTIFIER_CHARS_RE = /[@#$%!*?^~<>{}\[\]|\\"`=+;]/;
 const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ALPHA_TLD_RE = /^[a-z]{2,}$/;
 

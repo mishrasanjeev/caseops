@@ -1313,7 +1313,6 @@ def submit_zero_seat_business_intake(
     practice_area, base_sla_hours = _PRACTICE_AREA_BY_CATEGORY[payload.category]
     desc_lower = f"{payload.title} {payload.description}".lower()
 
-    assigned_priority = payload.urgency
     if (
         payload.urgency == "urgent"
         or any(cue in desc_lower for cue in _URGENT_NOTICE_KEYWORDS)

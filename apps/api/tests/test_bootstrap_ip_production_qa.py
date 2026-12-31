@@ -594,19 +594,18 @@ def test_bootstrap_main_avoids_redundant_fourth_rebuild_and_verifies_active_gene
     monkeypatch.setenv("CASEOPS_IP_QA_PASSWORD", "ProductionQa2026!Safe")
     monkeypatch.setenv("CASEOPS_QA_RELEASE_SHA", release_sha)
 
-    rebuild_calls = 0
+    rebuild_invocations: list[int] = []
     real_rebuild = bootstrap_module.rebuild_private_index
 
     def _counting_rebuild(*args, **kwargs):
-        nonlocal rebuild_calls
-        rebuild_calls += 1
+        rebuild_invocations.append(1)
         return real_rebuild(*args, **kwargs)
 
     monkeypatch.setattr(bootstrap_module, "rebuild_private_index", _counting_rebuild)
 
     bootstrap_module.main()
     first_payload = json.loads(capsys.readouterr().out)
-    assert rebuild_calls == 3
+    assert len(rebuild_invocations) == 3
     saved = first_payload["saved_manifest_document_sister_fixture"]
     private = first_payload["private_retrieval_fixture"]
     assert private["created_fixture"] is True
@@ -622,7 +621,7 @@ def test_bootstrap_main_avoids_redundant_fourth_rebuild_and_verifies_active_gene
     # Replay for the same release SHA must be idempotent and run 0 rebuilds.
     bootstrap_module.main()
     replay_payload = json.loads(capsys.readouterr().out)
-    assert rebuild_calls == 3
+    assert len(rebuild_invocations) == 3
     assert replay_payload["private_retrieval_fixture"]["created_fixture"] is False
     assert (
         replay_payload["private_retrieval_fixture"]["generation_id"]

@@ -1824,7 +1824,6 @@ export function ResearchScreen({
           ) : undefined
         }
         renderItem={({ item: res }) => {
-          const spec = CITATION_SIGNAL_META[res.signal_color] ?? CITATION_SIGNAL_META.grey;
           return (
             <SurfaceCard
               testID={`authority-result-${res.authority_document_id}`}

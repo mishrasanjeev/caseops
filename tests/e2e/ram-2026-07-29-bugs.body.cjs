@@ -5,7 +5,6 @@
 
 const { request, expect, test } = require("@playwright/test");
 const { authenticateOrBootstrapLocalLegalTenant, LOCAL_LEGAL_PASSWORD } = require("./support/local-legal-tenant");
-const { openSidebarGroup } = require("./support/sidebar");
 
 /** @typedef {import("@playwright/test").Page} Page */
 /** @typedef {import("@playwright/test").APIRequestContext} APIRequestContext */

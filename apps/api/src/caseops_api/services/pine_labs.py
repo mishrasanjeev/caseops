@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import hmac
 import json
@@ -480,10 +481,8 @@ def verify_pine_labs_return_signature(
     secret_bytes = resolved_secret.encode("utf-8")
     candidates = [secret_bytes]
     if len(resolved_secret) % 2 == 0 and re.fullmatch(r"[0-9a-fA-F]+", resolved_secret):
-        try:
+        with contextlib.suppress(ValueError):
             candidates.append(bytes.fromhex(resolved_secret))
-        except ValueError:
-            pass
     provided = signature.strip().upper()
     for key_bytes in candidates:
         digest = hmac.new(key_bytes, canonical.encode("utf-8"), hashlib.sha256).hexdigest().upper()

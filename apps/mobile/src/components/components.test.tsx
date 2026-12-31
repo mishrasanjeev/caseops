@@ -2647,9 +2647,8 @@ test("NativeControls (iOS/default), AccessibleSegments, AsyncJobBanner, Content,
   rowTree.unmount();
 
   // 6) PrivateErrorBoundary: SafeAreaView + ScrollView + colors.paper + custom resetLabel
-  function Crash() {
+  function Crash(): null {
     throw new Error("boom");
-    return null;
   }
   const pebTree = renderTree(
     <PrivateErrorBoundary

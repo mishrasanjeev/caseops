@@ -503,7 +503,7 @@ def private_retrieval_activation(
     effective_capabilities = (
         capabilities | {"ip:read"} if current is not None else capabilities
     )
-    from caseops_api.services.saas_billing import current_entitlements_for_company
+    from caseops_api.services.billing_entitlements import current_entitlements_for_company
 
     feature = evaluate_ip_feature(
         "workspace_core",

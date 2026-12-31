@@ -12,7 +12,6 @@ import {
 import { noPaidProviderHeaders } from "./support/cost-controls";
 import { repoRoot } from "./support/env";
 import { plusDays } from "./support/helpers";
-import { showListFilters } from "./support/list-filters";
 
 const envOr = (key: string, fallback: string): string =>
   (process.env[key] ?? "").trim() || fallback;

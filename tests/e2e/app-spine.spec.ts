@@ -4,7 +4,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { apiBaseUrl } from "./support/env";
 import { createNoPaidApiContext } from "./support/cost-controls";
 import { revealMatterTab } from "./support/matter-tabs";
-import { openSidebarGroup, revealSidebarLink } from "./support/sidebar";
+import { revealSidebarLink } from "./support/sidebar";
 
 const PASSWORD = "SpinePass123!";
 

@@ -191,6 +191,13 @@ def scan_file_for_viruses(path: Path | str) -> ScanResult:
     )
 
 
+def _sanitize_for_log(value: str | None, *, limit: int = 200) -> str:
+    """Strip CR/LF and ASCII control characters before writing untrusted strings to logs."""
+    cleaned = str(value or "").replace("\r", " ").replace("\n", " ")
+    cleaned = "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in cleaned)
+    return cleaned[:limit]
+
+
 def reject_if_infected(path: Path | str, *, filename: str | None = None) -> ScanResult:
     """Scan and raise HTTPException(400) on infection / 503 when required + unreachable.
 
@@ -221,10 +228,12 @@ def reject_if_infected(path: Path | str, *, filename: str | None = None) -> Scan
     if result.status == "error":
         # Configured but unreachable — log, don't fail. Use CASEOPS_CLAMAV_REQUIRED=true
         # in prod to flip this to fail-closed.
+        safe_name = _sanitize_for_log(name)
+        safe_detail = _sanitize_for_log(result.detail)
         logger.warning(
             "Virus scan errored on %s (%s) but CASEOPS_CLAMAV_REQUIRED is off; allowing upload",
-            name,
-            result.detail,
+            safe_name,
+            safe_detail,
         )
     return result
 

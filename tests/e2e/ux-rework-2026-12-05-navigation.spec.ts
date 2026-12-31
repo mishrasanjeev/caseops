@@ -12,7 +12,6 @@ import { expect, test, type APIResponse, type Locator, type Page } from "@playwr
 
 import { apiBaseUrl } from "./support/env";
 import { expectNothingOffScreenSideways } from "./support/overflow";
-import { openSidebarGroup } from "./support/sidebar";
 
 type Tenant = { slug: string; email: string; password: string; headers: Record<string, string> };
 

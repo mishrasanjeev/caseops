@@ -33,7 +33,7 @@ import {
 import { Empty, ResourceView } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, radii, styles, target } from "../../components/theme";
-import { localDay, type Draft, type Matter } from "../../domain/contracts";
+import { type Draft, type Matter } from "../../domain/contracts";
 import type {
   FirmClause,
   LegalIntelVaultsRepository,

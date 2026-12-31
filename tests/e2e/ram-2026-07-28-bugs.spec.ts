@@ -8,7 +8,6 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { apiBaseUrl } from "./support/env";
-import { openSidebarGroup } from "./support/sidebar";
 
 const TEST_RUN_SUFFIX = `${Date.now()}-${process.pid}`;
 const COMPANY_SLUG = `ram-0728-${TEST_RUN_SUFFIX}`;

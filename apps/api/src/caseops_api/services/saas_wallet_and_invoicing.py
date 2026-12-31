@@ -430,7 +430,7 @@ def update_billing_account(
     billing_mode: str | None = None,
     low_balance_alert_minor: int | None = None,
 ) -> BillingAccount:
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     account = ensure_billing_account(session, context.company)
     changed_fields: list[str] = []
@@ -798,8 +798,8 @@ def issue_saas_invoice_for_payment(
 ) -> BillingManualInvoice:
     """Idempotently issue or settle a GST Tax Invoice + Payment Receipt for a paid order."""
 
-    from caseops_api.services.production_safety import resolve_finance_references
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.finance_references import resolve_finance_references
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     company = session.get(Company, order.company_id)
     if company is None:
@@ -1012,7 +1012,7 @@ def _seller_and_buyer_for_invoice(
     invoice: BillingManualInvoice,
     company: Company,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     seller_profile = get_active_seller_profile(session)
     seller = dict(invoice.seller_snapshot_json or seller_snapshot_dict(seller_profile))
@@ -1478,7 +1478,7 @@ def dispatch_billing_email_best_effort(
 ) -> tuple[bool, str | None]:
     """Email GST Invoice PDF (+ Pay Online link) or Payment Receipt PDF via SendGrid."""
 
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     settings = get_settings()
     account = ensure_billing_account(session, company)
@@ -1618,7 +1618,7 @@ def ensure_invoice_payment_link(
 ) -> dict[str, Any]:
     """Generate (or reuse) a Pine Labs Payment Link for a pending SaaS invoice and email it."""
 
-    from caseops_api.services.saas_billing import (
+    from caseops_api.services.saas_billing_core import (
         _merchant_reference,
         ensure_billing_account,
         provider_readiness,
@@ -1996,7 +1996,7 @@ def build_tax_filing_summary(
     company: Company,
     financial_year: str | None = None,
 ) -> dict[str, Any]:
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     selected_fy = normalize_financial_year(financial_year)
     seller = get_active_seller_profile(session)
@@ -2313,7 +2313,7 @@ def create_wallet_topup_checkout(
     usage deductions carry zero double-taxation.
     """
 
-    from caseops_api.services.saas_billing import (
+    from caseops_api.services.saas_billing_core import (
         _merchant_reference,
         checkout_response,
         ensure_billing_account,
@@ -2581,7 +2581,7 @@ def credit_wallet_from_payment(
         company = session.get(Company, order.company_id)
         if company is None:
             return None
-        from caseops_api.services.saas_billing import ensure_billing_account
+        from caseops_api.services.saas_billing_core import ensure_billing_account
 
         account = ensure_billing_account(session, company)
 
@@ -2981,7 +2981,7 @@ def pay_invoice_with_wallet(
 ) -> dict[str, Any]:
     """Settle a pending SaaS GST invoice directly from the tenant's Prepaid INR Wallet."""
 
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     platform = assert_checkout_platform_allowed(client_platform)
     serialize_sqlite_writer(session)
@@ -3124,7 +3124,7 @@ def admin_adjust_wallet_balance(
 ) -> dict[str, Any]:
     """Platform-admin manual credit or debit adjustment on a tenant's Prepaid Wallet."""
 
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     if amount_minor == 0:
         raise HTTPException(
@@ -3358,193 +3358,6 @@ def charge_wallet_for_alert(
     return entry, True, rate_minor
 
 
-def maybe_notify_low_wallet_balance(
-    session: Session,
-    *,
-    company_id: str,
-    blocked_channel: str | None = None,
-) -> int:
-    """Queue a daily deduplicated in-app + email admin alert when wallet is low or empty."""
-
-    from caseops_api.db.models import NotificationDeliveryChannel
-    from caseops_api.services.notification_delivery import (
-        enqueue_notification_delivery_intent,
-        process_notification_delivery_intent,
-    )
-
-    account = session.scalar(
-        select(BillingAccount).where(BillingAccount.company_id == company_id)
-    )
-    balance_minor = int(account.wallet_balance_minor or 0) if account is not None else 0
-    threshold_minor = (
-        int(account.low_balance_alert_minor or 25_000) if account is not None else 25_000
-    )
-    if blocked_channel is None and balance_minor >= threshold_minor:
-        return 0
-    company = session.get(Company, company_id)
-    if company is None or not company.is_active:
-        return 0
-    admins = list(
-        session.scalars(
-            select(CompanyMembership)
-            .options(selectinload(CompanyMembership.user))
-            .where(
-                CompanyMembership.company_id == company_id,
-                CompanyMembership.is_active.is_(True),
-                CompanyMembership.role.in_(("owner", "admin")),
-            )
-            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
-            .limit(10)
-        ).all()
-    )
-    active_admins = [m for m in admins if m.user is not None and m.user.is_active]
-    if not active_admins:
-        return 0
-    today_iso = company_today(company).isoformat()
-    if blocked_channel:
-        severity = "insufficient"
-        event_type = "wallet_insufficient_balance"
-        channel_label = (
-            blocked_channel.upper() if blocked_channel == "sms" else blocked_channel.title()
-        )
-        title = f"Prepaid wallet balance insufficient for {channel_label} alerts"
-        body = (
-            f"Your prepaid wallet balance is {format_money_minor(balance_minor, 'INR')}. "
-            f"{channel_label} alerts are paused until funds are loaded. "
-            "Critical alerts will continue in-app."
-        )
-    else:
-        severity = "low"
-        event_type = "wallet_low_balance"
-        title = "Prepaid wallet balance is low"
-        body = (
-            f"Your prepaid wallet balance ({format_money_minor(balance_minor, 'INR')}) is below "
-            f"your alert threshold ({format_money_minor(threshold_minor, 'INR')}). "
-            "Top up your wallet to keep AI credits and critical alerts uninterrupted."
-        )
-    source_id = f"wallet_balance:{company_id}:{today_iso}:{severity}"
-    trigger_context = SessionContext(
-        company=company,
-        membership=active_admins[0],
-        user=active_admins[0].user,
-    )
-    enqueued = 0
-    for admin in active_admins:
-        for ch in (
-            NotificationDeliveryChannel.IN_APP.value,
-            NotificationDeliveryChannel.EMAIL.value,
-        ):
-            intent = enqueue_notification_delivery_intent(
-                session,
-                context=trigger_context,
-                recipient_membership=admin,
-                channel=ch,
-                event_type=event_type,
-                source_type="billing_wallet",
-                source_id=source_id,
-                title=title,
-                body=body,
-                action_path="/app/admin/billing",
-                critical=(severity == "insufficient"),
-                confidentiality_mode="minimal",
-            )
-            if intent is not None:
-                enqueued += 1
-                if ch == NotificationDeliveryChannel.IN_APP.value:
-                    process_notification_delivery_intent(
-                        session,
-                        intent_id=intent.id,
-                        company_id=company_id,
-                        context=trigger_context,
-                    )
-    return enqueued
-
-
-def notify_billing_payment_failed(
-    session: Session,
-    *,
-    order: BillingPaymentOrder,
-    checkout: BillingCheckoutSession,
-) -> int:
-    """Queue a free in-app + email admin alert when a SaaS/wallet payment fails."""
-
-    from caseops_api.db.models import NotificationDeliveryChannel
-    from caseops_api.services.notification_delivery import (
-        enqueue_notification_delivery_intent,
-        process_notification_delivery_intent,
-    )
-
-    company = session.get(Company, order.company_id)
-    if company is None or not company.is_active:
-        return 0
-    admins = list(
-        session.scalars(
-            select(CompanyMembership)
-            .options(selectinload(CompanyMembership.user))
-            .where(
-                CompanyMembership.company_id == order.company_id,
-                CompanyMembership.is_active.is_(True),
-                CompanyMembership.role.in_(("owner", "admin")),
-            )
-            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
-            .limit(10)
-        ).all()
-    )
-    active_admins = [m for m in admins if m.user is not None and m.user.is_active]
-    if not active_admins:
-        return 0
-    amount_label = format_money_minor(
-        int(checkout.total_amount_minor or order.amount_minor or 0),
-        order.currency or "INR",
-    )
-    purpose = (
-        "prepaid wallet top-up"
-        if checkout.checkout_type == "wallet_topup"
-        else "subscription payment"
-    )
-    title = f"Payment failed for {purpose}"
-    body = (
-        f"Your {purpose} of {amount_label} could not be completed. "
-        "Open Billing to retry or update your payment method."
-    )
-    source_id = f"payment_failed:{order.id}"
-    trigger_context = SessionContext(
-        company=company,
-        membership=active_admins[0],
-        user=active_admins[0].user,
-    )
-    enqueued = 0
-    for admin in active_admins:
-        for ch in (
-            NotificationDeliveryChannel.IN_APP.value,
-            NotificationDeliveryChannel.EMAIL.value,
-        ):
-            intent = enqueue_notification_delivery_intent(
-                session,
-                context=trigger_context,
-                recipient_membership=admin,
-                channel=ch,
-                event_type="billing_payment_failed",
-                source_type="billing_wallet",
-                source_id=source_id,
-                title=title,
-                body=body,
-                action_path="/app/admin/billing",
-                critical=True,
-                confidentiality_mode="minimal",
-            )
-            if intent is not None:
-                enqueued += 1
-                if ch == NotificationDeliveryChannel.IN_APP.value:
-                    process_notification_delivery_intent(
-                        session,
-                        intent_id=intent.id,
-                        company_id=order.company_id,
-                        context=trigger_context,
-                    )
-    return enqueued
-
-
 def list_wallet_ledger(
     session: Session,
     *,
@@ -3556,7 +3369,7 @@ def list_wallet_ledger(
     offset: int = 0,
     max_limit: int = 500,
 ) -> dict[str, Any]:
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     account = ensure_billing_account(session, company)
     filters = [BillingWalletLedger.company_id == company.id]
@@ -3736,7 +3549,7 @@ def create_upi_mandate_subscription_checkout(
 ):
     """Start a Pine Labs UPI AutoPay recurring subscription mandate for a plan."""
 
-    from caseops_api.services.saas_billing import (
+    from caseops_api.services.saas_billing_core import (
         _apply_coupon_if_present,
         _calculate_amounts,
         _get_plan,
@@ -4067,7 +3880,7 @@ def _finalize_mandate_activation(
     """Activate plan, grant monthly credits, and issue GST Invoice+Receipt on activation."""
 
     from caseops_api.services.billing_entitlements import resolve_entitlements
-    from caseops_api.services.saas_billing import (
+    from caseops_api.services.saas_billing_core import (
         _create_or_update_profit_rollup,
         _period_end,
         grant_included_monthly_credits,
@@ -4171,7 +3984,7 @@ def manage_upi_mandate(
     action: Literal["pause", "resume", "cancel", "sync"],
     client_platform: str | None = "web",
 ):
-    from caseops_api.services.saas_billing import (
+    from caseops_api.services.saas_billing_core import (
         _subscription_record,
         ensure_grandfathered_subscription,
         provider_readiness,
@@ -4289,11 +4102,10 @@ def handle_subscription_webhook_event(
 ) -> bool:
     """Process unsolicited Pine Labs Subscription / UPI AutoPay lifecycle & debit webhooks."""
 
-    from caseops_api.services.billing_entitlements import resolve_entitlements
-    from caseops_api.services.saas_billing import (
+    from caseops_api.services.billing_entitlements import _to_aware, resolve_entitlements
+    from caseops_api.services.saas_billing_core import (
         _create_or_update_profit_rollup,
         _period_end,
-        _to_aware,
         grant_included_monthly_credits,
     )
 
@@ -4589,7 +4401,7 @@ def list_tenant_payments(
 def get_or_create_billing_account(session: Session, company: Company) -> BillingAccount:
     """Ensure the tenant BillingAccount exists and commit idempotently inside the service layer."""
 
-    from caseops_api.services.saas_billing import ensure_billing_account
+    from caseops_api.services.saas_billing_core import ensure_billing_account
 
     account = ensure_billing_account(session, company)
     session.commit()
@@ -4632,7 +4444,7 @@ def resend_billing_invoice_audited(
 ) -> dict[str, Any]:
     """Resend a tenant's GST Tax Invoice (with Pay Link) or Payment Receipt email."""
 
-    from caseops_api.services.saas_billing import _invoice_for_tenant, provider_readiness
+    from caseops_api.services.saas_billing_core import _invoice_for_tenant, provider_readiness
 
     assert_checkout_platform_allowed(client_platform)
     invoice = _invoice_for_tenant(session, context=context, invoice_id=invoice_id)
