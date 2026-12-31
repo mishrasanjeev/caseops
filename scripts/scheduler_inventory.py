@@ -318,6 +318,42 @@ def apply_pine_labs_billing_overlay(
     return _overlay_gateway_jobs(inventory)
 
 
+_GEMINI_TARGET_JOBS = frozenset(
+    {
+        "caseops-legal-update-sync",
+        "caseops-case-tracking-poll",
+        "caseops-extract-authority-metadata",
+        "caseops-document-processing",
+        "caseops-court-sync",
+        "caseops-ai-jobs",
+    }
+)
+_GEMINI_GSM_BINDINGS: tuple[tuple[str, str], ...] = (
+    ("CASEOPS_LLM_GEMINI_API_KEY", "caseops-gemini-api-key:latest"),
+)
+GEMINI_API_KEY_JOBS = _GEMINI_TARGET_JOBS
+GEMINI_API_KEY_SECRETS: dict[str, str] = dict(_GEMINI_GSM_BINDINGS)
+
+
+def _overlay_gemini_jobs(inventory: dict[str, Any]) -> dict[str, Any]:
+    effective = copy.deepcopy(inventory)
+    for job in effective["jobs"]:
+        if job["run_job_name"] not in _GEMINI_TARGET_JOBS:
+            continue
+        bootstrap = job["bootstrap"]
+        for env_name, ref_spec in _GEMINI_GSM_BINDINGS:
+            bootstrap["secrets"][env_name] = ref_spec
+    return effective
+
+
+def apply_gemini_api_key_overlay(
+    inventory: dict[str, Any],
+) -> dict[str, Any]:
+    """Return a release-only inventory with caseops-gemini-api-key wired to LLM jobs."""
+
+    return _overlay_gemini_jobs(inventory)
+
+
 def hold_schedulers_paused(
     inventory: dict[str, Any],
     scheduler_names: list[str],
@@ -2637,6 +2673,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Overlay live Pine Labs Online secrets/env onto the billing reconcile job.",
     )
+    parser.add_argument(
+        "--enable-gemini-api-key",
+        dest="enable_gemini_overlay",
+        action="store_true",
+        help="Overlay caseops-gemini-api-key onto LLM Cloud Run Jobs.",
+    )
     args = parser.parse_args(argv)
     try:
         inventory = load_inventory(args.inventory)
@@ -2664,6 +2706,15 @@ def main(argv: list[str] | None = None) -> int:
             raise InventoryError(
                 "--enable-pine-labs-billing is valid only for reconcile, verify, or audit"
             )
+        if args.enable_gemini_overlay and args.command not in {
+            "reconcile",
+            "verify",
+            "audit",
+            "resume",
+        }:
+            raise InventoryError(
+                "--enable-gemini-api-key is valid only for reconcile, verify, audit, or resume"
+            )
         if args.command == "validate":
             print(f"scheduler inventory valid: {len(inventory['jobs'])} recurring jobs")
             return 0
@@ -2682,6 +2733,8 @@ def main(argv: list[str] | None = None) -> int:
                     allow_missing=args.allow_missing,
                 )
             else:
+                if args.enable_gemini_overlay:
+                    inventory = _overlay_gemini_jobs(inventory)
                 if args.scheduler == PRIVATE_PROJECTION_SCHEDULER and (
                     not args.release_sha or not args.qa_run_id
                 ):
@@ -2714,6 +2767,8 @@ def main(argv: list[str] | None = None) -> int:
                 inventory = _overlay_whatsapp_jobs(inventory, with_template=False)
         if args.enable_pine_labs_billing:
             inventory = _overlay_gateway_jobs(inventory)
+        if args.enable_gemini_overlay:
+            inventory = _overlay_gemini_jobs(inventory)
         if args.hold_scheduler_paused:
             inventory = hold_schedulers_paused(
                 inventory,

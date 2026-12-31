@@ -567,7 +567,9 @@ def test_explicit_build_timeout_is_one_sdk_attempt(monkeypatch, provider, purpos
         ("openai", "drafting", 120.0, 1),
         ("openai", "metadata_extract", 60.0, 0),
         ("gemini", None, None, None),
-        ("gemini", "recommendations", None, None),
+        ("gemini", "recommendations", 100.0, None),
+        ("gemini", "drafting", 120.0, None),
+        ("gemini", "research", 240.0, None),
         ("gemini", "case_tracking:update_summary", 45.0, None),
     ],
 )

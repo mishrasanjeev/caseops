@@ -208,3 +208,80 @@ test('installed plist 5.2.2 preserves simple-plist compatibility and rejects cir
   assert.throws(() => plist.parseBinary(cyclic), /circular object reference/i);
 });
 
+test('every locked and installed js-yaml identity in apps/mobile is the reviewed 4.3.3 release', () => {
+  const lock = JSON.parse(readFileSync(path.join(app, 'package-lock.json'), 'utf8'));
+  const copies = Object.entries(lock.packages).filter(([name]) => name === 'node_modules/js-yaml' || name.endsWith('/node_modules/js-yaml'));
+  assert.equal(copies.length > 0, true);
+  for (const [name, record] of copies) {
+    assert.equal(record.version, '4.3.3', name);
+    assert.equal(record.resolved, 'https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.3.tgz', name);
+    assert.equal(record.integrity, 'sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==', name);
+    const installed = JSON.parse(readFileSync(path.join(app, name, 'package.json'), 'utf8'));
+    assert.equal(installed.name, 'js-yaml');
+    assert.equal(installed.version, record.version);
+    assert.equal(installed.license, 'MIT');
+  }
+});
+
+test('installed js-yaml 4.3.3 bounds alias-amplified complex sequence keys (GHSA-2xrw-5p2q-h55j)', () => {
+  const yaml = require('js-yaml');
+  assert.deepEqual(yaml.load('name: caseops\nitems:\n  - a\n  - b\n'), { name: 'caseops', items: ['a', 'b'] });
+  const src = `s0: &s0 "${'A'.repeat(4000)}"\n? [${'*s0, '.repeat(500).slice(0, -2)}]\n: 1\n`;
+  const parsed = yaml.load(src);
+  const complexKey = Object.keys(parsed).find(key => key !== 's0');
+  assert.equal(typeof complexKey, 'string');
+  assert.equal(complexKey.length <= 259, true);
+  assert.equal(complexKey.endsWith('...'), true);
+});
+
+test('every locked and installed ws identity in apps/mobile is the reviewed 7.5.16 or 8.23.4 release', () => {
+  const lock = JSON.parse(readFileSync(path.join(app, 'package-lock.json'), 'utf8'));
+  const copies = Object.entries(lock.packages).filter(([name]) => name === 'node_modules/ws' || name.endsWith('/node_modules/ws'));
+  assert.equal(copies.length > 0, true);
+  const expectedByMajor = {
+    7: {
+      version: '7.5.16',
+      resolved: 'https://registry.npmjs.org/ws/-/ws-7.5.16.tgz',
+      integrity: 'sha512-8CbXTtQSYrAg8TnuSFQ6ZDRN/hNd5hgzFIaB5M+qintUkMQdDJZ0tfKFUP7J4ZMpv4QKhSohzr+DJvxOJx75PQ==',
+    },
+    8: {
+      version: '8.23.4',
+      resolved: 'https://registry.npmjs.org/ws/-/ws-8.23.4.tgz',
+      integrity: 'sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==',
+    },
+  };
+  for (const [name, record] of copies) {
+    const major = Number.parseInt(String(record.version).split('.')[0], 10);
+    const expected = expectedByMajor[major];
+    assert.ok(expected, `unexpected ws major for ${name}: ${record.version}`);
+    assert.equal(record.version, expected.version, name);
+    assert.equal(record.resolved, expected.resolved, name);
+    assert.equal(record.integrity, expected.integrity, name);
+    const installed = JSON.parse(readFileSync(path.join(app, name, 'package.json'), 'utf8'));
+    assert.equal(installed.name, 'ws');
+    assert.equal(installed.version, record.version);
+    assert.equal(installed.license, 'MIT');
+  }
+});
+
+test('installed ws 7.5.16 and 8.23.4 detach fragment views from large backing buffers (GHSA-rx28-c24h-x234)', () => {
+  const receiverPaths = [
+    path.join(app, 'node_modules/ws/lib/receiver.js'),
+    path.join(app, 'node_modules/expo/node_modules/ws/lib/receiver.js'),
+  ];
+  for (const receiverPath of receiverPaths) {
+    const Receiver = require(receiverPath);
+    const receiver = new Receiver({ maxPayload: 1024 });
+    const backing = Buffer.alloc(65536);
+    backing[0] = 0x02; // FIN=0, binary opcode=2
+    backing[1] = 0x01; // unmasked length=1
+    backing[2] = 0x61; // payload='a'
+    receiver.write(backing.subarray(0, 3));
+    assert.equal(receiver._fragments.length, 1);
+    assert.equal(receiver._fragments[0].byteLength, 1);
+    assert.notEqual(receiver._fragments[0].buffer, backing.buffer);
+    assert.equal(receiver._fragments[0].buffer.byteLength <= 16, true);
+  }
+});
+
+

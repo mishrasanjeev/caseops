@@ -3,9 +3,9 @@
   "npmCliVersion": "11.12.1",
   "artifact": {
     "file": "npm-11.12.1-caseops-security.tgz",
-    "sha256": "bb05356ba11f0af8e72bbeb16c5fafab2dfe4129fb0e98adba935f512fbb2aa8",
-    "sizeBytes": 4291092,
-    "integrity": "sha512-SwvXRWJ8QT3DbKu47YFVtLkv8yUTL/J95cyjIyT/HK8cXJoNZmvlLSdq8yEyIheJXoCvei3yZuWJkkQ/b+nEUA=="
+    "sha256": "45979ce958f9a33bd52841f362f2bf202216fa8697448ebe40a80bc49abe5ed3",
+    "sizeBytes": 4085988,
+    "integrity": "sha512-jxnRa79hWdDTdqFqHsJ+eN1nQVpiYInAc29EeHLPMxJbGrTD1mFwUsDvKumcY0y4/YmgMfl3C+boxkGj0mzKTg=="
   },
   "upstreamInputs": [
     {
@@ -21,15 +21,15 @@
     },
     {
       "name": "path-scurry",
-      "version": "3.0.0",
+      "version": "4.1.8",
       "kind": "official",
+      "targetPrefix": "package/node_modules/path-scurry/",
       "archive": {
-        "sha256": "28d5862f70595973f00d63bb219083d6ed7a28488685a73a1c3340ba55688675",
-        "sizeBytes": 103785
+        "sha256": "46668dce4dc7ea28016fb1b759b949ded1fda502e9a6a556aa0b7fc888814bdc",
+        "sizeBytes": 122473
       },
-      "url": "https://registry.npmjs.org/path-scurry/-/path-scurry-3.0.0.tgz",
-      "integrity": "sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==",
-      "targetPrefix": "package/node_modules/path-scurry/"
+      "integrity": "sha512-Mv6fY5Eyc8PaF4BzBYbAWaTzpcF8nEzFF9O6hRVuiPI7TdJg5HYVtqgkilP8HbGAHpfHzI5jtlaB8GDKFMAr3Q==",
+      "url": "https://registry.npmjs.org/path-scurry/-/path-scurry-4.1.8.tgz"
     },
     {
       "name": "@sigstore/core",
@@ -152,17 +152,15 @@
     },
     {
       "name": "glob",
-      "version": "14.0.6-caseops.4",
-      "kind": "verified-local-glob",
+      "version": "15.0.20",
+      "kind": "official",
       "targetPrefix": "package/node_modules/glob/",
       "archive": {
-        "sha256": "3243ec0598f144c410c6deb8b6e53636b0d5bdd34276aab567394232699ed966",
-        "sizeBytes": 526039
+        "sha256": "4442bea420c6d7d3cda0c4e24f3a7654b918291a1addfad1cb52e4d0ffa48876",
+        "sizeBytes": 249642
       },
-      "integrity": "sha512-4x9RX4zTXhp6jMXj413s+hd4Nn9eDMfkYX7oEx9pXA2bBBtkhosrWSJLeYmVqit/GyayXY9JP2n5zNU9dKIxjg==",
-      "localArtifact": "upstream/glob-14.0.6-caseops.4.tgz",
-      "provenance": "upstream/glob-14.0.6-caseops.4.provenance.json",
-      "factory": "scripts/mobile/rebuild-glob-default-bundle.py"
+      "integrity": "sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ==",
+      "url": "https://registry.npmjs.org/glob/-/glob-15.0.20.tgz"
     },
     {
       "name": "minimatch",
@@ -550,6 +548,30 @@
       "field": "dependencies.glob",
       "from": "14.0.6-caseops.3",
       "to": "14.0.6-caseops.4"
+    },
+    {
+      "path": "package/node_modules/@npmcli/map-workspaces/package.json",
+      "field": "dependencies.glob",
+      "from": "14.0.6-caseops.4",
+      "to": "15.0.20"
+    },
+    {
+      "path": "package/node_modules/@npmcli/package-json/package.json",
+      "field": "dependencies.glob",
+      "from": "14.0.6-caseops.4",
+      "to": "15.0.20"
+    },
+    {
+      "path": "package/node_modules/cacache/package.json",
+      "field": "dependencies.glob",
+      "from": "14.0.6-caseops.4",
+      "to": "15.0.20"
+    },
+    {
+      "path": "package/package.json",
+      "field": "dependencies.glob",
+      "from": "14.0.6-caseops.4",
+      "to": "15.0.20"
     }
   ],
   "unchanged": "Every other official upstream member, including npm own bin/lib/index source; no npm CLI source patch.",
@@ -2392,6 +2414,184 @@
     ],
     "globProvenanceSha256": "7f464698ab56061b9802c5c2e64b9e66761c891c369b7bc7ae6d746e4a84b251",
     "advisoryMapping": "The audit inventory adds upstream tar 8.2.3 for the private version.",
+    "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
+  },
+  "dependencySecurityLayer20261231": {
+    "previousArtifact": {
+      "file": "npm-11.12.1-caseops-security.tgz",
+      "sha256": "bb05356ba11f0af8e72bbeb16c5fafab2dfe4129fb0e98adba935f512fbb2aa8",
+      "sizeBytes": 4291092,
+      "integrity": "sha512-SwvXRWJ8QT3DbKu47YFVtLkv8yUTL/J95cyjIyT/HK8cXJoNZmvlLSdq8yEyIheJXoCvei3yZuWJkkQ/b+nEUA=="
+    },
+    "previousLayerReproducer": "build_npm_tar823_minimatch11031",
+    "npmOwnCodeChanged": false,
+    "dependentCodeChanged": false,
+    "changedMembers": [
+      "package/node_modules/@npmcli/map-workspaces/package.json",
+      "package/node_modules/@npmcli/package-json/package.json",
+      "package/node_modules/cacache/package.json",
+      "package/node_modules/glob/README.md",
+      "package/node_modules/glob/dist/commonjs/glob.d.ts",
+      "package/node_modules/glob/dist/commonjs/glob.d.ts.map",
+      "package/node_modules/glob/dist/commonjs/glob.js",
+      "package/node_modules/glob/dist/commonjs/glob.js.map",
+      "package/node_modules/glob/dist/commonjs/has-magic.d.ts.map",
+      "package/node_modules/glob/dist/commonjs/has-magic.js",
+      "package/node_modules/glob/dist/commonjs/has-magic.js.map",
+      "package/node_modules/glob/dist/commonjs/ignore.d.ts",
+      "package/node_modules/glob/dist/commonjs/ignore.d.ts.map",
+      "package/node_modules/glob/dist/commonjs/ignore.js",
+      "package/node_modules/glob/dist/commonjs/ignore.js.map",
+      "package/node_modules/glob/dist/commonjs/index.d.ts",
+      "package/node_modules/glob/dist/commonjs/index.d.ts.map",
+      "package/node_modules/glob/dist/commonjs/index.js",
+      "package/node_modules/glob/dist/commonjs/index.js.map",
+      "package/node_modules/glob/dist/commonjs/index.min.js",
+      "package/node_modules/glob/dist/commonjs/index.min.js.map",
+      "package/node_modules/glob/dist/commonjs/pattern.d.ts",
+      "package/node_modules/glob/dist/commonjs/pattern.d.ts.map",
+      "package/node_modules/glob/dist/commonjs/pattern.js",
+      "package/node_modules/glob/dist/commonjs/pattern.js.map",
+      "package/node_modules/glob/dist/commonjs/processor.d.ts",
+      "package/node_modules/glob/dist/commonjs/processor.d.ts.map",
+      "package/node_modules/glob/dist/commonjs/processor.js",
+      "package/node_modules/glob/dist/commonjs/processor.js.map",
+      "package/node_modules/glob/dist/commonjs/walker.d.ts",
+      "package/node_modules/glob/dist/commonjs/walker.d.ts.map",
+      "package/node_modules/glob/dist/commonjs/walker.js",
+      "package/node_modules/glob/dist/commonjs/walker.js.map",
+      "package/node_modules/glob/dist/esm/glob.d.ts",
+      "package/node_modules/glob/dist/esm/glob.d.ts.map",
+      "package/node_modules/glob/dist/esm/glob.js",
+      "package/node_modules/glob/dist/esm/glob.js.map",
+      "package/node_modules/glob/dist/esm/has-magic.d.ts.map",
+      "package/node_modules/glob/dist/esm/has-magic.js",
+      "package/node_modules/glob/dist/esm/has-magic.js.map",
+      "package/node_modules/glob/dist/esm/ignore.d.ts",
+      "package/node_modules/glob/dist/esm/ignore.d.ts.map",
+      "package/node_modules/glob/dist/esm/ignore.js",
+      "package/node_modules/glob/dist/esm/ignore.js.map",
+      "package/node_modules/glob/dist/esm/index.d.ts",
+      "package/node_modules/glob/dist/esm/index.d.ts.map",
+      "package/node_modules/glob/dist/esm/index.js",
+      "package/node_modules/glob/dist/esm/index.js.map",
+      "package/node_modules/glob/dist/esm/index.min.js",
+      "package/node_modules/glob/dist/esm/index.min.js.map",
+      "package/node_modules/glob/dist/esm/pattern.d.ts",
+      "package/node_modules/glob/dist/esm/pattern.d.ts.map",
+      "package/node_modules/glob/dist/esm/pattern.js",
+      "package/node_modules/glob/dist/esm/pattern.js.map",
+      "package/node_modules/glob/dist/esm/processor.d.ts",
+      "package/node_modules/glob/dist/esm/processor.d.ts.map",
+      "package/node_modules/glob/dist/esm/processor.js",
+      "package/node_modules/glob/dist/esm/processor.js.map",
+      "package/node_modules/glob/dist/esm/walker.d.ts",
+      "package/node_modules/glob/dist/esm/walker.d.ts.map",
+      "package/node_modules/glob/dist/esm/walker.js",
+      "package/node_modules/glob/dist/esm/walker.js.map",
+      "package/node_modules/glob/package.json",
+      "package/node_modules/glob/src/glob.ts",
+      "package/node_modules/glob/src/has-magic.ts",
+      "package/node_modules/glob/src/ignore.ts",
+      "package/node_modules/glob/src/index.ts",
+      "package/node_modules/glob/src/pattern.ts",
+      "package/node_modules/glob/src/processor.ts",
+      "package/node_modules/glob/src/walker.ts",
+      "package/node_modules/path-scurry/README.md",
+      "package/node_modules/path-scurry/dist/commonjs/index.d.ts",
+      "package/node_modules/path-scurry/dist/commonjs/index.d.ts.map",
+      "package/node_modules/path-scurry/dist/commonjs/index.js",
+      "package/node_modules/path-scurry/dist/commonjs/index.js.map",
+      "package/node_modules/path-scurry/dist/commonjs/index.min.js",
+      "package/node_modules/path-scurry/dist/commonjs/index.min.js.map",
+      "package/node_modules/path-scurry/dist/esm/index.d.ts",
+      "package/node_modules/path-scurry/dist/esm/index.d.ts.map",
+      "package/node_modules/path-scurry/dist/esm/index.js",
+      "package/node_modules/path-scurry/dist/esm/index.js.map",
+      "package/node_modules/path-scurry/dist/esm/index.min.js",
+      "package/node_modules/path-scurry/dist/esm/index.min.js.map",
+      "package/node_modules/path-scurry/package.json",
+      "package/node_modules/path-scurry/src/index.ts",
+      "package/package.json"
+    ],
+    "removedMembers": [
+      "package/node_modules/glob/CASEOPS-BACKPORT-NOTICE.txt",
+      "package/node_modules/glob/CASEOPS-BUNDLE-LICENSES.txt",
+      "package/node_modules/glob/CASEOPS-BUNDLE-SOURCES.json"
+    ],
+    "manifestEdits": [
+      {
+        "path": "package/node_modules/@npmcli/map-workspaces/package.json",
+        "field": "dependencies.glob",
+        "from": "14.0.6-caseops.4",
+        "to": "15.0.20"
+      },
+      {
+        "path": "package/node_modules/@npmcli/package-json/package.json",
+        "field": "dependencies.glob",
+        "from": "14.0.6-caseops.4",
+        "to": "15.0.20"
+      },
+      {
+        "path": "package/node_modules/cacache/package.json",
+        "field": "dependencies.glob",
+        "from": "14.0.6-caseops.4",
+        "to": "15.0.20"
+      },
+      {
+        "path": "package/package.json",
+        "field": "dependencies.glob",
+        "from": "14.0.6-caseops.4",
+        "to": "15.0.20"
+      }
+    ],
+    "memberCount": 2289,
+    "replaced": [
+      {
+        "name": "glob",
+        "from": "14.0.6-caseops.4",
+        "to": "15.0.20"
+      },
+      {
+        "name": "path-scurry",
+        "from": "3.0.0",
+        "to": "4.1.8"
+      }
+    ],
+    "advisoriesResolved": [
+      "GHSA-c2rc-mfgr-7g6v",
+      "GHSA-hp5p-9wvv-f553",
+      "GHSA-ph72-6qx5-m2gq",
+      "GHSA-w4g8-mp59-hhc3"
+    ],
+    "replacedUpstreamInputs": [
+      {
+        "name": "path-scurry",
+        "version": "3.0.0",
+        "kind": "official",
+        "archive": {
+          "sha256": "28d5862f70595973f00d63bb219083d6ed7a28488685a73a1c3340ba55688675",
+          "sizeBytes": 103785
+        },
+        "url": "https://registry.npmjs.org/path-scurry/-/path-scurry-3.0.0.tgz",
+        "integrity": "sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==",
+        "targetPrefix": "package/node_modules/path-scurry/"
+      },
+      {
+        "name": "glob",
+        "version": "14.0.6-caseops.4",
+        "kind": "verified-local-glob",
+        "targetPrefix": "package/node_modules/glob/",
+        "archive": {
+          "sha256": "3243ec0598f144c410c6deb8b6e53636b0d5bdd34276aab567394232699ed966",
+          "sizeBytes": 526039
+        },
+        "integrity": "sha512-4x9RX4zTXhp6jMXj413s+hd4Nn9eDMfkYX7oEx9pXA2bBBtkhosrWSJLeYmVqit/GyayXY9JP2n5zNU9dKIxjg==",
+        "localArtifact": "upstream/glob-14.0.6-caseops.4.tgz",
+        "provenance": "upstream/glob-14.0.6-caseops.4.provenance.json",
+        "factory": "scripts/mobile/rebuild-glob-default-bundle.py"
+      }
+    ],
     "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
   }
 }

@@ -3,20 +3,20 @@
   "private": true,
   "dependencies": {
     "appium": "3.9.0",
-    "appium-uiautomator2-driver": "file:vendor/appium-uiautomator2-driver-8.7.3-caseops.10.tgz",
-    "appium-xcuitest-driver": "file:vendor/appium-xcuitest-driver-12.22.2-caseops.10.tgz",
+    "appium-uiautomator2-driver": "file:vendor/appium-uiautomator2-driver-8.7.3-caseops.11.tgz",
+    "appium-xcuitest-driver": "file:vendor/appium-xcuitest-driver-12.22.2-caseops.11.tgz",
     "axios": "1.23.0",
     "css-what": "8.1.0",
     "dom-serializer": "3.2.0",
     "domutils": "4.1.2",
-    "glob": "file:vendor/glob-14.0.6-caseops.4.tgz",
+    "glob": "file:vendor/glob-15.0.20.tgz",
     "minimatch": "11.0.31",
     "parse5": "8.1.1",
     "plist": "5.2.2",
     "semver": "7.8.6",
     "sharp": "0.35.6",
     "webdriverio": "10.1.0",
-    "ws": "8.23.1"
+    "ws": "8.23.4"
   },
   "overrides": {
     "appium": {

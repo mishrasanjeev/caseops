@@ -16,16 +16,20 @@ source ~/.local/bin/env
 
 export DB_PW=$(gcloud secrets versions access latest --secret=caseops-db-password)
 export VOYAGE_KEY=$(gcloud secrets versions access latest --secret=caseops-voyage-api-key)
-export OPENAI_KEY=$(gcloud secrets versions access latest --secret=caseops-openai-api-key)
+export GEMINI_KEY=$(gcloud secrets versions access latest --secret=caseops-gemini-api-key 2>/dev/null || true)
 export CASEOPS_DATABASE_URL="postgresql+psycopg://caseops:${DB_PW}@127.0.0.1:5432/caseops"
 export CASEOPS_EMBEDDING_PROVIDER=voyage
 export CASEOPS_EMBEDDING_MODEL=voyage-4-large
 export CASEOPS_EMBEDDING_DIMENSIONS=1024
 export CASEOPS_EMBEDDING_API_KEY="$VOYAGE_KEY"
-export CASEOPS_LLM_PROVIDER=openai
-export CASEOPS_LLM_MODEL=gpt-5.1
-export CASEOPS_LLM_MODEL_METADATA_EXTRACT=gpt-5.1
-export CASEOPS_LLM_API_KEY="$OPENAI_KEY"
+export CASEOPS_LLM_PROVIDER=gemini
+export CASEOPS_LLM_MODEL=gemini-3.8-flash
+export CASEOPS_LLM_MODEL_METADATA_EXTRACT=gemini-3.8-flash
+export CASEOPS_LLM_GEMINI_PROJECT=perfect-period-305406
+export CASEOPS_LLM_GEMINI_LOCATION=global
+if [ -n "$GEMINI_KEY" ]; then
+  export CASEOPS_LLM_GEMINI_API_KEY="$GEMINI_KEY"
+fi
 export CASEOPS_LAYER2_DAILY_CAP_USD=40
 export CASEOPS_RERANK_ENABLED=true
 export CASEOPS_RERANK_BACKEND=fastembed

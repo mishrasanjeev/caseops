@@ -242,22 +242,31 @@ def test_production_deploy_binds_ocr_and_translation_providers_with_readback() -
     assert job["environment"]["CASEOPS_GCP_PROJECT_ID"] == "perfect-period-305406"
 
 
-def test_production_deploy_pins_openai_and_verifies_runtime_readback() -> None:
+def test_production_deploy_pins_gemini_and_removes_openai_secret() -> None:
     deploy = _read_repo_text("scripts/deploy-prod.sh")
 
-    assert "LLM_PROVIDER=openai" in deploy
-    assert "LLM_MODEL=gpt-5.1" in deploy
-    assert "LLM_RECOMMENDATIONS_MODEL=gpt-5.1" in deploy
-    assert "LLM_API_KEY_SECRET=caseops-openai-api-key" in deploy
-    assert "CASEOPS_LLM_API_KEY=${LLM_API_KEY_SECRET}:latest" in deploy
+    assert "LLM_PROVIDER=gemini" in deploy
+    assert "LLM_MODEL=gemini-3.8-flash" in deploy
+    assert "LLM_RECOMMENDATIONS_MODEL=gemini-3.8-flash" in deploy
+    assert 'LLM_GEMINI_PROJECT="${PROJECT}"' in deploy
+    assert "LLM_GEMINI_LOCATION=global" in deploy
+    assert "GEMINI_API_KEY_SECRET=caseops-gemini-api-key" in deploy
+    assert "LLM_API_KEY_SECRET=caseops-openai-api-key" not in deploy
+    assert 'API_REMOVE_SECRETS="CASEOPS_LLM_API_KEY,CASEOPS_OPENAI_API_KEY"' in deploy
+    assert '--remove-secrets "${API_REMOVE_SECRETS}"' in deploy
     assert "CASEOPS_LLM_PROVIDER=${LLM_PROVIDER}" in deploy
     assert "CASEOPS_LLM_MODEL=${LLM_MODEL}" in deploy
     assert "CASEOPS_LLM_MODEL_RECOMMENDATIONS=${LLM_RECOMMENDATIONS_MODEL}" in deploy
-    assert 'env.get("CASEOPS_LLM_API_KEY")' in deploy
-    assert '"CASEOPS_LLM_PROVIDER": "openai"' in deploy
-    assert '"CASEOPS_LLM_MODEL": "gpt-5.1"' in deploy
-    assert '"CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5.1"' in deploy
-    assert "CASEOPS_OPENAI_API_KEY" not in deploy
+    assert "CASEOPS_LLM_GEMINI_PROJECT=${LLM_GEMINI_PROJECT}" in deploy
+    assert "CASEOPS_LLM_GEMINI_LOCATION=${LLM_GEMINI_LOCATION}" in deploy
+    assert "CASEOPS_LLM_FALLBACK_ENABLED=false" in deploy
+    assert '"CASEOPS_LLM_PROVIDER": "gemini"' in deploy
+    assert '"CASEOPS_LLM_MODEL": "gemini-3.8-flash"' in deploy
+    assert '"CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gemini-3.8-flash"' in deploy
+    assert '"CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406"' in deploy
+    assert '"CASEOPS_LLM_GEMINI_LOCATION": "global"' in deploy
+    assert 'env.get("CASEOPS_LLM_GEMINI_API_KEY")' in deploy
+    assert 'ref_name == "caseops-openai-api-key"' in deploy
 
 
 def test_production_definitions_block_paid_providers_for_test_tenants() -> None:
@@ -2707,6 +2716,7 @@ def _run_deploy_with_fakes(
     native_link_config: str | None = None,
     native_secret_state: str = "ENABLED",
     sarvam_secret_state: str = "ENABLED",
+    gemini_secret_state: str = "",
     probe_vertex_drafting: str | None = None,
     probe_vertex_fallback: str | None = None,
     vertex_probe_mode: str = "ok",
@@ -2862,6 +2872,13 @@ if [[ "$*" == "secrets versions describe latest --secret caseops-sarvam-api-key 
   printf '%s\n' "${FAKE_SARVAM_SECRET_STATE}"
   exit 0
 fi
+if [[ "$*" == "secrets versions describe latest --secret caseops-gemini-api-key "* ]]; then
+  if [[ -n "${FAKE_GEMINI_SECRET_STATE}" ]]; then
+    printf '%s\n' "${FAKE_GEMINI_SECRET_STATE}"
+    exit 0
+  fi
+  exit 1
+fi
 if [[ "$*" == "secrets versions describe latest --secret caseops-native-signing-secret "* ]]; then
   printf '%s\n' "${FAKE_NATIVE_SECRET_STATE}"
   exit 0
@@ -2992,8 +3009,11 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
     FAKE_GOVERNANCE_EXPIRY_ROW+="$(cat "${FAKE_LIVE_GOVERNANCE_EXPIRY}")"'"},'
   fi
   FAKE_MACHINE_SECRET='caseops-machine-readiness-evidence-secret'
-  FAKE_LLM_PROVIDER='openai'
-  FAKE_LLM_SECRET='caseops-openai-api-key'
+  FAKE_LLM_PROVIDER='gemini'
+  FAKE_LLM_SECRET_ROW=''
+  if [[ "${FAKE_GEMINI_SECRET_STATE}" == "ENABLED" ]]; then
+    FAKE_LLM_SECRET_ROW=',{"name":"CASEOPS_LLM_GEMINI_API_KEY","valueFrom":{"secretKeyRef":{"key":"latest","name":"caseops-gemini-api-key"}}}'
+  fi
   FAKE_SARVAM_SECRET='caseops-sarvam-api-key'
   FAKE_SARVAM_FLAG='true'
   FAKE_TRANSLATION_LOCATION='us-central1'
@@ -3042,7 +3062,11 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
   elif [[ "${FAKE_TRAFFIC_MODE}" == "llm-provider-drift" ]]; then
     FAKE_LLM_PROVIDER='mock'
   elif [[ "${FAKE_TRAFFIC_MODE}" == "llm-secret-drift" ]]; then
-    FAKE_LLM_SECRET='wrong-llm-secret'
+    if [[ "${FAKE_GEMINI_SECRET_STATE}" == "ENABLED" ]]; then
+      FAKE_LLM_SECRET_ROW=',{"name":"CASEOPS_LLM_GEMINI_API_KEY","valueFrom":{"secretKeyRef":{"key":"latest","name":"wrong-gemini-secret"}}}'
+    else
+      FAKE_LLM_SECRET_ROW=',{"name":"CASEOPS_LLM_API_KEY","valueFrom":{"secretKeyRef":{"key":"latest","name":"caseops-openai-api-key"}}}'
+    fi
   elif [[ "${FAKE_TRAFFIC_MODE}" == "sarvam-secret-drift" ]]; then
     FAKE_SARVAM_SECRET='wrong-sarvam-secret'
   elif [[ "${FAKE_TRAFFIC_MODE}" == "sarvam-flag-drift" ]]; then
@@ -3151,8 +3175,11 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
     '{"name":"CASEOPS_IP_RULE_GOVERNANCE_ENABLED","value":"' \
     "${FAKE_GOVERNANCE_FLAG}" '"},' "${FAKE_GOVERNANCE_EXPIRY_ROW}" \
     '{"name":"CASEOPS_LLM_PROVIDER","value":"' "${FAKE_LLM_PROVIDER}" '"},' \
-    '{"name":"CASEOPS_LLM_MODEL","value":"gpt-5.1"},' \
-    '{"name":"CASEOPS_LLM_MODEL_RECOMMENDATIONS","value":"gpt-5.1"},' \
+    '{"name":"CASEOPS_LLM_MODEL","value":"gemini-3.8-flash"},' \
+    '{"name":"CASEOPS_LLM_MODEL_RECOMMENDATIONS","value":"gemini-3.8-flash"},' \
+    '{"name":"CASEOPS_LLM_GEMINI_PROJECT","value":"perfect-period-305406"},' \
+    '{"name":"CASEOPS_LLM_GEMINI_LOCATION","value":"global"},' \
+    '{"name":"CASEOPS_LLM_FALLBACK_ENABLED","value":"false"},' \
     '{"name":"CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS",' \
     '"value":"caseops-qa;caseops-ip-qa;test-legal"},' \
     '{"name":"CASEOPS_INDIAN_KANOON_ENABLED","value":"true"},' \
@@ -3186,10 +3213,8 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
     "${FAKE_SARVAM_SECRET}" '"}}},' \
     '{"name":"CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET",' \
     '"valueFrom":{"secretKeyRef":{"key":"latest","name":"' \
-    "${FAKE_MACHINE_SECRET}" '"}}},' \
-    '{"name":"CASEOPS_LLM_API_KEY",' \
-    '"valueFrom":{"secretKeyRef":{"key":"latest","name":"' \
-    "${FAKE_LLM_SECRET}" '"}}}' \
+    "${FAKE_MACHINE_SECRET}" '"}}}' \
+    "${FAKE_LLM_SECRET_ROW}" \
     ']}' "${FAKE_CLAMAV_CONTAINER}" ']}}},' \
     '"status":{"observedGeneration":' "${FAKE_OBSERVED_GENERATION}" ',' \
     '"latestCreatedRevisionName":"caseops-api-test",' \
@@ -3573,6 +3598,7 @@ exec "${FAKE_REAL_PYTHON}" "$@"
             "FAKE_NATIVE_LINK_CONFIG": native_link_config or "",
             "FAKE_NATIVE_SECRET_STATE": native_secret_state,
             "FAKE_SARVAM_SECRET_STATE": sarvam_secret_state,
+            "FAKE_GEMINI_SECRET_STATE": gemini_secret_state,
             "FAKE_VERTEX_PROBE_MODE": vertex_probe_mode,
             "FAKE_VOYAGE_SECRET_STATE": voyage_secret_state,
             "FAKE_SQL_DISK_GB": sql_disk_gb,
@@ -3786,10 +3812,15 @@ def test_deploy_prod_accepts_clean_head_and_healthy_api(tmp_path: Path) -> None:
     )
     assert any(
         "run deploy caseops-api" in call
-        and "CASEOPS_LLM_API_KEY=caseops-openai-api-key:latest" in call
-        and "CASEOPS_LLM_PROVIDER=openai" in call
-        and "CASEOPS_LLM_MODEL=gpt-5.1" in call
-        and "CASEOPS_LLM_MODEL_RECOMMENDATIONS=gpt-5.1" in call
+        and "--remove-secrets CASEOPS_LLM_API_KEY,CASEOPS_OPENAI_API_KEY,CASEOPS_LLM_GEMINI_API_KEY"
+        in call
+        and "caseops-openai-api-key" not in call
+        and "CASEOPS_LLM_PROVIDER=gemini" in call
+        and "CASEOPS_LLM_MODEL=gemini-3.8-flash" in call
+        and "CASEOPS_LLM_MODEL_RECOMMENDATIONS=gemini-3.8-flash" in call
+        and "CASEOPS_LLM_GEMINI_PROJECT=perfect-period-305406" in call
+        and "CASEOPS_LLM_GEMINI_LOCATION=global" in call
+        and "CASEOPS_LLM_FALLBACK_ENABLED=false" in call
         for call in calls
     )
     assert any(
@@ -5631,7 +5662,9 @@ def test_deploy_prod_vertex_probe_activates_gemini_4_neon_only_when_admitted(
     admitted_api = _api_deploy_call(admitted_dir)
     assert (
         "|CASEOPS_LLM_GEMINI_PROJECT=perfect-period-305406"
-        "|CASEOPS_LLM_GEMINI_LOCATION=global"
+        "|CASEOPS_LLM_GEMINI_LOCATION=global|"
+    ) in admitted_api
+    assert (
         "|CASEOPS_LLM_PROVIDER_DRAFTING=gemini"
         "|CASEOPS_LLM_MODEL_DRAFTING=gemini-4-neon"
         "|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
@@ -5646,15 +5679,15 @@ def test_deploy_prod_vertex_probe_activates_gemini_4_neon_only_when_admitted(
     )
     assert denied.returncode == 0, denied.stdout + denied.stderr
     assert (
-        "Vertex AI probe did not admit gemini-4-neon; staying safely on openai/gpt-5.1"
+        "Vertex AI probe did not admit gemini-4-neon; staying safely on gemini/gemini-3.8-flash"
         in denied.stdout
     )
     denied_api = _api_deploy_call(denied_dir)
     assert "CASEOPS_LLM_PROVIDER_DRAFTING=gemini" not in denied_api
-    assert "CASEOPS_LLM_GEMINI_PROJECT=" not in denied_api
+    assert "CASEOPS_LLM_GEMINI_PROJECT=perfect-period-305406" in denied_api
 
 
-def test_deploy_prod_vertex_fallback_probe_activates_only_when_admitted(
+def test_deploy_prod_vertex_fallback_probe_verifies_vertex_gemini_readiness(
     tmp_path: Path,
 ) -> None:
     admitted_dir = tmp_path / "fallback-admitted"
@@ -5665,7 +5698,7 @@ def test_deploy_prod_vertex_fallback_probe_activates_only_when_admitted(
         vertex_probe_mode="ok",
     )
     assert admitted.returncode == 0, admitted.stdout + admitted.stderr
-    assert "availability fallback LLM: gemini/gemini-3.8-flash via Vertex AI" in admitted.stdout
+    assert "Vertex AI Gemini readiness probe passed: gemini/gemini-3.8-flash" in admitted.stdout
     admitted_calls = (admitted_dir / "gcloud.log").read_text(encoding="utf-8")
     assert "services enable aiplatform.googleapis.com" in admitted_calls
     assert "run jobs execute caseops-probe-vertex-gemini-fallback" in admitted_calls
@@ -5690,9 +5723,9 @@ def test_deploy_prod_vertex_fallback_probe_activates_only_when_admitted(
     assert parsed_probe.model == "gemini-3.8-flash"
     admitted_api = _api_deploy_call(admitted_dir)
     assert (
-        "|CASEOPS_LLM_FALLBACK_ENABLED=true"
         "|CASEOPS_LLM_GEMINI_PROJECT=perfect-period-305406"
         "|CASEOPS_LLM_GEMINI_LOCATION=global"
+        "|CASEOPS_LLM_FALLBACK_ENABLED=false|"
     ) in admitted_api
 
     denied_dir = tmp_path / "fallback-denied"
@@ -5704,12 +5737,50 @@ def test_deploy_prod_vertex_fallback_probe_activates_only_when_admitted(
     )
     assert denied.returncode == 0, denied.stdout + denied.stderr
     assert (
-        "availability fallback LLM: disabled (Vertex AI probe did not admit gemini-3.8-flash)"
+        "Vertex AI Gemini readiness probe did not admit gemini-3.8-flash"
         in denied.stdout
     )
     denied_api = _api_deploy_call(denied_dir)
-    assert "CASEOPS_LLM_FALLBACK_ENABLED=true" not in denied_api
-    assert "CASEOPS_LLM_GEMINI_PROJECT=" not in denied_api
+    assert "CASEOPS_LLM_FALLBACK_ENABLED=false" in denied_api
+
+
+def test_deploy_prod_mounts_gemini_api_key_across_api_and_jobs_when_enabled(
+    tmp_path: Path,
+) -> None:
+    ok_dir = tmp_path / "gemini-key-ok"
+    ok_dir.mkdir()
+    result = _run_deploy_with_fakes(ok_dir, gemini_secret_state="ENABLED")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "primary LLM: gemini/gemini-3.8-flash + drafting gemini/gemini-4-neon "
+        "(thinking=high) via caseops-gemini-api-key"
+    ) in result.stdout
+    calls = (ok_dir / "gcloud.log").read_text(encoding="utf-8").splitlines()
+    reconcile_calls = [c for c in calls if "scripts/scheduler_inventory.py reconcile " in c]
+    assert len(reconcile_calls) == 1
+    assert "--enable-gemini-api-key" in reconcile_calls[0]
+    resume_calls = [c for c in calls if "scripts/scheduler_inventory.py resume " in c]
+    assert len(resume_calls) == 4
+    assert all("--enable-gemini-api-key" in call for call in resume_calls)
+    api_call = _api_deploy_call(ok_dir)
+    assert "--remove-secrets CASEOPS_LLM_API_KEY,CASEOPS_OPENAI_API_KEY " in api_call
+    assert "CASEOPS_LLM_GEMINI_API_KEY=caseops-gemini-api-key:latest" in api_call
+    assert "caseops-openai-api-key" not in api_call
+    assert (
+        "|CASEOPS_LLM_PROVIDER_DRAFTING=gemini"
+        "|CASEOPS_LLM_MODEL_DRAFTING=gemini-4-neon"
+        "|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
+    ) in api_call
+
+    drift_dir = tmp_path / "gemini-key-drift"
+    drift_dir.mkdir()
+    drift = _run_deploy_with_fakes(
+        drift_dir,
+        gemini_secret_state="ENABLED",
+        traffic_mode="llm-secret-drift",
+    )
+    assert drift.returncode != 0
+    assert "TRAFFIC/REVISION DRIFT" in drift.stdout + drift.stderr
 
 
 def test_deploy_prod_missing_hc_ingest_job_pins_voyage_4_large_and_launches_async(

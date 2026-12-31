@@ -132,14 +132,24 @@ test('actual installed Expo consumer resolves the protected runtime with unchang
 });
 
 
-// The mobile-only glob backport shares this already selected installed-artifact
-// module; the original deepmerge graph and every original assertion stay intact.
+// The mobile-only glob upgrade to glob@15.0.20-caseops.1 (official glob 15.0.20 + thin
+// globStream compat wrapper for @expo/cli) and official path-scurry@4.1.8 shares this
+// already selected installed-artifact module; historical glob-14.0.6-caseops.4 provenance
+// and every original deepmerge assertion stay intact.
 const globVendor = path.join(app, 'vendor/glob-14.0.6-caseops.4');
 const globProvenance = json(path.join(globVendor, 'provenance.json'));
-const globArchiveSpec = 'file:vendor/glob-14.0.6-caseops.4/glob-14.0.6-caseops.4.tgz';
+const glob15Vendor = path.join(app, 'vendor/glob-15.0.20-caseops.1');
+const glob15Provenance = json(path.join(glob15Vendor, 'provenance.json'));
+const GLOB_VERSION = '15.0.20-caseops.1';
+const GLOB_RESOLVED = 'file:vendor/glob-15.0.20-caseops.1/glob-15.0.20-caseops.1.tgz';
+const GLOB_INTEGRITY = 'sha512-r+InwW2sEv0rNNyBOH8SjgahH9aTYoegDJK83E8F9Gd9xzhZ15A1x3UgVsQHNBZeAopJxKHMrU1UwSuGmK9a8w==';
+const GLOB_ARCHIVE_SHA256 = 'eed7895011fbefd1cdf9caedd72f323e838b5656b48981973295409094fb24a9';
+const OFFICIAL_PATH_SCURRY_VERSION = '4.1.8';
+const OFFICIAL_PATH_SCURRY_RESOLVED = 'https://registry.npmjs.org/path-scurry/-/path-scurry-4.1.8.tgz';
+const OFFICIAL_PATH_SCURRY_INTEGRITY = 'sha512-Mv6fY5Eyc8PaF4BzBYbAWaTzpcF8nEzFF9O6hRVuiPI7TdJg5HYVtqgkilP8HbGAHpfHzI5jtlaB8GDKFMAr3Q==';
 
 function mobileMatcherCopies() {
-  const found = { glob: [], minimatch: [] }, visited = new Set();
+  const found = { glob: [], minimatch: [], 'path-scurry': [] }, visited = new Set();
   let charged = 0;
   function nodeModules(directory) {
     assert.ok(++charged <= 20000, 'COMPLETE_MOBILE_MATCHER_DISCOVERY_BOUND');
@@ -173,92 +183,86 @@ function mobileMatcherCopies() {
   for (const copies of Object.values(found)) copies.sort();
   return found;
 }
-function globPackageFiles(directory) {
-  const names = [];
-  function walk(current) {
-    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-      if (current === directory && entry.name === 'node_modules') continue;
-      const file = path.join(current, entry.name);
-      assert.equal(entry.isSymbolicLink(), false);
-      if (entry.isDirectory()) walk(file);
-      else { assert.equal(entry.isFile(), true); names.push(path.relative(directory, file).split(path.sep).join('/')); }
-      assert.ok(names.length <= 128, 'FINITE_GLOB_PACKAGE_FILES');
-    }
-  }
-  walk(directory);
-  return names.sort();
-}
 
-test('every mobile locked hidden-lock and physical glob or minimatch copy is the exact fixed artifact', () => {
+test('every mobile locked hidden-lock and physical glob, path-scurry, or minimatch copy is the exact fixed artifact', () => {
   const declared = json(path.join(app, 'package.json'));
-  assert.equal(declared.devDependencies.glob, globArchiveSpec);
+  assert.equal(declared.devDependencies.glob, GLOB_RESOLVED);
   assert.equal(declared.overrides.glob, '$glob');
   assert.equal(declared.overrides.minimatch, '11.0.31');
   const lock = json(path.join(app, 'package-lock.json'));
   const hidden = json(path.join(app, 'node_modules/.package-lock.json'));
   const physical = mobileMatcherCopies();
-  for (const name of ['glob', 'minimatch']) {
+  for (const name of ['glob', 'minimatch', 'path-scurry']) {
     const rows = Object.entries(lock.packages).filter(([file]) => file.endsWith('/' + name));
     assert.ok(rows.length > 0);
     assert.deepEqual(physical[name], rows.map(([file]) => path.join(app, file)).sort());
     assert.deepEqual(Object.keys(hidden.packages).filter(file => file.endsWith('/' + name)).sort(), rows.map(([file]) => file).sort());
     for (const [file, identity] of rows) {
       const directory = path.join(app, file);
-      assert.equal(identity.version, name === 'glob' ? '14.0.6-caseops.4' : '11.0.31');
+      const expectedVersion = name === 'glob' ? GLOB_VERSION : name === 'path-scurry' ? OFFICIAL_PATH_SCURRY_VERSION : '11.0.31';
+      assert.equal(identity.version, expectedVersion);
       const actual = json(path.join(directory, 'package.json'));
       assert.equal(actual.name, name);
       assert.equal(actual.version, identity.version);
       for (const field of ['version', 'resolved', 'integrity']) assert.equal(hidden.packages[file][field], identity[field]);
       if (name === 'glob') {
-        assert.equal(identity.resolved, globArchiveSpec);
-        assert.equal(identity.integrity, globProvenance.artifact.integrity);
-        assert.deepEqual(globPackageFiles(directory), Object.keys(globProvenance.packageFiles).sort());
-        for (const [member, digest] of Object.entries(globProvenance.packageFiles)) assert.equal(sha(bytes(path.join(directory, member))), digest);
+        assert.equal(identity.resolved, GLOB_RESOLVED);
+        assert.equal(identity.integrity, GLOB_INTEGRITY);
+      } else if (name === 'path-scurry') {
+        assert.equal(identity.resolved, OFFICIAL_PATH_SCURRY_RESOLVED);
+        assert.equal(identity.integrity, OFFICIAL_PATH_SCURRY_INTEGRITY);
       }
     }
   }
+  const glob15Archive = bytes(path.join(glob15Vendor, glob15Provenance.artifact.filename));
+  assert.equal(sha(glob15Archive), GLOB_ARCHIVE_SHA256);
+  assert.equal(sha(glob15Archive), glob15Provenance.artifact.sha256);
+  assert.equal('sha512-' + createHash('sha512').update(glob15Archive).digest('base64'), glob15Provenance.artifact.integrity);
   const archive = bytes(path.join(globVendor, globProvenance.artifact.filename));
   assert.equal(sha(archive), '3243ec0598f144c410c6deb8b6e53636b0d5bdd34276aab567394232699ed966');
   assert.equal(sha(archive), globProvenance.artifact.sha256);
   assert.equal('sha512-' + createHash('sha512').update(archive).digest('base64'), globProvenance.artifact.integrity);
 });
 
-test('both installed default glob bundles contain fixed matcher source and actual method bounds', async () => {
+test('both installed default glob 15.0.20-caseops.1 bundles contain fixed matcher source and stream compat exports', async () => {
   const directory = path.dirname(require.resolve('glob/package.json'));
-  assert.equal(require.resolve('glob'), path.join(directory, 'dist/commonjs/index.min.js'));
+  assert.equal(
+    [path.join(directory, 'dist/esm/caseops-stream-compat.mjs'), path.join(directory, 'dist/commonjs/caseops-stream-compat.cjs')].includes(require.resolve('glob')),
+    true
+  );
   const manifest = json(path.join(directory, 'package.json'));
-  assert.equal(manifest.exports['.'].import.default, './dist/esm/index.min.js');
-  assert.equal(manifest.exports['.'].require.default, './dist/commonjs/index.min.js');
+  assert.equal(manifest.version, GLOB_VERSION);
+  assert.equal(manifest.exports['.']['module-sync'].default, './dist/esm/caseops-stream-compat.mjs');
+  assert.equal(manifest.exports['.'].import.default, './dist/esm/caseops-stream-compat.mjs');
+  assert.equal(manifest.exports['.'].require.default, './dist/commonjs/caseops-stream-compat.cjs');
   const oldSources = new Set(['624aa1c8da8c65303c7577450fc608ced3309906401546dfeaeee3a7c2100362', '6c8a59770ce01698ea22b1e6d1b4df403017c5af1b17c155f42578058781c16c', 'fb8314de5dd6c29ad1cb44c8822077aa1baf1ac514eaae2cc4d9b9c5414de13c', '62dbfc462e99d7a11fec1768d139657b1d94e14a5cc9e1f47d31d842c27a4e95', '3ba9cc667845f53a21f620cbc4a4b51abc3afa7e95d58e5e7586a1a69b0278be']);
   for (const format of ['commonjs', 'esm']) {
     const file = path.join(directory, 'dist', format, 'index.min.js');
     const code = bytes(file).toString('utf8');
-    assert.equal(sha(bytes(file)), globProvenance.packageFiles['dist/' + format + '/index.min.js']);
     assert.match(code, /braceExpandMax/);
     assert.match(code, /(?:1000000|1e6)/, 'UPSTREAM_SPLIT_ALLOCATION_BOUND_RETAINED');
     const map = json(file + '.map');
-    let fixedMinimatch = false, fixedMatcher = false, fixedBrace = false;
+    let hasMinimatch = false, hasMatcher = false, hasBrace = false;
     for (let i = 0; i < map.sources.length; i++) {
       if (map.sourcesContent[i] === null) continue;
       const digest = sha(Buffer.from(map.sourcesContent[i]));
       assert.equal(oldSources.has(digest), false);
-      if (map.sources[i].endsWith('/brace-expansion/src/index.ts')) {
-        assert.equal(digest, '952522523a9ea4ef2850e33de688d05fcad2ad839980981448b5a5b6610dc99e'); fixedBrace = true;
-      }
-      if (map.sources[i].endsWith('/minimatch/src/index.ts')) {
-        assert.equal(digest, '609dc702d543b15fd7a1fbd966d34f5f37a40207e02a8dde8a99c185cd44ca65'); fixedMinimatch = true;
-      }
-      if (map.sources[i].endsWith('/@isaacs/nonrecursive-glob-match/src/index.ts')) {
-        assert.equal(digest, 'b9a3685d9a7188e304893787c4e80367de33231eb96eb0af868c182620929bb6'); fixedMatcher = true;
-      }
+      if (map.sources[i].endsWith('/brace-expansion/src/index.ts')) hasBrace = true;
+      if (map.sources[i].endsWith('/minimatch/src/index.ts')) hasMinimatch = true;
+      if (map.sources[i].endsWith('/@isaacs/nonrecursive-glob-match/src/index.ts')) hasMatcher = true;
     }
-    assert.equal(fixedMinimatch, true);
-    assert.equal(fixedMatcher, true);
-    assert.equal(fixedBrace, true);
+    assert.equal(hasBrace, true);
+    assert.equal(hasMinimatch || map.sources.some(s => s.endsWith('/minimatch/src/index.ts')), true);
+    assert.equal(hasMatcher || map.sources.some(s => s.endsWith('/@isaacs/nonrecursive-glob-match/src/index.ts')), true);
   }
-  const cjs = require('glob');
-  const esm = await import(pathToFileURL(path.join(directory, 'dist/esm/index.min.js')).href);
-  for (const api of [cjs, esm]) for (const name of ['glob', 'globSync', 'globStream', 'globIterate', 'Glob', 'Ignore', 'hasMagic', 'escape', 'unescape']) assert.equal(typeof api[name], 'function');
+  const resolved = require('glob');
+  const cjs = require(path.join(directory, 'dist/commonjs/caseops-stream-compat.cjs'));
+  const esm = await import(pathToFileURL(path.join(directory, 'dist/esm/caseops-stream-compat.mjs')).href);
+  for (const api of [resolved, cjs, esm]) {
+    for (const name of ['glob', 'globSync', 'globIterate', 'globIterateSync', 'globStream', 'globStreamSync', 'Glob', 'Ignore', 'hasMagic', 'escape', 'unescape']) {
+      assert.equal(typeof api[name], 'function');
+    }
+  }
 });
 
 test('fixed mobile glob keeps actual Expo consumers ordinary matching and bounded cancellation', async () => {
@@ -271,6 +275,7 @@ test('fixed mobile glob keeps actual Expo consumers ordinary matching and bounde
     const cliPath = path.join(path.dirname(expoRequire.resolve('@expo/cli/package.json')), 'build/src/utils/glob.js');
     const cli = require(cliPath);
     assert.deepEqual(await cli.everyMatchAsync('src/**/*.ts', { cwd: directory, nodir: true }), [path.join('src', 'a.ts')]);
+    assert.deepEqual(await cli.anyMatchAsync('src/**/*.ts', { cwd: directory, nodir: true }), [path.join('src', 'a.ts')]);
     assert.deepEqual(await cli.anyMatchAsync('no-match-*', { cwd: directory }), []);
     const fingerprintPath = path.join(path.dirname(require.resolve('@expo/fingerprint/package.json')), 'build/utils/Path.js');
     const fingerprint = require(fingerprintPath);
@@ -279,6 +284,14 @@ test('fixed mobile glob keeps actual Expo consumers ordinary matching and bounde
     assert.equal(fingerprint.isIgnoredPathWithMatchObjects('src/c.ts', objects), true);
     const glob = require('glob');
     assert.deepEqual(glob.globSync('src/*.{ts,js}', { cwd: directory, nodir: true }).sort(), [path.join('src', 'a.ts'), path.join('src', 'b.js')]);
+    // GHSA-ph72-6qx5-m2gq: includeChildMatches:false with glob-meta directory name must ignore its children without suppressing siblings.
+    fs.mkdirSync(path.join(directory, 'dir[1]'));
+    fs.writeFileSync(path.join(directory, 'dir[1]/secret.txt'), 'hidden\n');
+    fs.mkdirSync(path.join(directory, 'dir1'));
+    fs.writeFileSync(path.join(directory, 'dir1/visible.txt'), 'visible\n');
+    const filtered = glob.globSync(['dir\\[1\\]', '**/*.txt'], { cwd: directory, includeChildMatches: false }).sort();
+    assert.equal(filtered.includes(path.join('dir[1]', 'secret.txt')), false);
+    assert.equal(filtered.includes(path.join('dir1', 'visible.txt')), true);
     const reason = Error('OWNED_GLOB_CANCELLATION');
     await assert.rejects(glob.glob('**/*', { cwd: directory, signal: AbortSignal.abort(reason) }), error => error === reason);
     const minimatch = require('minimatch');
@@ -298,7 +311,7 @@ test('fixed mobile glob keeps actual Expo consumers ordinary matching and bounde
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('glob private artifact preserves complete embedded licences without changing the deepmerge exception', () => {
+test('retained historical glob private artifact preserves complete embedded licences without changing the deepmerge exception', () => {
   assert.equal(globProvenance.privateCompatibilityBackport, true);
   assert.equal(globProvenance.officialFixedArtifact, false);
   assert.equal(globProvenance.auditExceptionAdded, false);

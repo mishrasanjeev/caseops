@@ -375,7 +375,7 @@ def test_court_worker_contract_is_bounded_and_contains_no_court_provider_secrets
     assert job["bootstrap"]["max_retries"] == 0
     assert job["bootstrap"]["environment"]["CASEOPS_COURT_SYNC_STALE_AFTER_MINUTES"] == "15"
     assert set(job["bootstrap"]["secrets"]) == {
-        "CASEOPS_DATABASE_URL", "CASEOPS_AUTH_SECRET", "CASEOPS_LLM_API_KEY",
+        "CASEOPS_DATABASE_URL", "CASEOPS_AUTH_SECRET",
     }
 
 
@@ -397,7 +397,9 @@ def test_ai_worker_contract_is_bounded_and_mirrors_the_api_ai_configuration() ->
     # Research answers retrieve with production Voyage embeddings and rerank;
     # reviews use the recommendations model; exports write the document bucket.
     for name, value in {
-        "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5.1",
+        "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gemini-3.8-flash",
+        "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+        "CASEOPS_LLM_GEMINI_LOCATION": "global",
         "CASEOPS_EMBEDDING_PROVIDER": "voyage",
         "CASEOPS_EMBEDDING_MODEL": "voyage-4-large",
         "CASEOPS_EMBEDDING_DIMENSIONS": "1024",
@@ -409,7 +411,6 @@ def test_ai_worker_contract_is_bounded_and_mirrors_the_api_ai_configuration() ->
     assert job["bootstrap"]["secrets"] == {
         "CASEOPS_DATABASE_URL": "caseops-database-url:latest",
         "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest",
-        "CASEOPS_LLM_API_KEY": "caseops-openai-api-key:latest",
         "CASEOPS_EMBEDDING_API_KEY": "caseops-voyage-api-key:latest",
     }
 
@@ -423,17 +424,46 @@ def test_independent_worker_configuration_preserves_api_provider_and_transaction
     inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
     job = next(row for row in inventory["jobs"] if row["run_job_name"] == job_name)
     environment = job["bootstrap"]["environment"]
-    assert environment["CASEOPS_LLM_PROVIDER"] == "openai"
-    assert environment["CASEOPS_LLM_MODEL"] == "gpt-5.1"
+    assert environment["CASEOPS_LLM_PROVIDER"] == "gemini"
+    assert environment["CASEOPS_LLM_MODEL"] == "gemini-3.8-flash"
+    assert environment["CASEOPS_LLM_GEMINI_PROJECT"] == "perfect-period-305406"
+    assert environment["CASEOPS_LLM_GEMINI_LOCATION"] == "global"
     assert environment["CASEOPS_COMPLIANCE_AI_EXTRACTION_ENABLED"] == "false"
     assert environment["CASEOPS_COMPLIANCE_AI_EXTRACTION_AUTO_RUN_ENABLED"] == "false"
     assert environment["CASEOPS_DB_STATEMENT_TIMEOUT_MS"] == "60000"
     assert environment["CASEOPS_DB_LOCK_TIMEOUT_MS"] == "5000"
     assert environment["CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS"] == "60000"
-    assert job["bootstrap"]["secrets"]["CASEOPS_LLM_API_KEY"] == "caseops-openai-api-key:latest"
+    assert "CASEOPS_LLM_API_KEY" not in job["bootstrap"]["secrets"]
+    assert "CASEOPS_OPENAI_API_KEY" not in job["bootstrap"]["secrets"]
     assert environment["CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS"] == (
         "caseops-qa;caseops-ip-qa;test-legal"
     )
+
+
+def test_inventory_contains_zero_openai_secrets_and_gemini_overlay_targets_all_llm_jobs() -> None:
+    inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    for job in inventory["jobs"]:
+        secrets = job["bootstrap"]["secrets"]
+        assert "CASEOPS_OPENAI_API_KEY" not in secrets
+        assert "CASEOPS_LLM_API_KEY" not in secrets
+        assert all("openai" not in ref.lower() for ref in secrets.values())
+    overlaid = scheduler_inventory.apply_gemini_api_key_overlay(inventory)
+    assert scheduler_inventory.validate_inventory(overlaid) == []
+    overlaid_targets = {
+        job["run_job_name"]
+        for job in overlaid["jobs"]
+        if job["bootstrap"]["secrets"].get("CASEOPS_LLM_GEMINI_API_KEY")
+        == "caseops-gemini-api-key:latest"
+    }
+    assert overlaid_targets == scheduler_inventory.GEMINI_API_KEY_JOBS
+    assert overlaid_targets == {
+        "caseops-legal-update-sync",
+        "caseops-case-tracking-poll",
+        "caseops-extract-authority-metadata",
+        "caseops-document-processing",
+        "caseops-court-sync",
+        "caseops-ai-jobs",
+    }
 
 
 def test_inventory_rejects_duplicate_owners_and_mutable_image_policy() -> None:

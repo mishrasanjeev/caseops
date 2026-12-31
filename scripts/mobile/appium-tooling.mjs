@@ -19,22 +19,22 @@ const registry = (name, version) => `https://registry.npmjs.org/${name}/-/${name
 // One npm project holds appium, webdriverio and the driver, so the driver's
 // appium peer resolves to the installed core and one lock covers the graph.
 export const APPIUM_TOOLING_PROJECT = 'scripts/mobile/appium-tooling';
-export const VENDORED_GLOB = Object.freeze({ name: 'glob', version: '14.0.6-caseops.4',
-  relative: 'apps/mobile/vendor/glob-14.0.6-caseops.4/glob-14.0.6-caseops.4.tgz',
-  sha256: '3243ec0598f144c410c6deb8b6e53636b0d5bdd34276aab567394232699ed966' });
+export const VENDORED_GLOB = Object.freeze({ name: 'glob', version: '15.0.20',
+  relative: 'apps/mobile/vendor/npm-11.12.1-caseops-security/upstream/glob-15.0.20.tgz',
+  sha256: '4442bea420c6d7d3cda0c4e24f3a7654b918291a1addfad1cb52e4d0ffa48876' });
 // Each replacement directory must hold exactly the named old version (or be
 // absent for a new dependency) before it is replaced.
 const DRIVER_REPLACEMENTS = Object.freeze([
-  Object.freeze({ into: 'node_modules/glob', name: 'glob', version: '14.0.6-caseops.4', replaces: '13.0.6', vendored: true, sha256: VENDORED_GLOB.sha256 }),
+  Object.freeze({ into: 'node_modules/glob', name: 'glob', version: '15.0.20', replaces: '13.0.6', vendored: true, sha256: VENDORED_GLOB.sha256 }),
   Object.freeze({ into: 'node_modules/minimatch', name: 'minimatch', version: '11.0.31', replaces: '10.2.6',
     integrity: 'sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==' }),
   Object.freeze({ into: 'node_modules/@isaacs/nonrecursive-glob-match', name: '@isaacs/nonrecursive-glob-match', version: '1.1.14', replaces: null,
     integrity: 'sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==' }),
   Object.freeze({ into: 'node_modules/brace-expansion', name: 'brace-expansion', version: '5.1.6', replaces: '5.0.12',
     integrity: 'sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==' }),
-  // glob 14 requires path-scurry ^3; other bundled consumers keep 2.0.2.
-  Object.freeze({ into: 'node_modules/glob/node_modules/path-scurry', name: 'path-scurry', version: '3.0.0', replaces: null,
-    integrity: 'sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==' }),
+  // glob 15 requires path-scurry ^4.1.8; other bundled consumers keep 2.0.2.
+  Object.freeze({ into: 'node_modules/glob/node_modules/path-scurry', name: 'path-scurry', version: '4.1.8', replaces: null,
+    integrity: 'sha512-Mv6fY5Eyc8PaF4BzBYbAWaTzpcF8nEzFF9O6hRVuiPI7TdJg5HYVtqgkilP8HbGAHpfHzI5jtlaB8GDKFMAr3Q==' }),
   // Both upstream drivers bundle Sharp; npm overrides cannot replace these bytes.
   // Sharp 0.35.6 selects libvips bundle 1.3.5, including Expat 2.11.0.
   Object.freeze({ into: 'node_modules/sharp', name: 'sharp', version: '0.35.6', replaces: '0.35.5',
@@ -43,9 +43,10 @@ const DRIVER_REPLACEMENTS = Object.freeze([
   // the driver-root copy with 7.8.6 also satisfies Sharp 0.35.6's ^7.8.6 edge.
   Object.freeze({ into: 'node_modules/semver', name: 'semver', version: '7.8.6', replaces: '7.8.5',
     integrity: 'sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==' }),
-  // Both upstream drivers bundle ws 8.22.0 (GHSA-37g9-w4hg-h9qr).
-  Object.freeze({ into: 'node_modules/ws', name: 'ws', version: '8.23.1', replaces: '8.22.0',
-    integrity: 'sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==' }),
+  // Both upstream drivers bundle ws 8.22.0 (GHSA-37g9-w4hg-h9qr, GHSA-rx28-c24h-x234,
+  // GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w).
+  Object.freeze({ into: 'node_modules/ws', name: 'ws', version: '8.23.4', replaces: '8.22.0',
+    integrity: 'sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==' }),
   // Both upstream drivers bundle plist 4.0.0 (GHSA-rwwr-mcmf-whxp).
   Object.freeze({ into: 'node_modules/plist', name: 'plist', version: '5.2.2', replaces: '4.0.0',
     integrity: 'sha512-RbXXDtOw7DlOUi2yDP0b9TBF67AV1LHDp6uR6hCLxJ08WI4TKCt7PqcFNKtOWNG9t3la1CEZ6cn0GMcnYXFBaA==' }),
@@ -64,23 +65,23 @@ export const UIA2_REBUNDLE = Object.freeze({
   driver: 'uiautomator2',
   upstream: Object.freeze({ name: 'appium-uiautomator2-driver', version: '8.7.3',
     integrity: 'sha512-Aa+CPtxasGBVg30d62Lun45ike7p8QNpN8n7i1FrRv7V8A04cfPulPYFzl5t71VdICXADaU6bzP7hsLXE2ahFQ==' }),
-  localVersion: '8.7.3-caseops.10',
+  localVersion: '8.7.3-caseops.11',
   replacements: DRIVER_REPLACEMENTS,
   prunedNested: DRIVER_PRUNED_NESTED,
   provenanceFile: 'CASEOPS-REBUNDLE.json',
-  tarSha256: '3e77dc201788a974aabd639ceb1a752f4c2c1adf763e0507909ce4f735f0faee',
-  tgzIntegrity: 'sha512-n8090ZxoadKZttgX3YjTM6Gw7H55mL3JWTpqDiP4W8wEa4BtpaY0MJbl2rhqqAfHecViM9q1RyxKeMJqlYxXvA==',
+  tarSha256: 'e69d900cdc3b824427e672222d546a1933ac375781fe70c645937f4ae4581d16',
+  tgzIntegrity: 'sha512-Bl3ySGFiLXikE9ANtfVBHCdMgoMFqJb+8tjLLLafSVgj/iUsRQ+zM/LA9Yhq3kZgrFsBCa+XNytMgUW5XotFsg==',
 });
 export const XCUITEST_REBUNDLE = Object.freeze({
   driver: 'xcuitest',
   upstream: Object.freeze({ name: 'appium-xcuitest-driver', version: '12.22.2',
     integrity: 'sha512-Zgtv+BBZ35QyONs3I972JjEz1d9cBlzHWIJNug33jslu6OcIUKyNKr79xwpiOb1Kpcs8Pzq0yctdzcwZ7FjBkQ==' }),
-  localVersion: '12.22.2-caseops.10',
+  localVersion: '12.22.2-caseops.11',
   replacements: DRIVER_REPLACEMENTS,
   prunedNested: DRIVER_PRUNED_NESTED,
   provenanceFile: 'CASEOPS-REBUNDLE.json',
-  tarSha256: '7f0ea636dd7c1e0d09ef167b2ee2a7794ee05c924b1a4be6e17a10262d313b35',
-  tgzIntegrity: 'sha512-HgIQjbLJoCFrJOr3vtNDIF/YqvelPvfz8ecvjIM8ORYtJKx4yuwpqC/S9NnqvXpEl3iTUOjprePd21LqCnH0hA==',
+  tarSha256: '89d5c7d588efe4b8c7cc0e5ea9943a0d22bbfca82b89015c4f5796fd9cd15abc',
+  tgzIntegrity: 'sha512-fKTXr3vBjfljfPQx6OgQgqmsdH1Pya+Rsbh6vAsadZDIChInWxabZsrf7omN5xiu69hAReT2AewQcGMjhvdCNw==',
 });
 export const DRIVER_REBUNDLES = Object.freeze([UIA2_REBUNDLE, XCUITEST_REBUNDLE]);
 
@@ -256,10 +257,10 @@ export function rebundleDriver(archives, spec) {
   }
   const provenance = { kind: 'caseops-appium-driver-rebundle-v1', name: spec.upstream.name,
     upstreamVersion: spec.upstream.version, localVersion: spec.localVersion, upstreamIntegrity: spec.upstream.integrity,
-    advisories: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh', 'GHSA-3924-r96c-gp9w', 'GHSA-p9q2-3w37-w9wr',
+    advisories: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh', 'GHSA-3924-r96c-gp9w', 'GHSA-p9q2-3w37-w9wr', 'GHSA-c2rc-mfgr-7g6v', 'GHSA-hp5p-9wvv-f553', 'GHSA-ph72-6qx5-m2gq', 'GHSA-w4g8-mp59-hhc3',
       ...sharp ? ['CVE-2026-115506', 'CVE-2026-134703'] : [],
       ...semverRoot ? ['GHSA-rfgr-cjwv-66j6'] : [],
-      ...ws ? ['GHSA-37g9-w4hg-h9qr'] : [],
+      ...ws ? ['GHSA-37g9-w4hg-h9qr', 'GHSA-rx28-c24h-x234', 'GHSA-w7p6-25gg-jppr', 'GHSA-8862-65x6-997w'] : [],
       ...plistRoot ? ['GHSA-rwwr-mcmf-whxp'] : [],
       ...axiosRoot ? ['GHSA-6746-99mh-37fc', 'GHSA-vwp8-gcp6-rrjw', 'GHSA-2wqf-6cw6-52qw', 'GHSA-m3mp-849r-88jp', 'GHSA-4vhc-5rcx-96xx', 'GHSA-7fv8-vcrp-2rqm'] : []],
     driverLicence, replacements: replaced, prunedNested: pruned, dependentSpecs: dependents, rootSpecs,

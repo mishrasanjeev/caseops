@@ -68,3 +68,8 @@ official minimatch 11.0.31 (GHSA-p9q2-3w37-w9wr), brace-expansion 5.1.6,
 @isaacs/nonrecursive-glob-match 1.1.14 and private glob 14.0.6-caseops.4
 replace their predecessors. Only fourteen parent ranges change; npm's and
 its dependents' JavaScript remain unchanged.
+
+December31 successor: official glob 15.0.20 (resolving GHSA-c2rc-mfgr-7g6v,
+GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3) and official
+path-scurry 4.1.8 replace private glob 14.0.6-caseops.4 and path-scurry 3.0.0.
+Only four parent glob ranges change; npm's and its dependents' JavaScript remain unchanged.

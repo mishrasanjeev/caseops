@@ -368,7 +368,7 @@ def test_expired_history_requires_actual_request_based_runtime_bounds(harness, c
     assert not any("update" in call or "delete" in call for call in state["calls"])
 
 
-# Production values of 27 Nov 2026 (read from caseops-api); the secret rows carry
+# Production values of 31 Dec 2026 (read from caseops-api); the secret rows carry
 # only a reference.
 RETRIEVAL_ENV = {
     "CASEOPS_RERANK_ENABLED": "true",
@@ -376,10 +376,12 @@ RETRIEVAL_ENV = {
     "CASEOPS_EMBEDDING_PROVIDER": "voyage",
     "CASEOPS_EMBEDDING_MODEL": "voyage-4-large",
     "CASEOPS_EMBEDDING_DIMENSIONS": "1024",
-    "CASEOPS_LLM_PROVIDER": "openai",
-    "CASEOPS_LLM_MODEL": "gpt-5.1",
-    "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5.1",
+    "CASEOPS_LLM_PROVIDER": "gemini",
+    "CASEOPS_LLM_MODEL": "gemini-3.8-flash",
+    "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gemini-3.8-flash",
     "CASEOPS_LLM_MAX_OUTPUT_TOKENS_RECOMMENDATIONS": "16384",
+    "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+    "CASEOPS_LLM_GEMINI_LOCATION": "global",
     "CASEOPS_DB_STATEMENT_TIMEOUT_MS": "60000",
     "CASEOPS_DB_LOCK_TIMEOUT_MS": "5000",
     "CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS": "60000",
@@ -387,7 +389,10 @@ RETRIEVAL_ENV = {
 }
 
 
-def _rows(values: dict, secrets=("CASEOPS_EMBEDDING_API_KEY", "CASEOPS_LLM_API_KEY")) -> list:
+def _rows(
+    values: dict,
+    secrets=("CASEOPS_EMBEDDING_API_KEY", "CASEOPS_LLM_GEMINI_API_KEY"),
+) -> list:
     rows = [{"name": key, "value": value} for key, value in values.items()]
     return rows + [
         {"name": key, "valueFrom": {"secretKeyRef": {"name": "s", "key": "latest"}}}
@@ -411,7 +416,8 @@ def test_ai_admission_requires_the_api_research_settings_on_the_job(harness):
             {k: v for k, v in RETRIEVAL_ENV.items() if k != "CASEOPS_RERANK_ENABLED"},
         ),
         ("other embedding model", {**RETRIEVAL_ENV, "CASEOPS_EMBEDDING_MODEL": "voyage-3"}),
-        ("other model", {**RETRIEVAL_ENV, "CASEOPS_LLM_MODEL": "gpt-5.2"}),
+        ("other model", {**RETRIEVAL_ENV, "CASEOPS_LLM_MODEL": "gemini-4-neon"}),
+        ("other gemini project", {**RETRIEVAL_ENV, "CASEOPS_LLM_GEMINI_PROJECT": "other-project"}),
         ("semantic statutes on one side", {**RETRIEVAL_ENV,
          "CASEOPS_STATUTE_SEMANTIC_RETRIEVAL_ENABLED": "true"}),
     ],
@@ -438,7 +444,7 @@ def test_ai_admission_refuses_a_job_without_the_model_key(harness):
         job_env=_rows(RETRIEVAL_ENV, secrets=("CASEOPS_EMBEDDING_API_KEY",)),
     )
     capture = prepare(module)
-    with pytest.raises(module.inventory.InventoryError, match="CASEOPS_LLM_API_KEY"):
+    with pytest.raises(module.inventory.InventoryError, match="CASEOPS_LLM_GEMINI_API_KEY"):
         activate(module, state, capture)
     assert state["admission"] == "false"
 

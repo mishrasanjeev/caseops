@@ -311,7 +311,7 @@ def test_fresh_project_bootstrap_creates_the_release_contract(
         "CASEOPS_DATABASE_URL",
         "CASEOPS_AUTH_SECRET",
         "CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET",
-        "CASEOPS_LLM_API_KEY",
+        "CASEOPS_LLM_GEMINI_API_KEY",
     } <= set(secrets)
 
     # The documented environment must pass the production validators and

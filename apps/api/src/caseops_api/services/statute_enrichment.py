@@ -219,6 +219,8 @@ def model_generate_section_text(
             session, completion=None, context=context,
             elapsed_ms=int((time.perf_counter() - t0) * 1000),
             status="provider_error", error=str(exc)[:500],
+            provider_name=getattr(provider, "name", None),
+            model_name=getattr(provider, "model", None),
         )
         return None, f"provider_error:{exc}"
     _persist_model_run(
@@ -249,14 +251,16 @@ def _persist_model_run(
     elapsed_ms: int,
     status: str,
     error: str | None = None,
+    provider_name: str | None = None,
+    model_name: str | None = None,
 ) -> None:
     try:
         row = ModelRun(
             company_id=context.tenant_id,
             matter_id=None,
             purpose=context.purpose,
-            provider=(completion.provider if completion else "openai"),
-            model=(completion.model if completion else "unknown"),
+            provider=(completion.provider if completion else (provider_name or "gemini")),
+            model=(completion.model if completion else (model_name or "unknown")),
             prompt_tokens=(completion.prompt_tokens if completion else 0),
             completion_tokens=(completion.completion_tokens if completion else 0),
             latency_ms=elapsed_ms,

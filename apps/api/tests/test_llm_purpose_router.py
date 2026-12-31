@@ -154,3 +154,86 @@ def test_automated_request_uses_offline_llm_before_paid_sdk_construction(
         reset_automated_test_request(marker)
     assert provider.name == "mock"
     assert provider.model == "approved-test-model"
+
+
+def test_gemini_recognized_purposes_receive_bounded_timeouts_without_retry_inflation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every recognized Gemini purpose must receive its explicit timeout so Vertex ADC
+    never truncates long jobs at 60s and API-key calls never inflate spend reservations by 5x.
+    """
+    from caseops_api.services.llm import PURPOSE_RESEARCH
+
+    captured: list[tuple[str, float | None, str | None]] = []
+
+    class _FakeGeminiProvider:
+        name = "gemini"
+
+        def __init__(
+            self,
+            *,
+            model: str,
+            api_key: str | None = None,
+            project: str | None = None,
+            location: str = "global",
+            timeout_seconds: float | None = None,
+            thinking_level: str | None = None,
+        ) -> None:
+            _ = (project, location, thinking_level)
+            self.model = model
+            captured.append((model, timeout_seconds, api_key))
+
+    monkeypatch.setenv("CASEOPS_LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL", "gemini-3.8-flash")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_API_KEY", "gem-test-key")
+    monkeypatch.delenv("CASEOPS_LLM_MODEL_DRAFTING", raising=False)
+    monkeypatch.setattr("caseops_api.services.llm.GeminiProvider", _FakeGeminiProvider)
+    _clear_cache()
+
+    for purpose in (
+        PURPOSE_ASSISTANT,
+        PURPOSE_RECOMMENDATIONS,
+        PURPOSE_HEARING_PACK,
+        PURPOSE_METADATA_EXTRACT,
+        PURPOSE_DRAFTING,
+        PURPOSE_EVAL,
+        PURPOSE_RESEARCH,
+    ):
+        build_provider(purpose=purpose, availability_fallback=False)
+
+    assert captured == [
+        ("gemini-3.8-flash", 60.0, "gem-test-key"),
+        ("gemini-3.8-flash", 100.0, "gem-test-key"),
+        ("gemini-3.8-flash", 90.0, "gem-test-key"),
+        ("gemini-3.8-flash", 60.0, "gem-test-key"),
+        ("gemini-3.8-flash", 120.0, "gem-test-key"),
+        ("gemini-3.8-flash", 60.0, "gem-test-key"),
+        ("gemini-3.8-flash", 240.0, "gem-test-key"),
+    ]
+
+
+def test_gemini_drafting_wraps_single_attempt_fallback_to_global_gemini_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caseops_api.services.llm import AvailabilityFallbackProvider
+
+    class _FakeGeminiProvider:
+        name = "gemini"
+
+        def __init__(self, *, model: str, **kwargs) -> None:
+            self.model = model
+            self.kwargs = kwargs
+
+    monkeypatch.setenv("CASEOPS_LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL", "gemini-3.8-flash")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL_DRAFTING", "gemini-4-neon")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_API_KEY", "gem-test-key")
+    monkeypatch.setattr("caseops_api.services.llm.GeminiProvider", _FakeGeminiProvider)
+    _clear_cache()
+
+    provider = build_provider(purpose=PURPOSE_DRAFTING)
+    assert isinstance(provider, AvailabilityFallbackProvider)
+    assert provider.primary.model == "gemini-4-neon"
+    assert provider.fallback_provider == "gemini"
+    assert provider.fallback_model == "gemini-3.8-flash"
+    assert provider._fallback_on_gemini_allowance_exhausted is False
