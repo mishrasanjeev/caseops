@@ -1112,3 +1112,53 @@ def test_cleanup_main_processes_caseops_qa_before_caseops_ip_qa(
     assert [c["slug"] for c in payload["companies"]] == ["caseops-qa", "caseops-ip-qa"]
 
 
+def test_cleanup_preserves_pinned_qa_stress_matter_and_runs_private_index_cleanly(
+    client: TestClient,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    qa = _bootstrap_workspace(
+        client,
+        slug="caseops-qa",
+        name="CaseOps QA Bot",
+        email="qa-stress-keep@caseops.ai",
+    )
+    qa_cid = qa["company"]["id"]
+    with get_session_factory()() as session:
+        m_stress = Matter(
+            company_id=qa_cid,
+            title="BUG-015 HNSW stress probe",
+            matter_code="QA-BUG015-HNSW-STRESS",
+            practice_area="Arbitration",
+            forum_level="high_court",
+            status="active",
+            is_active=True,
+        )
+        m_extra = Matter(
+            company_id=qa_cid,
+            title="Disposable synthetic matter",
+            matter_code="QA-DISP-1",
+            practice_area="litigation",
+            forum_level="high_court",
+            status="active",
+            is_active=True,
+        )
+        session.add_all([m_stress, m_extra])
+        session.commit()
+        stress_id = m_stress.id
+
+    rc = cleanup_qa_bot_data.main(
+        ["--company-id", qa_cid, "--execute", "--confirm-qa-hard-delete"]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    payload = json.loads(out.split("CASEOPS_QA_BOT_CLEANUP ", 1)[1])
+    report = payload["companies"][0]
+    assert report["deleted"]["matters"] == 1
+    assert report["after"]["matters"] == 1
+    assert "warning" not in report["private_index"]
+    with get_session_factory()() as session:
+        remaining = list(session.scalars(select(Matter.id).where(Matter.company_id == qa_cid)))
+        assert remaining == [stress_id]
+
+
+
