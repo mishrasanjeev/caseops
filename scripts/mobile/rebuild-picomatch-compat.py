@@ -203,6 +203,29 @@ DEC30_REPLACED = {
     "@isaacs/nonrecursive-glob-match": ("1.1.0", NONRECURSIVE_1114_VERSION),
     "glob": (GLOB_FIXED_VERSION, GLOB_CASEOPS4_VERSION),
 }
+# December 31 layer: official glob 15.0.20 (resolving GHSA-c2rc-mfgr-7g6v,
+# GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3) and official
+# path-scurry 4.1.8 replace private glob 14.0.6-caseops.4 and path-scurry 3.0.0
+# over the exact December 30 artifact.
+NPM_DEC30_SHA256 = "bb05356ba11f0af8e72bbeb16c5fafab2dfe4129fb0e98adba935f512fbb2aa8"
+GLOB_15_VERSION = "15.0.20"
+GLOB_15_SHA256 = "4442bea420c6d7d3cda0c4e24f3a7654b918291a1addfad1cb52e4d0ffa48876"
+GLOB_15_INTEGRITY = "sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ=="
+PATH_SCURRY_4_VERSION = "4.1.8"
+PATH_SCURRY_4_SHA256 = "46668dce4dc7ea28016fb1b759b949ded1fda502e9a6a556aa0b7fc888814bdc"
+PATH_SCURRY_4_INTEGRITY = "sha512-Mv6fY5Eyc8PaF4BzBYbAWaTzpcF8nEzFF9O6hRVuiPI7TdJg5HYVtqgkilP8HbGAHpfHzI5jtlaB8GDKFMAr3Q=="
+GLOB_15_ADVISORIES = (
+    "GHSA-c2rc-mfgr-7g6v",
+    "GHSA-hp5p-9wvv-f553",
+    "GHSA-ph72-6qx5-m2gq",
+    "GHSA-w4g8-mp59-hhc3",
+)
+GLOB_15_PARENT_EDGES = (
+    "package/node_modules/@npmcli/map-workspaces/package.json",
+    "package/node_modules/@npmcli/package-json/package.json",
+    "package/node_modules/cacache/package.json",
+    "package/package.json",
+)
 
 
 
@@ -1475,6 +1498,124 @@ def build_npm_tar823_minimatch11031(previous, tar_raw, compat_raw, minimatch_raw
     return result
 
 
+def build_npm_glob15(previous, glob_15_raw, path_scurry_4_raw):
+    """Replace private glob 14.0.6-caseops.4 and path-scurry 3.0.0 with official 15.0.20 / 4.1.8."""
+    for raw, expected_sri in (
+        (glob_15_raw, GLOB_15_INTEGRITY),
+        (path_scurry_4_raw, PATH_SCURRY_4_INTEGRITY),
+    ):
+        if "sha512-" + base64.b64encode(hashlib.sha512(raw).digest()).decode() != expected_sri:
+            raise ValueError("EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED")
+    glob_files, glob_modes = _regular_package(glob_15_raw, GLOB_15_SHA256, "glob", GLOB_15_VERSION)
+    scurry_files, scurry_modes = _regular_package(
+        path_scurry_4_raw, PATH_SCURRY_4_SHA256, "path-scurry", PATH_SCURRY_4_VERSION
+    )
+    artifact_name = "npm-11.12.1-caseops-security.tgz"
+    files, modes = _regular_package(previous[artifact_name], NPM_DEC30_SHA256, "npm", "11.12.1")
+    original, original_modes = dict(files), dict(modes)
+    replacements = {
+        "glob": (GLOB_CASEOPS4_VERSION, glob_files, glob_modes),
+        "path-scurry": ("3.0.0", scurry_files, scurry_modes),
+    }
+    for name, (before, selected, selected_modes) in replacements.items():
+        prefix = "package/node_modules/" + name + "/"
+        manifest = json.loads(files[prefix + "package.json"])
+        if manifest.get("version") != before or any(m.startswith(prefix + "node_modules/") for m in files):
+            raise ValueError("EXACT_CURRENT_DEPENDENCY_REQUIRED")
+        for member in [m for m in files if m.startswith(prefix)]:
+            del files[member]
+            del modes[member]
+        for member, body in selected.items():
+            files[prefix + member[8:]], modes[prefix + member[8:]] = body, selected_modes[member]
+        after = json.loads(files[prefix + "package.json"])
+        if name == "glob":
+            if (after.get("dependencies") != {"minimatch": "^11.0.31", "path-scurry": "^4.1.8"}
+                    or any(after.get(field) for field in ("optionalDependencies", "peerDependencies"))):
+                raise ValueError("EXACT_DEPENDENCY_RANGES_REQUIRED")
+        elif any(after.get(field) for field in ("dependencies", "optionalDependencies", "peerDependencies")):
+            raise ValueError("EXACT_DEPENDENCY_RANGES_REQUIRED")
+    edits = []
+    for member in GLOB_15_PARENT_EDGES:
+        parent = json.loads(files[member])
+        if parent["dependencies"].get("glob") != GLOB_CASEOPS4_VERSION:
+            raise ValueError("EXACT_CURRENT_PARENT_RANGE_REQUIRED")
+        parent["dependencies"]["glob"] = GLOB_15_VERSION
+        edits.append({"path": member, "field": "dependencies.glob",
+                      "from": GLOB_CASEOPS4_VERSION, "to": GLOB_15_VERSION})
+        files[member] = (json.dumps(parent, indent=2) + "\n").encode()
+    allowed_prefixes = ("package/node_modules/glob/", "package/node_modules/path-scurry/")
+    parents = set(GLOB_15_PARENT_EDGES)
+    changed = sorted(name for name in files
+                     if files[name] != original.get(name) or modes[name] != original_modes.get(name))
+    removed = sorted(set(original) - set(files))
+    if (any(not name.startswith(allowed_prefixes) and name not in parents for name in changed)
+            or any(not name.startswith(allowed_prefixes) for name in removed)):
+        raise ValueError("NPM_OWN_CODE_CHANGE_REFUSED")
+    if len(files) > 4096 or sum(map(len, files.values())) > 33554432:
+        raise ValueError("CURRENT_NPM_PAYLOAD_BOUND")
+    packed = pack(files, modes)
+    provenance = json.loads(previous["PROVENANCE.json"])
+    old_artifact = provenance["artifact"]
+    provenance["artifact"] = {"file": artifact_name, "sha256": digest(packed), "sizeBytes": len(packed),
+                              "integrity": "sha512-" + base64.b64encode(hashlib.sha512(packed).digest()).decode()}
+    current_rows = {
+        "glob": {
+            "name": "glob", "version": GLOB_15_VERSION, "kind": "official",
+            "targetPrefix": "package/node_modules/glob/",
+            "archive": {"sha256": GLOB_15_SHA256, "sizeBytes": len(glob_15_raw)},
+            "integrity": GLOB_15_INTEGRITY,
+            "url": "https://registry.npmjs.org/glob/-/glob-" + GLOB_15_VERSION + ".tgz",
+        },
+        "path-scurry": {
+            "name": "path-scurry", "version": PATH_SCURRY_4_VERSION, "kind": "official",
+            "targetPrefix": "package/node_modules/path-scurry/",
+            "archive": {"sha256": PATH_SCURRY_4_SHA256, "sizeBytes": len(path_scurry_4_raw)},
+            "integrity": PATH_SCURRY_4_INTEGRITY,
+            "url": "https://registry.npmjs.org/path-scurry/-/path-scurry-" + PATH_SCURRY_4_VERSION + ".tgz",
+        },
+    }
+    replaced_rows = [row for row in provenance["upstreamInputs"] if row.get("name") in current_rows]
+    if sorted(row["name"] for row in replaced_rows) != sorted(current_rows):
+        raise ValueError("EXACT_CURRENT_UPSTREAM_INPUTS_REQUIRED")
+    provenance["upstreamInputs"] = [
+        current_rows[row["name"]] if row.get("name") in current_rows else row
+        for row in provenance["upstreamInputs"]
+    ]
+    provenance["dependencySecurityLayer20261231"] = {
+        "previousArtifact": old_artifact,
+        "previousLayerReproducer": "build_npm_tar823_minimatch11031",
+        "npmOwnCodeChanged": False,
+        "dependentCodeChanged": False,
+        "changedMembers": changed, "removedMembers": removed, "manifestEdits": edits,
+        "memberCount": len(files),
+        "replaced": [
+            {"name": "glob", "from": GLOB_CASEOPS4_VERSION, "to": GLOB_15_VERSION},
+            {"name": "path-scurry", "from": "3.0.0", "to": PATH_SCURRY_4_VERSION},
+        ],
+        "advisoriesResolved": list(GLOB_15_ADVISORIES),
+        "replacedUpstreamInputs": replaced_rows,
+        "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required.",
+    }
+    provenance["manifestEdits"].extend(edits)
+    catalogue = {"kind": "exact-npm-rebundle-member-catalogue", "artifactSha256": digest(packed),
+                 "members": [{"path": name, "sha256": digest(body), "sizeBytes": len(body), "mode": modes[name]}
+                             for name, body in sorted(files.items())]}
+    result = dict(previous)
+    result.update({
+        artifact_name: packed,
+        "PROVENANCE.json": (json.dumps(provenance, indent=2) + "\n").encode(),
+        "MEMBERS.json": (json.dumps(catalogue, indent=2) + "\n").encode(),
+        "upstream/glob-" + GLOB_15_VERSION + ".tgz": glob_15_raw,
+        "upstream/path-scurry-" + PATH_SCURRY_4_VERSION + ".tgz": path_scurry_4_raw,
+    })
+    result["README.md"] += (
+        b"\nDecember31 successor: official glob 15.0.20 (resolving GHSA-c2rc-mfgr-7g6v,\n"
+        b"GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3) and official\n"
+        b"path-scurry 4.1.8 replace private glob 14.0.6-caseops.4 and path-scurry 3.0.0.\n"
+        b"Only four parent glob ranges change; npm's and its dependents' JavaScript remain unchanged.\n")
+    return result
+
+
 
 def verify_output(root, expected, deadline):
     expected_entries = {"."} | set(expected)
@@ -1579,6 +1720,8 @@ def main():
     parser.add_argument("--nonrecursive-1114-tarball", type=Path)
     parser.add_argument("--glob-caseops4-tarball", type=Path)
     parser.add_argument("--glob-caseops4-provenance", type=Path)
+    parser.add_argument("--glob-15-tarball", type=Path)
+    parser.add_argument("--path-scurry-4-tarball", type=Path)
     args = parser.parse_args()
     npm_flags = (
         args.npm_provenance, args.arborist_tarball, args.glob_tarball, args.minimatch_tarball,
@@ -1588,6 +1731,7 @@ def main():
         args.postcss_selector_parser_fixed_tarball, args.tar_823_tarball, args.tar_823_compat,
         args.minimatch_11031_tarball, args.brace_516_tarball, args.nonrecursive_1114_tarball,
         args.glob_caseops4_tarball, args.glob_caseops4_provenance,
+        args.glob_15_tarball, args.path_scurry_4_tarball,
     )
     if any((args.npm_baseline is None) != (flag is None) for flag in npm_flags):
         raise ValueError("COMPLETE_NPM_INPUT_DOMAIN_REQUIRED")
@@ -1627,6 +1771,11 @@ def main():
             read_pinned(args.nonrecursive_1114_tarball, NONRECURSIVE_1114_SHA256, 1048576, NONRECURSIVE_1114_INTEGRITY),
             read_pinned(args.glob_caseops4_tarball, GLOB_CASEOPS4_SHA256, 2097152),
             read_pinned(args.glob_caseops4_provenance, GLOB_CASEOPS4_PROVENANCE_SHA256, 65536),
+        )
+        files = build_npm_glob15(
+            files,
+            read_pinned(args.glob_15_tarball, GLOB_15_SHA256, 1048576, GLOB_15_INTEGRITY),
+            read_pinned(args.path_scurry_4_tarball, PATH_SCURRY_4_SHA256, 1048576, PATH_SCURRY_4_INTEGRITY),
         )
         artifact_name = "npm-11.12.1-caseops-security.tgz"
     deadline = time.monotonic() + 5

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "package": "glob",
+  "version": "15.0.20-caseops.1",
+  "privateCompatibilityWrapper": true,
+  "officialUpstreamBase": {
+    "name": "glob",
+    "version": "15.0.20",
+    "sha256": "4442bea420c6d7d3cda0c4e24f3a7654b918291a1addfad1cb52e4d0ffa48876",
+    "integrity": "sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ==",
+    "sizeBytes": 249642,
+    "url": "https://registry.npmjs.org/glob/-/glob-15.0.20.tgz"
+  },
+  "advisoriesResolved": [
+    "GHSA-c2rc-mfgr-7g6v",
+    "GHSA-hp5p-9wvv-f553",
+    "GHSA-ph72-6qx5-m2gq",
+    "GHSA-w4g8-mp59-hhc3"
+  ],
+  "upstreamFilesModified": [
+    "package.json"
+  ],
+  "addedFiles": {
+    "dist/commonjs/caseops-stream-compat.cjs": "529a64a621c8cfee92ea5fea6f1203356dd213997405807c76c96da8d3571104",
+    "dist/esm/caseops-stream-compat.mjs": "b48102965cac992056be48c0e587aab135ea44d4d9f1a7c271586d4c556d2f24",
+    "CASEOPS-COMPAT-NOTICE.txt": "6097ee6c55296b0552af72c1e49780a4ef197294e2ebfc3a2accbc9896712c01"
+  },
+  "artifact": {
+    "filename": "glob-15.0.20-caseops.1.tgz",
+    "sha256": "eed7895011fbefd1cdf9caedd72f323e838b5656b48981973295409094fb24a9",
+    "integrity": "sha512-r+InwW2sEv0rNNyBOH8SjgahH9aTYoegDJK83E8F9Gd9xzhZ15A1x3UgVsQHNBZeAopJxKHMrU1UwSuGmK9a8w==",
+    "sizeBytes": 294918
+  },
+  "reproducer": "scripts/mobile/rebuild-glob15-stream-compat.py"
+}

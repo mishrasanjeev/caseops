@@ -98,7 +98,7 @@ class Backport(unittest.TestCase):
             (NPM / "upstream/postcss-selector-parser-7.1.8.tgz").read_bytes())
         return builder.build_npm_postcss_selector_parser(self.dec22_promzard_npm(**changes), psp_raw)
 
-    def current_npm(self, **changes):
+    def dec30_npm(self, **changes):
         tar_823_raw = changes.pop("tar_823_raw", (NPM / "upstream/tar-8.2.3.tgz").read_bytes())
         compat_823_raw = changes.pop("compat_823_raw", (NPM / "tar-compat/caseops-v7-compat-8.2.3.cjs").read_bytes())
         minimatch_11031_raw = changes.pop("minimatch_11031_raw", (NPM / "upstream/minimatch-11.0.31.tgz").read_bytes())
@@ -111,6 +111,11 @@ class Backport(unittest.TestCase):
         return builder.build_npm_tar823_minimatch11031(
             self.dec22b_npm(**changes), tar_823_raw, compat_823_raw,
             minimatch_11031_raw, brace_516_raw, nonrecursive_1114_raw, glob4_raw, glob4_prov_raw)
+
+    def current_npm(self, **changes):
+        glob_15_raw = changes.pop("glob_15_raw", (NPM / "upstream/glob-15.0.20.tgz").read_bytes())
+        path_scurry_4_raw = changes.pop("path_scurry_4_raw", (NPM / "upstream/path-scurry-4.1.8.tgz").read_bytes())
+        return builder.build_npm_glob15(self.dec30_npm(**changes), glob_15_raw, path_scurry_4_raw)
 
     def test_every_committed_npm_byte_reproduces_twice(self):
         first, second = self.current_npm(), self.current_npm()
@@ -313,10 +318,13 @@ class Backport(unittest.TestCase):
         return installed, embedded
 
     def test_committed_installer_carries_no_minimatch_affected_by_ghsa_3924_r96c_gp9w(self):
-        installed, embedded = self.minimatch_versions(
-            (NPM / "npm-11.12.1-caseops-security.tgz").read_bytes())
-        self.assertEqual((installed, embedded), (["11.0.31"], ["11.0.31"]))
-        for version in installed + embedded:
+        committed = (NPM / "npm-11.12.1-caseops-security.tgz").read_bytes()
+        installed, embedded = self.minimatch_versions(committed)
+        self.assertEqual((installed, embedded), (["11.0.31"], []))
+        glob_manifest = json.loads(self.members(committed)["package/node_modules/glob/package.json"][0])
+        self.assertEqual(glob_manifest["version"], "15.0.20")
+        self.assertEqual(glob_manifest["dependencies"]["minimatch"], "^11.0.31")
+        for version in installed:
             parts = tuple(int(part) for part in version.split("."))
             # GHSA-3924-r96c-gp9w: >=11.0.6 <=11.0.9; GHSA-p9q2-3w37-w9wr: >=11.0.0 <11.0.25.
             self.assertFalse((11, 0, 6) <= parts <= (11, 0, 9), version)
@@ -582,7 +590,8 @@ class Backport(unittest.TestCase):
         self.assertEqual(tar_manifest["caseops"]["upstream"],
                          {"name": "tar", "version": "8.2.3", "sha256": builder.TAR_823_UPSTREAM_SHA256})
         glob_manifest = json.loads(members["package/node_modules/glob/package.json"][0])
-        self.assertEqual(glob_manifest["version"], "14.0.6-caseops.4")
+        self.assertEqual(glob_manifest["version"], "15.0.20")
+        self.assertEqual(json.loads(members["package/node_modules/path-scurry/package.json"][0])["version"], "4.1.8")
         self.assertEqual(json.loads(members["package/node_modules/minimatch/package.json"][0])["version"], "11.0.31")
         self.assertEqual(json.loads(members["package/node_modules/brace-expansion/package.json"][0])["version"], "5.1.6")
         self.assertEqual(
@@ -591,8 +600,9 @@ class Backport(unittest.TestCase):
 
     def test_dec30_layer_changes_only_tar_minimatch_brace_nonrecursive_glob_and_parent_ranges(self):
         artifact = "npm-11.12.1-caseops-security.tgz"
-        previous, current = self.dec22b_npm(), self.current_npm()
+        previous, current = self.dec22b_npm(), self.dec30_npm()
         self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC22B_SHA256)
+        self.assertEqual(builder.digest(current[artifact]), builder.NPM_DEC30_SHA256)
         before, after = self.members(previous[artifact]), self.members(current[artifact])
         prefixes = (
             "package/node_modules/tar/",
@@ -620,19 +630,63 @@ class Backport(unittest.TestCase):
 
     def test_dec30_layer_requires_exact_inputs(self):
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(tar_823_raw=(NPM / "upstream/tar-8.0.5.tgz").read_bytes())
+            self.dec30_npm(tar_823_raw=(NPM / "upstream/tar-8.0.5.tgz").read_bytes())
         with self.assertRaisesRegex(ValueError, "EXACT_TAR_COMPAT_INPUT_REQUIRED"):
-            self.current_npm(compat_823_raw=(NPM / "tar-compat/caseops-v7-compat.cjs").read_bytes())
+            self.dec30_npm(compat_823_raw=(NPM / "tar-compat/caseops-v7-compat.cjs").read_bytes())
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(minimatch_11031_raw=(NPM / "upstream/minimatch-11.0.10.tgz").read_bytes())
+            self.dec30_npm(minimatch_11031_raw=(NPM / "upstream/minimatch-11.0.10.tgz").read_bytes())
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(brace_516_raw=(NPM / "upstream/brace-expansion-5.0.13.tgz").read_bytes())
+            self.dec30_npm(brace_516_raw=(NPM / "upstream/brace-expansion-5.0.13.tgz").read_bytes())
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(nonrecursive_1114_raw=(NPM / "upstream/nonrecursive-glob-match-1.1.0.tgz").read_bytes())
+            self.dec30_npm(nonrecursive_1114_raw=(NPM / "upstream/nonrecursive-glob-match-1.1.0.tgz").read_bytes())
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(glob4_raw=(NPM / "upstream/glob-14.0.6-caseops.3.tgz").read_bytes())
+            self.dec30_npm(glob4_raw=(NPM / "upstream/glob-14.0.6-caseops.3.tgz").read_bytes())
         with self.assertRaisesRegex(ValueError, "EXACT_GLOB_PROVENANCE_INPUT_REQUIRED"):
-            self.current_npm(glob4_prov_raw=b"{}")
+            self.dec30_npm(glob4_prov_raw=b"{}")
+
+    def test_dec31_glob15_layer_changes_only_glob_path_scurry_and_parent_ranges(self):
+        artifact = "npm-11.12.1-caseops-security.tgz"
+        previous, current = self.dec30_npm(), self.current_npm()
+        self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC30_SHA256)
+        before, after = self.members(previous[artifact]), self.members(current[artifact])
+        prefixes = ("package/node_modules/glob/", "package/node_modules/path-scurry/")
+        parents = set(builder.GLOB_15_PARENT_EDGES)
+        for name, value in before.items():
+            if not name.startswith(prefixes) and name not in parents:
+                self.assertEqual(after[name], value, name)
+        for name in before:
+            if name.startswith(("package/lib/", "package/bin/", "package/node_modules/pacote/lib/",
+                                "package/node_modules/cacache/lib/", "package/node_modules/@npmcli/map-workspaces/lib/",
+                                "package/node_modules/@npmcli/package-json/lib/")):
+                self.assertEqual(after[name], before[name], name)
+        for pkg, archive_name in (("glob", "glob-15.0.20.tgz"), ("path-scurry", "path-scurry-4.1.8.tgz")):
+            prefix = f"package/node_modules/{pkg}/"
+            wanted = {prefix + member[8:]: value
+                      for member, value in self.members((NPM / "upstream" / archive_name).read_bytes()).items()}
+            self.assertEqual({member: value for member, value in after.items() if member.startswith(prefix)}, wanted)
+        proof = json.loads(current["PROVENANCE.json"])
+        layer = proof["dependencySecurityLayer20261231"]
+        self.assertFalse(layer["npmOwnCodeChanged"])
+        self.assertFalse(layer["dependentCodeChanged"])
+        self.assertEqual(layer["previousArtifact"]["sha256"], builder.NPM_DEC30_SHA256)
+        self.assertEqual(layer["advisoriesResolved"], list(builder.GLOB_15_ADVISORIES))
+        self.assertEqual(set(layer["changedMembers"]), {name for name in after if after[name] != before.get(name)})
+        self.assertEqual(set(layer["removedMembers"]), set(before) - set(after))
+        inputs = {row["name"]: row for row in proof["upstreamInputs"]}
+        self.assertEqual(inputs["glob"]["version"], "15.0.20")
+        self.assertEqual(inputs["path-scurry"]["version"], "4.1.8")
+
+    def test_dec31_glob15_layer_requires_exact_inputs(self):
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            self.current_npm(glob_15_raw=(NPM / "upstream/glob-14.0.6-caseops.4.tgz").read_bytes())
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            self.current_npm(path_scurry_4_raw=b"not path-scurry 4.1.8")
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            builder.build_npm_glob15(
+                {"npm-11.12.1-caseops-security.tgz": b"not the December 30 artifact"},
+                (NPM / "upstream/glob-15.0.20.tgz").read_bytes(),
+                (NPM / "upstream/path-scurry-4.1.8.tgz").read_bytes(),
+            )
 
     def test_removed_packages_must_have_no_resolving_dependent(self):
         files = {"package/node_modules/minipass-flush/node_modules/yallist/package.json": b"{}",

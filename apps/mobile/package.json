@@ -38,7 +38,7 @@
     "@types/react": "19.3.0",
     "deepmerge": "file:vendor/deepmerge-4.3.1-caseops.1/deepmerge-4.3.1-caseops.1.tgz",
     "fdir": "6.5.0",
-    "glob": "file:vendor/glob-14.0.6-caseops.4/glob-14.0.6-caseops.4.tgz",
+    "glob": "file:vendor/glob-15.0.20-caseops.1/glob-15.0.20-caseops.1.tgz",
     "pdfjs-dist": "6.4.299",
     "picomatch": "file:vendor/picomatch-4.0.7-caseops.1/picomatch-4.0.7-caseops.1.tgz",
     "prettier": "3.6.2",
