@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from uuid import uuid4
 from weakref import WeakSet
 
 from sqlalchemy import (
@@ -31,6 +32,7 @@ from sqlalchemy import (
     exists,
     false,
     func,
+    insert,
     literal,
     not_,
     or_,
@@ -318,14 +320,36 @@ def _apply_private_pgvector_batch(
 ) -> None:
     if not rows:
         return
-    session.execute(
-        text(
-            "UPDATE private_index_projections "
-            "SET embedding_vector = CAST(:vec AS vector) "
-            "WHERE id = :id"
-        ),
-        [{"vec": _encode_pgvector(vector), "id": row_id} for row_id, vector in rows],
-    )
+    if len(rows) == 1:
+        row_id, vector = rows[0]
+        session.execute(
+            text(
+                "UPDATE private_index_projections "
+                "SET embedding_vector = CAST(:vec AS vector) "
+                "WHERE id = :id"
+            ),
+            {"vec": _encode_pgvector(vector), "id": row_id},
+        )
+        return
+    # Issue one multi-row UPDATE ... FROM (VALUES ...) per bounded chunk instead
+    # of one UPDATE statement per projection row.
+    chunk_size = 100
+    for offset in range(0, len(rows), chunk_size):
+        chunk = rows[offset : offset + chunk_size]
+        placeholders = ", ".join(f"(:id_{idx}, :vec_{idx})" for idx in range(len(chunk)))
+        params: dict[str, str] = {}
+        for idx, (row_id, vector) in enumerate(chunk):
+            params[f"id_{idx}"] = row_id
+            params[f"vec_{idx}"] = _encode_pgvector(vector)
+        session.execute(
+            text(
+                "UPDATE private_index_projections AS p "
+                "SET embedding_vector = CAST(v.vec AS vector) "
+                f"FROM (VALUES {placeholders}) AS v(id, vec) "
+                "WHERE p.id = CAST(v.id AS VARCHAR(36))"
+            ),
+            params,
+        )
 # Workspace Assistant sources whose visibility follows their IP docket's ACL.
 _DOCKET_RECORD_SOURCE_MODELS = (
     ("ip_asset", IpAsset),
@@ -1064,12 +1088,20 @@ def insert_private_projection_batch(
     ):
         raise PrivateRetrievalConcurrencyError(STALE_PRIVATE_PROJECTION_WRITER_DETAIL)
 
+    projection_table = PrivateIndexProjection.__table__
+    scope_table = PrivateIndexProjectionScope.__table__
+    projection_columns = tuple(column.name for column in projection_table.columns)
+    scope_columns = tuple(column.name for column in scope_table.columns)
     now = datetime.now(UTC)
     use_pgvector = has_private_projection_pgvector(session)
     rows: list[PrivateIndexProjection] = []
-    pgvector_rows: list[tuple[PrivateIndexProjection, Sequence[float]]] = []
+    projection_values: list[dict[str, object]] = []
+    pgvector_rows: list[tuple[str, Sequence[float]]] = []
+    scope_values: list[dict[str, object]] = []
     for payload in batch:
+        row_id = str(uuid4())
         row = PrivateIndexProjection(
+            id=row_id,
             company_id=company_id,
             generation_id=generation_id,
             source_type=payload.source_type,
@@ -1091,23 +1123,22 @@ def insert_private_projection_batch(
             store_in_pgvector=store_in_pgvector,
         )
         rows.append(row)
+        projection_values.append({name: getattr(row, name) for name in projection_columns})
         if store_in_pgvector and payload.embedding is not None:
-            pgvector_rows.append((row, payload.embedding))
-    session.add_all(rows)
-    session.flush()
+            pgvector_rows.append((row_id, payload.embedding))
+        for scope_row in _projection_scope_rows(row=row, payload=payload, now=now):
+            scope_row.id = str(uuid4())
+            scope_values.append({name: getattr(scope_row, name) for name in scope_columns})
+
+    # Issue one multi-row INSERT per bounded chunk instead of psycopg3
+    # executemany's per-row INSERT execution while keeping the exact batch,
+    # parent lock order, and epoch fence invariants unchanged.
+    for offset in range(0, len(projection_values), 250):
+        session.execute(insert(projection_table).values(projection_values[offset : offset + 250]))
     if pgvector_rows:
-        _apply_private_pgvector_batch(
-            session,
-            rows=[(row.id, vector) for row, vector in pgvector_rows],
-        )
-    session.add_all(
-        [
-            scope_row
-            for row, payload in zip(rows, batch, strict=True)
-            for scope_row in _projection_scope_rows(row=row, payload=payload, now=now)
-        ]
-    )
-    session.flush()
+        _apply_private_pgvector_batch(session, rows=pgvector_rows)
+    for offset in range(0, len(scope_values), 250):
+        session.execute(insert(scope_table).values(scope_values[offset : offset + 250]))
     invalidate_private_retrieval_cache(company_id=company_id)
     return tuple(rows)
 

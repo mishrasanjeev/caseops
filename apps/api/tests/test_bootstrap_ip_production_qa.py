@@ -574,3 +574,58 @@ def test_bootstrap_private_retrieval_fixture_creates_a_new_terminal_safe_iterati
     assert repeated.created_fixture is False
     assert repeated.matter_id == replacement.matter_id
     assert repeated.attachment_id == replacement.attachment_id
+
+
+def test_bootstrap_main_avoids_redundant_fourth_rebuild_and_verifies_active_generation(
+    client,
+    monkeypatch,
+    capsys,
+) -> None:
+    import json
+
+    from caseops_api.scripts import bootstrap_ip_production_qa as bootstrap_module
+
+    del client
+    release_sha = "d" * 40
+    monkeypatch.setenv("CASEOPS_IP_QA_COMPANY_NAME", "CaseOps IP QA Main Rebuild Budget")
+    monkeypatch.setenv("CASEOPS_IP_QA_SLUG", "caseops-ip-qa-main-budget")
+    monkeypatch.setenv("CASEOPS_IP_QA_OWNER_NAME", "CaseOps IP QA Bot")
+    monkeypatch.setenv("CASEOPS_IP_QA_EMAIL", "ip-qa-main-budget@caseops.ai")
+    monkeypatch.setenv("CASEOPS_IP_QA_PASSWORD", "ProductionQa2026!Safe")
+    monkeypatch.setenv("CASEOPS_QA_RELEASE_SHA", release_sha)
+
+    rebuild_calls = 0
+    real_rebuild = bootstrap_module.rebuild_private_index
+
+    def _counting_rebuild(*args, **kwargs):
+        nonlocal rebuild_calls
+        rebuild_calls += 1
+        return real_rebuild(*args, **kwargs)
+
+    monkeypatch.setattr(bootstrap_module, "rebuild_private_index", _counting_rebuild)
+
+    bootstrap_module.main()
+    first_payload = json.loads(capsys.readouterr().out)
+    assert rebuild_calls == 3
+    saved = first_payload["saved_manifest_document_sister_fixture"]
+    private = first_payload["private_retrieval_fixture"]
+    assert private["created_fixture"] is True
+    assert private["generation_id"] == saved["post_event_generation_id"]
+    assert len(
+        {
+            saved["captured_generation_id"],
+            saved["benign_generation_id"],
+            saved["post_event_generation_id"],
+        }
+    ) == 3
+
+    # Replay for the same release SHA must be idempotent and run 0 rebuilds.
+    bootstrap_module.main()
+    replay_payload = json.loads(capsys.readouterr().out)
+    assert rebuild_calls == 3
+    assert replay_payload["private_retrieval_fixture"]["created_fixture"] is False
+    assert (
+        replay_payload["private_retrieval_fixture"]["generation_id"]
+        == saved["post_event_generation_id"]
+    )
+
