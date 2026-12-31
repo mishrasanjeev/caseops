@@ -710,14 +710,13 @@ def cleanup_qa_bot_company(
 
     logger.info(
         "qa_cleanup_phase=before slug=%s company_id=%s matters=%s matters_to_delete=%s "
-        "attachments=%s storage_keys=%s cost_minor=%s",
+        "attachments=%s storage_objects=%s",
         slug,
         company_id,
         before_counts["matters"],
         before_counts["matters_to_delete"],
         before_counts["matter_attachments"],
         before_counts["storage_objects_targeted"],
-        before_counts["billing_usage_cost_minor"],
     )
 
     # --- Execute hard deletes in strict trigger-safe and FK-safe order ---
@@ -1085,12 +1084,11 @@ def cleanup_qa_bot_company(
     session.commit()
     logger.info(
         "qa_cleanup_phase=db_cleaned slug=%s company_id=%s matters_deleted=%s "
-        "attachments_deleted=%s attributions_deleted=%s skipped_blocked=%s",
+        "attachments_deleted=%s skipped_blocked=%s",
         slug,
         company_id,
         deleted_counts.get("matters", 0),
         deleted_counts.get("matter_attachments", 0),
-        deleted_counts.get("billing_usage_attributions", 0),
         matters_skipped_blocked,
     )
 
@@ -1237,12 +1235,11 @@ def cleanup_qa_bot_company(
         }
 
     logger.info(
-        "qa_cleanup_phase=after slug=%s company_id=%s matters=%s attachments=%s cost_minor=%s",
+        "qa_cleanup_phase=after slug=%s company_id=%s matters=%s attachments=%s",
         slug,
         company_id,
         after_counts["matters"],
         after_counts["matter_attachments"],
-        after_counts["billing_usage_cost_minor"],
     )
 
     return {
