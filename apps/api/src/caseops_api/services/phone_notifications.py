@@ -77,20 +77,9 @@ from caseops_api.services.tenant_time import DEFAULT_TENANT_TIMEZONE, tenant_tod
 VERIFICATION_CODE_TTL = timedelta(minutes=10)
 VERIFICATION_RESEND_COOLDOWN = timedelta(seconds=60)
 VERIFICATION_MAX_ATTEMPTS = 5
-TEST_MESSAGE_COOLDOWN = timedelta(seconds=60)
-TEST_MESSAGE_MAX_PER_HOUR = 10
 # DLT registers each template variable with a 30-character ceiling.
 TEMPLATE_VARIABLE_MAX_LENGTH = 30
 _COST_CATEGORY = {"sms": ProviderCostCategory.SMS, "whatsapp": ProviderCostCategory.WHATSAPP}
-_STOP_WORDS = frozenset({"stop", "stop all", "unsubscribe", "opt out", "optout", "cancel"})
-_INBOUND_VERIFY_PATTERN = re.compile(
-    r"^\s*(?:caseops\s+)?verify\s*[:#-]?\s*([0-9]{6})\s*$",
-    re.IGNORECASE,
-)
-_INBOUND_RESET_PATTERN = re.compile(
-    r"^\s*(?:caseops\s+)?reset\s*[:#-]?\s*([0-9]{6})\s*$",
-    re.IGNORECASE,
-)
 
 
 def _now() -> datetime:

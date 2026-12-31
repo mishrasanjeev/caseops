@@ -271,3 +271,41 @@ def test_deploy_mobile_android_play_elf_alignment_32bit_and_64bit(tmp_path: Path
     secret_file.write_bytes(b"super-secret-material")
     mod.secure_delete_file(secret_file)
     assert not secret_file.exists()
+
+
+def test_refactored_services_have_no_unused_module_globals() -> None:
+    """Prevent py/unused-global-variable regressions across refactored service modules."""
+    services_dir = API_ROOT / "src" / "caseops_api" / "services"
+    watched = [
+        "phone_notifications.py",
+        "notifications_admin.py",
+        "notification_delivery.py",
+        "saas_billing.py",
+        "saas_billing_core.py",
+        "saas_wallet_and_invoicing.py",
+        "finance_references.py",
+        "production_safety.py",
+        "recommendations.py",
+        "litigation_strategy.py",
+    ]
+    unused_by_file: dict[str, list[str]] = {}
+    for filename in watched:
+        tree = ast.parse((services_dir / filename).read_text(encoding="utf-8"))
+        assigned: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        assigned.add(target.id)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                assigned.add(node.target.id)
+        used = {
+            node.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        }
+        leftovers = sorted(name for name in assigned - used if name != "__all__")
+        if leftovers:
+            unused_by_file[filename] = leftovers
+    assert unused_by_file == {}
+
