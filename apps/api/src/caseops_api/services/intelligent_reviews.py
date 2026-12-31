@@ -63,6 +63,9 @@ from caseops_api.services.matter_access import (
     visible_ip_dockets_filter,
     visible_matters_filter,
 )
+from caseops_api.services.paid_provider_safety import (
+    is_automated_qa_bot_company_slug as _is_automated_qa_bot_slug,
+)
 from caseops_api.services.private_retrieval import (
     PRIVATE_SAVED_SOURCE_SCHEMA,
     PrivateRetrievalInvariantError,
@@ -383,7 +386,10 @@ def enqueue_intelligent_review(
         status="proposed",
         review_state="queued",
         review_progress=0,
-        review_no_paid_providers=paid_providers_blocked_for_request(),
+        review_no_paid_providers=(
+            paid_providers_blocked_for_request()
+            or _is_automated_qa_bot_slug(context.company.slug)
+        ),
         review_context_json=_canonical_json(context_manifest),
         source_manifest_json=_canonical_json(private_source_manifest),
         review_selection_json=_canonical_json(
@@ -851,6 +857,8 @@ def run_intelligent_review_job(
     executors cannot both generate the same review. A claimed review that
     never finishes is settled by the AI job's lease recovery.
     """
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_id
+
     SessionFactory = get_session_factory()
     with SessionFactory() as session:
         claimed = session.execute(
@@ -864,13 +872,19 @@ def run_intelligent_review_job(
             .execution_options(synchronize_session=False)
         ).rowcount
         session.commit()
-        no_paid = session.scalar(
-            select(Recommendation.review_no_paid_providers).where(Recommendation.id == review_id)
-        )
+        review_row = session.execute(
+            select(
+                Recommendation.review_no_paid_providers,
+                Recommendation.company_id,
+            ).where(Recommendation.id == review_id)
+        ).one_or_none()
+        no_paid = bool(review_row[0]) if review_row is not None else False
+        if review_row is not None and not no_paid:
+            no_paid = is_automated_qa_bot_company_id(session, review_row[1])
         session.rollback()
     if claimed != 1:
         return False
-    with restored_no_paid_marker(bool(no_paid)):
+    with restored_no_paid_marker(no_paid):
         _run_claimed_intelligent_review(review_id, provider=provider)
     return True
 

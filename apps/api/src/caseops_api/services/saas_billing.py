@@ -2285,6 +2285,8 @@ def record_usage(
     source_id: str | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> BillingUsageAttribution:
+    if (provider_key or "").strip().lower() in {"mock", "noop", "off"}:
+        estimated_cost_minor = 0
     usage_event = BillingUsageEvent(
         company_id=company_id,
         subscription_id=subscription_id,
@@ -2403,7 +2405,10 @@ def debit_ai_credits(
     source_object_type: str | None = None,
     source_object_id: str | None = None,
     client_platform: str | None = "web",
+    provider: str | None = None,
 ) -> None:
+    from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_slug
     from caseops_api.services.saas_wallet_and_invoicing import (
         build_usage_narration,
         debit_wallet_for_usage,
@@ -2414,6 +2419,33 @@ def debit_ai_credits(
     company = session.get(Company, company_id)
     if company is None:
         return
+    normalized_provider = (provider or "").strip().lower()
+    is_qa_bot_tenant = is_automated_qa_bot_company_slug(company.slug)
+    if is_qa_bot_tenant:
+        # Automated QA bot workspaces run exclusively on MockProvider at zero
+        # external cost. Never debit credits or accumulate synthetic AI cost
+        # rows in platform usage/profit reports for bot accounts.
+        return
+    is_zero_cost_call = (
+        normalized_provider in {"mock", "noop", "off"}
+        or paid_providers_blocked_for_request()
+    )
+    resolved_provider_key = (
+        "mock"
+        if is_zero_cost_call
+        else (normalized_provider or get_settings().llm_provider or "llm")
+    )
+
+    def _effective_llm_cost_minor() -> int:
+        if is_zero_cost_call:
+            return 0
+        cost_minor, _ = effective_cost_minor(
+            session,
+            category="llm",
+            provider=resolved_provider_key,
+        )
+        return cost_minor
+
     account = session.scalar(select(BillingAccount).where(BillingAccount.company_id == company_id))
     billing_mode = account.billing_mode if account is not None else BillingMode.SUBSCRIPTION
     subscription = _subscription_for_gate(session, company)
@@ -2435,7 +2467,7 @@ def debit_ai_credits(
             narration=narration,
             category="ai_generation",
             feature_key=purpose,
-            provider_key=get_settings().llm_provider or "llm",
+            provider_key=resolved_provider_key,
             quantity=credits,
             unit="credit",
             actor_membership_id=actor_membership_id,
@@ -2444,17 +2476,14 @@ def debit_ai_credits(
             reference_code=source_object_id,
             client_platform=client_platform,
         )
-        llm_cost_minor, _ = effective_cost_minor(
-            session,
-            category="llm",
-            provider=get_settings().llm_provider or "llm",
-        )
+        llm_cost_minor = _effective_llm_cost_minor()
         record_usage(
             session,
             company_id=company_id,
             subscription_id=subscription.id if subscription else None,
             usage_type="ai_credit",
             feature_key="ai_generation",
+            provider_key=resolved_provider_key,
             quantity=credits,
             unit="credit",
             actor_membership_id=actor_membership_id,
@@ -2476,17 +2505,14 @@ def debit_ai_credits(
         return
     entitlements = resolve_entitlements(session, subscription)
     if entitlements.get("ai_credits_monthly") is None:
-        llm_cost_minor, _ = effective_cost_minor(
-            session,
-            category="llm",
-            provider=get_settings().llm_provider or "llm",
-        )
+        llm_cost_minor = _effective_llm_cost_minor()
         record_usage(
             session,
             company_id=company_id,
             subscription_id=subscription.id,
             usage_type="ai_credit",
             feature_key="ai_generation",
+            provider_key=resolved_provider_key,
             quantity=credits,
             unit="credit",
             actor_membership_id=actor_membership_id,
@@ -2563,7 +2589,7 @@ def debit_ai_credits(
                 narration=wallet_narration,
                 category="ai_generation",
                 feature_key=purpose,
-                provider_key=get_settings().llm_provider or "llm",
+                provider_key=resolved_provider_key,
                 quantity=wallet_credits,
                 unit="credit",
                 actor_membership_id=actor_membership_id,
@@ -2600,17 +2626,14 @@ def debit_ai_credits(
             actor_membership_id=actor_membership_id,
         )
 
-    llm_cost_minor, _ = effective_cost_minor(
-        session,
-        category="llm",
-        provider=get_settings().llm_provider or "llm",
-    )
+    llm_cost_minor = _effective_llm_cost_minor()
     record_usage(
         session,
         company_id=company_id,
         subscription_id=subscription.id,
         usage_type="ai_credit",
         feature_key="ai_generation",
+        provider_key=resolved_provider_key,
         quantity=credits,
         unit="credit",
         actor_membership_id=actor_membership_id,
@@ -2802,17 +2825,28 @@ def record_manual_refresh_usage(
     context: SessionContext,
     tracked_case_id: str | None,
 ) -> None:
+    from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_slug
     from caseops_api.services.saas_wallet_and_invoicing import (
         build_usage_narration,
         debit_wallet_for_usage,
     )
 
-    subscription = _subscription_for_gate(session, context.company)
-    case_refresh_cost_minor, _ = effective_cost_minor(
-        session,
-        category="case_refresh",
-        provider="case_tracking",
+    is_zero_cost = (
+        paid_providers_blocked_for_request()
+        or is_automated_qa_bot_company_slug(context.company.slug)
     )
+    if is_automated_qa_bot_company_slug(context.company.slug):
+        return
+    subscription = _subscription_for_gate(session, context.company)
+    if is_zero_cost:
+        case_refresh_cost_minor = 0
+    else:
+        case_refresh_cost_minor, _ = effective_cost_minor(
+            session,
+            category="case_refresh",
+            provider="case_tracking",
+        )
     narration = build_usage_narration(
         session,
         purpose_or_feature="case_tracking_manual_refresh",

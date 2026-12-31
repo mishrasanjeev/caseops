@@ -426,6 +426,8 @@ def enqueue_processing_job(
     action: str,
     no_paid_providers: bool = False,
 ) -> DocumentProcessingJob:
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_id
+
     review_company_id = get_settings().store_review_document_no_paid_company_id
     job = DocumentProcessingJob(
         company_id=company_id,
@@ -438,6 +440,7 @@ def enqueue_processing_job(
             no_paid_providers
             or paid_providers_blocked_for_request()
             or (review_company_id is not None and company_id == str(review_company_id))
+            or is_automated_qa_bot_company_id(session, company_id)
         ),
     )
     session.add(job)
@@ -726,9 +729,15 @@ def run_document_processing_job(job_id: str) -> bool:
         job = _claim_job(session, job_id)
         if job is None:
             return False
+        from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_id
+
+        bot_tenant_blocked = is_automated_qa_bot_company_id(session, job.company_id)
         marker = set_automated_test_request(
             NO_PAID_PROVIDERS_VALUE
-            if job.no_paid_providers or paid_providers_blocked_for_request() else None
+            if job.no_paid_providers
+            or bot_tenant_blocked
+            or paid_providers_blocked_for_request()
+            else None
         )
         try:
             if job.attempt_count > MAX_DOCUMENT_JOB_ATTEMPTS:

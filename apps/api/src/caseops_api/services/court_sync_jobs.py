@@ -39,6 +39,7 @@ from caseops_api.services.matters import (
     _persist_court_sync_import,
     _prepare_court_sync_import,
 )
+from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_slug
 from caseops_api.services.session_context import SessionContext
 
 logger = logging.getLogger(__name__)
@@ -195,7 +196,10 @@ def create_matter_court_sync_job(
         source=source.strip(),
         source_reference=source_reference.strip() if source_reference else None,
         status=MatterCourtSyncJobStatus.QUEUED,
-        no_paid_providers=paid_providers_blocked_for_request(),
+        no_paid_providers=(
+            paid_providers_blocked_for_request()
+            or is_automated_qa_bot_company_slug(context.company.slug)
+        ),
     )
     session.add(job)
     session.commit()
@@ -414,6 +418,9 @@ def run_matter_court_sync_job(job_id: str) -> bool:
         if not _is_stale_recovery_marker(job.error_message):
             job.error_message = None
         session.add(job)
+        from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_id
+
+        bot_tenant_blocked = is_automated_qa_bot_company_id(session, job.company_id)
         claim = _CourtSyncClaim(
             job_id=job.id,
             company_id=job.company_id,
@@ -421,7 +428,7 @@ def run_matter_court_sync_job(job_id: str) -> bool:
             actor_membership_id=job.requested_by_membership_id,
             source=job.source,
             source_reference=job.source_reference,
-            no_paid_providers=job.no_paid_providers is not False,
+            no_paid_providers=(job.no_paid_providers is not False) or bot_tenant_blocked,
             started_at=_utc(job.started_at),
             expires_at=_utc(job.started_at)
             + timedelta(

@@ -171,6 +171,10 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
         deploy_step["env"]["CASEOPS_RUN_CORPUS_S3_SYNC_NOW"]
         == "${{ inputs.run_corpus_s3_sync_now }}"
     )
+    assert (
+        deploy_step["env"]["CASEOPS_RUN_QA_BOT_CLEANUP"]
+        == "${{ inputs.run_qa_bot_cleanup }}"
+    )
     triggers = wf.get("on", wf.get(True))
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert inputs["probe_vertex_gemini_drafting"]["default"] is False
@@ -185,6 +189,8 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
     assert inputs["run_judgment_crawler_backfill"]["type"] == "boolean"
     assert inputs["run_corpus_s3_sync_now"]["default"] is False
     assert inputs["run_corpus_s3_sync_now"]["type"] == "boolean"
+    assert inputs["run_qa_bot_cleanup"]["default"] is False
+    assert inputs["run_qa_bot_cleanup"]["type"] == "boolean"
 
 
 def test_wif_bootstrap_script_syntax_strict_condition_and_no_static_keys() -> None:

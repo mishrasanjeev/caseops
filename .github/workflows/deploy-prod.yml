@@ -59,6 +59,11 @@ on:
         required: false
         default: false
         type: boolean
+      run_qa_bot_cleanup:
+        description: "Synchronously execute fail-closed caseops-qa-bot-cleanup Cloud Run Job to hard-delete accumulated documents, synthetic records, and AI cost rows on caseops-qa and caseops-ip-qa (default false)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-prod
@@ -180,6 +185,7 @@ jobs:
           CASEOPS_RUN_S3_METADATA_GRAPH_SYNC: ${{ inputs.run_s3_metadata_graph_sync }}
           CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL: ${{ inputs.run_judgment_crawler_backfill }}
           CASEOPS_RUN_CORPUS_S3_SYNC_NOW: ${{ inputs.run_corpus_s3_sync_now }}
+          CASEOPS_RUN_QA_BOT_CLEANUP: ${{ inputs.run_qa_bot_cleanup }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

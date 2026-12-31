@@ -252,6 +252,7 @@ def generate_step_preview(
             ),
             source_object_type="drafting_preview",
             source_object_id=template_type.value,
+            provider=completion.provider,
         )
         session.commit()
 

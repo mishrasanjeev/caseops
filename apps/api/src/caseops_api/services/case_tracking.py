@@ -6565,6 +6565,7 @@ def _refresh_verification_fixtures(
         provider=active_provider.provider_key,
         base_url=getattr(active_provider, "base_url", None),
         transport_is_mocked=getattr(active_provider, "transport", None) is not None,
+        allow_verification_fixture=True,
     )
     if block_reason is not None:
         return [

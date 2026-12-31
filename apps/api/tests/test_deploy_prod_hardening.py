@@ -2723,6 +2723,7 @@ def _run_deploy_with_fakes(
     run_missing_hc_ingest: str | None = None,
     run_judgment_crawler_backfill: str | None = None,
     run_corpus_s3_sync_now: str | None = None,
+    run_qa_bot_cleanup: str | None = None,
     voyage_secret_state: str = "ENABLED",
     sql_disk_gb: str = "200",
 ) -> subprocess.CompletedProcess[str]:
@@ -3629,6 +3630,8 @@ exec "${FAKE_REAL_PYTHON}" "$@"
         env["CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL"] = run_judgment_crawler_backfill
     if run_corpus_s3_sync_now is not None:
         env["CASEOPS_RUN_CORPUS_S3_SYNC_NOW"] = run_corpus_s3_sync_now
+    if run_qa_bot_cleanup is not None:
+        env["CASEOPS_RUN_QA_BOT_CLEANUP"] = run_qa_bot_cleanup
     command = [
         _find_working_bash(),
         "-c",
@@ -5849,6 +5852,10 @@ def test_deploy_prod_crawler_and_s3_regular_sync_triggers_verify_digest_and_laun
             {"run_corpus_s3_sync_now": "1"},
             "CASEOPS_RUN_CORPUS_S3_SYNC_NOW must be true or false",
         ),
+        (
+            {"run_qa_bot_cleanup": "yes"},
+            "CASEOPS_RUN_QA_BOT_CLEANUP must be true or false",
+        ),
     ],
 )
 def test_deploy_prod_rejects_invalid_opt_in_boolean_flags_before_cloud_calls(
@@ -5860,4 +5867,33 @@ def test_deploy_prod_rejects_invalid_opt_in_boolean_flags_before_cloud_calls(
     assert result.returncode == 2
     assert expected_error in result.stdout
     assert not (tmp_path / "gcloud.log").exists()
+
+
+def test_deploy_prod_qa_bot_cleanup_job_runs_synchronously_before_qa_bootstrap(
+    tmp_path: Path,
+) -> None:
+    ok_dir = tmp_path / "ok"
+    ok_dir.mkdir()
+    result = _run_deploy_with_fakes(
+        ok_dir,
+        run_qa_bot_cleanup="true",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "caseops-qa-bot-cleanup completed synchronously" in result.stdout
+    calls = (ok_dir / "gcloud.log").read_text(encoding="utf-8").splitlines()
+    update_idx = next(
+        i for i, line in enumerate(calls) if "run jobs update caseops-qa-bot-cleanup" in line
+    )
+    exec_idx = next(
+        i for i, line in enumerate(calls) if "run jobs execute caseops-qa-bot-cleanup" in line
+    )
+    bootstrap_exec_idx = next(
+        i for i, line in enumerate(calls) if "run jobs execute caseops-ip-qa-bootstrap" in line
+    )
+    assert "--command caseops-cleanup-qa-bot-data" in calls[update_idx]
+    assert "--confirm-qa-hard-delete" in calls[update_idx]
+    assert "CASEOPS_LLM_PROVIDER=mock" in calls[update_idx]
+    assert "--wait" in calls[exec_idx]
+    assert update_idx < exec_idx < bootstrap_exec_idx
+
 

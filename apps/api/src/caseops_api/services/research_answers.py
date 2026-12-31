@@ -1976,6 +1976,12 @@ def create_research_answer(
         .with_for_update(key_share=True)
     )
     now = datetime.now(UTC)
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_slug
+
+    no_paid = (
+        paid_providers_blocked_for_request()
+        or is_automated_qa_bot_company_slug(context.company.slug)
+    )
     in_flight = session.scalars(
         select(ResearchAnswer)
         .where(
@@ -1985,7 +1991,7 @@ def create_research_answer(
             ResearchAnswer.created_at > now - STALE_AFTER,
             # A human must never receive the offline answer of an automated run
             # that asked the same words, nor the reverse.
-            ResearchAnswer.no_paid_providers.is_(paid_providers_blocked_for_request()),
+            ResearchAnswer.no_paid_providers.is_(no_paid),
             ResearchAnswer.context_matter_id.is_(None)
             if matter is None
             else ResearchAnswer.context_matter_id == matter.id,
@@ -2002,7 +2008,7 @@ def create_research_answer(
         context_matter_id=matter.id if matter else None,
         query=payload.query,
         status="queued",
-        no_paid_providers=paid_providers_blocked_for_request(),
+        no_paid_providers=no_paid,
         analysis_version=ANALYSIS_VERSION,
         created_at=now,
         updated_at=now,
@@ -2025,6 +2031,8 @@ def create_research_answer(
 
 def run_research_answer_job(answer_id: str) -> bool:
     """Run one queued answer; False when another executor owns or settled it."""
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_id
+
     with get_session_factory()() as session:
         now = datetime.now(UTC)
         # Compare-and-set is the claim on every dialect: exactly one executor
@@ -2050,7 +2058,10 @@ def run_research_answer_job(answer_id: str) -> bool:
             # the matter's facts reach retrieval or the model.
             _finish(session, answer, state="failed", error_code="matter_access_revoked")
             return True
-        with restored_no_paid_marker(answer.no_paid_providers):
+        no_paid = bool(answer.no_paid_providers) or is_automated_qa_bot_company_id(
+            session, answer.company_id
+        )
+        with restored_no_paid_marker(no_paid):
             try:
                 _run(session, answer)
             except Exception:  # noqa: BLE001 - a background job must end in a terminal state.

@@ -2829,6 +2829,13 @@ def generate_structured[T: BaseModel](
             company_id=context.tenant_id,
             estimated_credits=estimated_billing_credits,
         )
+        from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_id
+
+        if (
+            getattr(provider, "name", None) not in {"mock", "noop", "off"}
+            and is_automated_qa_bot_company_id(session, context.tenant_id)
+        ):
+            provider = MockProvider(model=getattr(provider, "model", "caseops-mock-1"))
     if release_session_before_provider and session is not None:
         # This boundary is allowed to discard only a read transaction.  A
         # caller that staged ORM writes must choose and document its own commit
@@ -2979,6 +2986,7 @@ def generate_structured[T: BaseModel](
             ),
             source_object_type="llm_completion",
             source_object_id=hashlib.sha256(completion.text.encode("utf-8")).hexdigest()[:32],
+            provider=completion.provider,
         )
         if release_session_before_provider:
             # The caller handed this call a clean session, so the debit is the
