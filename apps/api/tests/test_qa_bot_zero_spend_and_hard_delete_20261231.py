@@ -216,8 +216,7 @@ def test_qa_bot_generate_structured_substitutes_mock_even_if_paid_provider_passe
 
     class _ExplodingGemini(llm.GeminiProvider):
         def __init__(self) -> None:
-            self.name = "gemini"
-            self.model = "gemini-3.8-flash"
+            super().__init__(model="gemini-3.8-flash", api_key="qa-bot-zero-spend-test-key")
 
         def generate(self, *args, **kwargs):
             raise AssertionError("Paid Gemini transport must never be called for QA bot!")

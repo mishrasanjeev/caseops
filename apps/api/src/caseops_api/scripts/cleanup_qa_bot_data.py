@@ -47,7 +47,6 @@ from typing import Any
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
-import caseops_api.db.models  # noqa: F401 — ensure full Base.metadata registration
 from caseops_api.core.observability import configure_logging
 from caseops_api.core.settings import get_settings
 from caseops_api.db.base import Base
