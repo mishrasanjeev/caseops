@@ -88,8 +88,8 @@ def _env(flag: str, expiry: str | None, sha: str = SHA) -> list[dict[str, object
         {"name": "CASEOPS_CLAMAV_REQUIRED", "value": "true"},
         {"name": FLAG, "value": flag},
         {
-            "name": "CASEOPS_LLM_API_KEY",
-            "valueFrom": {"secretKeyRef": {"key": "latest", "name": "caseops-openai-api-key"}},
+            "name": "CASEOPS_LLM_GEMINI_API_KEY",
+            "valueFrom": {"secretKeyRef": {"key": "latest", "name": "caseops-gemini-api-key"}},
         },
     ]
     if expiry is not None:

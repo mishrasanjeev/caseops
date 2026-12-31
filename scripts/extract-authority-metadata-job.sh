@@ -65,14 +65,21 @@ JOINED=$(IFS='|'; echo "${ARGS_PARTS[*]}")
 ACTION=$(gcloud run jobs describe "${JOB}" --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1 && echo update || echo create)
 echo "--- ${ACTION} job ---"
 
+GEMINI_KEY_SECRET=""
+GEMINI_KEY_STATE=$(gcloud secrets versions describe latest \
+  --secret="caseops-gemini-api-key" --project="${PROJECT}" --format='value(state)' 2>/dev/null | tr -d '\r') || GEMINI_KEY_STATE=""
+if [[ "${GEMINI_KEY_STATE}" == "ENABLED" ]]; then
+  GEMINI_KEY_SECRET=",CASEOPS_LLM_GEMINI_API_KEY=caseops-gemini-api-key:latest"
+fi
+
 gcloud run jobs $ACTION "${JOB}" \
   --image="${IMAGE}" \
   --region="${REGION}" --project="${PROJECT}" \
   --command=python \
   --args="^|^${JOINED}" \
   --service-account="${SA}" \
-  --set-env-vars="CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false,CASEOPS_LLM_PROVIDER=openai,CASEOPS_LLM_MODEL=gpt-5.1,CASEOPS_LLM_MODEL_METADATA_EXTRACT=gpt-5.1,CASEOPS_LAYER2_DAILY_USD_CAP=40,CASEOPS_LAYER2_DAILY_CAP_USD=40,CASEOPS_EMBEDDING_PROVIDER=voyage,CASEOPS_EMBEDDING_MODEL=voyage-4-large,CASEOPS_EMBEDDING_DIMENSIONS=1024" \
-  --set-secrets="CASEOPS_DATABASE_URL=caseops-database-url:latest,CASEOPS_LLM_API_KEY=caseops-openai-api-key:latest,CASEOPS_OPENAI_API_KEY=caseops-openai-api-key:latest,CASEOPS_EMBEDDING_API_KEY=caseops-voyage-api-key:latest,CASEOPS_AUTH_SECRET=caseops-auth-secret:latest" \
+  --set-env-vars="CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false,CASEOPS_LLM_PROVIDER=gemini,CASEOPS_LLM_MODEL=gemini-3.8-flash,CASEOPS_LLM_MODEL_METADATA_EXTRACT=gemini-3.8-flash,CASEOPS_LLM_GEMINI_PROJECT=${PROJECT},CASEOPS_LLM_GEMINI_LOCATION=global,CASEOPS_LAYER2_DAILY_USD_CAP=40,CASEOPS_LAYER2_DAILY_CAP_USD=40,CASEOPS_EMBEDDING_PROVIDER=voyage,CASEOPS_EMBEDDING_MODEL=voyage-4-large,CASEOPS_EMBEDDING_DIMENSIONS=1024" \
+  --set-secrets="CASEOPS_DATABASE_URL=caseops-database-url:latest,CASEOPS_EMBEDDING_API_KEY=caseops-voyage-api-key:latest,CASEOPS_AUTH_SECRET=caseops-auth-secret:latest${GEMINI_KEY_SECRET}" \
   --set-cloudsql-instances="${SQL_INSTANCE}" \
   --memory=2Gi --cpu=2 \
   --task-timeout=43200s \

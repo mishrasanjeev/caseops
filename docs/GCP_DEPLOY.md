@@ -139,9 +139,9 @@ gcloud storage buckets create gs://$DOC_BUCKET \
 ## 4. Secret Manager — every credential
 
 ```bash
-# OpenAI
-gcloud secrets create caseops-openai-api-key --replication-policy=automatic
-echo -n "YOUR-OPENAI-KEY" | gcloud secrets versions add caseops-openai-api-key --data-file=-
+# Google Gemini (Google AI Studio Paid Tier API key, restricted to generativelanguage.googleapis.com)
+gcloud secrets create caseops-gemini-api-key --replication-policy=automatic
+echo -n "YOUR-GEMINI-KEY" | gcloud secrets versions add caseops-gemini-api-key --data-file=-
 
 # Voyage
 gcloud secrets create caseops-voyage-api-key --replication-policy=automatic
@@ -247,11 +247,13 @@ CASEOPS_DB_POOL_SIZE=3,\
 CASEOPS_DB_MAX_OVERFLOW=3,\
 CASEOPS_DOCUMENT_STORAGE_BACKEND=gcs,\
 CASEOPS_DOCUMENT_STORAGE_GCS_BUCKET=$DOC_BUCKET,\
-CASEOPS_LLM_PROVIDER=openai,\
-CASEOPS_LLM_MODEL=gpt-5.1,\
-CASEOPS_LLM_MODEL_DRAFTING=gpt-5.1,\
-CASEOPS_LLM_MODEL_RECOMMENDATIONS=gpt-5-mini,\
-CASEOPS_LLM_MODEL_HEARING_PACK=gpt-5.1,\
+CASEOPS_LLM_PROVIDER=gemini,\
+CASEOPS_LLM_MODEL=gemini-3.8-flash,\
+CASEOPS_LLM_MODEL_DRAFTING=gemini-4-neon,\
+CASEOPS_LLM_MODEL_RECOMMENDATIONS=gemini-3.8-flash,\
+CASEOPS_LLM_MODEL_HEARING_PACK=gemini-3.8-flash,\
+CASEOPS_LLM_GEMINI_PROJECT=your-gcp-project,\
+CASEOPS_LLM_GEMINI_LOCATION=global,\
 CASEOPS_EMBEDDING_PROVIDER=voyage,\
 CASEOPS_EMBEDDING_MODEL=voyage-4-large,\
 CASEOPS_EMBEDDING_DIMENSIONS=1024,\
@@ -261,7 +263,7 @@ CASEOPS_CORS_ORIGINS=[\"https://app.your-domain.example\"]" \
 "CASEOPS_DATABASE_URL=caseops-database-url:latest,\
 CASEOPS_AUTH_SECRET=caseops-auth-secret:latest,\
 CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET=caseops-machine-readiness-evidence-secret:latest,\
-CASEOPS_LLM_API_KEY=caseops-openai-api-key:latest,\
+CASEOPS_LLM_GEMINI_API_KEY=caseops-gemini-api-key:latest,\
 CASEOPS_EMBEDDING_API_KEY=caseops-voyage-api-key:latest" \
   --container clamav \
   --image=clamav/clamav:1.4 \

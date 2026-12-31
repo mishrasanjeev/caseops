@@ -65,6 +65,9 @@ _STAGE_B_USD_PER_MILLION: dict[str, tuple[Decimal, Decimal]] = {
     "gpt-5": (Decimal("1.25"), Decimal("10.00")),
     "gpt-5.1": (Decimal("2.00"), Decimal("10.00")),
     "gpt-5.4": (Decimal("2.50"), Decimal("15.00")),
+    "gemini-3.5-flash-lite": (Decimal("0.30"), Decimal("2.50")),
+    "gemini-3.8-flash": (Decimal("1.50"), Decimal("7.50")),
+    "gemini-4-neon": (Decimal("3.75"), Decimal("15.00")),
 }
 
 

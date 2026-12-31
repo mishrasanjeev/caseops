@@ -19,14 +19,17 @@
         "environment": {
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
+          "CASEOPS_LLM_PROVIDER": "gemini",
+          "CASEOPS_LLM_MODEL": "gemini-3.8-flash",
+          "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+          "CASEOPS_LLM_GEMINI_LOCATION": "global",
           "CASEOPS_LEGAL_UPDATE_SYNC_ENABLED": "true",
           "CASEOPS_LEGAL_UPDATE_SYNC_DEFAULT_LIMIT": "100",
           "CASEOPS_LEGAL_UPDATE_SYNC_FREQUENCY": "daily"
         },
         "secrets": {
           "CASEOPS_DATABASE_URL": "caseops-database-url:latest",
-          "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest",
-          "CASEOPS_OPENAI_API_KEY": "caseops-openai-api-key:latest"
+          "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest"
         },
         "service_account": "caseops-runtime@perfect-period-305406.iam.gserviceaccount.com",
         "cloud_sql_instances": "perfect-period-305406:asia-south1:caseops-db",
@@ -50,6 +53,10 @@
         "environment": {
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
+          "CASEOPS_LLM_PROVIDER": "gemini",
+          "CASEOPS_LLM_MODEL": "gemini-3.8-flash",
+          "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+          "CASEOPS_LLM_GEMINI_LOCATION": "global",
           "CASEOPS_CASE_TRACKING_ENABLED": "true",
           "CASEOPS_CASE_TRACKING_PROVIDER": "ecourtsindia",
           "CASEOPS_CASE_TRACKING_DAILY_WINDOW_START": "18:00",
@@ -63,7 +70,6 @@
         "secrets": {
           "CASEOPS_DATABASE_URL": "caseops-database-url:latest",
           "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest",
-          "CASEOPS_OPENAI_API_KEY": "caseops-openai-api-key:latest",
           "CASEOPS_ECOURTSINDIA_API_TOKEN": "caseops-ecourtsindia-api-token:latest"
         },
         "service_account": "caseops-runtime@perfect-period-305406.iam.gserviceaccount.com",
@@ -199,9 +205,11 @@
         "environment": {
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
-          "CASEOPS_LLM_PROVIDER": "openai",
-          "CASEOPS_LLM_MODEL": "gpt-5.1",
-          "CASEOPS_LLM_MODEL_METADATA_EXTRACT": "gpt-5.1",
+          "CASEOPS_LLM_PROVIDER": "gemini",
+          "CASEOPS_LLM_MODEL": "gemini-3.8-flash",
+          "CASEOPS_LLM_MODEL_METADATA_EXTRACT": "gemini-3.8-flash",
+          "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+          "CASEOPS_LLM_GEMINI_LOCATION": "global",
           "CASEOPS_LAYER2_DAILY_USD_CAP": "40",
           "CASEOPS_LAYER2_DAILY_CAP_USD": "40",
           "CASEOPS_EMBEDDING_PROVIDER": "voyage",
@@ -211,8 +219,6 @@
         "secrets": {
           "CASEOPS_DATABASE_URL": "caseops-database-url:latest",
           "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest",
-          "CASEOPS_LLM_API_KEY": "caseops-openai-api-key:latest",
-          "CASEOPS_OPENAI_API_KEY": "caseops-openai-api-key:latest",
           "CASEOPS_EMBEDDING_API_KEY": "caseops-voyage-api-key:latest"
         },
         "service_account": "caseops-runtime@perfect-period-305406.iam.gserviceaccount.com",
@@ -324,8 +330,10 @@
           "CASEOPS_DOCUMENT_WORKER_ADMISSION_PROTOCOL_VERSION": "1",
           "CASEOPS_DOCUMENT_WORKER_ADMISSION_ENABLED": "true",
           "CASEOPS_GCP_PROJECT_ID": "perfect-period-305406",
-          "CASEOPS_LLM_PROVIDER": "openai",
-          "CASEOPS_LLM_MODEL": "gpt-5.1",
+          "CASEOPS_LLM_PROVIDER": "gemini",
+          "CASEOPS_LLM_MODEL": "gemini-3.8-flash",
+          "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+          "CASEOPS_LLM_GEMINI_LOCATION": "global",
           "CASEOPS_COMPLIANCE_AI_EXTRACTION_ENABLED": "false",
           "CASEOPS_COMPLIANCE_AI_EXTRACTION_AUTO_RUN_ENABLED": "false",
           "CASEOPS_DB_STATEMENT_TIMEOUT_MS": "60000",
@@ -342,7 +350,6 @@
         "secrets": {
           "CASEOPS_DATABASE_URL": "caseops-database-url:latest",
           "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest",
-          "CASEOPS_LLM_API_KEY": "caseops-openai-api-key:latest",
           "CASEOPS_EMBEDDING_API_KEY": "caseops-voyage-api-key:latest",
           "CASEOPS_SARVAM_API_KEY": "caseops-sarvam-api-key:latest"
         },
@@ -370,8 +377,10 @@
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
           "CASEOPS_GCP_PROJECT_ID": "perfect-period-305406",
-          "CASEOPS_LLM_PROVIDER": "openai",
-          "CASEOPS_LLM_MODEL": "gpt-5.1",
+          "CASEOPS_LLM_PROVIDER": "gemini",
+          "CASEOPS_LLM_MODEL": "gemini-3.8-flash",
+          "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+          "CASEOPS_LLM_GEMINI_LOCATION": "global",
           "CASEOPS_COMPLIANCE_AI_EXTRACTION_ENABLED": "false",
           "CASEOPS_COMPLIANCE_AI_EXTRACTION_AUTO_RUN_ENABLED": "false",
           "CASEOPS_DB_STATEMENT_TIMEOUT_MS": "60000",
@@ -385,8 +394,7 @@
         },
         "secrets": {
           "CASEOPS_DATABASE_URL": "caseops-database-url:latest",
-          "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest",
-          "CASEOPS_LLM_API_KEY": "caseops-openai-api-key:latest"
+          "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest"
         },
         "service_account": "caseops-runtime@perfect-period-305406.iam.gserviceaccount.com",
         "cloud_sql_instances": "perfect-period-305406:asia-south1:caseops-db",
@@ -412,10 +420,12 @@
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
           "CASEOPS_GCP_PROJECT_ID": "perfect-period-305406",
-          "CASEOPS_LLM_PROVIDER": "openai",
-          "CASEOPS_LLM_MODEL": "gpt-5.1",
-          "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5.1",
+          "CASEOPS_LLM_PROVIDER": "gemini",
+          "CASEOPS_LLM_MODEL": "gemini-3.8-flash",
+          "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gemini-3.8-flash",
           "CASEOPS_LLM_MAX_OUTPUT_TOKENS_RECOMMENDATIONS": "16384",
+          "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+          "CASEOPS_LLM_GEMINI_LOCATION": "global",
           "CASEOPS_COMPLIANCE_AI_EXTRACTION_ENABLED": "false",
           "CASEOPS_COMPLIANCE_AI_EXTRACTION_AUTO_RUN_ENABLED": "false",
           "CASEOPS_DB_STATEMENT_TIMEOUT_MS": "60000",
@@ -438,7 +448,6 @@
         "secrets": {
           "CASEOPS_DATABASE_URL": "caseops-database-url:latest",
           "CASEOPS_AUTH_SECRET": "caseops-auth-secret:latest",
-          "CASEOPS_LLM_API_KEY": "caseops-openai-api-key:latest",
           "CASEOPS_EMBEDDING_API_KEY": "caseops-voyage-api-key:latest"
         },
         "service_account": "caseops-runtime@perfect-period-305406.iam.gserviceaccount.com",

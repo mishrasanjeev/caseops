@@ -2487,6 +2487,41 @@ def build_provider(
         wrapped.fallback_provider = "openai"
         wrapped.fallback_model = openai_fallback_model
         inner = wrapped
+    elif (
+        availability_fallback
+        and purpose == PURPOSE_DRAFTING
+        and str(getattr(settings, "llm_provider", "") or "").strip().lower() == "gemini"
+        and isinstance(GeminiProvider, type)
+        and isinstance(inner, GeminiProvider)
+    ):
+        gemini_fallback_model = (
+            getattr(settings, "llm_model", "") or ""
+        ).strip() or "gemini-3.8-flash"
+        if inner.model != gemini_fallback_model:
+            fallback_key = getattr(settings, "llm_gemini_api_key", None) or getattr(
+                settings, "llm_api_key", None
+            )
+            fallback_project = getattr(settings, "llm_gemini_project", None)
+            fallback_location = getattr(settings, "llm_gemini_location", "global")
+
+            def _gemini_drafting_fallback(*, timeout_seconds: float) -> LLMProvider:
+                options: dict[str, Any] = {"timeout_seconds": timeout_seconds}
+                if fallback_key:
+                    options["api_key"] = fallback_key
+                elif fallback_project:
+                    options.update(project=fallback_project, location=fallback_location)
+                return GeminiProvider(model=gemini_fallback_model, **options)
+
+            wrapped = AvailabilityFallbackProvider(
+                inner,
+                purpose=purpose,
+                budget_seconds=timeout_seconds or 120.0,
+                fallback_factory=_gemini_drafting_fallback,
+                fallback_on_gemini_allowance_exhausted=False,
+            )
+            wrapped.fallback_provider = "gemini"
+            wrapped.fallback_model = gemini_fallback_model
+            inner = wrapped
     # Cassette wrapping is opt-in (off by default). Sprint 11 offline
     # eval: capture once with credentials in `record` mode, replay
     # forever in CI in `replay` mode.
@@ -2593,22 +2628,12 @@ def _build_inner_provider(
             settings.llm_api_key if global_provider == "gemini" else None
         )
         # Prefer explicit Gemini API key when configured (supports Gemini AI Studio
-        # Gemini 4 Neon direct paid tier), otherwise use managed Vertex AI ADC.
+        # Paid Tier and Gemini 4 Neon direct access), otherwise use managed Vertex AI ADC.
         use_managed_project = bool(managed_project) and not bool(effective_gemini_key)
         gemini_options: dict[str, Any] = {
             "timeout_seconds": timeout_seconds
             if timeout_seconds is not None
-            else (
-                timeout_for_purpose
-                if purpose
-                in {
-                    "case_tracking:update_summary",
-                    "matter_file_qa",
-                    "legal_update:summary",
-                    PURPOSE_DRAFTING,
-                }
-                else None
-            ),
+            else (timeout_for_purpose if purpose in per_purpose_timeout else None),
         }
         if use_managed_project:
             gemini_options.update(
@@ -2617,7 +2642,7 @@ def _build_inner_provider(
         if purpose == PURPOSE_DRAFTING and getattr(settings, "llm_reasoning_effort_drafting", None):
             gemini_options["thinking_level"] = reasoning_effort
         return GeminiProvider(
-            model=model or "gemini-4-neon",
+            model=model or "gemini-3.8-flash",
             api_key=None if use_managed_project else effective_gemini_key,
             **gemini_options,
         )

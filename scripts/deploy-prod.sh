@@ -36,15 +36,17 @@ MACHINE_READINESS_EVIDENCE_SECRET=caseops-machine-readiness-evidence-secret
 PORTFOLIO_EXPORT_WORKER_SECRET=caseops-portfolio-export-worker-secret
 PORTFOLIO_EXPORT_ENV="CASEOPS_PORTFOLIO_EXPORT_DISPATCH_MODE=cloud_tasks|CASEOPS_PORTFOLIO_EXPORT_TASK_QUEUE=caseops-portfolio-exports|CASEOPS_PORTFOLIO_EXPORT_TASK_REGION=${REGION}"
 RATE_IDENTITY_EDGE_SECRET=caseops-rate-identity-edge-token
-LLM_API_KEY_SECRET=caseops-openai-api-key
-LLM_PROVIDER=openai
-LLM_MODEL=gpt-5.1
-LLM_RECOMMENDATIONS_MODEL=gpt-5.1
-# Best legal drafting model (Dec 2026 Vals Legal Index #1: gemini-4-neon).
-# Auto-activated whenever caseops-gemini-api-key has an ENABLED version in
-# Secret Manager, or when CASEOPS_PROBE_VERTEX_DRAFTING=true verifies live
-# Vertex AI managed access via caseops-runtime; otherwise drafting stays
-# safely on openai/gpt-5.1.
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-3.8-flash
+LLM_RECOMMENDATIONS_MODEL=gemini-3.8-flash
+LLM_GEMINI_PROJECT="${PROJECT}"
+LLM_GEMINI_LOCATION=global
+# Primary Gemini API key (Google AI Studio Paid Tier). Auto-mounted onto
+# caseops-api and every LLM Cloud Run Job whenever caseops-gemini-api-key has
+# an ENABLED version in Secret Manager, also activating gemini-4-neon
+# (thinking=high) for legal drafting. When not yet provisioned, Gemini
+# authenticates via Vertex AI Managed ADC (perfect-period-305406/global) on
+# caseops-runtime; zero OpenAI key is mounted.
 GEMINI_API_KEY_SECRET=caseops-gemini-api-key
 LLM_DRAFTING_GEMINI_MODEL=gemini-4-neon
 DRAFT_AUTHORITY_EXCERPT_CHARS=1800
@@ -1013,6 +1015,21 @@ else
   echo "  Pine Labs secrets incomplete (${PINE_LABS_ENABLED_COUNT}/4); keeping Pine Labs disabled on this deploy"
 fi
 
+# Auto-detect the primary Gemini API key secret (Google AI Studio Paid Tier)
+# before reconciling recurring jobs so both caseops-api and all six LLM Cloud
+# Run Jobs switch atomically to caseops-gemini-api-key:latest once provisioned,
+# while authenticating via Vertex AI Managed ADC (perfect-period-305406/global)
+# with zero OpenAI key whenever the secret is not yet provisioned.
+GEMINI_API_KEY_ENABLED="false"
+GEMINI_SCHEDULER_ARGS=()
+GEMINI_SECRET_STATE=$(gcloud secrets versions describe latest \
+  --secret "${GEMINI_API_KEY_SECRET}" \
+  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || GEMINI_SECRET_STATE=""
+if [[ "${GEMINI_SECRET_STATE}" == "ENABLED" ]]; then
+  GEMINI_API_KEY_ENABLED="true"
+  GEMINI_SCHEDULER_ARGS=(--enable-gemini-api-key)
+fi
+
 # Step 3 - converge the complete recurring-job inventory. This repairs image,
 # target, cadence, time-zone, desired scheduler state, inventory-owned task
 # timeout, OAuth identity, and per-job invoker IAM drift from one checked-in
@@ -1023,6 +1040,12 @@ SCHEDULER_HOLD_ARGS=(--hold-scheduler-paused caseops-case-tracking-poll-1800-ist
   --hold-scheduler-paused caseops-document-processing-cadence
   --hold-scheduler-paused caseops-court-sync-cadence
   --hold-scheduler-paused caseops-ai-jobs-cadence)
+if [[ "${GEMINI_API_KEY_ENABLED}" == "true" ]]; then
+  SCHEDULER_HOLD_ARGS+=(--enable-gemini-api-key)
+  echo "  Gemini LLM key: overlaying ${GEMINI_API_KEY_SECRET}:latest onto recurring LLM Cloud Run Jobs."
+else
+  echo "  Gemini LLM jobs: using Vertex AI Managed ADC (${LLM_GEMINI_PROJECT}/${LLM_GEMINI_LOCATION}; ${GEMINI_API_KEY_SECRET} not yet provisioned)."
+fi
 if [[ "${WA_DELIVERY_ENABLED}" == "true" ]]; then
   SCHEDULER_HOLD_ARGS+=(--enable-whatsapp-delivery)
   if [[ "${WA_OTP_TEMPLATE_ENABLED}" == "true" ]]; then
@@ -1305,75 +1328,74 @@ python scripts/portfolio_export_release.py provision --expected-sha "${HEAD_SHA}
   --project "${PROJECT}" --region "${REGION}" > "${PORTFOLIO_EXPORT_EVIDENCE_DIR}/provisioned.json"
 assert_current_main "after-portfolio-export-queue"
 
-# Auto-detect optional Gemini drafting credentials so production activates
-# gemini-4-neon for legal drafting automatically once provisioned, while
-# staying safely on openai/gpt-5.1 when absent or unadmitted.
-GEMINI_DRAFTING_SECRET=""
-GEMINI_DRAFTING_ENV=""
-GEMINI_SECRET_STATE=$(gcloud secrets versions describe latest \
-  --secret "${GEMINI_API_KEY_SECRET}" \
-  --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || GEMINI_SECRET_STATE=""
-if [[ "${GEMINI_SECRET_STATE}" == "ENABLED" ]]; then
-  GEMINI_DRAFTING_SECRET=",CASEOPS_LLM_GEMINI_API_KEY=${GEMINI_API_KEY_SECRET}:latest"
+# Configure primary Gemini credentials and optional gemini-4-neon drafting on
+# caseops-api. Legacy OpenAI LLM secrets (CASEOPS_LLM_API_KEY /
+# CASEOPS_OPENAI_API_KEY) are explicitly removed on every deploy.
+API_REMOVE_SECRETS="CASEOPS_LLM_API_KEY,CASEOPS_OPENAI_API_KEY"
+GEMINI_API_SECRET=""
+GEMINI_DRAFTING_ENV="|CASEOPS_LLM_PROVIDER_DRAFTING=|CASEOPS_LLM_MODEL_DRAFTING=|CASEOPS_LLM_REASONING_EFFORT_DRAFTING="
+if [[ "${GEMINI_API_KEY_ENABLED}" == "true" ]]; then
+  GEMINI_API_SECRET=",CASEOPS_LLM_GEMINI_API_KEY=${GEMINI_API_KEY_SECRET}:latest"
   GEMINI_DRAFTING_ENV="|CASEOPS_LLM_PROVIDER_DRAFTING=gemini|CASEOPS_LLM_MODEL_DRAFTING=${LLM_DRAFTING_GEMINI_MODEL}|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
-  echo "  drafting LLM: gemini/${LLM_DRAFTING_GEMINI_MODEL} (thinking=high) via ${GEMINI_API_KEY_SECRET}"
-elif [[ "${PROBE_VERTEX_DRAFTING}" == "true" ]]; then
-  echo "--- zero-cost Vertex AI Gemini readiness probe (caseops-runtime) ---"
-  gcloud services enable aiplatform.googleapis.com --project "${PROJECT}" --quiet || true
-  VERTEX_PROBE_JOB=caseops-probe-vertex-gemini
-  VERTEX_PROBE_ACTION=update
-  if ! gcloud run jobs describe "${VERTEX_PROBE_JOB}" \
-    --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1; then
-    VERTEX_PROBE_ACTION=create
-  fi
-  gcloud run jobs "${VERTEX_PROBE_ACTION}" "${VERTEX_PROBE_JOB}" \
-    --image "${API_IMMUTABLE_IMAGE}" \
-    --command python \
-    --args "^|^-m|caseops_api.scripts.probe_vertex_gemini|--project|${PROJECT}|--location|global|--model|${LLM_DRAFTING_GEMINI_MODEL}" \
-    --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
-    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false" \
-    --cpu 1 \
-    --memory 512Mi \
-    --task-timeout 2m \
-    --tasks 1 \
-    --parallelism 1 \
-    --max-retries 0 \
-    --region "${REGION}" --project "${PROJECT}" --quiet
-  VERTEX_PROBE_IMAGE=$(gcloud run jobs describe "${VERTEX_PROBE_JOB}" \
-    --region "${REGION}" --project "${PROJECT}" \
-    --format='value(spec.template.spec.template.spec.containers[0].image)')
-  if [[ "${VERTEX_PROBE_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
-    echo "ERROR: ${VERTEX_PROBE_JOB} is not pinned to the candidate API digest."
-    exit 1
-  fi
-  set +e
-  gcloud run jobs execute "${VERTEX_PROBE_JOB}" \
-    --region "${REGION}" --project "${PROJECT}" --wait --quiet
-  VERTEX_PROBE_RC=$?
-  set -e
-  echo "  vertex probe logs (content-free):"
-  gcloud logging read \
-    "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_PROBE_JOB} AND (textPayload:* OR jsonPayload:*)" \
-    --project "${PROJECT}" --limit 10 --freshness 10m \
-    --format='json(timestamp,textPayload,jsonPayload)' 2>/dev/null || true
-  if [[ "${VERTEX_PROBE_RC}" -eq 0 ]]; then
-    GEMINI_DRAFTING_ENV="|CASEOPS_LLM_GEMINI_PROJECT=${PROJECT}|CASEOPS_LLM_GEMINI_LOCATION=global|CASEOPS_LLM_PROVIDER_DRAFTING=gemini|CASEOPS_LLM_MODEL_DRAFTING=${LLM_DRAFTING_GEMINI_MODEL}|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
-    echo "  drafting LLM: gemini/${LLM_DRAFTING_GEMINI_MODEL} (thinking=high) via Vertex AI (${PROJECT}/global)"
-  else
-    echo "  drafting LLM: ${LLM_PROVIDER}/${LLM_MODEL} (Vertex AI probe did not admit ${LLM_DRAFTING_GEMINI_MODEL}; staying safely on ${LLM_PROVIDER}/${LLM_MODEL})"
-  fi
+  echo "  primary LLM: gemini/${LLM_MODEL} + drafting gemini/${LLM_DRAFTING_GEMINI_MODEL} (thinking=high) via ${GEMINI_API_KEY_SECRET}"
 else
-  echo "  drafting LLM: ${LLM_PROVIDER}/${LLM_MODEL} (${GEMINI_API_KEY_SECRET} not yet provisioned)"
+  API_REMOVE_SECRETS="${API_REMOVE_SECRETS},CASEOPS_LLM_GEMINI_API_KEY"
+  if [[ "${PROBE_VERTEX_DRAFTING}" == "true" ]]; then
+    echo "--- zero-cost Vertex AI Gemini readiness probe (caseops-runtime) ---"
+    gcloud services enable aiplatform.googleapis.com --project "${PROJECT}" --quiet || true
+    VERTEX_PROBE_JOB=caseops-probe-vertex-gemini
+    VERTEX_PROBE_ACTION=update
+    if ! gcloud run jobs describe "${VERTEX_PROBE_JOB}" \
+      --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1; then
+      VERTEX_PROBE_ACTION=create
+    fi
+    gcloud run jobs "${VERTEX_PROBE_ACTION}" "${VERTEX_PROBE_JOB}" \
+      --image "${API_IMMUTABLE_IMAGE}" \
+      --command python \
+      --args "^|^-m|caseops_api.scripts.probe_vertex_gemini|--project|${PROJECT}|--location|global|--model|${LLM_DRAFTING_GEMINI_MODEL}" \
+      --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
+      --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false" \
+      --cpu 1 \
+      --memory 512Mi \
+      --task-timeout 2m \
+      --tasks 1 \
+      --parallelism 1 \
+      --max-retries 0 \
+      --region "${REGION}" --project "${PROJECT}" --quiet
+    VERTEX_PROBE_IMAGE=$(gcloud run jobs describe "${VERTEX_PROBE_JOB}" \
+      --region "${REGION}" --project "${PROJECT}" \
+      --format='value(spec.template.spec.template.spec.containers[0].image)')
+    if [[ "${VERTEX_PROBE_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+      echo "ERROR: ${VERTEX_PROBE_JOB} is not pinned to the candidate API digest."
+      exit 1
+    fi
+    set +e
+    gcloud run jobs execute "${VERTEX_PROBE_JOB}" \
+      --region "${REGION}" --project "${PROJECT}" --wait --quiet
+    VERTEX_PROBE_RC=$?
+    set -e
+    echo "  vertex probe logs (content-free):"
+    gcloud logging read \
+      "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_PROBE_JOB} AND (textPayload:* OR jsonPayload:*)" \
+      --project "${PROJECT}" --limit 10 --freshness 10m \
+      --format='json(timestamp,textPayload,jsonPayload)' 2>/dev/null || true
+    if [[ "${VERTEX_PROBE_RC}" -eq 0 ]]; then
+      GEMINI_DRAFTING_ENV="|CASEOPS_LLM_PROVIDER_DRAFTING=gemini|CASEOPS_LLM_MODEL_DRAFTING=${LLM_DRAFTING_GEMINI_MODEL}|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
+      echo "  drafting LLM: gemini/${LLM_DRAFTING_GEMINI_MODEL} (thinking=high) via Vertex AI (${PROJECT}/global)"
+    else
+      echo "  drafting LLM: ${LLM_PROVIDER}/${LLM_MODEL} (Vertex AI probe did not admit ${LLM_DRAFTING_GEMINI_MODEL}; staying safely on ${LLM_PROVIDER}/${LLM_MODEL})"
+    fi
+  else
+    echo "  primary LLM: ${LLM_PROVIDER}/${LLM_MODEL} via Vertex AI (${LLM_GEMINI_PROJECT}/${LLM_GEMINI_LOCATION}; ${GEMINI_API_KEY_SECRET} not yet provisioned)"
+  fi
 fi
 
-# Auto-detect managed Vertex AI Gemini availability fallback (gemini-3.8-flash,
-# capped at INR 10,000/month in PostgreSQL via services/gemini_spend_cap.py)
-# when explicitly enabled via CASEOPS_PROBE_VERTEX_FALLBACK=true. Fails closed
-# if caseops-runtime cannot reach Vertex AI gemini-3.8-flash.
-GEMINI_FALLBACK_ENV=""
+# Optional zero-cost Vertex AI Gemini readiness probe for gemini-3.8-flash when
+# CASEOPS_PROBE_VERTEX_FALLBACK=true is requested. Since Gemini is now the sole
+# primary provider, CASEOPS_LLM_FALLBACK_ENABLED stays false.
 LLM_FALLBACK_GEMINI_MODEL="gemini-3.8-flash"
 if [[ "${PROBE_VERTEX_FALLBACK}" == "true" ]]; then
-  echo "--- zero-cost Vertex AI Gemini availability-fallback readiness probe (caseops-runtime) ---"
+  echo "--- zero-cost Vertex AI Gemini readiness probe (caseops-runtime) ---"
   gcloud services enable aiplatform.googleapis.com --project "${PROJECT}" --quiet || true
   VERTEX_FALLBACK_PROBE_JOB=caseops-probe-vertex-gemini-fallback
   VERTEX_FALLBACK_PROBE_ACTION=update
@@ -1406,20 +1428,15 @@ if [[ "${PROBE_VERTEX_FALLBACK}" == "true" ]]; then
     --region "${REGION}" --project "${PROJECT}" --wait --quiet
   VERTEX_FALLBACK_PROBE_RC=$?
   set -e
-  echo "  vertex fallback probe logs (content-free):"
+  echo "  vertex readiness probe logs (content-free):"
   gcloud logging read \
     "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_FALLBACK_PROBE_JOB} AND (textPayload:* OR jsonPayload:*)" \
     --project "${PROJECT}" --limit 10 --freshness 10m \
     --format='json(timestamp,textPayload,jsonPayload)' 2>/dev/null || true
   if [[ "${VERTEX_FALLBACK_PROBE_RC}" -eq 0 ]]; then
-    if [[ "${GEMINI_DRAFTING_ENV}" == *"CASEOPS_LLM_GEMINI_PROJECT="* ]]; then
-      GEMINI_FALLBACK_ENV="|CASEOPS_LLM_FALLBACK_ENABLED=true"
-    else
-      GEMINI_FALLBACK_ENV="|CASEOPS_LLM_FALLBACK_ENABLED=true|CASEOPS_LLM_GEMINI_PROJECT=${PROJECT}|CASEOPS_LLM_GEMINI_LOCATION=global"
-    fi
-    echo "  availability fallback LLM: gemini/${LLM_FALLBACK_GEMINI_MODEL} via Vertex AI (${PROJECT}/global, INR 10,000/month cap)"
+    echo "  Vertex AI Gemini readiness probe passed: gemini/${LLM_FALLBACK_GEMINI_MODEL} (${PROJECT}/global, INR 10,000/month cap)"
   else
-    echo "  availability fallback LLM: disabled (Vertex AI probe did not admit ${LLM_FALLBACK_GEMINI_MODEL})"
+    echo "  Vertex AI Gemini readiness probe did not admit ${LLM_FALLBACK_GEMINI_MODEL}"
   fi
 fi
 
@@ -1483,8 +1500,9 @@ gcloud run deploy caseops-api \
   --image "${API_IMAGE}" \
   ${API_DEPENDENCY_FLAGS[@]+"${API_DEPENDENCY_FLAGS[@]}"} \
   --startup-probe "tcpSocket.port=8080,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=1,failureThreshold=120" \
-  --update-secrets "CASEOPS_PORTFOLIO_EXPORT_WORKER_SECRET=${PORTFOLIO_EXPORT_WORKER_SECRET}:latest,CASEOPS_RATE_IDENTITY_EDGE_SECRET=${RATE_IDENTITY_EDGE_SECRET}:${RATE_IDENTITY_SECRET_VERSION},CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET=${MACHINE_READINESS_EVIDENCE_SECRET}:latest,CASEOPS_LLM_API_KEY=${LLM_API_KEY_SECRET}:latest,CASEOPS_INDIAN_KANOON_API_TOKEN=${INDIAN_KANOON_API_TOKEN_SECRET}:latest,CASEOPS_SARVAM_API_KEY=${SARVAM_API_KEY_SECRET}:latest,CASEOPS_SENDGRID_API_KEY=${SENDGRID_API_KEY_SECRET}:latest${GEMINI_DRAFTING_SECRET}${PHONE_CHANNEL_SECRETS}${PINE_LABS_API_SECRETS}${NATIVE_API_SECRET}" \
-  --update-env-vars "^|^CASEOPS_RELEASE_SHA=${HEAD_SHA}|${PUBLIC_LEAD_MAIL_ENV}|${PORTFOLIO_EXPORT_ENV}|CASEOPS_GCP_PROJECT_ID=${PROJECT}|CASEOPS_DOCUMENT_PROCESSING_DISPATCH_MODE=cloud_run_job|CASEOPS_DOCUMENT_PROCESSING_RUN_REGION=${REGION}|CASEOPS_DOCUMENT_PROCESSING_RUN_JOB=caseops-document-processing|CASEOPS_COURT_SYNC_DISPATCH_MODE=cloud_run_job|CASEOPS_COURT_SYNC_RUN_REGION=${REGION}|CASEOPS_COURT_SYNC_RUN_JOB=caseops-court-sync|CASEOPS_AI_JOB_DISPATCH_MODE=cloud_run_job|CASEOPS_AI_JOB_RUN_REGION=${REGION}|CASEOPS_AI_JOB_RUN_JOB=caseops-ai-jobs|CASEOPS_RATE_IDENTITY_REQUIRED=true|CASEOPS_RATE_IDENTITY_EDGE_HTTPS=true|${IP_RULE_GOVERNANCE_ENV}|CASEOPS_CLAMAV_REQUIRED=true|CASEOPS_LLM_PROVIDER=${LLM_PROVIDER}|CASEOPS_LLM_MODEL=${LLM_MODEL}|CASEOPS_LLM_MODEL_RECOMMENDATIONS=${LLM_RECOMMENDATIONS_MODEL}|CASEOPS_DB_STATEMENT_TIMEOUT_MS=60000|CASEOPS_DB_LOCK_TIMEOUT_MS=5000|CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=60000|CASEOPS_DB_POOL_SIZE=${API_DB_POOL_SIZE}|CASEOPS_DB_MAX_OVERFLOW=${API_DB_MAX_OVERFLOW}|CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS=${PAID_PROVIDER_BLOCKED_COMPANY_SLUGS}|CASEOPS_INDIAN_KANOON_ENABLED=true|CASEOPS_INDIAN_KANOON_API_BASE_URL=https://api.indiankanoon.org|CASEOPS_INDIAN_KANOON_TERMS_OWNER=${INDIAN_KANOON_TERMS_OWNER}|CASEOPS_INDIAN_KANOON_TERMS_APPROVED_AT=${INDIAN_KANOON_TERMS_APPROVED_AT}|CASEOPS_INDIAN_KANOON_TERMS_EXPIRES_AT=${INDIAN_KANOON_TERMS_EXPIRES_AT}|CASEOPS_INDIAN_KANOON_PERMITTED_USES=${INDIAN_KANOON_PERMITTED_USES}|CASEOPS_INDIAN_KANOON_DAILY_BUDGET_MINOR=${INDIAN_KANOON_DAILY_BUDGET_MINOR}|CASEOPS_INDIAN_KANOON_MONTHLY_BUDGET_MINOR=${INDIAN_KANOON_MONTHLY_BUDGET_MINOR}|CASEOPS_INDIAN_KANOON_RETENTION_DAYS=${INDIAN_KANOON_RETENTION_DAYS}|CASEOPS_INDIAN_KANOON_MAX_SEARCH_PAGE=${INDIAN_KANOON_MAX_SEARCH_PAGE}|CASEOPS_INDIAN_KANOON_MAX_RESULTS=${INDIAN_KANOON_MAX_RESULTS}|CASEOPS_SARVAM_DOCUMENT_AI_ENABLED=true|CASEOPS_GOOGLE_TRANSLATION_ENABLED=true|CASEOPS_GOOGLE_TRANSLATION_LOCATION=${GOOGLE_TRANSLATION_LOCATION}|CASEOPS_DRAFT_AUTHORITY_EXCERPT_CHARS=${DRAFT_AUTHORITY_EXCERPT_CHARS}|CASEOPS_LLM_MAX_OUTPUT_TOKENS_DRAFTING=${LLM_MAX_OUTPUT_TOKENS_DRAFTING}|CASEOPS_INDIAN_KANOON_CACHE_TTL_SECONDS=${INDIAN_KANOON_CACHE_TTL_SECONDS}|CASEOPS_INDIAN_KANOON_DOCUMENT_CACHE_TTL_SECONDS=${INDIAN_KANOON_DOCUMENT_CACHE_TTL_SECONDS}|CASEOPS_ECOURTSINDIA_SHARED_CACHE_ENABLED=true|CASEOPS_ECOURTSINDIA_ORDER_CACHE_ENABLED=true|CASEOPS_CAUSE_LIST_LIVE_SYNC_ENABLED=true|CASEOPS_CAUSE_LIST_ECOURTSINDIA_BATCH_ENABLED=true|CASEOPS_CAUSE_LIST_PUBLIC_FEED_ENABLED=true|CASEOPS_CAUSE_LIST_INSTANT_NOTIFY_ENABLED=true|CASEOPS_SENDGRID_SENDER_EMAIL=hearings@caseops.ai|CASEOPS_SENDGRID_SENDER_NAME=CaseOps|CASEOPS_NOTIFICATION_EXTERNAL_DELIVERY_ENABLED=true|CASEOPS_NOTIFICATION_EXTERNAL_DELIVERY_PROVIDER=sendgrid${GEMINI_DRAFTING_ENV}${GEMINI_FALLBACK_ENV}${PHONE_CHANNEL_ENV}${PINE_LABS_API_ENV}${NATIVE_API_ENV}" \
+  --remove-secrets "${API_REMOVE_SECRETS}" \
+  --update-secrets "CASEOPS_PORTFOLIO_EXPORT_WORKER_SECRET=${PORTFOLIO_EXPORT_WORKER_SECRET}:latest,CASEOPS_RATE_IDENTITY_EDGE_SECRET=${RATE_IDENTITY_EDGE_SECRET}:${RATE_IDENTITY_SECRET_VERSION},CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET=${MACHINE_READINESS_EVIDENCE_SECRET}:latest,CASEOPS_INDIAN_KANOON_API_TOKEN=${INDIAN_KANOON_API_TOKEN_SECRET}:latest,CASEOPS_SARVAM_API_KEY=${SARVAM_API_KEY_SECRET}:latest,CASEOPS_SENDGRID_API_KEY=${SENDGRID_API_KEY_SECRET}:latest${GEMINI_API_SECRET}${PHONE_CHANNEL_SECRETS}${PINE_LABS_API_SECRETS}${NATIVE_API_SECRET}" \
+  --update-env-vars "^|^CASEOPS_RELEASE_SHA=${HEAD_SHA}|${PUBLIC_LEAD_MAIL_ENV}|${PORTFOLIO_EXPORT_ENV}|CASEOPS_GCP_PROJECT_ID=${PROJECT}|CASEOPS_DOCUMENT_PROCESSING_DISPATCH_MODE=cloud_run_job|CASEOPS_DOCUMENT_PROCESSING_RUN_REGION=${REGION}|CASEOPS_DOCUMENT_PROCESSING_RUN_JOB=caseops-document-processing|CASEOPS_COURT_SYNC_DISPATCH_MODE=cloud_run_job|CASEOPS_COURT_SYNC_RUN_REGION=${REGION}|CASEOPS_COURT_SYNC_RUN_JOB=caseops-court-sync|CASEOPS_AI_JOB_DISPATCH_MODE=cloud_run_job|CASEOPS_AI_JOB_RUN_REGION=${REGION}|CASEOPS_AI_JOB_RUN_JOB=caseops-ai-jobs|CASEOPS_RATE_IDENTITY_REQUIRED=true|CASEOPS_RATE_IDENTITY_EDGE_HTTPS=true|${IP_RULE_GOVERNANCE_ENV}|CASEOPS_CLAMAV_REQUIRED=true|CASEOPS_LLM_PROVIDER=${LLM_PROVIDER}|CASEOPS_LLM_MODEL=${LLM_MODEL}|CASEOPS_LLM_MODEL_RECOMMENDATIONS=${LLM_RECOMMENDATIONS_MODEL}|CASEOPS_LLM_GEMINI_PROJECT=${LLM_GEMINI_PROJECT}|CASEOPS_LLM_GEMINI_LOCATION=${LLM_GEMINI_LOCATION}|CASEOPS_LLM_FALLBACK_ENABLED=false|CASEOPS_DB_STATEMENT_TIMEOUT_MS=60000|CASEOPS_DB_LOCK_TIMEOUT_MS=5000|CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=60000|CASEOPS_DB_POOL_SIZE=${API_DB_POOL_SIZE}|CASEOPS_DB_MAX_OVERFLOW=${API_DB_MAX_OVERFLOW}|CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS=${PAID_PROVIDER_BLOCKED_COMPANY_SLUGS}|CASEOPS_INDIAN_KANOON_ENABLED=true|CASEOPS_INDIAN_KANOON_API_BASE_URL=https://api.indiankanoon.org|CASEOPS_INDIAN_KANOON_TERMS_OWNER=${INDIAN_KANOON_TERMS_OWNER}|CASEOPS_INDIAN_KANOON_TERMS_APPROVED_AT=${INDIAN_KANOON_TERMS_APPROVED_AT}|CASEOPS_INDIAN_KANOON_TERMS_EXPIRES_AT=${INDIAN_KANOON_TERMS_EXPIRES_AT}|CASEOPS_INDIAN_KANOON_PERMITTED_USES=${INDIAN_KANOON_PERMITTED_USES}|CASEOPS_INDIAN_KANOON_DAILY_BUDGET_MINOR=${INDIAN_KANOON_DAILY_BUDGET_MINOR}|CASEOPS_INDIAN_KANOON_MONTHLY_BUDGET_MINOR=${INDIAN_KANOON_MONTHLY_BUDGET_MINOR}|CASEOPS_INDIAN_KANOON_RETENTION_DAYS=${INDIAN_KANOON_RETENTION_DAYS}|CASEOPS_INDIAN_KANOON_MAX_SEARCH_PAGE=${INDIAN_KANOON_MAX_SEARCH_PAGE}|CASEOPS_INDIAN_KANOON_MAX_RESULTS=${INDIAN_KANOON_MAX_RESULTS}|CASEOPS_SARVAM_DOCUMENT_AI_ENABLED=true|CASEOPS_GOOGLE_TRANSLATION_ENABLED=true|CASEOPS_GOOGLE_TRANSLATION_LOCATION=${GOOGLE_TRANSLATION_LOCATION}|CASEOPS_DRAFT_AUTHORITY_EXCERPT_CHARS=${DRAFT_AUTHORITY_EXCERPT_CHARS}|CASEOPS_LLM_MAX_OUTPUT_TOKENS_DRAFTING=${LLM_MAX_OUTPUT_TOKENS_DRAFTING}|CASEOPS_INDIAN_KANOON_CACHE_TTL_SECONDS=${INDIAN_KANOON_CACHE_TTL_SECONDS}|CASEOPS_INDIAN_KANOON_DOCUMENT_CACHE_TTL_SECONDS=${INDIAN_KANOON_DOCUMENT_CACHE_TTL_SECONDS}|CASEOPS_ECOURTSINDIA_SHARED_CACHE_ENABLED=true|CASEOPS_ECOURTSINDIA_ORDER_CACHE_ENABLED=true|CASEOPS_CAUSE_LIST_LIVE_SYNC_ENABLED=true|CASEOPS_CAUSE_LIST_ECOURTSINDIA_BATCH_ENABLED=true|CASEOPS_CAUSE_LIST_PUBLIC_FEED_ENABLED=true|CASEOPS_CAUSE_LIST_INSTANT_NOTIFY_ENABLED=true|CASEOPS_SENDGRID_SENDER_EMAIL=hearings@caseops.ai|CASEOPS_SENDGRID_SENDER_NAME=CaseOps|CASEOPS_NOTIFICATION_EXTERNAL_DELIVERY_ENABLED=true|CASEOPS_NOTIFICATION_EXTERNAL_DELIVERY_PROVIDER=sendgrid${GEMINI_DRAFTING_ENV}${PHONE_CHANNEL_ENV}${PINE_LABS_API_ENV}${NATIVE_API_ENV}" \
   ${API_REMOVE_ENV_FLAGS[@]+"${API_REMOVE_ENV_FLAGS[@]}"} \
   --cpu "${API_CPU}" \
   --memory "${API_MEMORY}" \
@@ -1553,18 +1571,22 @@ if ! LIVE_API_READBACK=$(python - \
   "${SARVAM_API_KEY_SECRET}" \
   "${GOOGLE_TRANSLATION_LOCATION}" \
   "${API_DB_POOL_SIZE}" \
-  "${API_DB_MAX_OVERFLOW}" <<'PY'
+  "${API_DB_MAX_OVERFLOW}" \
+  "${GEMINI_API_KEY_ENABLED}" \
+  "${GEMINI_API_KEY_SECRET}" <<'PY'
 import json
 import sys
 
 expected_sha = sys.argv[1]
 expected_min = sys.argv[2]
 expected_machine_readiness_secret = sys.argv[3]
-expected_llm_secret = "caseops-openai-api-key"
 expected_llm_env = {
-    "CASEOPS_LLM_PROVIDER": "openai",
-    "CASEOPS_LLM_MODEL": "gpt-5.1",
-    "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5.1",
+    "CASEOPS_LLM_PROVIDER": "gemini",
+    "CASEOPS_LLM_MODEL": "gemini-3.8-flash",
+    "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gemini-3.8-flash",
+    "CASEOPS_LLM_GEMINI_PROJECT": "perfect-period-305406",
+    "CASEOPS_LLM_GEMINI_LOCATION": "global",
+    "CASEOPS_LLM_FALLBACK_ENABLED": "false",
 }
 expected_paid_provider_blocked_slugs = sys.argv[4]
 expected_indian_kanoon_secret = sys.argv[5]
@@ -1598,6 +1620,8 @@ expected_db_pool_env = {
     "CASEOPS_DB_POOL_SIZE": sys.argv[23],
     "CASEOPS_DB_MAX_OVERFLOW": sys.argv[24],
 }
+expected_gemini_api_key_enabled = sys.argv[25]
+expected_gemini_secret = sys.argv[26]
 metadata = service.get("metadata") or {}
 spec = service.get("spec") or {}
 status = service.get("status") or {}
@@ -1766,18 +1790,34 @@ else:
             "CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET is not bound to the "
             "dedicated latest Secret Manager version"
         )
-    llm_secret_ref = (
-        (env.get("CASEOPS_LLM_API_KEY") or {})
-        .get("valueFrom", {})
-        .get("secretKeyRef", {})
-    )
-    if (
-        str(llm_secret_ref.get("name")) != expected_llm_secret
-        or str(llm_secret_ref.get("key")) != "latest"
-    ):
+    for legacy_llm_var in ("CASEOPS_LLM_API_KEY", "CASEOPS_OPENAI_API_KEY"):
+        if env.get(legacy_llm_var) is not None:
+            errors.append(
+                f"legacy OpenAI LLM variable {legacy_llm_var} remains mounted on caseops-api"
+            )
+    for env_name, row in env.items():
+        ref_name = str(
+            ((row or {}).get("valueFrom") or {}).get("secretKeyRef", {}).get("name") or ""
+        )
+        if ref_name == "caseops-openai-api-key":
+            errors.append(f"{env_name} still references retired caseops-openai-api-key")
+    if expected_gemini_api_key_enabled == "true":
+        gemini_secret_ref = (
+            (env.get("CASEOPS_LLM_GEMINI_API_KEY") or {})
+            .get("valueFrom", {})
+            .get("secretKeyRef", {})
+        )
+        if (
+            str(gemini_secret_ref.get("name")) != expected_gemini_secret
+            or str(gemini_secret_ref.get("key")) != "latest"
+        ):
+            errors.append(
+                "CASEOPS_LLM_GEMINI_API_KEY is not bound to the dedicated Gemini latest "
+                "Secret Manager version"
+            )
+    elif env.get("CASEOPS_LLM_GEMINI_API_KEY") is not None:
         errors.append(
-            "CASEOPS_LLM_API_KEY is not bound to the dedicated OpenAI latest "
-            "Secret Manager version"
+            "CASEOPS_LLM_GEMINI_API_KEY remains mounted while caseops-gemini-api-key is not enabled"
         )
     indian_kanoon_secret_ref = (
         (env.get("CASEOPS_INDIAN_KANOON_API_TOKEN") or {})
@@ -1888,16 +1928,20 @@ python scripts/document_worker_release.py activate --workers document,court,ai \
 rm -f -- "${WORKER_RELEASE_STATE}"
 python scripts/scheduler_inventory.py resume \
   --scheduler caseops-document-processing-cadence \
-  --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}"
+  --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}" \
+  ${GEMINI_SCHEDULER_ARGS[@]+"${GEMINI_SCHEDULER_ARGS[@]}"}
 python scripts/scheduler_inventory.py resume \
   --scheduler caseops-court-sync-cadence \
-  --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}"
+  --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}" \
+  ${GEMINI_SCHEDULER_ARGS[@]+"${GEMINI_SCHEDULER_ARGS[@]}"}
 python scripts/scheduler_inventory.py resume \
   --scheduler caseops-ai-jobs-cadence \
-  --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}"
+  --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}" \
+  ${GEMINI_SCHEDULER_ARGS[@]+"${GEMINI_SCHEDULER_ARGS[@]}"}
 python scripts/scheduler_inventory.py resume \
   --scheduler caseops-case-tracking-poll-1800-ist \
-  --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}"
+  --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}" \
+  ${GEMINI_SCHEDULER_ARGS[@]+"${GEMINI_SCHEDULER_ARGS[@]}"}
 assert_current_main "pre-QA document-quiescence gate"
 python scripts/document_worker_release.py quiesce-qa \
   --project "${PROJECT}" --region "${REGION}" --release-sha "${HEAD_SHA}" \

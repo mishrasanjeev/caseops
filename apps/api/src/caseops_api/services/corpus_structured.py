@@ -36,6 +36,7 @@ from caseops_api.db.models import AuthorityDocument, AuthorityDocumentChunk, Mod
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.llm import (
     PURPOSE_METADATA_EXTRACT,
+    GeminiProvider,
     LLMCallContext,
     LLMCompletion,
     LLMDailyCapReachedError,
@@ -225,6 +226,11 @@ _PRICING_USD_PER_MTOK: dict[str, tuple[float, float]] = {
     "gpt-5.4":       (2.50, 15.00),
     "gpt-5.4-mini":  (0.75,  4.50),
     "gpt-5.4-nano":  (0.20,  1.25),
+    # Google Gemini standard PayGo global rates (Jan 2027 standard pricing;
+    # conservative upper bounds matching gemini_spend_cap.py).
+    "gemini-3.5-flash-lite": (0.30,  2.50),
+    "gemini-3.8-flash":      (1.50,  7.50),
+    "gemini-4-neon":         (3.75, 15.00),
 }
 
 # Default daily spend cap for Layer 2 metadata extraction. Per
@@ -237,27 +243,52 @@ def build_tier_provider(tier: str) -> LLMProvider:
     model routing in ``build_provider`` so the triage router can pick
     its tier within a single run.
 
-    2026-05-01: both tiers map to gpt-5.1. The function still accepts
-    "standard" / "premium" labels so the triage router doesn't need to
-    change. ``stage_b`` routes to ``settings.corpus_stage_b_model``
-    (default ``gpt-5-mini``) for Option 1 lean structured extraction.
-    Mock/noop providers fall back to the per-purpose mock so
-    tests keep working without an OpenAI key.
+    Supports both Gemini (production primary via API key or managed Vertex AI
+    ADC) and OpenAI (explicit opt-in / legacy tests). Mock/noop providers fall
+    back to the per-purpose mock so offline tests need no hosted credentials.
     """
     settings = get_settings()
     if tier not in _TIER_MODEL:
         raise ValueError(f"unknown tier: {tier!r}")
     override = getattr(settings, "llm_model_metadata_extract", None)
+    provider_name = (settings.llm_provider or "").lower()
+    if provider_name in {"mock", "noop", "off"}:
+        return build_provider(purpose=PURPOSE_METADATA_EXTRACT)
+    if provider_name == "gemini":
+        model = (
+            (override or "").strip()
+            or (getattr(settings, "llm_model", None) or "").strip()
+            or "gemini-3.8-flash"
+        )
+        effective_gemini_key = (
+            getattr(settings, "llm_gemini_api_key", None) or settings.llm_api_key
+        )
+        managed_project = getattr(settings, "llm_gemini_project", None)
+        if not effective_gemini_key and not managed_project:
+            raise LLMProviderError(
+                "Layer 2 ingest with CASEOPS_LLM_PROVIDER=gemini requires "
+                "CASEOPS_LLM_GEMINI_API_KEY, CASEOPS_LLM_GEMINI_PROJECT, or "
+                "CASEOPS_LLM_API_KEY."
+            )
+        if effective_gemini_key:
+            return GeminiProvider(
+                model=model,
+                api_key=effective_gemini_key,
+                timeout_seconds=180.0,
+            )
+        return GeminiProvider(
+            model=model,
+            project=managed_project,
+            location=getattr(settings, "llm_gemini_location", "global"),
+            timeout_seconds=180.0,
+        )
     if tier == "stage_b":
         model = override or getattr(settings, "corpus_stage_b_model", None) or _TIER_MODEL[tier]
     else:
         model = override or _TIER_MODEL[tier]
-    provider_name = (settings.llm_provider or "").lower()
-    if provider_name in {"mock", "noop", "off"}:
-        return build_provider(purpose=PURPOSE_METADATA_EXTRACT)
     if provider_name != "openai":
         raise LLMProviderError(
-            "Layer 2 ingest requires CASEOPS_LLM_PROVIDER=openai.",
+            "Layer 2 ingest requires CASEOPS_LLM_PROVIDER='gemini' or 'openai'.",
         )
     api_key = settings.llm_api_key
     if not api_key:
@@ -285,7 +316,7 @@ def completion_cost_usd(completion_provider: str, completion_model: str,
     model) pairs to ``_PRICING_USD_PER_MTOK`` when introducing one.
     """
     rates = _PRICING_USD_PER_MTOK.get(completion_model)
-    if not rates or completion_provider != "openai":
+    if not rates or completion_provider not in {"openai", "gemini"}:
         return 0.0
     input_rate, output_rate = rates
     return (

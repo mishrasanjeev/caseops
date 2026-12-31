@@ -66,9 +66,13 @@ MAX_PARTIES = 6
 #   CASEOPS_LAYER2_DAILY_USD_CAP=0   # disable cap entirely (unsafe)
 #   CASEOPS_LAYER2_DAILY_USD_CAP=200 # raise to $200
 #
-# OpenAI per-million-token rates. Keyed by model prefix; the default is
+# LLM per-million-token rates. Keyed by model prefix; the default is
 # deliberately conservative so an unknown model cannot under-count spend.
 _PRICE_TABLE: dict[str, tuple[float, float]] = {
+    # Google Gemini family (Jan 2027 standard PayGo global rates).
+    "gemini-3.5-flash-lite": (0.30,  2.50),
+    "gemini-3.8-flash":      (1.50,  7.50),
+    "gemini-4-neon":         (3.75, 15.00),
     # OpenAI family — keys are prefixes; gpt-5.1 / gpt-5-mini / etc all
     # match "gpt-5". Specific-rate entries below override the generic
     # one when their prefix matches first (dict-iteration order).

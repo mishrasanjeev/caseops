@@ -108,6 +108,51 @@ def test_build_tier_provider_missing_key_raises(
         build_tier_provider("standard")
 
 
+def test_build_tier_provider_supports_gemini_api_key_and_vertex_adc(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caseops_api.services import corpus_structured
+
+    _ = client
+    captured: list[dict] = []
+
+    class _FakeGemini:
+        name = "gemini"
+
+        def __init__(self, **kwargs) -> None:
+            self.model = kwargs["model"]
+            captured.append(kwargs)
+
+    monkeypatch.setattr(corpus_structured, "GeminiProvider", _FakeGemini)
+    monkeypatch.setenv("CASEOPS_LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL", "gemini-3.8-flash")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL_METADATA_EXTRACT", "")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_API_KEY", "gem-key")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_PROJECT", "perfect-period-305406")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_LOCATION", "global")
+    get_settings.cache_clear()
+
+    provider_key = build_tier_provider("standard")
+    assert provider_key.model == "gemini-3.8-flash"
+    assert captured[-1] == {
+        "model": "gemini-3.8-flash",
+        "api_key": "gem-key",
+        "timeout_seconds": 180.0,
+    }
+
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_API_KEY", "")
+    monkeypatch.setenv("CASEOPS_LLM_API_KEY", "")
+    get_settings.cache_clear()
+    provider_adc = build_tier_provider("stage_b")
+    assert provider_adc.model == "gemini-3.8-flash"
+    assert captured[-1] == {
+        "model": "gemini-3.8-flash",
+        "project": "perfect-period-305406",
+        "location": "global",
+        "timeout_seconds": 180.0,
+    }
+
+
 # ---------- completion_cost_usd ----------
 
 
@@ -120,6 +165,19 @@ def test_cost_gpt_5_1_typical_doc() -> None:
     )
     # 5000*2/1M + 1000*10/1M = 0.01 + 0.01 = 0.02
     assert cost == pytest.approx(0.02, abs=0.0001)
+
+
+def test_cost_gemini_models() -> None:
+    assert completion_cost_usd(
+        "gemini", "gemini-3.8-flash",
+        prompt_tokens=10_000,
+        completion_tokens=2_000,
+    ) == pytest.approx(0.03, abs=0.0001)
+    assert completion_cost_usd(
+        "gemini", "gemini-4-neon",
+        prompt_tokens=10_000,
+        completion_tokens=2_000,
+    ) == pytest.approx(0.0675, abs=0.0001)
 
 
 def test_cost_retired_provider_is_not_billable_as_a_live_call() -> None:

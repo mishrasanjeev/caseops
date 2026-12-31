@@ -81,14 +81,20 @@ AI_PARITY_VALUES = (
     "CASEOPS_LLM_MODEL",
     "CASEOPS_LLM_MODEL_RECOMMENDATIONS",
     "CASEOPS_LLM_MAX_OUTPUT_TOKENS_RECOMMENDATIONS",
+    "CASEOPS_LLM_GEMINI_PROJECT",
+    "CASEOPS_LLM_GEMINI_LOCATION",
     "CASEOPS_DB_STATEMENT_TIMEOUT_MS",
     "CASEOPS_DB_LOCK_TIMEOUT_MS",
     "CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS",
     "CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS",
     "CASEOPS_STATUTE_SEMANTIC_RETRIEVAL_ENABLED",
 )
-# Secret-backed: both sides must carry the key (values are never read here).
-AI_PARITY_SECRETS = ("CASEOPS_EMBEDDING_API_KEY", "CASEOPS_LLM_API_KEY")
+# Secret-backed: both sides must carry the same keys (values are never read here).
+AI_PARITY_SECRETS = (
+    "CASEOPS_EMBEDDING_API_KEY",
+    "CASEOPS_LLM_GEMINI_API_KEY",
+    "CASEOPS_LLM_API_KEY",
+)
 
 
 def _require_ai_parity(api_env: dict, worker_env: dict) -> None:

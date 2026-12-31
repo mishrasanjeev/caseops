@@ -22,7 +22,7 @@ reference them via `valueFrom.secretKeyRef.name=<secret-name>:latest`.
 |---|---|---|---|
 | `caseops-auth-secret` | `caseops-api` env `CASEOPS_AUTH_SECRET` | local: emit a fresh ≥32-byte random | rotating invalidates ALL active sessions; users re-login |
 | `caseops-database-url` | `caseops-api` + `caseops-migrate-job` env `CASEOPS_DATABASE_URL` | Cloud SQL: rotate `caseops` user password via `gcloud sql users set-password`; rebuild URL | prod-blocking; do during low-traffic window |
-| `caseops-openai-api-key` | `caseops-api` env `CASEOPS_LLM_API_KEY` | OpenAI dashboard: revoke + regenerate | sole hosted LLM credential; deployment readback verifies this binding |
+| `caseops-gemini-api-key` | `caseops-api` + LLM Cloud Run Jobs env `CASEOPS_LLM_GEMINI_API_KEY` | Google AI Studio / Cloud Console Credentials: revoke + regenerate Paid Tier key restricted to `generativelanguage.googleapis.com` | primary hosted LLM credential (`gemini-3.8-flash` + `gemini-4-neon`); deployment readback verifies binding when enabled, and falls back to Vertex AI ADC (`perfect-period-305406/global`) if not yet provisioned |
 | `caseops-voyage-api-key` | `caseops-api` env `CASEOPS_EMBEDDING_API_KEY` | Voyage AI dashboard: regenerate | embeddings ingest pipeline halts until rotated |
 | `caseops-sendgrid-api-key` | `caseops-api` env `CASEOPS_SENDGRID_API_KEY` | SendGrid: create new restricted-permission key, delete old | hearing reminders + portal magic-link send |
 | `caseops-pine-labs-api-key` | `caseops-api` env `CASEOPS_PINE_LABS_API_KEY` | Pine Labs merchant portal: rotate API credentials | payment-link issuance |
@@ -30,7 +30,8 @@ reference them via `valueFrom.secretKeyRef.name=<secret-name>:latest`.
 | `caseops-smtp-password` | `caseops-web` env `CASEOPS_SMTP_PASSWORD` | Google Workspace: regenerate app password | demo-form notification email |
 | `caseops-db-password` | (informational; the password is embedded in `caseops-database-url`) | Cloud SQL user password | duplicates `caseops-database-url`'s rotation; keep in sync |
 
-**Orphaned secrets** (verified unused 2026-04-25, safe to delete):
+**Orphaned / retired secrets** (unmounted; safe to disable/destroy):
+- `caseops-openai-api-key` — retired 2026-12-31 when all LLM traffic migrated to Google Gemini (`caseops-gemini-api-key` / Vertex AI ADC)
 - `caseops-pinelabs-api-key` (no dash) — superseded by `caseops-pine-labs-api-key`
 - `caseops-pinelabs-api-secret` (no dash)
 - `caseops-pinelabs-merchant-id`
@@ -49,7 +50,7 @@ provider credentials.
 ## 2. Standard rotation procedure (provider-managed credential)
 
 Use this for any secret where a third-party provider issues the
-credential (OpenAI, Voyage, SendGrid, Pine Labs, SMTP,
+credential (Google Gemini, Voyage, SendGrid, Pine Labs, SMTP,
 Cloud SQL).
 
 ```bash
