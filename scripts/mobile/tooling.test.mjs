@@ -6656,11 +6656,35 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   const currentStaleForge = JSON.parse(bytes); revertForge(currentStaleForge);
   const currentStaleForgeBytes = Buffer.from(JSON.stringify(currentStaleForge, null, 2) + '\n');
   assert.equal(currentStaleForgeBytes.length, bytes.length);
-  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '95108dd3c28a19e017f5c93eb06ab7a05fbbae8141f6d0171aff5ee4b968cd39');
+  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '161532db51b78336c9bae43da8770c2be20aafa87756e35ef8f3856033066363');
+  // The exact pre-GHSA-2xrw-5p2q-h55j / GHSA-rx28-c24h-x234 / GHSA-w7p6-25gg-jppr / GHSA-8862-65x6-997w lock
+  // (js-yaml 4.3.2, ws 7.5.14 / 8.23.1) must be refused, and every earlier witness below is derived from it
+  // so all historical hashes stay pinned.
+  const preDec31 = JSON.parse(bytes);
+  Object.assign(preDec31.packages['node_modules/js-yaml'], {
+    version: '4.3.2',
+    resolved: 'https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.2.tgz',
+    integrity: 'sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==',
+  });
+  const ws714 = {
+    version: '7.5.14',
+    resolved: 'https://registry.npmjs.org/ws/-/ws-7.5.14.tgz',
+    integrity: 'sha512-u9Oi2nQ8SZnTUAf6spLLKF5TyqoG3Nbbrd4ai6Sjo4P24bycDewhQqtNMIg4bFpnpH/TD4qk4IuAVhT0HIIqug==',
+  };
+  Object.assign(preDec31.packages['node_modules/ws'], ws714);
+  Object.assign(preDec31.packages['node_modules/expo/node_modules/@react-native/dev-middleware/node_modules/ws'], ws714);
+  Object.assign(preDec31.packages['node_modules/expo/node_modules/ws'], {
+    version: '8.23.1',
+    resolved: 'https://registry.npmjs.org/ws/-/ws-8.23.1.tgz',
+    integrity: 'sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==',
+  });
+  const preDec31Bytes = Buffer.from(JSON.stringify(preDec31, null, 2) + '\n');
+  assert.equal(preDec31Bytes.length, 266676);
+  assert.equal(createHash('sha256').update(preDec31Bytes).digest('hex'), 'd9c14a56ccc9601fac29c0229519b733c95a739c5b3e6ed0cdf7aec39c71298c');
   // The exact pre-GHSA-p9q2-3w37-w9wr lock (glob 14.0.6-caseops.3, minimatch 11.0.10,
   // brace-expansion 5.0.13, @isaacs/nonrecursive-glob-match 1.1.0) must be refused,
   // and every earlier witness below is derived from it so all historical hashes stay pinned.
-  const preDec30 = JSON.parse(bytes);
+  const preDec30 = structuredClone(preDec31);
   preDec30.packages[''].devDependencies.glob = 'file:vendor/glob-14.0.6-caseops.3/glob-14.0.6-caseops.3.tgz';
   Object.assign(preDec30.packages['node_modules/@isaacs/nonrecursive-glob-match'], {
     version: '1.1.0',
@@ -6847,7 +6871,7 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   assert.equal(oldBytes.length, 266715);
   assert.equal(createHash('sha256').update(oldBytes).digest('hex'), '53c67dc370ed29978716f044794098ef3f67ad16cb888eab02c3618a7df72cdc');
   for (const [rejectedBytes, expectedError] of [[oldBytes, /IOS_HOST_FILE_IDENTITY/], [historicalForgeBytes, /IOS_HOST_FILE_IDENTITY/], [staleForgeBytes, /IOS_HOST_FILE_IDENTITY/],
-    [preCrossSpawnBytes, /IOS_HOST_FILE_IDENTITY/], [preWsBytes, /IOS_HOST_FILE_IDENTITY/], [pre20261206Bytes, /IOS_HOST_FILE_IDENTITY/], [preSemverBytes, /IOS_HOST_FILE_IDENTITY/], [prePlistBytes, /IOS_HOST_FILE_IDENTITY/], [preForge150Bytes, /IOS_HOST_HASH_CHANGED/], [preDec30Bytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
+    [preCrossSpawnBytes, /IOS_HOST_FILE_IDENTITY/], [preWsBytes, /IOS_HOST_FILE_IDENTITY/], [pre20261206Bytes, /IOS_HOST_FILE_IDENTITY/], [preSemverBytes, /IOS_HOST_FILE_IDENTITY/], [prePlistBytes, /IOS_HOST_FILE_IDENTITY/], [preForge150Bytes, /IOS_HOST_HASH_CHANGED/], [preDec30Bytes, /IOS_HOST_HASH_CHANGED/], [preDec31Bytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
     try {
       fs.writeFileSync(lock, rejectedBytes);
       fs.openSync = (file, ...rest) => { if (file === path.join(root, relative)) archiveOpens++; return open(file, ...rest); };

@@ -886,7 +886,7 @@ function driverFixture() {
     'path-scurry': packageArchive({ 'package.json': { name: 'path-scurry', version: '3.0.0' }, 'LICENSE.md': 'BlueOak' }),
     sharp: packageArchive({ 'package.json': { name: 'sharp', version: '0.35.6', license: 'Apache-2.0', dependencies: { semver: '^7.8.6' }, optionalDependencies: { '@img/sharp-libvips-darwin-arm64': '1.3.5' } }, 'LICENSE': 'Apache', 'dist/index.mjs': 'new-sharp' }),
     semver: packageArchive({ 'package.json': { name: 'semver', version: '7.8.6', license: 'ISC' }, 'LICENSE': 'ISC', 'index.js': 'new-fixed-semver' }),
-    ws: packageArchive({ 'package.json': { name: 'ws', version: '8.23.1', license: 'MIT' }, 'LICENSE': 'MIT', 'index.js': 'new-ws' }),
+    ws: packageArchive({ 'package.json': { name: 'ws', version: '8.23.4', license: 'MIT' }, 'LICENSE': 'MIT', 'index.js': 'new-ws' }),
     plist: packageArchive({ 'package.json': { name: 'plist', version: '5.2.2', license: 'MIT' }, 'LICENSE': 'MIT', 'dist/index.js': 'new-plist' }),
     axios: packageArchive({ 'package.json': { name: 'axios', version: '1.23.0', license: 'MIT' }, 'LICENSE': 'MIT', 'index.js': 'new-axios' }),
   };
@@ -901,7 +901,7 @@ test('appium driver rebundle replaces only selected dependency copies and record
   const { archives, spec } = driverFixture(), first = appiumTooling.rebundleDriver(archives, spec);
   assert.ok(first.tgz.equals(appiumTooling.rebundleDriver(archives, spec).tgz)); assert.equal(first.tgz[9], 3);
   const rows = memberMap(first.tgz), json = name => JSON.parse(rows.get('package/' + name).bytes.toString('utf8'));
-  assert.deepEqual(json('package.json'), { name: 'appium-uiautomator2-driver', version: '8.7.3-caseops.10', files: ['build/lib', 'CASEOPS-REBUNDLE.json'], dependencies: { axios: '1.23.0' }, optionalDependencies: { sharp: '0.35.6', unrelated: '1.0.0' } });
+  assert.deepEqual(json('package.json'), { name: 'appium-uiautomator2-driver', version: '8.7.3-caseops.11', files: ['build/lib', 'CASEOPS-REBUNDLE.json'], dependencies: { axios: '1.23.0' }, optionalDependencies: { sharp: '0.35.6', unrelated: '1.0.0' } });
   assert.equal(json('node_modules/glob/package.json').version, '14.0.6-caseops.4'); assert.ok(!rows.has('package/node_modules/glob/old.js'));
   assert.equal(json('node_modules/minimatch/package.json').version, '11.0.31');
   assert.equal(json('node_modules/brace-expansion/package.json').version, '5.1.6');
@@ -911,7 +911,7 @@ test('appium driver rebundle replaces only selected dependency copies and record
   assert.equal(rows.get('package/node_modules/sharp/dist/index.mjs').bytes.toString(), 'new-sharp');
   assert.equal(json('node_modules/semver/package.json').version, '7.8.6');
   assert.equal(rows.get('package/node_modules/semver/index.js').bytes.toString(), 'new-fixed-semver');
-  assert.equal(json('node_modules/ws/package.json').version, '8.23.1'); assert.ok(!rows.has('package/node_modules/ws/old.js'));
+  assert.equal(json('node_modules/ws/package.json').version, '8.23.4'); assert.ok(!rows.has('package/node_modules/ws/old.js'));
   assert.equal(json('node_modules/plist/package.json').version, '5.2.2'); assert.ok(!rows.has('package/node_modules/plist/old.js'));
   assert.equal(rows.get('package/node_modules/plist/dist/index.js').bytes.toString(), 'new-plist');
   assert.equal(json('node_modules/axios/package.json').version, '1.23.0'); assert.ok(!rows.has('package/node_modules/axios/old.js'));
@@ -926,7 +926,7 @@ test('appium driver rebundle replaces only selected dependency copies and record
   assert.deepEqual(provenance.dependentSpecs.map(r => [r.package, r.name, r.from, r.to]),
     [['@appium/base-driver@10.8.2', 'axios', '1.20.0', '1.23.0'], ['@appium/support@7.2.9', 'glob', '13.0.6', '14.0.6-caseops.4'], ['@appium/support@7.2.9', 'semver', '7.8.5', '7.8.6'], ['@appium/support@7.2.9', 'plist', '4.0.0', '5.2.2'], ['@appium/support@7.2.9', 'axios', '1.20.0', '1.23.0'], ['readdir-glob@3.0.0', 'minimatch', '^10.2.2', '11.0.31']]);
   assert.deepEqual(provenance.replacements.map(r => [r.directory, r.from, r.to]), [['node_modules/glob', '13.0.6', '14.0.6-caseops.4'],
-    ['node_modules/minimatch', '10.2.6', '11.0.31'], ['node_modules/@isaacs/nonrecursive-glob-match', null, '1.1.14'], ['node_modules/brace-expansion', '5.0.12', '5.1.6'], ['node_modules/glob/node_modules/path-scurry', null, '3.0.0'], ['node_modules/sharp', '0.35.5', '0.35.6'], ['node_modules/semver', '7.8.5', '7.8.6'], ['node_modules/ws', '8.22.0', '8.23.1'], ['node_modules/plist', '4.0.0', '5.2.2'], ['node_modules/axios', '1.21.0', '1.23.0']]);
+    ['node_modules/minimatch', '10.2.6', '11.0.31'], ['node_modules/@isaacs/nonrecursive-glob-match', null, '1.1.14'], ['node_modules/brace-expansion', '5.0.12', '5.1.6'], ['node_modules/glob/node_modules/path-scurry', null, '3.0.0'], ['node_modules/sharp', '0.35.5', '0.35.6'], ['node_modules/semver', '7.8.5', '7.8.6'], ['node_modules/ws', '8.22.0', '8.23.4'], ['node_modules/plist', '4.0.0', '5.2.2'], ['node_modules/axios', '1.21.0', '1.23.0']]);
   assert.deepEqual(provenance.prunedNested.map(r => [r.directory, r.name, r.from, r.removedFiles]), [
     ['node_modules/@appium/base-driver/node_modules/axios', 'axios', '1.20.0', 2],
     ['node_modules/@appium/support/node_modules/axios', 'axios', '1.20.0', 2],
@@ -935,7 +935,7 @@ test('appium driver rebundle replaces only selected dependency copies and record
     { field: 'optionalDependencies', name: 'sharp', from: '0.35.5', to: '0.35.6' },
     { field: 'dependencies', name: 'axios', from: '1.21.0', to: '1.23.0' },
   ]);
-  assert.deepEqual(provenance.advisories, ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh', 'GHSA-3924-r96c-gp9w', 'GHSA-p9q2-3w37-w9wr', 'CVE-2026-115506', 'CVE-2026-134703', 'GHSA-rfgr-cjwv-66j6', 'GHSA-37g9-w4hg-h9qr', 'GHSA-rwwr-mcmf-whxp', 'GHSA-6746-99mh-37fc', 'GHSA-vwp8-gcp6-rrjw', 'GHSA-2wqf-6cw6-52qw', 'GHSA-m3mp-849r-88jp', 'GHSA-4vhc-5rcx-96xx', 'GHSA-7fv8-vcrp-2rqm']);
+  assert.deepEqual(provenance.advisories, ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh', 'GHSA-3924-r96c-gp9w', 'GHSA-p9q2-3w37-w9wr', 'CVE-2026-115506', 'CVE-2026-134703', 'GHSA-rfgr-cjwv-66j6', 'GHSA-37g9-w4hg-h9qr', 'GHSA-rx28-c24h-x234', 'GHSA-w7p6-25gg-jppr', 'GHSA-8862-65x6-997w', 'GHSA-rwwr-mcmf-whxp', 'GHSA-6746-99mh-37fc', 'GHSA-vwp8-gcp6-rrjw', 'GHSA-2wqf-6cw6-52qw', 'GHSA-m3mp-849r-88jp', 'GHSA-4vhc-5rcx-96xx', 'GHSA-7fv8-vcrp-2rqm']);
   assert.throws(() => appiumTooling.rebundleDriver(archives, { ...spec, tarSha256: '0'.repeat(64) }), /APPIUM_TOOLING_REBUNDLE_DIGEST/);
 });
 
@@ -1338,7 +1338,7 @@ test('committed appium tooling lock pins the rebundled driver and only fixed glo
   assert.deepEqual(graph.glob, ['14.0.6-caseops.4']); assert.deepEqual(graph.minimatch, ['11.0.31']);
   assert.deepEqual(graph.semver, ['7.8.6']); assert.deepEqual(graph.plist, ['5.2.2']); assert.deepEqual(graph.parse5, ['8.1.1']);
   assert.deepEqual(graph.axios, ['1.23.0']); assert.deepEqual(graph.domutils, ['4.1.2']); assert.deepEqual(graph['dom-serializer'], ['3.2.0']);
-  assert.deepEqual(graph.ws, ['8.23.1']); assert.deepEqual(graph['css-what'], ['8.1.0']);
+  assert.deepEqual(graph.ws, ['8.23.4']); assert.deepEqual(graph['css-what'], ['8.1.0']);
   assert.deepEqual(graph['brace-expansion'], ['5.1.6']); assert.deepEqual(graph['@isaacs/nonrecursive-glob-match'], ['1.1.14']);
   assert.deepEqual(graph['path-scurry'], ['3.0.0']);
   const runtime = fixture(t), commands = [];
