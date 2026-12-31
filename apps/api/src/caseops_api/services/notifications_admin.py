@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
@@ -49,6 +50,18 @@ from caseops_api.services.notification_delivery import (
 )
 from caseops_api.services.security import require_recent_step_up
 from caseops_api.services.session_context import SessionContext
+
+TEST_MESSAGE_COOLDOWN = timedelta(seconds=60)
+TEST_MESSAGE_MAX_PER_HOUR = 10
+_STOP_WORDS = frozenset({"stop", "stop all", "unsubscribe", "opt out", "optout", "cancel"})
+_INBOUND_VERIFY_PATTERN = re.compile(
+    r"^\s*(?:caseops\s+)?verify\s*[:#-]?\s*([0-9]{6})\s*$",
+    re.IGNORECASE,
+)
+_INBOUND_RESET_PATTERN = re.compile(
+    r"^\s*(?:caseops\s+)?reset\s*[:#-]?\s*([0-9]{6})\s*$",
+    re.IGNORECASE,
+)
 
 
 def _aware(value: datetime) -> datetime:
@@ -991,8 +1004,6 @@ def send_phone_test_message(
     from caseops_api.services.durable_workflows import redact_identifier
     from caseops_api.services.paid_provider_safety import assert_paid_provider_call_allowed
     from caseops_api.services.phone_notifications import (
-        TEST_MESSAGE_COOLDOWN,
-        TEST_MESSAGE_MAX_PER_HOUR,
         _as_utc,
         _audit_user,
         _contact,
@@ -1261,7 +1272,6 @@ def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]
     """
 
     import hmac
-    import re
     from hashlib import sha256
 
     from caseops_api.db.models import (
@@ -1278,9 +1288,6 @@ def apply_whatsapp_webhook(session: Session, *, payload: dict) -> dict[str, int]
         _record_delivery_event,
     )
     from caseops_api.services.phone_notifications import (
-        _INBOUND_RESET_PATTERN,
-        _INBOUND_VERIFY_PATTERN,
-        _STOP_WORDS,
         VERIFICATION_MAX_ATTEMPTS,
         _as_utc,
         _code_hash,
