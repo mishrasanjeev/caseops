@@ -137,6 +137,10 @@ _REVIEWED_RAW_TABLE_NAMES = {
     "scripts/check_database_indexes.py": (
         "pg_indexes catalog health check only; reads system catalog metadata, never row data"
     ),
+    "scripts/cleanup_qa_bot_data.py": (
+        "fail-closed hard-delete cleanup restricted to allowlisted QA bot workspaces "
+        "(caseops-qa, caseops-ip-qa); reaches active and soft-deleted documents for purge"
+    ),
     "services/corpus_ingest.py": "pgvector write to one chunk by id; it reads nothing",
     "services/purge_propagation.py": (
         "tenant purge inventory: it must reach deleted documents too"

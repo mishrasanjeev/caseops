@@ -2831,10 +2831,10 @@ def generate_structured[T: BaseModel](
         )
         from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_id
 
-        if is_automated_qa_bot_company_id(session, context.tenant_id) and isinstance(
+        if isinstance(
             provider,
             (GeminiProvider, OpenAIProvider, AvailabilityFallbackProvider),
-        ):
+        ) and is_automated_qa_bot_company_id(session, context.tenant_id):
             provider = MockProvider(model=provider.model)
     if release_session_before_provider and session is not None:
         # This boundary is allowed to discard only a read transaction.  A

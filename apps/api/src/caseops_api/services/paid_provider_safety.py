@@ -70,6 +70,12 @@ def is_automated_qa_bot_company_id(session: Session | None, company_id: str | No
     slugs = automated_qa_bot_company_slugs()
     if not slugs:
         return False
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "sqlite":
+        from sqlalchemy import inspect as sa_inspect
+
+        if not sa_inspect(bind).has_table("companies"):
+            return False
     with session.no_autoflush:
         slug = session.scalar(select(Company.slug).where(Company.id == company_id))
     return is_automated_qa_bot_company_slug(slug)
@@ -107,6 +113,15 @@ def paid_provider_block_reason(
     # verification to spend provider credits as soon as the tenant is enabled.
     if paid_providers_blocked_for_request():
         return "automated_test_request"
+    # A test-looking tenant name is not proof that the current request is
+    # automated. Human users of long-lived QA workspaces must retain paid
+    # access. Only unattended scheduled polling uses the static tenant filter.
+    if scheduled_tenant_filter:
+        if context is None:
+            raise ValueError("Scheduled provider work needs a tenant context.")
+        tenant_reason = scheduled_paid_provider_tenant_reason(context, base_url=base_url)
+        if tenant_reason is not None:
+            return tenant_reason
     # Dedicated machine-owned QA bot tenants (caseops-qa, caseops-ip-qa) must
     # never spend paid provider credits on interactive requests or workers even
     # if a caller omitted the request marker. Human-tested workspaces such as
@@ -117,15 +132,6 @@ def paid_provider_block_reason(
         and is_automated_qa_bot_company_slug(context.company.slug)
     ):
         return "automated_qa_bot_tenant"
-    # A test-looking tenant name is not proof that the current request is
-    # automated. Human users of long-lived QA workspaces must retain paid
-    # access. Only unattended scheduled polling uses the static tenant filter.
-    if scheduled_tenant_filter:
-        if context is None:
-            raise ValueError("Scheduled provider work needs a tenant context.")
-        tenant_reason = scheduled_paid_provider_tenant_reason(context, base_url=base_url)
-        if tenant_reason is not None:
-            return tenant_reason
     # A leaked live provider configuration must not turn a local pytest run
     # into a bill. Injected MockTransport clients remain fully testable.
     if os.environ.get("PYTEST_CURRENT_TEST"):
