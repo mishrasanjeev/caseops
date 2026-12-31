@@ -1967,7 +1967,7 @@ if [[ "${RUN_QA_BOT_CLEANUP}" == "true" ]]; then
     --command caseops-cleanup-qa-bot-data \
     --args "^|^--execute|--confirm-qa-hard-delete" \
     --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
-    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false,CASEOPS_GCP_PROJECT_ID=${PROJECT},CASEOPS_DOCUMENT_STORAGE_BACKEND=gcs,CASEOPS_DOCUMENT_STORAGE_GCS_BUCKET=caseops-prod-documents,CASEOPS_LLM_PROVIDER=mock,CASEOPS_EMBEDDING_PROVIDER=mock,CASEOPS_DB_STATEMENT_TIMEOUT_MS=120000,CASEOPS_DB_LOCK_TIMEOUT_MS=10000,CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=120000" \
+    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false,CASEOPS_GCP_PROJECT_ID=${PROJECT},CASEOPS_DOCUMENT_STORAGE_BACKEND=gcs,CASEOPS_DOCUMENT_STORAGE_GCS_BUCKET=caseops-prod-documents,CASEOPS_LLM_PROVIDER=mock,CASEOPS_EMBEDDING_PROVIDER=mock,CASEOPS_DB_STATEMENT_TIMEOUT_MS=300000,CASEOPS_DB_LOCK_TIMEOUT_MS=15000,CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=300000" \
     --set-secrets "CASEOPS_DATABASE_URL=caseops-database-url:latest,CASEOPS_AUTH_SECRET=caseops-auth-secret:latest" \
     --set-cloudsql-instances "${PROJECT}:${REGION}:caseops-db" \
     --cpu 2 \
@@ -1984,8 +1984,20 @@ if [[ "${RUN_QA_BOT_CLEANUP}" == "true" ]]; then
     echo "ERROR: ${QA_CLEANUP_JOB} is not pinned to the candidate API digest."
     exit 1
   fi
+  set +e
   gcloud run jobs execute "${QA_CLEANUP_JOB}" \
     --region "${REGION}" --project "${PROJECT}" --wait --quiet
+  QA_CLEANUP_RC=$?
+  set -e
+  echo "  ${QA_CLEANUP_JOB} logs (redacted counts/errors):"
+  gcloud logging read \
+    "resource.type=cloud_run_job AND resource.labels.job_name=${QA_CLEANUP_JOB} AND (textPayload:* OR jsonPayload:*)" \
+    --project "${PROJECT}" --limit 80 --freshness 45m \
+    --format='value(timestamp,severity,textPayload,jsonPayload)' 2>/dev/null || true
+  if [[ "${QA_CLEANUP_RC}" -ne 0 ]]; then
+    echo "ERROR: ${QA_CLEANUP_JOB} failed with exit code ${QA_CLEANUP_RC}."
+    exit "${QA_CLEANUP_RC}"
+  fi
   echo "  ${QA_CLEANUP_JOB} completed synchronously from ${API_IMMUTABLE_IMAGE} (caseops-qa & caseops-ip-qa cleaned)."
   assert_current_main "post-qa-bot-cleanup-job gate"
 fi

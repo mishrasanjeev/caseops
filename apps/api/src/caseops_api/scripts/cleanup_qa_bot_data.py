@@ -41,10 +41,12 @@ import json
 import logging
 import sys
 from collections.abc import Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from caseops_api.core.observability import configure_logging
@@ -65,7 +67,11 @@ DEFAULT_TARGET_SLUGS: tuple[str, ...] = ("caseops-qa", "caseops-ip-qa")
 _PRESERVED_SMOKE_CNRS: frozenset[str] = frozenset({"DLHC010317282019"})
 _IP_QA_PRESERVED_MATTER_CODES: frozenset[str] = frozenset({"IPLF-063B-REVIEW"})
 _BATCH_SIZE = 500
-_MAX_ORPHAN_BLOB_DELETES = 10_000
+_ATTACHMENT_DELETE_BATCH_SIZE = 100
+_MATTER_DELETE_BATCH_SIZE = 25
+_REF_NULL_BATCH_SIZE = 50
+_GCS_DELETE_WORKERS = 10
+_MAX_ORPHAN_BLOB_DELETES = 50_000
 
 
 def _table(name: str):
@@ -75,6 +81,17 @@ def _table(name: str):
 def _chunked(values: Sequence[str], size: int = _BATCH_SIZE) -> Iterable[list[str]]:
     for start in range(0, len(values), size):
         yield list(values[start : start + size])
+
+
+def _apply_pg_timeouts(session: Session) -> None:
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SET LOCAL statement_timeout = '300000ms'"))
+        session.execute(text("SET LOCAL lock_timeout = '15000ms'"))
+
+
+def _commit_step(session: Session) -> None:
+    session.commit()
+    _apply_pg_timeouts(session)
 
 
 def _resolve_target_companies(
@@ -293,6 +310,74 @@ def _collect_preserved_bookmark_and_matter_ids(
     return preserved_bookmark_ids, preserved_matter_ids
 
 
+def _delete_gcs_blob_names(
+    bucket: Any,
+    blob_names: Sequence[str],
+) -> tuple[int, int]:
+    """Delete GCS blobs concurrently using direct delete() (1 RTT, ignoring NotFound)."""
+    if not blob_names:
+        return 0, 0
+    try:
+        from google.api_core.exceptions import NotFound
+    except Exception:  # noqa: BLE001
+        NotFound = ()  # type: ignore[assignment]
+
+    def _delete_one(name: str) -> bool:
+        try:
+            bucket.blob(name).delete()
+            return True
+        except NotFound:
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    deleted = 0
+    errors = 0
+    with ThreadPoolExecutor(max_workers=_GCS_DELETE_WORKERS) as pool:
+        for ok in pool.map(_delete_one, blob_names):
+            if ok:
+                deleted += 1
+            else:
+                errors += 1
+    return deleted, errors
+
+
+def _delete_storage_objects_batch(
+    company_id: str,
+    storage_keys: Sequence[str],
+) -> tuple[int, int]:
+    """Hard-delete collected storage keys using concurrent GCS deletes or local unlink."""
+    if not storage_keys:
+        return 0, 0
+    settings = get_settings()
+    if settings.document_storage_backend.strip().lower() != "gcs":
+        deleted = 0
+        errors = 0
+        for key in storage_keys:
+            try:
+                delete_stored_document(key)
+                deleted += 1
+            except Exception:  # noqa: BLE001
+                errors += 1
+                logger.warning("Failed deleting local stored document for company=%s", company_id)
+        return deleted, errors
+
+    bucket_name = settings.document_storage_gcs_bucket
+    if not bucket_name:
+        return 0, 0
+
+    from google.cloud import storage
+
+    client = storage.Client(project=settings.gcp_project_id)
+    bucket = client.bucket(bucket_name)
+    raw_prefix = settings.document_storage_gcs_prefix.strip().strip("/")
+    blob_names = [
+        f"{raw_prefix}/{key.lstrip('/')}" if raw_prefix else key.lstrip("/")
+        for key in storage_keys
+    ]
+    return _delete_gcs_blob_names(bucket, blob_names)
+
+
 def _delete_orphan_storage_blobs(
     company_id: str,
     *,
@@ -321,34 +406,38 @@ def _delete_orphan_storage_blobs(
     bucket = client.bucket(bucket_name)
     raw_prefix = settings.document_storage_gcs_prefix.strip().strip("/")
 
-    deleted = 0
-    errors = 0
-    for namespace in namespaces:
-        if deleted >= _MAX_ORPHAN_BLOB_DELETES:
+    prefixes = [f"{company_id}/{namespace}/" for namespace in namespaces]
+    prefixes.append(f"vaults/{company_id}/")
+
+    candidate_names: list[str] = []
+    list_errors = 0
+    for rel_prefix in prefixes:
+        if len(candidate_names) >= _MAX_ORPHAN_BLOB_DELETES:
             break
-        rel_prefix = f"{company_id}/{namespace}/"
         full_prefix = f"{raw_prefix}/{rel_prefix}" if raw_prefix else rel_prefix
-        for blob in client.list_blobs(bucket, prefix=full_prefix):
-            if deleted >= _MAX_ORPHAN_BLOB_DELETES:
-                break
-            rel_key = (
-                blob.name[len(raw_prefix) + 1 :]
-                if raw_prefix and blob.name.startswith(f"{raw_prefix}/")
-                else blob.name
-            )
-            if rel_key in retained_storage_keys:
-                continue
-            try:
-                blob.delete()
-                deleted += 1
-            except Exception:  # noqa: BLE001
-                errors += 1
-                logger.warning(
-                    "Failed deleting orphan QA blob in namespace=%s for company=%s",
-                    namespace,
-                    company_id,
+        try:
+            for blob in client.list_blobs(bucket, prefix=full_prefix):
+                if len(candidate_names) >= _MAX_ORPHAN_BLOB_DELETES:
+                    break
+                rel_key = (
+                    blob.name[len(raw_prefix) + 1 :]
+                    if raw_prefix and blob.name.startswith(f"{raw_prefix}/")
+                    else blob.name
                 )
-    return deleted, errors
+                if rel_key in retained_storage_keys:
+                    continue
+                candidate_names.append(blob.name)
+        except Exception as exc:  # noqa: BLE001
+            list_errors += 1
+            logger.warning(
+                "qa_cleanup_orphan_list_failed company_id=%s prefix=%s err=%s",
+                company_id,
+                rel_prefix,
+                type(exc).__name__,
+            )
+
+    deleted, delete_errors = _delete_gcs_blob_names(bucket, candidate_names)
+    return deleted, delete_errors + list_errors
 
 
 def _null_matter_refs(
@@ -361,12 +450,13 @@ def _null_matter_refs(
     tbl = _table(table_name)
     if not matter_ids or "matter_id" not in tbl.c:
         return
-    for chunk in _chunked(matter_ids):
+    for chunk in _chunked(matter_ids, size=_REF_NULL_BATCH_SIZE):
         session.execute(
             update(tbl)
             .where(tbl.c.company_id == company_id, tbl.c.matter_id.in_(chunk))
             .values(matter_id=None)
         )
+        _commit_step(session)
 
 
 def _delete_by_company(session: Session, table_name: str, company_id: str) -> int:
@@ -618,10 +708,21 @@ def cleanup_qa_bot_company(
             "before": before_counts,
         }
 
+    logger.info(
+        "qa_cleanup_phase=before slug=%s company_id=%s matters=%s matters_to_delete=%s "
+        "attachments=%s storage_objects=%s",
+        slug,
+        company_id,
+        before_counts["matters"],
+        before_counts["matters_to_delete"],
+        before_counts["matter_attachments"],
+        before_counts["storage_objects_targeted"],
+    )
+
     # --- Execute hard deletes in strict trigger-safe and FK-safe order ---
-    if session.get_bind().dialect.name == "postgresql":
-        session.execute(text("SET LOCAL statement_timeout = '120000ms'"))
-        session.execute(text("SET LOCAL lock_timeout = '10000ms'"))
+    # Commit after each phase and small batch so PostgreSQL DEFERRABLE INITIALLY
+    # DEFERRED triggers finalize cleanly without hitting statement_timeout.
+    _apply_pg_timeouts(session)
 
     deleted_counts: dict[str, int] = {}
 
@@ -629,6 +730,7 @@ def cleanup_qa_bot_company(
     deleted_counts["billing_usage_attributions"] = _delete_by_company(
         session, "billing_usage_attribution", company_id
     )
+    _commit_step(session)
     deleted_counts["billing_usage_events"] = _delete_by_company(
         session, "billing_usage_events", company_id
     )
@@ -638,6 +740,7 @@ def cleanup_qa_bot_company(
     deleted_counts["provider_spend_reservations"] = _delete_by_company(
         session, "provider_spend_reservations", company_id
     )
+    _commit_step(session)
 
     # 2. Compliance extraction runs MUST be deleted BEFORE matter_attachments /
     # matters because compliance_tail_provenance has a BEFORE UPDATE trigger that
@@ -645,12 +748,14 @@ def cleanup_qa_bot_company(
     deleted_counts["matter_compliance_extraction_runs"] = _delete_by_company(
         session, "matter_compliance_extraction_runs", company_id
     )
+    _commit_step(session)
 
     # 3. Document processing & async AI / assistant / research / export jobs.
     if slug == "caseops-qa":
         deleted_counts["document_processing_jobs"] = _delete_by_company(
             session, "document_processing_jobs", company_id
         )
+        _commit_step(session)
     elif target_attachment_ids:
         doc_jobs_deleted = 0
         for chunk in _chunked(target_attachment_ids):
@@ -661,6 +766,7 @@ def cleanup_qa_bot_company(
                 )
             )
             doc_jobs_deleted += int(res.rowcount or 0)
+            _commit_step(session)
         deleted_counts["document_processing_jobs"] = doc_jobs_deleted
     else:
         deleted_counts["document_processing_jobs"] = 0
@@ -689,6 +795,7 @@ def cleanup_qa_bot_company(
     deleted_counts["outside_counsel_task_files"] = _delete_by_company(
         session, "outside_counsel_task_files", company_id
     )
+    _commit_step(session)
 
     # 4. Shared spaces, vaults (shared_client_spaces holds composite FK on vaults + matters).
     deleted_counts["shared_client_spaces"] = _delete_by_company(
@@ -704,6 +811,7 @@ def cleanup_qa_bot_company(
         session, "company_notice_ip_links", company_id
     )
     deleted_counts["company_notices"] = _delete_by_company(session, "company_notices", company_id)
+    _commit_step(session)
 
     # 6. Contracts & contract_attachments (clear self-FK first; NULL legal_update contract refs).
     for lu_tbl_name in ("legal_update_alerts", "legal_update_watchlists"):
@@ -714,20 +822,22 @@ def cleanup_qa_bot_company(
             .values(contract_id=None)
         )
     if all_contract_ids:
-        for chunk in _chunked(all_contract_ids):
+        for chunk in _chunked(all_contract_ids, size=_ATTACHMENT_DELETE_BATCH_SIZE):
             session.execute(
                 update(ca_t)
                 .where(ca_t.c.contract_id.in_(chunk))
                 .values(parent_attachment_id=None)
             )
             session.execute(delete(ca_t).where(ca_t.c.contract_id.in_(chunk)))
+            _commit_step(session)
     deleted_counts["contracts"] = _delete_by_company(session, "contracts", company_id)
     deleted_counts["contract_attachments"] = contract_attachment_count
+    _commit_step(session)
 
-    # 7. Hard-delete target MatterAttachments (clear rendition self-FK first).
+    # 7. Hard-delete target MatterAttachments in small batches (clear rendition self-FK first).
     ma_deleted = 0
     if target_attachment_ids:
-        for chunk in _chunked(target_attachment_ids):
+        for chunk in _chunked(target_attachment_ids, size=_ATTACHMENT_DELETE_BATCH_SIZE):
             session.execute(
                 update(mar_t)
                 .where(mar_t.c.company_id == company_id, mar_t.c.attachment_id.in_(chunk))
@@ -740,9 +850,11 @@ def cleanup_qa_bot_company(
             )
             res = session.execute(delete(ma_t).where(ma_t.c.id.in_(chunk)))
             ma_deleted += int(res.rowcount or 0)
+            _commit_step(session)
     deleted_counts["matter_attachments"] = ma_deleted
 
     # 8. Drafts & Recommendations (drafts holds RESTRICT FK on recommendations).
+    strategy_t = _table("matter_strategy_entries")
     if slug == "caseops-qa":
         deleted_counts["matter_strategy_entries"] = _delete_by_company(
             session, "matter_strategy_entries", company_id
@@ -751,16 +863,41 @@ def cleanup_qa_bot_company(
         deleted_counts["recommendations"] = _delete_by_company(
             session, "recommendations", company_id
         )
+        _commit_step(session)
     elif deletable_matter_ids:
         d_del = 0
         r_del = 0
-        for chunk in _chunked(deletable_matter_ids):
+        for chunk in _chunked(deletable_matter_ids, size=_MATTER_DELETE_BATCH_SIZE):
+            rec_ids = [
+                str(rid)
+                for rid in session.scalars(
+                    select(recs_t.c.id).where(
+                        recs_t.c.company_id == company_id, recs_t.c.matter_id.in_(chunk)
+                    )
+                )
+            ]
             session.execute(
-                delete(_table("matter_strategy_entries")).where(
-                    _table("matter_strategy_entries").c.company_id == company_id,
-                    _table("matter_strategy_entries").c.matter_id.in_(chunk),
+                delete(strategy_t).where(
+                    strategy_t.c.company_id == company_id,
+                    strategy_t.c.matter_id.in_(chunk),
                 )
             )
+            if rec_ids:
+                session.execute(
+                    delete(strategy_t).where(
+                        strategy_t.c.company_id == company_id,
+                        strategy_t.c.source_recommendation_id.in_(rec_ids),
+                    )
+                )
+                d_del += int(
+                    session.execute(
+                        delete(drafts_t).where(
+                            drafts_t.c.company_id == company_id,
+                            drafts_t.c.source_recommendation_id.in_(rec_ids),
+                        )
+                    ).rowcount
+                    or 0
+                )
             d_del += int(
                 session.execute(
                     delete(drafts_t).where(
@@ -777,6 +914,7 @@ def cleanup_qa_bot_company(
                 ).rowcount
                 or 0
             )
+            _commit_step(session)
         deleted_counts["drafts"] = d_del
         deleted_counts["recommendations"] = r_del
 
@@ -797,6 +935,7 @@ def cleanup_qa_bot_company(
         "workspace_alert_states",
     ):
         _delete_by_company(session, aux_table, company_id)
+    _commit_step(session)
 
     # Delete non-preserved tracked_case_bookmarks before deleting matters.
     if preserved_bookmark_ids:
@@ -808,18 +947,21 @@ def cleanup_qa_bot_company(
         )
     else:
         _delete_by_company(session, "tracked_case_bookmarks", company_id)
+    _commit_step(session)
 
     # 10. Delete model_runs (after all referencing AI rows cleared; remaining refs are SET NULL).
     deleted_counts["model_runs"] = _delete_by_company(session, "model_runs", company_id)
+    _commit_step(session)
 
     # 11. Null out composite NO ACTION matter_id/hearing_id references on retained tables
     # and delete non-IP portal_publication_targets attached to deletable matter portal grants.
+    matters_skipped_blocked = 0
     if deletable_matter_ids:
         hearings_t = _table("matter_hearings")
         ocl_t = _table("official_cause_list_entries")
         grants_t = _table("matter_portal_grants")
         ppt_t = _table("portal_publication_targets")
-        for chunk in _chunked(deletable_matter_ids):
+        for chunk in _chunked(deletable_matter_ids, size=_REF_NULL_BATCH_SIZE):
             hearing_ids = [
                 str(hid)
                 for hid in session.scalars(
@@ -830,7 +972,7 @@ def cleanup_qa_bot_company(
                 )
             ]
             if hearing_ids:
-                for h_chunk in _chunked(hearing_ids):
+                for h_chunk in _chunked(hearing_ids, size=_REF_NULL_BATCH_SIZE):
                     session.execute(
                         update(ocl_t)
                         .where(
@@ -849,13 +991,29 @@ def cleanup_qa_bot_company(
                 )
             ]
             if grant_ids:
-                for g_chunk in _chunked(grant_ids):
+                for g_chunk in _chunked(grant_ids, size=_REF_NULL_BATCH_SIZE):
                     session.execute(
                         delete(ppt_t).where(
                             ppt_t.c.company_id == company_id,
                             ppt_t.c.portal_grant_id.in_(g_chunk),
                         )
                     )
+            _commit_step(session)
+
+        for intra_tbl_name in (
+            "email_calendar_candidates",
+            "matter_compliance_items",
+            "matter_proceeding_signals",
+        ):
+            intra_t = _table(intra_tbl_name)
+            for chunk in _chunked(deletable_matter_ids, size=_REF_NULL_BATCH_SIZE):
+                session.execute(
+                    delete(intra_t).where(
+                        intra_t.c.company_id == company_id,
+                        intra_t.c.matter_id.in_(chunk),
+                    )
+                )
+                _commit_step(session)
 
         for ref_table in (
             "audit_events",
@@ -871,21 +1029,68 @@ def cleanup_qa_bot_company(
                 matter_ids=deletable_matter_ids,
             )
 
-        # 12. Hard-delete all non-preserved matters.
+        # 12. Hard-delete all non-preserved matters in small batches (25/tx) so
+        # PostgreSQL deferred projection triggers stay fast; if any batch hits an
+        # unexpected RESTRICT/immutable FK, retry each matter individually.
         matters_deleted = 0
-        for chunk in _chunked(deletable_matter_ids):
-            res = session.execute(
-                delete(matters_t).where(
-                    matters_t.c.company_id == company_id,
-                    matters_t.c.id.in_(chunk),
+        for chunk in _chunked(deletable_matter_ids, size=_MATTER_DELETE_BATCH_SIZE):
+            try:
+                res = session.execute(
+                    delete(matters_t).where(
+                        matters_t.c.company_id == company_id,
+                        matters_t.c.id.in_(chunk),
+                    )
                 )
-            )
-            matters_deleted += int(res.rowcount or 0)
+                session.commit()
+                matters_deleted += int(res.rowcount or 0)
+                _apply_pg_timeouts(session)
+            except DBAPIError as batch_exc:
+                session.rollback()
+                logger.warning(
+                    "qa_cleanup_matter_batch_fallback slug=%s company_id=%s batch_size=%s err=%s",
+                    slug,
+                    company_id,
+                    len(chunk),
+                    type(batch_exc).__name__,
+                )
+                _apply_pg_timeouts(session)
+                for mid in chunk:
+                    try:
+                        res = session.execute(
+                            delete(matters_t).where(
+                                matters_t.c.company_id == company_id,
+                                matters_t.c.id == mid,
+                            )
+                        )
+                        session.commit()
+                        matters_deleted += int(res.rowcount or 0)
+                        _apply_pg_timeouts(session)
+                    except DBAPIError as row_exc:
+                        session.rollback()
+                        matters_skipped_blocked += 1
+                        logger.warning(
+                            "qa_cleanup_matter_skipped slug=%s company_id=%s err=%s",
+                            slug,
+                            company_id,
+                            type(row_exc).__name__,
+                        )
+                        _apply_pg_timeouts(session)
         deleted_counts["matters"] = matters_deleted
+        if matters_skipped_blocked:
+            deleted_counts["matters_skipped_blocked"] = matters_skipped_blocked
     else:
         deleted_counts["matters"] = 0
 
     session.commit()
+    logger.info(
+        "qa_cleanup_phase=db_cleaned slug=%s company_id=%s matters_deleted=%s "
+        "attachments_deleted=%s skipped_blocked=%s",
+        slug,
+        company_id,
+        deleted_counts.get("matters", 0),
+        deleted_counts.get("matter_attachments", 0),
+        matters_skipped_blocked,
+    )
 
     # 13. Purge retained retired private-index payloads & refresh clean zero-cost
     # active private generation if the tenant had an active generation.
@@ -927,17 +1132,14 @@ def cleanup_qa_bot_company(
             "Private index hygiene skipped for company=%s (%s)", company_id, type(exc).__name__
         )
 
-    # 14. Hard-delete collected storage objects AFTER DB commit.
-    storage_deleted = 0
-    storage_errors = 0
-    for key in unique_storage_keys:
-        try:
-            delete_stored_document(key)
-            storage_deleted += 1
-        except Exception:  # noqa: BLE001
-            storage_errors += 1
-            logger.warning("Failed deleting stored document key for company=%s", company_id)
+    # Release DB connection BEFORE potentially long GCS network I/O so Cloud SQL
+    # never drops an idle socket underneath an open transaction/session.
+    session.close()
 
+    # 14. Hard-delete collected storage objects concurrently AFTER DB commit.
+    storage_deleted, storage_errors = _delete_storage_objects_batch(
+        company_id, unique_storage_keys
+    )
     orphan_deleted = 0
     orphan_errors = 0
     if purge_orphan_gcs_blobs:
@@ -945,74 +1147,100 @@ def cleanup_qa_bot_company(
             company_id,
             retained_storage_keys=retained_storage_keys,
         )
+    logger.info(
+        "qa_cleanup_phase=storage_cleaned slug=%s company_id=%s objects_deleted=%s "
+        "object_errors=%s orphan_deleted=%s orphan_errors=%s",
+        slug,
+        company_id,
+        storage_deleted,
+        storage_errors,
+        orphan_deleted,
+        orphan_errors,
+    )
 
-    # 15. Verify post-cleanup counts.
-    remaining_matter_ids = [
-        str(mid)
-        for mid in session.scalars(
-            select(matters_t.c.id).where(matters_t.c.company_id == company_id)
-        )
-    ]
-    remaining_attachments = 0
-    if remaining_matter_ids:
-        for chunk in _chunked(remaining_matter_ids):
-            remaining_attachments += int(
-                session.scalar(
-                    select(func.count(ma_t.c.id)).where(ma_t.c.matter_id.in_(chunk))
+    # 15. Verify post-cleanup counts on a fresh DB connection.
+    with get_session_factory()() as verify_session:
+        remaining_matter_ids = [
+            str(mid)
+            for mid in verify_session.scalars(
+                select(matters_t.c.id).where(matters_t.c.company_id == company_id)
+            )
+        ]
+        remaining_attachments = 0
+        if remaining_matter_ids:
+            for chunk in _chunked(remaining_matter_ids):
+                remaining_attachments += int(
+                    verify_session.scalar(
+                        select(func.count(ma_t.c.id)).where(ma_t.c.matter_id.in_(chunk))
+                    )
+                    or 0
+                )
+        after_counts = {
+            "matters": len(remaining_matter_ids),
+            "matter_attachments": remaining_attachments,
+            "contracts": int(
+                verify_session.scalar(
+                    select(func.count(contracts_t.c.id)).where(
+                        contracts_t.c.company_id == company_id
+                    )
                 )
                 or 0
-            )
-    after_counts = {
-        "matters": len(remaining_matter_ids),
-        "matter_attachments": remaining_attachments,
-        "contracts": int(
-            session.scalar(
-                select(func.count(contracts_t.c.id)).where(contracts_t.c.company_id == company_id)
-            )
-            or 0
-        ),
-        "company_notices": int(
-            session.scalar(
-                select(func.count(notices_t.c.id)).where(notices_t.c.company_id == company_id)
-            )
-            or 0
-        ),
-        "billing_usage_events": int(
-            session.scalar(
-                select(func.count(usage_events_t.c.id)).where(
-                    usage_events_t.c.company_id == company_id
+            ),
+            "company_notices": int(
+                verify_session.scalar(
+                    select(func.count(notices_t.c.id)).where(notices_t.c.company_id == company_id)
                 )
-            )
-            or 0
-        ),
-        "billing_usage_attributions": int(
-            session.scalar(
-                select(func.count(usage_attr_t.c.id)).where(usage_attr_t.c.company_id == company_id)
-            )
-            or 0
-        ),
-        "billing_usage_cost_minor": int(
-            session.scalar(
-                select(func.coalesce(func.sum(usage_attr_t.c.estimated_internal_cost_minor), 0))
-                .where(usage_attr_t.c.company_id == company_id)
-            )
-            or 0
-        ),
-        "billing_profit_rollups": int(
-            session.scalar(
-                select(func.count(profit_rollups_t.c.id)).where(
-                    profit_rollups_t.c.company_id == company_id
+                or 0
+            ),
+            "billing_usage_events": int(
+                verify_session.scalar(
+                    select(func.count(usage_events_t.c.id)).where(
+                        usage_events_t.c.company_id == company_id
+                    )
                 )
-            )
-            or 0
-        ),
-        "model_runs": int(
-            session.scalar(
-                select(func.count(model_runs_t.c.id)).where(model_runs_t.c.company_id == company_id)
-            )
-            or 0
-        ),
-    }
+                or 0
+            ),
+            "billing_usage_attributions": int(
+                verify_session.scalar(
+                    select(func.count(usage_attr_t.c.id)).where(
+                        usage_attr_t.c.company_id == company_id
+                    )
+                )
+                or 0
+            ),
+            "billing_usage_cost_minor": int(
+                verify_session.scalar(
+                    select(
+                        func.coalesce(func.sum(usage_attr_t.c.estimated_internal_cost_minor), 0)
+                    ).where(usage_attr_t.c.company_id == company_id)
+                )
+                or 0
+            ),
+            "billing_profit_rollups": int(
+                verify_session.scalar(
+                    select(func.count(profit_rollups_t.c.id)).where(
+                        profit_rollups_t.c.company_id == company_id
+                    )
+                )
+                or 0
+            ),
+            "model_runs": int(
+                verify_session.scalar(
+                    select(func.count(model_runs_t.c.id)).where(
+                        model_runs_t.c.company_id == company_id
+                    )
+                )
+                or 0
+            ),
+        }
+
+    logger.info(
+        "qa_cleanup_phase=after slug=%s company_id=%s matters=%s attachments=%s",
+        slug,
+        company_id,
+        after_counts["matters"],
+        after_counts["matter_attachments"],
+    )
 
     return {
         "company_id": company_id,
@@ -1082,10 +1310,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     started_at = datetime.now(UTC)
-    with get_session_factory()() as session:
+    with get_session_factory()() as resolve_session:
         try:
             companies = _resolve_target_companies(
-                session,
+                resolve_session,
                 slugs=args.slugs,
                 company_ids=args.company_ids,
             )
@@ -1095,16 +1323,29 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
-
-        results = [
-            cleanup_qa_bot_company(
-                session,
-                company,
-                execute=bool(args.execute and args.confirm_qa_hard_delete),
-                purge_orphan_gcs_blobs=not args.skip_orphan_gcs_sweep,
+        # Process caseops-qa first, then caseops-ip-qa, using a fresh DB session per company.
+        target_ids = [
+            company.id
+            for company in sorted(
+                companies,
+                key=lambda c: (0 if (c.slug or "").strip().lower() == "caseops-qa" else 1, c.slug),
             )
-            for company in companies
         ]
+
+    results: list[dict[str, Any]] = []
+    for target_id in target_ids:
+        with get_session_factory()() as company_session:
+            company = company_session.get(Company, target_id)
+            if company is None:
+                continue
+            results.append(
+                cleanup_qa_bot_company(
+                    company_session,
+                    company,
+                    execute=bool(args.execute and args.confirm_qa_hard_delete),
+                    purge_orphan_gcs_blobs=not args.skip_orphan_gcs_sweep,
+                )
+            )
 
     payload = {
         "status": "ok",

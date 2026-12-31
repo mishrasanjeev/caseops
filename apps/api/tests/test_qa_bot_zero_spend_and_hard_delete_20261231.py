@@ -1055,3 +1055,60 @@ def test_cleanup_script_postgres_with_production_triggers(
             == 1
         )
 
+
+def test_delete_gcs_blob_names_handles_concurrency_not_found_and_errors() -> None:
+    from google.api_core.exceptions import NotFound
+
+    deleted_names: list[str] = []
+
+    class _FakeBlob:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def delete(self) -> None:
+            if self.name.endswith("already-gone.pdf"):
+                raise NotFound("already deleted")
+            if self.name.endswith("transient-err.pdf"):
+                raise RuntimeError("transient network error")
+            deleted_names.append(self.name)
+
+    class _FakeBucket:
+        def blob(self, name: str) -> _FakeBlob:
+            return _FakeBlob(name)
+
+    deleted, errors = cleanup_qa_bot_data._delete_gcs_blob_names(
+        _FakeBucket(),
+        [
+            "cid/matters/doc1.pdf",
+            "cid/matters/already-gone.pdf",
+            "cid/matters/doc2.pdf",
+            "cid/matters/transient-err.pdf",
+        ],
+    )
+    assert deleted == 3
+    assert errors == 1
+    assert sorted(deleted_names) == ["cid/matters/doc1.pdf", "cid/matters/doc2.pdf"]
+
+
+def test_cleanup_main_processes_caseops_qa_before_caseops_ip_qa(
+    client: TestClient,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _bootstrap_workspace(
+        client,
+        slug="caseops-ip-qa",
+        name="CaseOps IP QA LLP",
+        email="ip-qa-order@caseops.ai",
+    )
+    _bootstrap_workspace(
+        client,
+        slug="caseops-qa",
+        name="CaseOps QA Bot",
+        email="qa-order@caseops.ai",
+    )
+    assert cleanup_qa_bot_data.main([]) == 0
+    out = capsys.readouterr().out
+    payload = json.loads(out.split("CASEOPS_QA_BOT_CLEANUP ", 1)[1])
+    assert [c["slug"] for c in payload["companies"]] == ["caseops-qa", "caseops-ip-qa"]
+
+
