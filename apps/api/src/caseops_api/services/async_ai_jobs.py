@@ -276,6 +276,8 @@ def enqueue_async_ai_job(
                 session.commit()
                 return existing, True
 
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_slug
+
     job = AsyncAiJob(
         company_id=context.company.id,
         matter_id=matter_id,
@@ -288,7 +290,10 @@ def enqueue_async_ai_job(
         progress_pct=5,
         stage_label=(stage_label or _DEFAULT_QUEUED_LABELS.get(kind, "Queued"))[:240],
         request_payload_json=_canonical_json(payload),
-        no_paid_providers=paid_providers_blocked_for_request(),
+        no_paid_providers=(
+            paid_providers_blocked_for_request()
+            or is_automated_qa_bot_company_slug(context.company.slug)
+        ),
         attempt_count=0,
         created_at=now,
         updated_at=now,
@@ -839,9 +844,13 @@ def run_async_ai_job(job_id: str) -> bool:
         job = session.get(AsyncAiJob, job_id)
         if job is None or job.status != "running":
             return False
+        from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_id
+
         job_kind = job.kind
         membership_id = job.created_by_membership_id
-        no_paid_marker = bool(job.no_paid_providers)
+        no_paid_marker = bool(job.no_paid_providers) or is_automated_qa_bot_company_id(
+            session, job.company_id
+        )
         try:
             payload = json.loads(job.request_payload_json or "{}")
             if not isinstance(payload, dict):

@@ -9,6 +9,10 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from caseops_api.core.automated_test_context import (
+    NO_PAID_PROVIDERS_VALUE,
+    set_automated_test_request,
+)
 from caseops_api.core.cookies import PORTAL_SESSION_COOKIE, SESSION_COOKIE
 from caseops_api.core.native_auth import NATIVE_ACCESS_PREFIX, decode_native_access_token
 from caseops_api.core.observability import set_tenant_context
@@ -26,6 +30,7 @@ from caseops_api.services.capabilities import (
 )
 from caseops_api.services.capability_catalog import CAPABILITY_ROLES
 from caseops_api.services.identity import get_session_context
+from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_slug
 from caseops_api.services.platform_admin import (
     ActivePlatformAdminSnapshot,
     load_active_platform_admin_snapshot,
@@ -61,6 +66,17 @@ def _request_platform_admin_snapshot(
     snapshot = load_active_platform_admin_snapshot(session, user_id)
     request.state._platform_admin_snapshot_entry = (user_id, snapshot)
     return snapshot
+
+
+def _enforce_qa_bot_zero_paid_spend(context: SessionContext) -> None:
+    """Force request-local zero-paid-provider mode for dedicated QA bot tenants.
+
+    ``RequestContextMiddleware`` owns the outer ContextVar token and resets it
+    unconditionally in its ``finally`` block, so activating the marker here
+    cannot leak across pooled worker threads or subsequent requests.
+    """
+    if is_automated_qa_bot_company_slug(context.company.slug):
+        set_automated_test_request(NO_PAID_PROVIDERS_VALUE)
 
 
 def get_current_context(
@@ -129,6 +145,7 @@ def get_current_context(
             user_id=context.user.id,
             membership_id=context.membership.id,
         )
+        _enforce_qa_bot_zero_paid_spend(context)
         return context
     if credentials is not None:
         token = credentials.credentials
@@ -178,6 +195,7 @@ def get_current_context(
         user_id=context.user.id if context.user is not None else None,
         membership_id=context.membership.id,
     )
+    _enforce_qa_bot_zero_paid_spend(context)
     return context
 
 

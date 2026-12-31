@@ -534,6 +534,7 @@ def run_update_summary(claim: OutboxClaim, *, provider: LLMProvider | None = Non
                                 ),
                                 source_object_type="case_summary_attempt",
                                 source_object_id=f"{claim.event_id}:{claim.fence_version}",
+                                provider=completion.provider,
                             )
                         usage = ModelRun(
                             company_id=claim.company_id,

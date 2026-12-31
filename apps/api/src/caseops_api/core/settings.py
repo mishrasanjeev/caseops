@@ -464,6 +464,12 @@ class Settings(BaseSettings):
     # request marker covers every Playwright tenant, while this list also
     # protects persistent QA workspaces from background schedulers.
     paid_provider_blocked_company_slugs: str = Field(default="caseops-qa,caseops-ip-qa,test-legal")
+    # Dedicated machine-owned QA bot workspaces that must NEVER incur external
+    # paid AI/OCR/translation/provider spend on any interactive HTTP request or
+    # background worker, even if a caller omits X-CaseOps-Automated-Test.
+    # Keep human-tested workspaces (such as test-legal) out of this list so
+    # manual live testing retains paid-provider access when unflagged.
+    automated_qa_bot_company_slugs: str = Field(default="caseops-qa,caseops-ip-qa")
     case_tracking_poll_limit: int = Field(default=50, ge=1, le=500)
     case_tracking_auto_link_limit: int = Field(default=50, ge=1, le=500)
     case_tracking_default_poll_interval_hours: int = Field(default=24, ge=1, le=168)

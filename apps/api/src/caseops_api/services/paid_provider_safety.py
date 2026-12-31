@@ -7,9 +7,12 @@ import re
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
 from caseops_api.core.settings import get_settings
+from caseops_api.db.models import Company
 from caseops_api.services.session_context import SessionContext
 
 _PAID_PROVIDER_HOSTS = frozenset(
@@ -47,6 +50,31 @@ def _configured_blocked_slugs() -> set[str]:
     }
 
 
+def automated_qa_bot_company_slugs() -> frozenset[str]:
+    """Return configured machine-owned QA bot tenant slugs locked to zero paid spend."""
+    return frozenset(
+        item.strip().lower()
+        for item in re.split(r"[,;]", get_settings().automated_qa_bot_company_slugs)
+        if item.strip()
+    )
+
+
+def is_automated_qa_bot_company_slug(slug: str | None) -> bool:
+    normalized = (slug or "").strip().lower()
+    return bool(normalized and normalized in automated_qa_bot_company_slugs())
+
+
+def is_automated_qa_bot_company_id(session: Session | None, company_id: str | None) -> bool:
+    if session is None or not company_id:
+        return False
+    slugs = automated_qa_bot_company_slugs()
+    if not slugs:
+        return False
+    with session.no_autoflush:
+        slug = session.scalar(select(Company.slug).where(Company.id == company_id))
+    return is_automated_qa_bot_company_slug(slug)
+
+
 def paid_provider_test_tenant_reason(context: SessionContext) -> str | None:
     slug = context.company.slug.strip().lower()
     if slug in _configured_blocked_slugs():
@@ -64,6 +92,7 @@ def paid_provider_block_reason(
     base_url: str | None,
     transport_is_mocked: bool = False,
     scheduled_tenant_filter: bool = False,
+    allow_verification_fixture: bool = False,
 ) -> str | None:
     """Return a stable reason before a paid network request can be attempted."""
 
@@ -78,6 +107,16 @@ def paid_provider_block_reason(
     # verification to spend provider credits as soon as the tenant is enabled.
     if paid_providers_blocked_for_request():
         return "automated_test_request"
+    # Dedicated machine-owned QA bot tenants (caseops-qa, caseops-ip-qa) must
+    # never spend paid provider credits on interactive requests or workers even
+    # if a caller omitted the request marker. Human-tested workspaces such as
+    # test-legal are excluded from automated_qa_bot_company_slugs.
+    if (
+        not allow_verification_fixture
+        and context is not None
+        and is_automated_qa_bot_company_slug(context.company.slug)
+    ):
+        return "automated_qa_bot_tenant"
     # A test-looking tenant name is not proof that the current request is
     # automated. Human users of long-lived QA workspaces must retain paid
     # access. Only unattended scheduled polling uses the static tenant filter.
@@ -138,6 +177,9 @@ def assert_paid_provider_call_allowed(
 
 __all__ = [
     "assert_paid_provider_call_allowed",
+    "automated_qa_bot_company_slugs",
+    "is_automated_qa_bot_company_id",
+    "is_automated_qa_bot_company_slug",
     "paid_provider_block_reason",
     "paid_provider_test_tenant_reason",
     "scheduled_paid_provider_tenant_reason",

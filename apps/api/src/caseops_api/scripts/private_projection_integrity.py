@@ -465,10 +465,17 @@ def main(argv: Iterable[str] | None = None) -> int:
                         "retained_payload_drained": purge.drained,
                     }
                 elif args.mode == "rebuild":
+                    from caseops_api.services.paid_provider_safety import (
+                        is_automated_qa_bot_company_id,
+                    )
+
+                    use_embedder = args.embed and not is_automated_qa_bot_company_id(
+                        session, args.company_id
+                    )
                     summary = rebuild_private_index(
                         session,
                         company_id=args.company_id,
-                        provider=build_provider() if args.embed else None,
+                        provider=build_provider() if use_embedder else None,
                         activate=args.activate,
                     )
                     session.commit()

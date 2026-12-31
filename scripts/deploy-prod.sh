@@ -163,6 +163,7 @@ RUN_MISSING_HC_INGEST="${CASEOPS_RUN_MISSING_HC_INGEST:-false}"
 RUN_S3_METADATA_GRAPH_SYNC="${CASEOPS_RUN_S3_METADATA_GRAPH_SYNC:-false}"
 RUN_JUDGMENT_CRAWLER_BACKFILL="${CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL:-false}"
 RUN_CORPUS_S3_SYNC_NOW="${CASEOPS_RUN_CORPUS_S3_SYNC_NOW:-false}"
+RUN_QA_BOT_CLEANUP="${CASEOPS_RUN_QA_BOT_CLEANUP:-false}"
 # Only fresh admissions snapshot the versioned owner notification policy.
 # Deployments never retrofit eligibility onto historical or replayed requests.
 PUBLIC_LEAD_MAIL_ENV="CASEOPS_DEMO_NOTIFICATION_ENABLED=true|CASEOPS_DEMO_RETENTION_ENABLED=false"
@@ -213,6 +214,10 @@ if [[ "${RUN_JUDGMENT_CRAWLER_BACKFILL}" != "true" && "${RUN_JUDGMENT_CRAWLER_BA
 fi
 if [[ "${RUN_CORPUS_S3_SYNC_NOW}" != "true" && "${RUN_CORPUS_S3_SYNC_NOW}" != "false" ]]; then
   echo "ERROR: CASEOPS_RUN_CORPUS_S3_SYNC_NOW must be true or false."
+  exit 2
+fi
+if [[ "${RUN_QA_BOT_CLEANUP}" != "true" && "${RUN_QA_BOT_CLEANUP}" != "false" ]]; then
+  echo "ERROR: CASEOPS_RUN_QA_BOT_CLEANUP must be true or false."
   exit 2
 fi
 
@@ -1947,6 +1952,43 @@ python scripts/document_worker_release.py quiesce-qa \
   --project "${PROJECT}" --region "${REGION}" --release-sha "${HEAD_SHA}" \
   --image "${API_IMMUTABLE_IMAGE}"
 assert_current_main "post-QA document-quiescence gate"
+
+if [[ "${RUN_QA_BOT_CLEANUP}" == "true" ]]; then
+  echo "--- execute fail-closed QA bot data & document hard-delete cleanup job ---"
+  assert_current_main "pre-qa-bot-cleanup-job gate"
+  QA_CLEANUP_JOB=caseops-qa-bot-cleanup
+  QA_CLEANUP_ACTION=update
+  if ! gcloud run jobs describe "${QA_CLEANUP_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1; then
+    QA_CLEANUP_ACTION=create
+  fi
+  gcloud run jobs "${QA_CLEANUP_ACTION}" "${QA_CLEANUP_JOB}" \
+    --image "${API_IMMUTABLE_IMAGE}" \
+    --command caseops-cleanup-qa-bot-data \
+    --args "^|^--execute|--confirm-qa-hard-delete" \
+    --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
+    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false,CASEOPS_GCP_PROJECT_ID=${PROJECT},CASEOPS_DOCUMENT_STORAGE_BACKEND=gcs,CASEOPS_DOCUMENT_STORAGE_GCS_BUCKET=caseops-prod-documents,CASEOPS_LLM_PROVIDER=mock,CASEOPS_EMBEDDING_PROVIDER=mock,CASEOPS_DB_STATEMENT_TIMEOUT_MS=120000,CASEOPS_DB_LOCK_TIMEOUT_MS=10000,CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=120000" \
+    --set-secrets "CASEOPS_DATABASE_URL=caseops-database-url:latest,CASEOPS_AUTH_SECRET=caseops-auth-secret:latest" \
+    --set-cloudsql-instances "${PROJECT}:${REGION}:caseops-db" \
+    --cpu 2 \
+    --memory 2Gi \
+    --task-timeout 1800s \
+    --tasks 1 \
+    --parallelism 1 \
+    --max-retries 0 \
+    --region "${REGION}" --project "${PROJECT}" --quiet
+  QA_CLEANUP_IMAGE=$(gcloud run jobs describe "${QA_CLEANUP_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  if [[ "${QA_CLEANUP_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+    echo "ERROR: ${QA_CLEANUP_JOB} is not pinned to the candidate API digest."
+    exit 1
+  fi
+  gcloud run jobs execute "${QA_CLEANUP_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" --wait --quiet
+  echo "  ${QA_CLEANUP_JOB} completed synchronously from ${API_IMMUTABLE_IMAGE} (caseops-qa & caseops-ip-qa cleaned)."
+  assert_current_main "post-qa-bot-cleanup-job gate"
+fi
 
 # The release-specific production canary is a synthetic QA mutation and may run
 # only after migration, exact traffic, public health, and sidecar checks pass.
