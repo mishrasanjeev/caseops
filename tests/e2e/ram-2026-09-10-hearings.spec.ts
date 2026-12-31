@@ -8,7 +8,6 @@ import { noPaidProviderHeaders } from "./support/cost-controls";
 import { apiBaseUrl, e2eEnv, repoRoot } from "./support/env";
 import { plusDays } from "./support/helpers";
 import { fixtureProcessEvidence } from "./support/fixture-process";
-import { showListFilters } from "./support/list-filters";
 
 const web = process.env.PROD_BASE_URL || process.env.CASEOPS_WEB_BASE_URL || "http://127.0.0.1:3100";
 const api = process.env.PROD_API_BASE_URL || apiBaseUrl;

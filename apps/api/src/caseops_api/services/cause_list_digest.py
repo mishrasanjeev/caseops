@@ -385,9 +385,11 @@ def dispatch_firm_causelist_digests(
                 report["emails_skipped_dedup"] = int(report["emails_skipped_dedup"]) + 1
                 continue
 
+            from caseops_api.services.notification_delivery import (
+                maybe_notify_low_wallet_balance,
+            )
             from caseops_api.services.saas_wallet_and_invoicing import (
                 charge_wallet_for_alert,
-                maybe_notify_low_wallet_balance,
                 refund_wallet_for_failed_usage,
             )
 

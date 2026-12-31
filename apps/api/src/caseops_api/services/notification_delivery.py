@@ -9,12 +9,14 @@ from typing import Literal
 from uuid import uuid4
 
 from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from caseops_api.core.redaction import redact_provider_error
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     AuditResult,
+    BillingCheckoutSession,
+    BillingPaymentOrder,
     Company,
     CompanyMembership,
     HearingReminder,
@@ -1570,8 +1572,6 @@ def process_notification_delivery_intent(
     ):
         return _delivery_result(intent)
     if intent.channel in _PHONE_CHANNELS:
-        from caseops_api.services.phone_notifications import dispatch_phone_intent
-
         return dispatch_phone_intent(
             session,
             intent=intent,
@@ -1662,7 +1662,6 @@ def process_notification_delivery_intent(
         )
         from caseops_api.services.saas_wallet_and_invoicing import (
             charge_wallet_for_alert,
-            maybe_notify_low_wallet_balance,
             refund_wallet_for_failed_usage,
         )
         from caseops_api.services.sendgrid_transport import _send_via_sendgrid
@@ -2568,13 +2567,631 @@ def apply_notification_provider_event(session: Session, *, event: dict) -> bool:
     return True
 
 
+
+def maybe_notify_low_wallet_balance(
+    session: Session,
+    *,
+    company_id: str,
+    blocked_channel: str | None = None,
+) -> int:
+    """Queue a daily deduplicated in-app + email admin alert when wallet is low or empty."""
+
+    from caseops_api.db.models import BillingAccount
+    from caseops_api.services.matter_billing import format_money_minor
+    from caseops_api.services.tenant_time import company_today
+
+    account = session.scalar(
+        select(BillingAccount).where(BillingAccount.company_id == company_id)
+    )
+    balance_minor = int(account.wallet_balance_minor or 0) if account is not None else 0
+    threshold_minor = (
+        int(account.low_balance_alert_minor or 25_000) if account is not None else 25_000
+    )
+    if blocked_channel is None and balance_minor >= threshold_minor:
+        return 0
+    company = session.get(Company, company_id)
+    if company is None or not company.is_active:
+        return 0
+    admins = list(
+        session.scalars(
+            select(CompanyMembership)
+            .options(selectinload(CompanyMembership.user))
+            .where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.is_active.is_(True),
+                CompanyMembership.role.in_(("owner", "admin")),
+            )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
+            .limit(10)
+        ).all()
+    )
+    active_admins = [m for m in admins if m.user is not None and m.user.is_active]
+    if not active_admins:
+        return 0
+    today_iso = company_today(company).isoformat()
+    if blocked_channel:
+        severity = "insufficient"
+        event_type = "wallet_insufficient_balance"
+        channel_label = (
+            blocked_channel.upper() if blocked_channel == "sms" else blocked_channel.title()
+        )
+        title = f"Prepaid wallet balance insufficient for {channel_label} alerts"
+        body = (
+            f"Your prepaid wallet balance is {format_money_minor(balance_minor, 'INR')}. "
+            f"{channel_label} alerts are paused until funds are loaded. "
+            "Critical alerts will continue in-app."
+        )
+    else:
+        severity = "low"
+        event_type = "wallet_low_balance"
+        title = "Prepaid wallet balance is low"
+        body = (
+            f"Your prepaid wallet balance ({format_money_minor(balance_minor, 'INR')}) is below "
+            f"your alert threshold ({format_money_minor(threshold_minor, 'INR')}). "
+            "Top up your wallet to keep AI credits and critical alerts uninterrupted."
+        )
+    source_id = f"wallet_balance:{company_id}:{today_iso}:{severity}"
+    trigger_context = SessionContext(
+        company=company,
+        membership=active_admins[0],
+        user=active_admins[0].user,
+    )
+    enqueued = 0
+    for admin in active_admins:
+        for ch in (
+            NotificationDeliveryChannel.IN_APP.value,
+            NotificationDeliveryChannel.EMAIL.value,
+        ):
+            intent = enqueue_notification_delivery_intent(
+                session,
+                context=trigger_context,
+                recipient_membership=admin,
+                channel=ch,
+                event_type=event_type,
+                source_type="billing_wallet",
+                source_id=source_id,
+                title=title,
+                body=body,
+                action_path="/app/admin/billing",
+                critical=(severity == "insufficient"),
+                confidentiality_mode="minimal",
+            )
+            if intent is not None:
+                enqueued += 1
+                if ch == NotificationDeliveryChannel.IN_APP.value:
+                    process_notification_delivery_intent(
+                        session,
+                        intent_id=intent.id,
+                        company_id=company_id,
+                        context=trigger_context,
+                    )
+    return enqueued
+
+
+def notify_billing_payment_failed(
+    session: Session,
+    *,
+    order: BillingPaymentOrder,
+    checkout: BillingCheckoutSession,
+) -> int:
+    """Queue a free in-app + email admin alert when a SaaS/wallet payment fails."""
+
+    from caseops_api.services.matter_billing import format_money_minor
+
+    company = session.get(Company, order.company_id)
+    if company is None or not company.is_active:
+        return 0
+    admins = list(
+        session.scalars(
+            select(CompanyMembership)
+            .options(selectinload(CompanyMembership.user))
+            .where(
+                CompanyMembership.company_id == order.company_id,
+                CompanyMembership.is_active.is_(True),
+                CompanyMembership.role.in_(("owner", "admin")),
+            )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
+            .limit(10)
+        ).all()
+    )
+    active_admins = [m for m in admins if m.user is not None and m.user.is_active]
+    if not active_admins:
+        return 0
+    amount_label = format_money_minor(
+        int(checkout.total_amount_minor or order.amount_minor or 0),
+        order.currency or "INR",
+    )
+    purpose = (
+        "prepaid wallet top-up"
+        if checkout.checkout_type == "wallet_topup"
+        else "subscription payment"
+    )
+    title = f"Payment failed for {purpose}"
+    body = (
+        f"Your {purpose} of {amount_label} could not be completed. "
+        "Open Billing to retry or update your payment method."
+    )
+    source_id = f"payment_failed:{order.id}"
+    trigger_context = SessionContext(
+        company=company,
+        membership=active_admins[0],
+        user=active_admins[0].user,
+    )
+    enqueued = 0
+    for admin in active_admins:
+        for ch in (
+            NotificationDeliveryChannel.IN_APP.value,
+            NotificationDeliveryChannel.EMAIL.value,
+        ):
+            intent = enqueue_notification_delivery_intent(
+                session,
+                context=trigger_context,
+                recipient_membership=admin,
+                channel=ch,
+                event_type="billing_payment_failed",
+                source_type="billing_wallet",
+                source_id=source_id,
+                title=title,
+                body=body,
+                action_path="/app/admin/billing",
+                critical=True,
+                confidentiality_mode="minimal",
+            )
+            if intent is not None:
+                enqueued += 1
+                if ch == NotificationDeliveryChannel.IN_APP.value:
+                    process_notification_delivery_intent(
+                        session,
+                        intent_id=intent.id,
+                        company_id=order.company_id,
+                        context=trigger_context,
+                    )
+    return enqueued
+
+
+def _block_phone_intent(
+    session: Session,
+    *,
+    intent: NotificationDeliveryIntent,
+    reason: str,
+    context: SessionContext | None,
+):
+    from caseops_api.services.phone_notifications import _system_audit
+    from caseops_api.services.phone_providers import PROVIDER_KEY_BY_CHANNEL
+
+    intent.status = NotificationDeliveryStatus.BLOCKED
+    intent.dead_letter_reason = reason
+    intent.last_error_redacted = "Phone delivery is not permitted for this recipient."
+    intent.failed_at = _now()
+    intent.next_attempt_at = None
+    session.add(intent)
+    _record_delivery_event(
+        session,
+        intent=intent,
+        event_type="delivery_blocked",
+        status_value=str(intent.status),
+        error=reason,
+        provider=PROVIDER_KEY_BY_CHANNEL[str(intent.channel)],
+    )
+    _system_audit(
+        session,
+        intent=intent,
+        action="notification_delivery.phone.blocked",
+        result=AuditResult.DENIED,
+        reason=reason,
+    )
+    session.flush()
+    _ensure_in_app_fallback(session, intent=intent, context=context)
+    return _delivery_result(intent)
+
+
+def dispatch_phone_intent(
+    session: Session,
+    *,
+    intent: NotificationDeliveryIntent,
+    company_id: str,
+    context: SessionContext | None,
+    scheduled_tenant_filter: bool = True,
+):
+    """Claim, send and finalize one SMS/WhatsApp intent.
+
+    The caller holds the tenant, membership, parent and intent row locks and
+    has already applied the shared recipient/lifecycle/channel fences.
+    """
+
+    import secrets
+
+    from fastapi import HTTPException, status
+
+    from caseops_api.schemas.phone_channels import PhoneSendResult, PhoneTemplateMessage
+    from caseops_api.services import phone_notifications as _phone_notifications
+    from caseops_api.services.paid_provider_safety import paid_provider_block_reason
+    from caseops_api.services.phone_notifications import (
+        _provider_base_url,
+        _record_phone_usage,
+        _system_audit,
+        _verified_unit_cost,
+        phone_admission,
+        phone_admissions,
+        phone_fingerprint,
+        template_for_intent,
+    )
+    from caseops_api.services.phone_providers import (
+        PROVIDER_KEY_BY_CHANNEL,
+        phone_channel_readiness,
+        phone_transport_is_injected,
+        template_reference,
+    )
+    from caseops_api.services.provider_spend import (
+        dispatch_provider_spend,
+        release_provider_spend_in_session,
+        reserve_provider_spend_in_session,
+        settle_provider_spend,
+    )
+
+    channel = str(intent.channel)
+    provider_key = PROVIDER_KEY_BY_CHANNEL[channel]
+    admitted = phone_admissions(
+        session,
+        company_id=company_id,
+        membership_id=intent.recipient_membership_id,
+        channel=channel,
+    )
+    if not admitted:
+        admission = phone_admission(
+            session,
+            company_id=company_id,
+            membership_id=intent.recipient_membership_id,
+            channel=channel,
+        )
+        return _block_phone_intent(
+            session,
+            intent=intent,
+            reason=str(admission.reason),
+            context=context,
+        )
+    recipient_numbers = [adm.phone_number for adm in admitted if adm.phone_number is not None]
+    readiness = phone_channel_readiness(channel)
+    from caseops_api.services.notification_links import (
+        build_public_action_url,
+        resolve_notification_action_path,
+    )
+    from caseops_api.services.saas_wallet_and_invoicing import (
+        charge_wallet_for_alert,
+        refund_wallet_for_failed_usage,
+    )
+
+    action_path = resolve_notification_action_path(
+        source_type=intent.source_type,
+        event_type=intent.event_type,
+        matter_id=intent.matter_id,
+        ip_docket_id=intent.ip_docket_id,
+        source_id=intent.source_id,
+        metadata=(intent.metadata_json if isinstance(intent.metadata_json, dict) else None),
+    )
+    action_url = build_public_action_url(action_path)
+    reservations: list[tuple[str, str | None, int]] = []
+    cost_minor: int | None = None
+    if readiness.live:
+        company = session.get(Company, company_id)
+        recipient = (
+            session.get(CompanyMembership, intent.recipient_membership_id)
+            if intent.recipient_membership_id
+            else None
+        )
+        if company is not None and recipient is not None and recipient.user is not None:
+            fence_context = SessionContext(
+                company=company, membership=recipient, user=recipient.user
+            )
+            blocked = paid_provider_block_reason(
+                context=fence_context,
+                provider=provider_key,
+                base_url=_provider_base_url(channel),
+                transport_is_mocked=phone_transport_is_injected(),
+                scheduled_tenant_filter=scheduled_tenant_filter,
+            )
+            if blocked is not None:
+                return _block_phone_intent(
+                    session, intent=intent, reason=f"paid_provider_{blocked}", context=context
+                )
+        cost_minor = _verified_unit_cost(session, channel)
+        if cost_minor is None:
+            return _block_phone_intent(
+                session, intent=intent, reason="provider_cost_unverified", context=context
+            )
+        for idx, number in enumerate(recipient_numbers):
+            op_key = (
+                f"phone_{channel}_{intent.id}" if idx == 0 else f"phone_{channel}_{intent.id}_{idx}"
+            )
+            try:
+                reservation_id = reserve_provider_spend_in_session(
+                    session,
+                    company_id=company_id,
+                    actor_membership_id=intent.recipient_membership_id,
+                    provider_key=provider_key,
+                    operation_key=op_key,
+                    amount_minor=cost_minor,
+                )
+            except HTTPException as exc:
+                if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                    if not reservations:
+                        return _block_phone_intent(
+                            session,
+                            intent=intent,
+                            reason="provider_budget_exhausted",
+                            context=context,
+                        )
+                    break
+                raise
+            _, wallet_allowed, wallet_charged_minor = charge_wallet_for_alert(
+                session,
+                company_id=company_id,
+                channel=channel,
+                provider_key=provider_key,
+                event_type=intent.event_type,
+                actor_membership_id=intent.recipient_membership_id,
+                matter_id=intent.matter_id,
+                reference_code=intent.id if idx == 0 else f"{intent.id}:{idx}",
+            )
+            if not wallet_allowed:
+                release_provider_spend_in_session(
+                    session, reservation_id=reservation_id, confirmed_no_charge=True
+                )
+                if not reservations:
+                    maybe_notify_low_wallet_balance(
+                        session,
+                        company_id=company_id,
+                        blocked_channel=channel,
+                    )
+                    return _block_phone_intent(
+                        session,
+                        intent=intent,
+                        reason="insufficient_wallet_balance",
+                        context=context,
+                    )
+                break
+            # Hold the budget through worker loss: a lost response is not a refund.
+            dispatch_provider_spend(session, reservation_id=reservation_id, company_id=company_id)
+            reservations.append((number, reservation_id, wallet_charged_minor))
+    else:
+        reservations = [(number, None, 0) for number in recipient_numbers]
+
+    template, variables = template_for_intent(session, intent=intent)
+    reference = template_reference(channel, template)
+    claim_marker = f"{NOTIFICATION_DISPATCH_CLAIM_PREFIX}{secrets.token_hex(16)}"
+    intent.attempts += 1
+    attempt = intent.attempts
+    intent.status = NotificationDeliveryStatus.SENT
+    intent.provider_event_id = claim_marker
+    intent.dispatch_owner = "provider_claim"
+    intent.next_attempt_at = _now() + timedelta(minutes=5)
+    intent.last_error_redacted = None
+    session.add(intent)
+    _record_delivery_event(
+        session,
+        intent=intent,
+        event_type="delivery_claimed",
+        status_value=str(intent.status),
+        provider=provider_key,
+        metadata={
+            "attempt": attempt,
+            "template": template,
+            "provider_template_id": reference.get("provider_template_id"),
+            "dlt_template_id": reference.get("dlt_template_id"),
+            "transport": readiness.transport,
+            "recipient_numbers_count": len(reservations),
+            **({"action_path": action_path, "action_url": action_url} if action_path else {}),
+        },
+    )
+    intent_id = intent.id
+    messages: list[tuple[str, str | None, int, PhoneTemplateMessage]] = []
+    for idx, (number, reservation_id, wallet_charged_minor) in enumerate(reservations):
+        idem_seed = (
+            f"{intent.idempotency_key}|{attempt}"
+            if idx == 0
+            else f"{intent.idempotency_key}|{attempt}|{number}"
+        )
+        messages.append(
+            (
+                number,
+                reservation_id,
+                wallet_charged_minor,
+                PhoneTemplateMessage(
+                    channel=channel,  # type: ignore[arg-type]
+                    to=number,
+                    template=template,  # type: ignore[arg-type]
+                    variables=variables,
+                    idempotency_key=sha256(idem_seed.encode()).hexdigest(),
+                    action_path=action_path,
+                ),
+            )
+        )
+    # The claim commit is the disclosure winner point; no SQL transaction
+    # remains open over provider I/O.
+    session.commit()
+    outcomes: list[tuple[str, str | None, int, PhoneSendResult]] = []
+    for number, reservation_id, wallet_charged_minor, message in messages:
+        try:
+            send_result = _phone_notifications.send_phone_template(message)
+        except Exception as exc:  # noqa: BLE001 - provider/network boundary
+            send_result = PhoneSendResult(
+                outcome="outcome_unknown",
+                provider=provider_key,  # type: ignore[arg-type]
+                error_code="adapter_exception",
+                detail=type(exc).__name__,
+            )
+        outcomes.append((number, reservation_id, wallet_charged_minor, send_result))
+
+    accepted_outcomes = [item for item in outcomes if item[3].outcome == "accepted"]
+    unknown_outcomes = [item for item in outcomes if item[3].outcome == "outcome_unknown"]
+    rejected_outcomes = [
+        item
+        for item in outcomes
+        if item[3].outcome in {"retryable_rejection", "permanent_rejection"}
+    ]
+    primary_number, _, _, result = (
+        accepted_outcomes[0]
+        if accepted_outcomes
+        else (unknown_outcomes[0] if unknown_outcomes else outcomes[0])
+    )
+
+    intent = session.scalar(
+        select(NotificationDeliveryIntent)
+        .where(
+            NotificationDeliveryIntent.id == intent_id,
+            NotificationDeliveryIntent.company_id == company_id,
+        )
+        .with_for_update(of=NotificationDeliveryIntent)
+        .execution_options(populate_existing=True)
+    )
+    if intent is None:
+        session.rollback()
+        raise ValueError("Notification delivery intent not found.")
+    attempt_metadata = {
+        "attempt": attempt,
+        "outcome": result.outcome,
+        "http_status": result.http_status,
+        "error_code": result.error_code,
+        "template": template,
+        "provider_template_id": reference.get("provider_template_id"),
+        "dlt_template_id": reference.get("dlt_template_id"),
+        "transport_provider": result.provider,
+        "recipient_numbers_count": len(outcomes),
+        "accepted_numbers_count": len(accepted_outcomes),
+    }
+    if intent.status != NotificationDeliveryStatus.SENT or intent.provider_event_id != claim_marker:
+        _record_delivery_event(
+            session,
+            intent=intent,
+            event_type="provider_callback_discarded",
+            status_value=str(intent.status),
+            provider=provider_key,
+            provider_event_id=result.provider_message_id,
+            applied_to_state=False,
+            metadata=attempt_metadata,
+        )
+        session.commit()
+        return _delivery_result(intent)
+    for number, _, _, one_res in outcomes:
+        _system_audit(
+            session,
+            intent=intent,
+            action="notification_delivery.phone.attempted",
+            result=AuditResult.SUCCESS if one_res.outcome == "accepted" else AuditResult.FAILED,
+            provider=provider_key,
+            phone_ref=phone_fingerprint(number),
+            attempt=attempt,
+            outcome=one_res.outcome,
+            http_status=one_res.http_status,
+            error_code=one_res.error_code,
+            template=template,
+            provider_template_id=reference.get("provider_template_id"),
+            dlt_template_id=reference.get("dlt_template_id"),
+            transport_provider=one_res.provider,
+        )
+    # Release reservations and refund wallet charges confirmed not accepted.
+    for idx, (_, reservation_id, wallet_charged_minor, _) in enumerate(rejected_outcomes):
+        if reservation_id is not None:
+            release_provider_spend_in_session(
+                session, reservation_id=reservation_id, confirmed_no_charge=True
+            )
+        if wallet_charged_minor > 0:
+            channel_label = "SMS" if channel == "sms" else "WhatsApp"
+            refund_wallet_for_failed_usage(
+                session,
+                company_id=company_id,
+                amount_minor=wallet_charged_minor,
+                narration=f"{channel_label} Alert Delivery Refund (not accepted)",
+                category=f"{channel}_alert",
+                feature_key="alert_notifications",
+                provider_key=provider_key,
+                actor_membership_id=intent.recipient_membership_id,
+                matter_id=intent.matter_id,
+                reference_code=intent.id if idx == 0 else f"{intent.id}:refund:{idx}",
+                metadata={"channel": channel, "event_type": intent.event_type},
+            )
+    if accepted_outcomes:
+        intent.provider_event_id = result.provider_message_id
+        intent.dispatch_owner = "durable_intent"
+        intent.next_attempt_at = None
+        intent.updated_at = _now()
+        _record_delivery_event(
+            session,
+            intent=intent,
+            event_type="provider_accepted",
+            status_value=str(intent.status),
+            provider=provider_key,
+            provider_event_id=(
+                f"{result.provider_message_id}:accepted" if result.provider_message_id else None
+            ),
+            metadata=attempt_metadata,
+        )
+        for idx, (_, reservation_id, _, _) in enumerate(accepted_outcomes):
+            if reservation_id is not None and cost_minor is not None:
+                _record_phone_usage(
+                    session,
+                    company_id=company_id,
+                    membership_id=intent.recipient_membership_id,
+                    channel=channel,
+                    cost_minor=cost_minor,
+                    source_type="notification_delivery_intent",
+                    source_id=intent.id if idx == 0 else f"{intent.id}:{idx}",
+                    matter_id=intent.matter_id,
+                )
+                settle_provider_spend(session, reservation_id=reservation_id)
+        if any(item[2] > 0 for item in accepted_outcomes):
+            maybe_notify_low_wallet_balance(session, company_id=company_id)
+        session.add(intent)
+        session.commit()
+        return _delivery_result(intent)
+    intent.provider_event_id = None
+    intent.dispatch_owner = "durable_intent"
+    intent.next_attempt_at = None
+    _record_delivery_event(
+        session,
+        intent=intent,
+        event_type="provider_attempt_failed",
+        status_value=result.outcome,
+        provider=provider_key,
+        error=result.detail or result.error_code,
+        metadata=attempt_metadata,
+    )
+    if unknown_outcomes:
+        # The provider may have accepted it. Never resend automatically; the
+        # budget hold stays in place because the charge may be real.
+        intent.status = NotificationDeliveryStatus.DEAD_LETTER
+        intent.dead_letter_reason = "dispatch_provider_outcome_unknown"
+        intent.last_error_redacted = "Notification provider outcome is unknown."
+        intent.failed_at = _now()
+        intent.updated_at = _now()
+        session.add(intent)
+        _ensure_in_app_fallback(session, intent=intent, context=context)
+        session.commit()
+        return _delivery_result(intent)
+    intent.attempts -= 1
+    retryable = any(item[3].outcome == "retryable_rejection" for item in rejected_outcomes)
+    outcome = record_notification_delivery_failure(
+        session,
+        intent=intent,
+        raw_error=f"{provider_key} {result.error_code}",
+        retryable=retryable,
+    )
+    if outcome.dead_lettered:
+        _ensure_in_app_fallback(session, intent=intent, context=context)
+    session.commit()
+    return outcome
+
+
 __all__ = [
     "NOTIFICATION_DISPATCH_CLAIM_IN_FLIGHT_CODE",
     "NOTIFICATION_DISPATCH_CLAIM_PREFIX",
     "NOTIFICATION_PROVIDER_OUTCOME_UNKNOWN_CODE",
     "NOTIFICATION_PROVIDER_OUTCOME_UNKNOWN_REASONS",
     "NotificationDeliveryProcessResult",
+    "dispatch_phone_intent",
     "enqueue_notification_delivery_intent",
+    "maybe_notify_low_wallet_balance",
+    "notify_billing_payment_failed",
     "apply_notification_provider_event",
     "cancel_linked_hearing_reminder_intent_for_inactive_recipient",
     "cancel_pending_notification_intents",

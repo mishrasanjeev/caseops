@@ -2166,14 +2166,15 @@ def _private_query_embedding(
     }
     if not active_models:
         return None
+    from caseops_api.services.embeddings import (
+        EmbeddingProviderError,
+    )
+    from caseops_api.services.embeddings import (
+        build_provider as build_embedding_provider,
+    )
+
     try:
         from caseops_api.services.authorities import embed_queries_cached
-        from caseops_api.services.embeddings import (
-            EmbeddingProviderError,
-        )
-        from caseops_api.services.embeddings import (
-            build_provider as build_embedding_provider,
-        )
 
         provider = build_embedding_provider()
         provider_model = getattr(provider, "model", None)

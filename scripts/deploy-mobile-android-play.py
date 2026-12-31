@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import json
 import math
@@ -199,7 +200,7 @@ def write_private_file(path: Path, data: bytes) -> None:
 def secure_delete_file(path: Path) -> None:
     if not path.exists() or path.is_symlink():
         return
-    try:
+    with contextlib.suppress(OSError):
         size = path.stat().st_size
         if size > 0:
             with path.open("r+b", buffering=0) as fh:
@@ -211,12 +212,8 @@ def secure_delete_file(path: Path) -> None:
                     remaining -= step
                 fh.flush()
                 os.fsync(fh.fileno())
-    except OSError:
-        pass
-    try:
+    with contextlib.suppress(OSError):
         path.unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 def ensure_outside_repo(target: Path, repo_root: Path = REPO_ROOT) -> Path:
@@ -497,13 +494,11 @@ class PlayApiClient:
                 return json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = ""
-            try:
+            with contextlib.suppress(Exception):
                 err_json = json.loads(exc.read().decode("utf-8"))
                 msg = err_json.get("error", {}).get("message", "")
                 if isinstance(msg, str):
                     detail = re.sub(r"[\r\n]+", " ", msg)[:200]
-            except Exception:
-                pass
             raise ReleasePipelineError(f"PLAY_API_HTTP_{exc.code}: {detail}") from None
 
     def create_edit(self) -> str:
@@ -514,10 +509,8 @@ class PlayApiClient:
         return edit_id
 
     def delete_edit(self, edit_id: str) -> None:
-        try:
+        with contextlib.suppress(ReleasePipelineError):
             self._json_request("DELETE", f"{self._api_base}/edits/{edit_id}", None)
-        except ReleasePipelineError:
-            pass
 
     def list_tracks(self, edit_id: str) -> list[dict[str, Any]]:
         res = self._json_request("GET", f"{self._api_base}/edits/{edit_id}/tracks")
@@ -547,13 +540,11 @@ class PlayApiClient:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = ""
-            try:
+            with contextlib.suppress(Exception):
                 err_json = json.loads(exc.read().decode("utf-8"))
                 msg = err_json.get("error", {}).get("message", "")
                 if isinstance(msg, str):
                     detail = re.sub(r"[\r\n]+", " ", msg)[:200]
-            except Exception:
-                pass
             raise ReleasePipelineError(f"PLAY_UPLOAD_HTTP_{exc.code}: {detail}") from None
 
     def update_track(
@@ -654,20 +645,20 @@ def verify_elf_load_alignments(elf_bytes: bytes, abi: str) -> list[int]:
         p_type = struct.unpack_from("<I", elf_bytes, at)[0]
         if p_type != 1:  # PT_LOAD
             continue
-        if wide:
-            p_offset = struct.unpack_from("<Q", elf_bytes, at + 8)[0]
-            p_vaddr = struct.unpack_from("<Q", elf_bytes, at + 16)[0]
-            p_align = struct.unpack_from("<Q", elf_bytes, at + 48)[0]
-        else:
-            p_offset = struct.unpack_from("<I", elf_bytes, at + 4)[0]
-            p_vaddr = struct.unpack_from("<I", elf_bytes, at + 8)[0]
-            p_align = struct.unpack_from("<I", elf_bytes, at + 28)[0]
+        p_align = struct.unpack_from(
+            "<Q" if wide else "<I",
+            elf_bytes,
+            at + (48 if wide else 28),
+        )[0]
         if p_align <= 0 or not math.log2(p_align).is_integer():
             raise ReleasePipelineError("STORE_ELF_ALIGNMENT_REFUSED")
         if p_align < min_align:
             raise ReleasePipelineError(f"STORE_AAB_16K_ABI_REQUIRED: abi={abi} align={p_align}")
-        if wide and min_align >= 16384 and (p_offset % 16384) != (p_vaddr % 16384):
-            raise ReleasePipelineError(f"STORE_AAB_16K_ABI_OFFSET_MISMATCH: abi={abi}")
+        if wide and min_align >= 16384:
+            p_offset = struct.unpack_from("<Q", elf_bytes, at + 8)[0]
+            p_vaddr = struct.unpack_from("<Q", elf_bytes, at + 16)[0]
+            if (p_offset % 16384) != (p_vaddr % 16384):
+                raise ReleasePipelineError(f"STORE_AAB_16K_ABI_OFFSET_MISMATCH: abi={abi}")
         alignments.append(p_align)
 
     if not alignments:

@@ -7,7 +7,6 @@ import {
   type Page,
 } from "@playwright/test";
 import { noPaidProviderHeaders } from "./support/cost-controls";
-import { showListFilters } from "./support/list-filters";
 import { openNewMatterDetails } from "./support/new-matter";
 import { openStatuteOptions, statuteOption } from "./support/statute-picker";
 

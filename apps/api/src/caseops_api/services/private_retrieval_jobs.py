@@ -1766,8 +1766,6 @@ def sync_matter_attachment_private_projections_if_indexed(
     retrievable by Ask Workspace without creating a generation for tenants that
     have never activated private retrieval.
     """
-    import json
-
     from caseops_api.services.private_retrieval import PRIVATE_PGVECTOR_DIMENSIONS
 
     generation = session.scalar(

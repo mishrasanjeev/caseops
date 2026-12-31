@@ -4,8 +4,6 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
-import { openSidebarGroup } from "./support/sidebar";
-
 const PROD_BASE_URL = process.env.PROD_BASE_URL ?? "https://caseops.ai";
 const COMPANY_SLUG = process.env.CASEOPS_RAM_PROD_SLUG ?? "legal";
 const TESTER_EMAIL =

@@ -38,7 +38,6 @@ import {
   ThumbsUp,
   Trash2,
   Undo2,
-  XCircle,
 } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState } from "react";

@@ -4,7 +4,6 @@ import React from "react";
 import { renderTree } from "../../../test-support/react-tree-renderer.mjs";
 import { rnMockControls } from "../../../test-support/rn-mocks.mjs";
 import {
-  createMockMobileApi,
   FULL_CAPABILITIES,
   TEST_COMPANY_ID,
   TEST_MATTER_ID,

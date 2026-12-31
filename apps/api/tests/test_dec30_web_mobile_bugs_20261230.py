@@ -132,23 +132,34 @@ def test_assistant_logs_structured_warning_on_provider_error(
         "build_provider",
         lambda *_args, **_kwargs: _QuotaFailProvider(),
     )
-    caplog.set_level(logging.WARNING, logger=workspace_assistant.__name__)
-
-    response = _ask(
-        client,
-        token,
-        assistant_session=created,
-        question="Summarize the confidential settlement demand for this matter.",
-    )
+    assistant_logger = logging.getLogger(workspace_assistant.__name__)
+    was_disabled = assistant_logger.disabled
+    assistant_logger.disabled = False
+    assistant_logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.WARNING, logger=workspace_assistant.__name__):
+            response = _ask(
+                client,
+                token,
+                assistant_session=created,
+                question="Summarize the confidential settlement demand for this matter.",
+            )
+    finally:
+        assistant_logger.removeHandler(caplog.handler)
+        assistant_logger.disabled = was_disabled
     assert response.status_code == 503
     assert (
         response.json()["detail"]
         == "The workspace assistant could not complete this question. Try again."
     )
 
-    warnings = [
-        r for r in caplog.records if "workspace_assistant provider failure" in r.message
-    ]
+    warnings = list(
+        {
+            id(r): r
+            for r in caplog.records
+            if "workspace_assistant provider failure" in r.message
+        }.values()
+    )
     assert len(warnings) >= 1
     assert "LLMQuotaExhaustedError" in warnings[0].message
     assert "confidential settlement demand" not in warnings[0].message

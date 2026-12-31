@@ -175,7 +175,7 @@ _INLINE_CAPTION_RE = re.compile(
     r"(?:(?=[ \t]{0,4},[ \t]{0,4}(?:C\.M\.A\.|CMA\.|W\.P\.|CRL\.|SLP|O\.S\.|S\.A\.|SA\.|R\.F\.A\.|"
     r"Civil[ \t]+Appeal|Criminal[ \t]+Appeal)(?!\S)|[ \t]{0,4}\.{2,}|[ \t]{0,4}[;\n]|"
     r"(?<!\bCo)(?<!\bPvt)(?<!\bLtd)(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)"
-    r"(?<!\bSmt)(?<!\bSt)(?<!\bNo)(?<!\bOrs)(?<!\bAnr)(?<!\b[A-Z])\.[ \t]{1,4}[A-Z])|$)",
+    r"(?<!\bSmt)(?<!\bSt)(?<!\bNo)(?<!\bOrs)(?<!\bAnr)(?<!\b[A-Z])\.[ \t]{1,4}[A-Z])|\Z)",
 )
 _INDIC_INLINE_CAPTION_RE = re.compile(
     r"(?P<left>[\u0900-\u097F][\u0900-\u097F0-9A-Za-z.\s'\"()\-–—,/&]{2,95}?)[ \t]{1,4}"

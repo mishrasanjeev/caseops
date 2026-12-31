@@ -53,7 +53,7 @@ def _make_minimal_pdf(lines: list[str]) -> bytes:
         b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
         b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
         b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+        + b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
         b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
         b"5 0 obj << /Length "
         + str(len(stream)).encode("ascii")

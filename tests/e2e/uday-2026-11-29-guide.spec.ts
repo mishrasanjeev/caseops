@@ -25,7 +25,6 @@ import { noPaidProviderHeaders } from "./support/cost-controls";
 import { e2eEnv } from "./support/env";
 import { assertPublicReleaseIdentity } from "./support/public-release-identity";
 import { json, signIn, type TesterCredentials } from "./support/ram-bugs4";
-import { openSidebarGroup } from "./support/sidebar";
 
 test.use({ trace: "off", screenshot: "off", video: "off", storageState: { cookies: [], origins: [] } });
 test.describe.configure({ mode: "default", retries: 0 });

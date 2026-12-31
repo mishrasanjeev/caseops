@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, Switch, Text, View } from "react-native";
+import { Switch, Text, View } from "react-native";
 import {
   ActionChip,
-  ChamberIcon,
   FilterChipRow,
   FocusedInput,
   InlineBanner,

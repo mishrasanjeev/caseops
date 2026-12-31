@@ -81,6 +81,7 @@ from caseops_api.services.notifications_admin import (
     preview_admin_notification_recovery,
     recover_admin_notification_intent,
     recover_email_suppression,
+    send_phone_test_message,
     send_self_service_test_notification,
 )
 from caseops_api.services.phone_notifications import (
@@ -88,7 +89,6 @@ from caseops_api.services.phone_notifications import (
     phone_channel_admin_status,
     phone_contact_status,
     remove_phone_contact,
-    send_phone_test_message,
     set_phone_channel_consent,
     start_phone_verification,
 )

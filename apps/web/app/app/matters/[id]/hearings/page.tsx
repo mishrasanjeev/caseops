@@ -8,7 +8,6 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
-  ExternalLink,
   Eye,
   FilePlus,
   Gavel,
@@ -739,8 +738,6 @@ export default function MatterHearingsPage() {
             <ul className="flex flex-col gap-3">
               {upcomingHearings.map((h) => {
                 const isFocused = focusedHearingId === h.id;
-                const vcHref = externalHref(h.meeting_url);
-                const safeVcHref = vcHref && vcHref.startsWith("https://") ? vcHref : null;
                 return (
                 <li
                   key={h.id}
