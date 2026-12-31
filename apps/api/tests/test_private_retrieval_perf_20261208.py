@@ -643,3 +643,50 @@ def test_multi_term_prefilter_prioritizes_all_term_matches_over_200_partial_matc
     assert retired_gen_match_id not in partial_fallback
     assert cross_tenant_match_id not in partial_fallback
 
+
+def test_private_rebuild_uses_multi_row_inserts_not_executemany(client) -> None:
+    auth = bootstrap_company(client)
+    headers = auth_headers(auth["access_token"])
+    company_id = str(auth["company"]["id"])
+
+    for idx in range(12):
+        resp = client.post(
+            "/api/clients/",
+            headers=headers,
+            json={
+                "name": f"Multi Row Client {idx}",
+                "client_type": "corporate",
+                "primary_contact_email": f"multirow{idx}@asterlegal.in",
+            },
+        )
+        assert resp.status_code == 200, resp.text
+
+    insert_events: list[tuple[str, bool]] = []
+
+    def _capture(_conn, _cursor, statement, _params, _context, executemany):
+        upper = statement.lstrip().upper()
+        if upper.startswith("INSERT INTO PRIVATE_INDEX_PROJECTION"):
+            insert_events.append((statement, bool(executemany)))
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        with get_session_factory()() as session:
+            summary = rebuild_private_index(session, company_id=company_id, activate=True)
+            session.commit()
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert summary.projection_count >= 12
+    projection_inserts = [
+        (sql, em) for sql, em in insert_events if "private_index_projections" in sql.lower()
+    ]
+    scope_inserts = [
+        (sql, em) for sql, em in insert_events if "private_index_projection_scopes" in sql.lower()
+    ]
+    assert len(projection_inserts) == 1
+    assert len(scope_inserts) == 1
+    assert projection_inserts[0][1] is False
+    assert scope_inserts[0][1] is False
+
+

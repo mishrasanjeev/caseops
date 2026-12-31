@@ -15,7 +15,7 @@ import hashlib
 import json
 import os
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -745,6 +745,7 @@ def ensure_ip_production_qa_private_retrieval_fixture(
     membership_id: str,
     release_sha: str,
     required_sources: tuple[tuple[str, str], ...] = (),
+    rebuild_if_missing: bool = True,
 ) -> IpProductionQaPrivateRetrievalFixtureResult:
     """Create one immutable-release private retrieval revocation canary."""
 
@@ -1052,20 +1053,23 @@ def ensure_ip_production_qa_private_retrieval_fixture(
         else [current_projection(*expected, active_generation.id) for expected in expected_sources]
     )
     if active_generation is None or any(row is None for row in current_projections):
-        summary = rebuild_private_index(
-            session,
-            company_id=company.id,
-            activate=True,
-        )
-        session.commit()
-        generation_id = summary.generation_id
-        current_projections = [
-            current_projection(*expected, generation_id) for expected in expected_sources
-        ]
-        if any(row is None for row in current_projections):
-            raise RuntimeError(
-                "Private retrieval QA rebuild omitted an exact-release review target."
+        if rebuild_if_missing:
+            summary = rebuild_private_index(
+                session,
+                company_id=company.id,
+                activate=True,
             )
+            session.commit()
+            generation_id = summary.generation_id
+            current_projections = [
+                current_projection(*expected, generation_id) for expected in expected_sources
+            ]
+            if any(row is None for row in current_projections):
+                raise RuntimeError(
+                    "Private retrieval QA rebuild omitted an exact-release review target."
+                )
+        else:
+            generation_id = active_generation.id if active_generation is not None else ""
     else:
         generation_id = active_generation.id
 
@@ -1556,23 +1560,44 @@ def main() -> None:
             company_id=result.company_id,
             membership_id=result.membership_id,
         )
-        private_retrieval_fixture = ensure_ip_production_qa_private_retrieval_fixture(
+        release_sha = _required_env("CASEOPS_QA_RELEASE_SHA")
+        required_sources = (
+            ("matter", review_fixture.matter_id),
+            ("ip_docket", review_fixture.docket_id),
+        )
+        # Seed exact-release private-retrieval sources before saved-manifest
+        # runs its three required generations (capture, benign retirement,
+        # post-event rebuild), then verify every required target is projected
+        # in the resulting active generation without a throwaway 4th rebuild.
+        seeded_private_fixture = ensure_ip_production_qa_private_retrieval_fixture(
             session,
             company_id=result.company_id,
             membership_id=result.membership_id,
-            release_sha=_required_env("CASEOPS_QA_RELEASE_SHA"),
-            required_sources=(
-                ("matter", review_fixture.matter_id),
-                ("ip_docket", review_fixture.docket_id),
-            ),
+            release_sha=release_sha,
+            required_sources=required_sources,
+            rebuild_if_missing=False,
         )
         saved_manifest_fixture = ensure_ip_production_qa_saved_manifest_fixture(
             session,
             company_id=result.company_id,
             membership_id=result.membership_id,
-            release_sha=_required_env("CASEOPS_QA_RELEASE_SHA"),
+            release_sha=release_sha,
             member_password=_required_env("CASEOPS_IP_QA_PASSWORD"),
             prepare_later_event_evidence=True,
+        )
+        verified_private_fixture = ensure_ip_production_qa_private_retrieval_fixture(
+            session,
+            company_id=result.company_id,
+            membership_id=result.membership_id,
+            release_sha=release_sha,
+            required_sources=required_sources,
+            rebuild_if_missing=True,
+        )
+        private_retrieval_fixture = replace(
+            verified_private_fixture,
+            created_fixture=(
+                seeded_private_fixture.created_fixture or verified_private_fixture.created_fixture
+            ),
         )
     payload = asdict(result)
     payload["judge_workflow_fixture"] = asdict(judge_fixture)
