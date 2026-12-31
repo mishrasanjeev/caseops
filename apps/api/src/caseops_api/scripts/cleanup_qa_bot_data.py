@@ -65,6 +65,7 @@ ALLOWED_QA_BOT_SLUGS: frozenset[str] = frozenset({"caseops-qa", "caseops-ip-qa"}
 DEFAULT_TARGET_SLUGS: tuple[str, ...] = ("caseops-qa", "caseops-ip-qa")
 
 _PRESERVED_SMOKE_CNRS: frozenset[str] = frozenset({"DLHC010317282019"})
+_QA_PRESERVED_MATTER_CODES: frozenset[str] = frozenset({"QA-BUG015-HNSW-STRESS"})
 _IP_QA_PRESERVED_MATTER_CODES: frozenset[str] = frozenset({"IPLF-063B-REVIEW"})
 _BATCH_SIZE = 500
 _ATTACHMENT_DELETE_BATCH_SIZE = 100
@@ -278,10 +279,18 @@ def _collect_preserved_bookmark_and_matter_ids(
         )
         preserved_matter_ids.update(str(mid) for mid in ip_baseline_ids if mid)
 
-    # 4. On caseops-qa, guarantee at least 1 operational matter remains so
-    # prod-verify specs (selectOperationalMatterForRecommendations, firstMatterId)
+    # 4. On caseops-qa, preserve pinned probe matter codes (e.g. QA-BUG015-HNSW-STRESS)
+    # and guarantee at least 1 operational matter remains so prod-verify specs
+    # (selectOperationalMatterForRecommendations, firstMatterId, BUG-015)
     # stay 100% green without skipping.
     if slug == "caseops-qa":
+        qa_baseline_ids = session.scalars(
+            select(matters_t.c.id).where(
+                matters_t.c.company_id == company_id,
+                matters_t.c.matter_code.in_(sorted(_QA_PRESERVED_MATTER_CODES)),
+            )
+        )
+        preserved_matter_ids.update(str(mid) for mid in qa_baseline_ids if mid)
         has_preserved_operational = False
         if preserved_matter_ids:
             op_count = session.scalar(
@@ -1107,7 +1116,7 @@ def cleanup_qa_bot_company(
                 select(PrivateIndexGeneration.id)
                 .where(
                     PrivateIndexGeneration.company_id == company_id,
-                    PrivateIndexGeneration.status == "active",
+                    PrivateIndexGeneration.state == "active",
                 )
                 .limit(1)
             )

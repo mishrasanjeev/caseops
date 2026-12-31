@@ -502,19 +502,19 @@ test.describe("Recommendations grounding fix (2026-04-29) — prod verification"
   test("BUG-015 root cause (HNSW prefilter): stress matter responds in <120s, no 504, no hang", async ({
     page,
   }) => {
-    // Pre-deploy probe (2026-04-29) showed the stress matter
-    // 31f0577f-ea2e-4033-b16b-d04e16b13729 ("BUG-024 citation grounding
-    // probe") hung >180s on POST recommendations because the prior CTE
-    // shape forced a sequential scan over 1.8M chunks. The 2026-04-30
-    // fix rewrites _pg_prefilter_document_ids so the inner CTE uses
-    // ORDER BY <=> LIMIT directly — pgvector serves it from the HNSW
-    // index in O(log n). This case proves the read path stays fast even
-    // on richly-described matters.
+    // Pre-deploy probe (2026-04-29) showed a richly-described QA Bot stress
+    // matter hung >180s on POST recommendations because the prior CTE shape
+    // forced a sequential scan over 1.8M chunks. The 2026-04-30 fix rewrites
+    // _pg_prefilter_document_ids so the inner CTE uses ORDER BY <=> LIMIT
+    // directly — pgvector serves it from the HNSW index in O(log n). This case
+    // proves the read path stays fast even on richly-described matters.
     //
-    // Acceptance: the endpoint MUST return within 120s (config default
-    // test timeout). Any 200, 422 ("none matched verified authorities"),
-    // or other 4xx counts as the fix landing — the bug is the *hang*,
-    // not the verdict. A 504 or a Playwright-level timeout fails.
+    // Idempotently reuse (or seed once after QA Bot hard-delete hygiene) the
+    // pinned operational stress matter QA-BUG015-HNSW-STRESS owned by QA Bot.
+    // Acceptance: the endpoint MUST return within 120s (config default test
+    // timeout). Any 200, 422 ("none matched verified authorities"), or other
+    // 4xx counts as the fix landing — the bug is the *hang*, not the verdict.
+    // A 504 or a Playwright-level timeout fails.
     await page.goto(`${PROD_BASE_URL}/app`, { waitUntil: "networkidle" });
     expect(page.url()).toContain("/app");
 
@@ -522,29 +522,79 @@ test.describe("Recommendations grounding fix (2026-04-29) — prod verification"
     const csrf = await csrfToken(page);
     expect(csrf).toBeTruthy();
 
-    const STRESS_MATTER_ID = "31f0577f-ea2e-4033-b16b-d04e16b13729";
+    const STRESS_MATTER_CODE = "QA-BUG015-HNSW-STRESS";
+    const jsonHeaders = {
+      Cookie: cookie,
+      "X-CSRF-Token": csrf!,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    };
 
-    // Confirm the stress matter still belongs to QA Bot (defense against
-    // a future tenant re-bootstrap silently making this a no-op probe).
+    const listResp = await page.context().request.get(
+      `${PROD_API_BASE_URL}/api/matters/?q=${encodeURIComponent(STRESS_MATTER_CODE)}&limit=20`,
+      { headers: { Cookie: cookie, Accept: "application/json" }, timeout: 30_000 },
+    );
+    await expectApiOk(listResp, "GET stress matter lookup");
+    const listBody = (await listResp.json()) as {
+      matters?: Array<{
+        id: string;
+        matter_code?: string;
+        status?: string;
+        is_active?: boolean;
+      }>;
+    };
+    const existingStress = (listBody.matters ?? []).find(
+      (m) =>
+        m.matter_code === STRESS_MATTER_CODE &&
+        m.is_active !== false &&
+        m.status !== "disposed",
+    );
+
+    let stressMatterId = existingStress?.id ?? "";
+    if (!stressMatterId) {
+      const createResp = await page.context().request.post(
+        `${PROD_API_BASE_URL}/api/matters/`,
+        {
+          headers: jsonHeaders,
+          data: {
+            title: "BUG-024 citation grounding & BUG-015 HNSW prefilter stress probe",
+            matter_code: STRESS_MATTER_CODE,
+            practice_area: "Arbitration",
+            forum_level: "high_court",
+            court_name: "Delhi High Court",
+            client_name: "Acme Infrastructure Projects Pvt Ltd",
+            opposing_party: "Beta Heavy Engineering Corporation Ltd",
+            description:
+              "Composite commercial arbitration and writ jurisdiction stress probe under Section 34 and Section 37 of the Arbitration and Conciliation Act, 1996, challenging an international commercial award on grounds of patent illegality appearing on the face of the award, contravention of fundamental policy of Indian law, perverse appreciation of documentary evidence, breach of natural justice under Section 18, limitation bar under Section 43 read with Article 137 of the Limitation Act, 1963, liquidated damages versus actual loss under Sections 73 and 74 of the Indian Contract Act, 1872, territorial jurisdiction under Section 20 of the Code of Civil Procedure, 1908, and interim protective relief under Section 9 pending enforcement under Section 36 before the Commercial Division of the Delhi High Court.",
+          },
+        },
+      );
+      await expectApiOk(createResp, "POST stress matter fixture");
+      const created = (await createResp.json()) as { id: string };
+      await prepareAndActivateMatter(
+        page.context().request,
+        jsonHeaders,
+        created.id,
+        "Beta Heavy Engineering Corporation Ltd",
+      );
+      stressMatterId = created.id;
+    }
+
+    // Confirm the pinned stress matter belongs to QA Bot and is readable.
     const matterResp = await page.context().request.get(
-      `${PROD_API_BASE_URL}/api/matters/${STRESS_MATTER_ID}`,
+      `${PROD_API_BASE_URL}/api/matters/${stressMatterId}`,
       { headers: { Cookie: cookie, Accept: "application/json" }, timeout: 30_000 },
     );
     expect(
       matterResp.status(),
-      `Stress matter ${STRESS_MATTER_ID} not visible to QA Bot — re-pick a stress matter id`,
+      `Stress matter ${stressMatterId} (${STRESS_MATTER_CODE}) not visible to QA Bot`,
     ).toBe(200);
 
     const t0 = Date.now();
     const resp = await page.context().request.post(
-      `${PROD_API_BASE_URL}/api/matters/${STRESS_MATTER_ID}/recommendations`,
+      `${PROD_API_BASE_URL}/api/matters/${stressMatterId}/recommendations`,
       {
-        headers: {
-          Cookie: cookie,
-          "X-CSRF-Token": csrf!,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
+        headers: jsonHeaders,
         data: { type: "authority" },
         timeout: 110_000,
       },
