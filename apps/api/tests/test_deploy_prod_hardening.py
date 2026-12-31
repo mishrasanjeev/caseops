@@ -5893,7 +5893,14 @@ def test_deploy_prod_qa_bot_cleanup_job_runs_synchronously_before_qa_bootstrap(
     assert "--command caseops-cleanup-qa-bot-data" in calls[update_idx]
     assert "--confirm-qa-hard-delete" in calls[update_idx]
     assert "CASEOPS_LLM_PROVIDER=mock" in calls[update_idx]
+    assert "CASEOPS_DB_STATEMENT_TIMEOUT_MS=300000" in calls[update_idx]
     assert "--wait" in calls[exec_idx]
-    assert update_idx < exec_idx < bootstrap_exec_idx
+    log_idx = next(
+        i
+        for i, line in enumerate(calls)
+        if "logging read" in line and "caseops-qa-bot-cleanup" in line
+    )
+    assert update_idx < exec_idx < log_idx < bootstrap_exec_idx
+
 
 
