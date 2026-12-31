@@ -229,7 +229,7 @@ def test_the_shared_settings_can_still_be_read_by_the_repair_script() -> None:
 
     assert refusal > marker
     assert "exit 64" not in helpers
-    for needed in ("parse_probe()", "PY()", "CASEOPS_LLM_MODEL_METADATA_EXTRACT=gpt-5.1"):
+    for needed in ("parse_probe()", "PY()", "CASEOPS_LLM_MODEL_METADATA_EXTRACT=gemini-3.8-flash"):
         assert needed in helpers
 
 
