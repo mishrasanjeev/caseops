@@ -34,7 +34,6 @@ REPO_ROOT = API_ROOT.parents[1]
 
 def test_virus_scan_warning_log_sanitizes_control_and_newline_characters(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
     tmp_path: Path,
 ) -> None:
     sample = tmp_path / "sample.pdf"
@@ -51,13 +50,29 @@ def test_virus_scan_warning_log_sanitizes_control_and_newline_characters(
         ),
     )
 
+    records: list[logging.LogRecord] = []
+
+    class _CaptureHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _CaptureHandler(level=logging.WARNING)
+    prev_level = virus_scan.logger.level
+    was_disabled = virus_scan.logger.disabled
+    virus_scan.logger.disabled = False
+    virus_scan.logger.setLevel(logging.WARNING)
+    virus_scan.logger.addHandler(handler)
     evil_filename = "petition.pdf\r\nWARNING Forged Admin Login\x00\x1b[2J"
-    with caplog.at_level(logging.WARNING, logger=virus_scan.logger.name):
+    try:
         result = virus_scan.reject_if_infected(sample, filename=evil_filename)
+    finally:
+        virus_scan.logger.removeHandler(handler)
+        virus_scan.logger.setLevel(prev_level)
+        virus_scan.logger.disabled = was_disabled
 
     assert result.status == "error"
-    assert len(caplog.records) == 1
-    rendered = caplog.records[0].getMessage()
+    assert len(records) == 1
+    rendered = records[0].getMessage()
     assert "\n" not in rendered
     assert "\r" not in rendered
     assert "\x00" not in rendered

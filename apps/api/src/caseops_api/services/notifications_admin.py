@@ -985,7 +985,7 @@ def send_phone_test_message(
     Automated test traffic remains blocked by ``assert_paid_provider_call_allowed``.
     """
 
-    from fastapi import status
+    from http import HTTPStatus
 
     from caseops_api.db.models import NotificationDeliveryEvent, NotificationDeliveryStatus
     from caseops_api.services.durable_workflows import redact_identifier
@@ -1019,7 +1019,7 @@ def send_phone_test_message(
     )
     if not admission.allowed or admission.phone_number is None:
         raise _problem(
-            status.HTTP_409_CONFLICT,
+            HTTPStatus.CONFLICT,
             "phone_channel_unavailable",
             "Verify your mobile number and turn this channel on before sending a test message.",
             reason=admission.reason,
@@ -1034,7 +1034,7 @@ def send_phone_test_message(
         )
         if _verified_unit_cost(session, channel) is None:
             raise _problem(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
+                HTTPStatus.SERVICE_UNAVAILABLE,
                 "provider_cost_policy",
                 "The message cost has no verified price; no test message was sent.",
             )
@@ -1048,7 +1048,7 @@ def send_phone_test_message(
     contact = next((row for row in member_contacts if row.verified_at is not None), None)
     if contact is None:
         raise _problem(
-            status.HTTP_409_CONFLICT,
+            HTTPStatus.CONFLICT,
             "phone_not_verified",
             "Verify your mobile number before sending a test message.",
         )
@@ -1075,7 +1075,7 @@ def send_phone_test_message(
         and now - (_as_utc(recent_same_template) or now) < TEST_MESSAGE_COOLDOWN
     ):
         raise _problem(
-            status.HTTP_429_TOO_MANY_REQUESTS,
+            HTTPStatus.TOO_MANY_REQUESTS,
             "phone_test_cooldown",
             "Wait a minute before sending another test for this template.",
         )
@@ -1100,7 +1100,7 @@ def send_phone_test_message(
     )
     if within_hour >= TEST_MESSAGE_MAX_PER_HOUR:
         raise _problem(
-            status.HTTP_429_TOO_MANY_REQUESTS,
+            HTTPStatus.TOO_MANY_REQUESTS,
             "phone_test_rate_limited",
             "Hourly phone test limit reached. Try again later.",
         )
@@ -1120,7 +1120,7 @@ def send_phone_test_message(
     if intent is None:
         session.rollback()
         raise _problem(
-            status.HTTP_409_CONFLICT,
+            HTTPStatus.CONFLICT,
             "phone_test_not_eligible",
             "The current recipient is not eligible to receive a phone test message.",
         )
@@ -1137,7 +1137,7 @@ def send_phone_test_message(
     intent = session.get(NotificationDeliveryIntent, intent_id)
     if intent is None:
         raise _problem(
-            status.HTTP_404_NOT_FOUND,
+            HTTPStatus.NOT_FOUND,
             "phone_test_intent_missing",
             "The test delivery record could not be reloaded.",
         )
@@ -1206,7 +1206,7 @@ def send_phone_test_message(
         reason = intent.dead_letter_reason or "phone_test_blocked"
         if reason == "insufficient_wallet_balance":
             raise _problem(
-                status.HTTP_402_PAYMENT_REQUIRED,
+                HTTPStatus.PAYMENT_REQUIRED,
                 reason,
                 (
                     "Insufficient prepaid wallet balance. Load funds in Billing & Wallet "
@@ -1217,7 +1217,7 @@ def send_phone_test_message(
             )
         if reason == "provider_budget_exhausted":
             raise _problem(
-                status.HTTP_429_TOO_MANY_REQUESTS,
+                HTTPStatus.TOO_MANY_REQUESTS,
                 reason,
                 (
                     "This workspace has reached its monthly provider spend cap; "
@@ -1227,7 +1227,7 @@ def send_phone_test_message(
                 delivery_status=str(intent.status),
             )
         raise _problem(
-            status.HTTP_409_CONFLICT,
+            HTTPStatus.CONFLICT,
             reason,
             "The test message could not be sent under current workspace and consent settings.",
             intent_id=intent.id,
@@ -1236,7 +1236,7 @@ def send_phone_test_message(
 
     suffix = f" ({error_code})" if error_code else ""
     raise _problem(
-        status.HTTP_502_BAD_GATEWAY,
+        HTTPStatus.BAD_GATEWAY,
         "phone_test_send_failed",
         (
             f"{provider_label} did not accept the test message{suffix}. "
