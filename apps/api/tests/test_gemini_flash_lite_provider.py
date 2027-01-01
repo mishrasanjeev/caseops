@@ -863,11 +863,12 @@ def test_real_recommendation_contract_is_closed_and_validated_on_native_sdk(sdk,
     assert contract["additionalProperties"] is False
     for name in ("_LLMOption", "_LLMAnalysis"):
         assert contract["$defs"][name]["additionalProperties"] is False
-    expected = _LLMResponse.model_json_schema()
-    expected["additionalProperties"] = False
-    for name in ("_LLMOption", "_LLMAnalysis"):
-        expected["$defs"][name]["additionalProperties"] = False
-    assert contract == expected
+    assert contract == llm.GeminiProvider._strict_json_schema(_LLMResponse)
+    # Array/string/numeric bounds are stripped from the Gemini wire schema so
+    # constrained decoding never overflows its state-machine limit (MOB-016/017).
+    raw_wire = json.dumps(contract)
+    for forbidden_bound in ("maxItems", "minItems", "maxLength", "minLength"):
+        assert f'"{forbidden_bound}"' not in raw_wire
     assert sdk.reservations[0]["input_bytes"] >= len(sdk.requests[0].content) + 4096
 
 

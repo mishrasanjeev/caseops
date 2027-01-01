@@ -25,7 +25,7 @@ import { Empty, Fact } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
-import { dateOnly, localDay } from "../../domain/contracts";
+import { dateOnly, localDay, parseFlexibleDateInput } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import { pickBoundedDocumentBytes } from "../../files/native";
@@ -46,13 +46,7 @@ import { useResource } from "../useResource";
 import { NoticesScreen } from "./PracticeOpsScreen";
 
 function isValidIsoDate(raw: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
-  try {
-    dateOnly(raw);
-    return true;
-  } catch {
-    return false;
-  }
+  return parseFlexibleDateInput(raw) !== null;
 }
 
 export async function shareRenditionPdf(payload: {
@@ -129,6 +123,7 @@ export function CreateMatterModal({
   const [opposingParty, setOpposingParty] = useState("");
   const [caseNumber, setCaseNumber] = useState("");
   const [cnrNumber, setCnrNumber] = useState("");
+  const [filingNumber, setFilingNumber] = useState("");
   const [filingDate, setFilingDate] = useState("");
   const [courtForumNumber, setCourtForumNumber] = useState("");
   const [itemNumber, setItemNumber] = useState("");
@@ -165,6 +160,7 @@ export function CreateMatterModal({
     setCourtSubtitle(null);
     setCaseNumber("");
     setCnrNumber("");
+    setFilingNumber("");
     setFilingDate("");
     setCourtForumNumber("");
     setItemNumber("");
@@ -212,10 +208,11 @@ export function CreateMatterModal({
   const handleFetchEcourts = async () => {
     if (!dec22 || ecourtsBusyRef.current) return;
     const raw = (ecourtsInput || cnrNumber || caseNumber).trim();
-    if (raw.length < 3) {
+    const fallbackParty = (clientName || opposingParty || title).trim();
+    if (raw.length < 3 && fallbackParty.length < 3) {
       setEcourtsNote({
         tone: "warning",
-        message: "Enter a 16-character CNR or case number to lookup.",
+        message: "Enter a 16-character CNR, case number, or party name to lookup.",
       });
       return;
     }
@@ -225,20 +222,39 @@ export function CreateMatterModal({
     setEcourtsNote(null);
     try {
       const res = await dec22.lookupMatterEcourts(
-        isCnr ? { cnr_number: raw.toUpperCase() } : { case_number: raw },
+        raw.length >= 3
+          ? isCnr
+            ? {
+                cnr_number: raw.toUpperCase(),
+                court_name: courtName.trim() || null,
+              }
+            : {
+                case_number: raw,
+                court_name: courtName.trim() || null,
+                party_name: fallbackParty.length >= 3 ? fallbackParty : null,
+              }
+          : {
+              party_name: fallbackParty,
+              court_name: courtName.trim() || null,
+            },
       );
       if (res.found) {
-        if (res.title) setTitle(res.title);
-        if (res.court_name) setCourtName(res.court_name);
-        if (res.case_number) setCaseNumber(res.case_number);
-        if (res.cnr_number) setCnrNumber(res.cnr_number);
-        if (res.client_name && !clientName) setClientName(res.client_name);
-        if (res.opposing_party) setOpposingParty(res.opposing_party);
-        if (res.filing_date) setFilingDate(res.filing_date);
-        if (res.court_forum_number) setCourtForumNumber(res.court_forum_number);
-        if (res.item_number) setItemNumber(res.item_number);
-        if (res.judge_name) setJudgeName(res.judge_name);
-        if (res.next_hearing_on) setNextHearingOn(res.next_hearing_on);
+        if (res.title && !title.trim()) setTitle(res.title);
+        if (res.court_name && !courtName.trim()) setCourtName(res.court_name);
+        if (res.case_number && !caseNumber.trim()) setCaseNumber(res.case_number);
+        if (res.cnr_number && !cnrNumber.trim()) setCnrNumber(res.cnr_number);
+        if (res.filing_number && !filingNumber.trim()) setFilingNumber(res.filing_number);
+        if (res.client_name && !clientName.trim()) setClientName(res.client_name);
+        if (res.opposing_party && !opposingParty.trim()) setOpposingParty(res.opposing_party);
+        if (res.filing_date && !filingDate.trim()) setFilingDate(res.filing_date);
+        if (res.court_forum_number && !courtForumNumber.trim()) {
+          setCourtForumNumber(res.court_forum_number);
+        }
+        if (res.item_number && !itemNumber.trim()) setItemNumber(res.item_number);
+        if (res.judge_name && !judgeName.trim()) setJudgeName(res.judge_name);
+        if (res.next_hearing_on && !nextHearingOn.trim()) {
+          setNextHearingOn(res.next_hearing_on);
+        }
         setShowMore(true);
         setEcourtsNote({
           tone: "success",
@@ -269,19 +285,26 @@ export function CreateMatterModal({
       return;
     }
     const trimmedFilingDate = filingDate.trim();
-    if (trimmedFilingDate && !isValidIsoDate(trimmedFilingDate)) {
-      setErr("Enter filing date in valid YYYY-MM-DD format or choose a date.");
+    const parsedFilingDate = trimmedFilingDate
+      ? parseFlexibleDateInput(trimmedFilingDate)
+      : null;
+    if (trimmedFilingDate && !parsedFilingDate) {
+      setErr("Enter filing date in DD-MM-YYYY or YYYY-MM-DD format or choose a date.");
       return;
     }
     const trimmedNextHearing = nextHearingOn.trim();
-    if (trimmedNextHearing && !isValidIsoDate(trimmedNextHearing)) {
-      setErr("Enter next hearing date in valid YYYY-MM-DD format or choose a date.");
+    const parsedNextHearing = trimmedNextHearing
+      ? parseFlexibleDateInput(trimmedNextHearing)
+      : null;
+    if (trimmedNextHearing && !parsedNextHearing) {
+      setErr("Enter next hearing date in DD-MM-YYYY or YYYY-MM-DD format or choose a date.");
       return;
     }
     saveBusyRef.current = true;
     setSaving(true);
     setErr(null);
     try {
+      const trimmedFilingNumber = filingNumber.trim();
       const created = await parity.createMatter({
         title: title.trim(),
         matter_code: code.trim().toUpperCase(),
@@ -294,11 +317,12 @@ export function CreateMatterModal({
         court_name: courtName.trim() || null,
         case_number: caseNumber.trim() || null,
         cnr_number: cnrNumber.trim().toUpperCase() || null,
-        filing_date: trimmedFilingDate || null,
+        ...(trimmedFilingNumber ? { filing_number: trimmedFilingNumber } : {}),
+        filing_date: parsedFilingDate || null,
         court_forum_number: courtForumNumber.trim() || null,
         item_number: itemNumber.trim() || null,
         judge_name: judgeName.trim() || null,
-        next_hearing_on: trimmedNextHearing || null,
+        next_hearing_on: parsedNextHearing || null,
       });
       resetForm();
       toast.show("Matter created.", "success");
@@ -571,7 +595,7 @@ export function CreateMatterModal({
                 <Text style={styles.fieldLabel}>Date of filing</Text>
                 <NativeDatePicker
                   testID="create-matter-filing-date-picker"
-                  value={isValidIsoDate(filingDate.trim()) ? filingDate.trim() : null}
+                  value={parseFlexibleDateInput(filingDate)}
                   onChange={setFilingDate}
                   onClear={() => setFilingDate("")}
                   label="Pick filing date"
@@ -581,10 +605,10 @@ export function CreateMatterModal({
                 />
                 <FocusedInput
                   testID="create-matter-filing-date"
-                  label="Date of filing (YYYY-MM-DD)"
+                  label="Date of filing (DD-MM-YYYY or YYYY-MM-DD)"
                   value={filingDate}
                   onChangeText={setFilingDate}
-                  placeholder="2026-01-15"
+                  placeholder="31-12-2026"
                   autoCapitalize="none"
                 />
               </View>
@@ -592,11 +616,7 @@ export function CreateMatterModal({
                 <Text style={styles.fieldLabel}>Next hearing (optional)</Text>
                 <NativeDatePicker
                   testID="create-matter-next-hearing-picker"
-                  value={
-                    isValidIsoDate(nextHearingOn.trim())
-                      ? nextHearingOn.trim()
-                      : null
-                  }
+                  value={parseFlexibleDateInput(nextHearingOn)}
                   onChange={setNextHearingOn}
                   onClear={() => setNextHearingOn("")}
                   label="Pick next hearing date"
@@ -616,6 +636,13 @@ export function CreateMatterModal({
                 value={caseNumber}
                 onChangeText={setCaseNumber}
                 placeholder="e.g., CS(COMM) 412/2026"
+              />
+              <FocusedInput
+                testID="create-matter-filing-number"
+                label="Filing number"
+                value={filingNumber}
+                onChangeText={setFilingNumber}
+                placeholder="e.g., 1456/2026"
               />
               <FocusedInput
                 label="CNR number"

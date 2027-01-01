@@ -381,8 +381,7 @@ def _extract_cause_list_fields(
         or source.get("courtHall")
         or source.get("court_hall")
         or source.get("courtRoom")
-        or source.get("courtroom")
-        or source.get("courtNoAndJudge"),
+        or source.get("courtroom"),
         limit=120,
     )
     item_number = _compact(
@@ -408,10 +407,28 @@ def _extract_cause_list_fields(
         or source.get("bench_name")
         or source.get("benchName")
         or source.get("coram")
-        or source.get("presidingJudge")
-        or source.get("courtAndJudge"),
+        or source.get("presidingJudge"),
         limit=255,
     )
+    combined = _compact(
+        source.get("courtNoAndJudge")
+        or source.get("courtNumberAndJudge")
+        or source.get("courtAndJudge"),
+        limit=320,
+    )
+    if combined:
+        parts = re.split(r"\s*[-–—:/|]\s*", combined, maxsplit=1)
+        if len(parts) == 2:
+            left, right = parts[0].strip(), parts[1].strip()
+            if not court_number and left:
+                court_number = left[:120]
+            if not judge_name and right:
+                judge_name = right[:255]
+        else:
+            if not court_number and re.search(r"\d", combined):
+                court_number = combined[:120]
+            elif not judge_name:
+                judge_name = combined[:255]
     return court_number, item_number, judge_name
 
 
@@ -736,6 +753,13 @@ def _snapshot_from_payload(
         or case.get("dateOfFiling")
         or entity_info.get("filingDate")
     )
+    filing_number_val = _compact(
+        case.get("filing_number")
+        or case.get("filingNumber")
+        or entity_info.get("filingNumber")
+        or entity_info.get("filing_number"),
+        limit=120,
+    )
     decision_date_parsed = _parse_date(
         case.get("decision_date")
         or case.get("decisionDate")
@@ -775,6 +799,8 @@ def _snapshot_from_payload(
         snapshot_metadata["judge_name"] = resolved_judge
     if filing_date_parsed:
         snapshot_metadata["filing_date"] = filing_date_parsed.isoformat()
+    if filing_number_val:
+        snapshot_metadata["filing_number"] = filing_number_val
     if decision_date_parsed:
         snapshot_metadata["decision_date"] = decision_date_parsed.isoformat()
     if petitioners:

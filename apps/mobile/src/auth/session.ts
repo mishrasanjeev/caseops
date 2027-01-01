@@ -364,12 +364,21 @@ export class NativeSession {
     options: BytesRequestOptions,
   ): Promise<BytesResponse> {
     checkedBytesRequest(path, options, this.transport.clientPlatform);
-    this.admit(path, "GET", "business");
-    options = {
-      maxBytes: options.maxBytes,
-      rangeProbe: options.rangeProbe,
-      signal: options.signal,
-    };
+    const method = options.method === "POST" ? "POST" : "GET";
+    this.admit(path, method, "business");
+    options =
+      method === "POST"
+        ? {
+            maxBytes: options.maxBytes,
+            method: "POST",
+            body: options.body,
+            signal: options.signal,
+          }
+        : {
+            maxBytes: options.maxBytes,
+            rangeProbe: options.rangeProbe,
+            signal: options.signal,
+          };
     if (options.signal?.aborted)
       throw new MobileApiError(
         "The private file read was cancelled.",
@@ -414,14 +423,14 @@ export class NativeSession {
         );
       const grant = this.grant;
       grantEpoch = this.grantEpoch;
-      this.admit(path, "GET", "business");
+      this.admit(path, method, "business");
       const expiresAt = this.expiresAt;
       result = await this.transport.requestBytes(
         path,
         { ...options, signal: controller.signal },
         grant.access_token,
       );
-      this.admit(path, "GET", "business");
+      this.admit(path, method, "business");
       if (
         generation !== this.generation ||
         !this.grant ||

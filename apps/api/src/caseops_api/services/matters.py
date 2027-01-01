@@ -2654,6 +2654,16 @@ def create_matter(
     if commit:
         response_matter_id = matter.id
         session.commit()
+        if matter.cnr_number or matter.case_number:
+            from caseops_api.services.case_tracking import (
+                enrich_matter_from_ecourts_post_commit,
+            )
+
+            enrich_matter_from_ecourts_post_commit(
+                session,
+                context=context,
+                matter_id=response_matter_id,
+            )
         if tags_attached:
             reloaded = session.scalar(
                 select(Matter)
@@ -2666,7 +2676,15 @@ def create_matter(
             if reloaded is not None:
                 matter = reloaded
         else:
-            session.refresh(matter)
+            reloaded = session.scalar(
+                select(Matter)
+                .where(Matter.id == response_matter_id, Matter.company_id == context.company.id)
+                .execution_options(populate_existing=True)
+            )
+            if reloaded is not None:
+                matter = reloaded
+            else:
+                session.refresh(matter)
     else:
         # Bulk import owns the transaction so the matter, audit/activity rows,
         # and import-row outcome are committed atomically. A worker crash can
@@ -4210,6 +4228,15 @@ def update_matter(
         title="Matter updated",
         detail=f"Status is now {matter.status}.",
     )
+    if (
+        provided_update_fields & {"cnr_number", "case_number"}
+        and (matter.cnr_number or matter.case_number)
+    ):
+        auto_link_matter_case_tracking(
+            session,
+            context=context,
+            matter=matter,
+        )
     claim_after = {
         "claim_amount_minor": matter.claim_amount_minor,
         "claim_currency": matter.claim_currency,

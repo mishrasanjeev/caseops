@@ -26920,6 +26920,10 @@ export interface components {
              * @default false
              */
             linked_to_matter: boolean;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
             /** Next Hearing On */
             next_hearing_on: string | null;
             /** Party Names */
@@ -51703,6 +51707,10 @@ export interface components {
              * @default false
              */
             linked_to_matter: boolean;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
             /** Next Hearing On */
             next_hearing_on: string | null;
             /** Party Names */
@@ -52744,6 +52752,8 @@ export interface components {
             court_code?: string | null;
             /** Court Name */
             court_name?: string | null;
+            /** Party Name */
+            party_name?: string | null;
         };
         /** MatterEcourtsLookupResponse */
         MatterEcourtsLookupResponse: {
@@ -52759,6 +52769,8 @@ export interface components {
             court_name?: string | null;
             /** Filing Date */
             filing_date?: string | null;
+            /** Filing Number */
+            filing_number?: string | null;
             /**
              * Found
              * @default false

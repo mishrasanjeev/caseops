@@ -70,6 +70,27 @@ export function dateOnly(value: unknown): string {
 function optionalDate(value: unknown): string | null {
   return value == null ? null : dateOnly(value);
 }
+export function parseFlexibleDateInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let candidate: string | null = null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    candidate = trimmed;
+  } else {
+    const dmy = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(trimmed);
+    if (dmy) {
+      candidate = `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+    } else if (/^\d{8}$/.test(trimmed)) {
+      candidate = `${trimmed.slice(4, 8)}-${trimmed.slice(2, 4)}-${trimmed.slice(0, 2)}`;
+    }
+  }
+  if (!candidate) return null;
+  try {
+    return dateOnly(candidate);
+  } catch {
+    return null;
+  }
+}
 export function localDay(now = new Date()): string {
   return `${now.getFullYear().toString().padStart(4, "0")}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }

@@ -63,6 +63,7 @@ export type MatterCreateInput = {
   item_number?: string | null;
   judge_name?: string | null;
   filing_date?: string | null;
+  filing_number?: string | null;
   case_number?: string | null;
   cnr_number?: string | null;
   next_hearing_on?: string | null;

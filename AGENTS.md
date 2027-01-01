@@ -5379,4 +5379,43 @@ requirements when using the fallback.
   `LLMProviderError`, and attach content-free `failure_category` and
   `http_status` metadata to provider errors and `workspace_assistant.question_failed`
   audits so live diagnosis never flies blind.
-
+- Gemini structured output (`responseJsonSchema`) compiles schema bounds
+  (`minItems`, `maxItems`, `minLength`, `maxLength`, `minimum`, `maximum`,
+  `pattern`, `uniqueItems`) into a finite-state machine and rejects complex
+  Pydantic schemas with HTTP 400 `"too many states for serving"` (causing
+  silent `LLMProviderError` on contracts clause extraction and playbook
+  comparison). Always strip FSM-exploding grammar bounds from the Gemini wire
+  schema in `GeminiProvider._strict_json_schema` while preserving
+  `additionalProperties: false` and full local Pydantic validation, regress all
+  structured LLM models together, clamp verbose LLM text on persistence, and
+  emit content-free operator warning logs in `_raise_call_error`.
+- eCourtsIndia auto-retrieval and Cause List enrichment fail silently whenever
+  intermediate mappers drop metadata or mark empty portals covered. Always
+  preserve `snapshot.metadata` in `_search_record`, split combined
+  `courtNoAndJudge` strings into distinct `court_number` and `judge_name`,
+  follow up sparse case-number/party hits with cached CNR detail, backfill
+  blank Matter fields (`filing_number`, `filing_date`, `judge_name`,
+  `court_forum_number`, `opposing_party`, `next_hearing_on`) without clobbering
+  manual input via lock-free post-commit enrichment, allow exact 16-char CNR
+  matching against the generic `"District & Taluka Court (eCourtsIndia)"`
+  fallback, never add empty portals to `covered_portal_keys`, and overlay
+  already-persisted `OfficialCauseListEntry` and `TrackedCase` rows BEFORE
+  triggering bounded interactive live sync so populated previews stay fast
+  while automated QA bot slugs (`caseops-qa`, `caseops-ip-qa`) remain
+  permanently blocked from paid provider spend.
+- Manual `DD-MM-YYYY` date typing across `DateInput` must use
+  `inputMode="text"` (not `numeric`) and a forward-typed formatter that keeps
+  hyphens/slashes (`31-12-2026` stays `31-12-2026`, `31122026` formats to
+  `31-12-2026`, partial `"02"` stays intact, and programmatic ISO `.fill()`
+  continues to work); keep Mobile `parseFlexibleDateInput` in exact parity.
+- Consolidating navigation into a single IP module must never bury secondary
+  sub-modules behind global search alone: expose all secondary IP modules via a
+  `portal:manage_grants`-gated `"More IP"` dropdown without pushing primary
+  tabs outside the unscrolled 1440×900 desktop viewport or overflowing 390px
+  phone viewports, mirror all five missing IP modules + capability-gated Global
+  Search module jumps in Mobile, default Outside Counsel to `Active` with
+  `Archived` separated (`ws.status === "inactive"` on Web), reserve outer
+  vertical inset padding (`minHeight: target + 10`, `flexShrink: 0`) on Mobile
+  `SearchBar`, and restrict bounded (`<= 4 KiB`) `POST` binary exports strictly
+  to `/api/cause-lists/download` while keeping all GET download paths rejecting
+  `POST`/`body`.

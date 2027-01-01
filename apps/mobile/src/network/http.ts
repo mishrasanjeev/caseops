@@ -39,6 +39,8 @@ export type BytesRequestOptions = {
   signal?: AbortSignal;
   maxBytes: number;
   rangeProbe?: boolean;
+  method?: "GET" | "POST";
+  body?: Record<string, unknown>;
 };
 export type BytesResponse = {
   bytes: Uint8Array<ArrayBuffer>;
@@ -48,6 +50,7 @@ export type BytesResponse = {
   cacheControl: string | null;
 };
 export const MAX_PRIVATE_BYTES = 50 * 1024 * 1024;
+export const MAX_PRIVATE_POST_BODY_BYTES = 4096;
 
 export function checkedBytesRequest(
   path: string,
@@ -88,6 +91,7 @@ export function checkedBytesRequest(
   const isIpDocument = new RegExp(
     `^/api/ip/documents/${uuid}/versions/\\d+/download$`,
   ).test(path);
+  const isCauseListPdf = path === "/api/cause-lists/download";
   if (isBillingPdf) {
     if (clientPlatform !== "android") {
       throw new Error(
@@ -103,24 +107,62 @@ export function checkedBytesRequest(
     !isContractAttachment &&
     !isMatterBulkTemplate &&
     !isMatterImportErrors &&
-    !isIpDocument
+    !isIpDocument &&
+    !isCauseListPdf
   ) {
     throw new Error(
       "Only an exact private CaseOps download path is allowed.",
     );
   }
-  if (
-    !options ||
-    typeof options !== "object" ||
-    Array.isArray(options) ||
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new Error(
+      "A bounded private byte request is required (maximum 50 MiB).",
+    );
+  }
+  if (isCauseListPdf) {
+    const allowedKeys = ["signal", "maxBytes", "method", "body"];
+    if (
+      Object.keys(options).some((key) => !allowedKeys.includes(key)) ||
+      options.method !== "POST" ||
+      !options.body ||
+      typeof options.body !== "object" ||
+      Array.isArray(options.body)
+    ) {
+      throw new Error(
+        "Cause list PDF export requires a bounded POST JSON payload.",
+      );
+    }
+    let serialized = "";
+    try {
+      serialized = JSON.stringify(options.body);
+    } catch {
+      throw new Error(
+        "Cause list PDF export requires a serializable JSON payload.",
+      );
+    }
+    if (
+      !serialized ||
+      new TextEncoder().encode(serialized).byteLength > MAX_PRIVATE_POST_BODY_BYTES
+    ) {
+      throw new Error(
+        "Cause list PDF export payload exceeds the 4 KiB request limit.",
+      );
+    }
+  } else if (
     Object.keys(options).some(
       (key) => !["signal", "maxBytes", "rangeProbe"].includes(key),
     ) ||
-    !Number.isSafeInteger(options.maxBytes) ||
-    options.maxBytes < 1 ||
-    options.maxBytes > MAX_PRIVATE_BYTES ||
     (options.rangeProbe !== undefined &&
       typeof options.rangeProbe !== "boolean")
+  ) {
+    throw new Error(
+      "A bounded private byte request is required (maximum 50 MiB).",
+    );
+  }
+  if (
+    !Number.isSafeInteger(options.maxBytes) ||
+    options.maxBytes < 1 ||
+    options.maxBytes > MAX_PRIVATE_BYTES
   )
     throw new Error(
       "A bounded private byte request is required (maximum 50 MiB).",
@@ -485,7 +527,8 @@ export class JsonTransport {
   ): Promise<BytesResponse> {
     const client = checkedClientMetadata(this.client);
     checkedBytesRequest(path, options, client.platform);
-    this.admit(path, "GET");
+    const method = options.method === "POST" ? "POST" : "GET";
+    this.admit(path, method);
     if (!accessToken)
       throw new MobileApiError(
         "Sign in to continue.",
@@ -523,10 +566,16 @@ export class JsonTransport {
       if (this.automated)
         headers.set("X-CaseOps-Automated-Test", "no-paid-providers");
       if (rangeProbe) headers.set("Range", "bytes=0-0");
+      let serializedBody: string | undefined;
+      if (method === "POST") {
+        headers.set("Content-Type", "application/json");
+        serializedBody = JSON.stringify(options.body);
+      }
       const url = `${this.origin}${path}`;
       response = await abortable(
         this.fetcher(url, {
-          method: "GET",
+          method,
+          ...(serializedBody !== undefined ? { body: serializedBody } : {}),
           headers,
           signal: controller.signal,
           credentials: "omit",
@@ -570,7 +619,7 @@ export class JsonTransport {
           "private_bytes_rejected",
         );
       }
-      this.admit(path, "GET", true);
+      this.admit(path, method, true);
       if (response.status !== (rangeProbe ? 206 : 200))
         throw new MobileApiError(
           "The server returned an unsupported private byte response.",
@@ -720,7 +769,7 @@ export class JsonTransport {
       }
       if (controller.signal.aborted || Date.now() >= deadlineAt)
         throw abortedRead();
-      this.admit(path, "GET", true);
+      this.admit(path, method, true);
       completed = true;
       return {
         bytes: output,

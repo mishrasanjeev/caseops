@@ -51,6 +51,7 @@ export function CauseListScreen({
   parity,
   dec22,
   asyncJobs,
+  requestBytes,
   canWrite = true,
   initialDate,
   cacheScope,
@@ -59,6 +60,7 @@ export function CauseListScreen({
   parity: WorkspaceParityRepository;
   dec22?: Dec22ParityRepository;
   asyncJobs?: AsyncAiJobsRepository;
+  requestBytes?: RequestBytes;
   canWrite?: boolean;
   initialDate?: string;
   cacheScope?: string;
@@ -71,6 +73,8 @@ export function CauseListScreen({
   const [resolvingRow, setResolvingRow] = useState<string | null>(null);
   const resolvingRowRef = useRef(false);
   const [officialOpen, setOfficialOpen] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const downloadingPdfRef = useRef(false);
   const [noteRow, setNoteRow] = useState<CauseListRow | null>(null);
   const [noteText, setNoteText] = useState("");
   const [noteCourtNo, setNoteCourtNo] = useState("");
@@ -103,6 +107,44 @@ export function CauseListScreen({
 
   const prev = adjacentCalendarDay(date, -1);
   const next = adjacentCalendarDay(date, 1);
+
+  const handleDownloadPdf = async () => {
+    if (!requestBytes || downloadingPdf || downloadingPdfRef.current) return;
+    downloadingPdfRef.current = true;
+    setDownloadingPdf(true);
+    let pdfBytes: Uint8Array | null = null;
+    try {
+      const response = await requestBytes("/api/cause-lists/download", {
+        method: "POST",
+        body: {
+          date,
+          court: appliedCourt || null,
+          source: "both",
+          sort: "hearing_date",
+        },
+        maxBytes: 15 * 1024 * 1024,
+      });
+      pdfBytes = response.bytes;
+      if (!pdfBytes.byteLength) {
+        throw new Error("The generated cause list PDF was empty.");
+      }
+      const filename = `caseops-cause-list-${date}.pdf`;
+      await openPrivateExportFile({
+        bytes: pdfBytes,
+        filename,
+        mimeType: "application/pdf",
+        title: `Cause list · ${displayDay(date)}`,
+        message: `Cause list for ${displayDay(date)}`,
+      });
+      toast.show(`Cause list PDF ready (${filename}).`, "success");
+    } catch (err) {
+      toast.show(mutationFailureMessage(err), "danger");
+    } finally {
+      pdfBytes?.fill(0);
+      downloadingPdfRef.current = false;
+      setDownloadingPdf(false);
+    }
+  };
 
   const handleOpenRow = async (row: CauseListRow) => {
     if (!onOpenMatter || resolvingRowRef.current) return;
@@ -191,7 +233,17 @@ export function CauseListScreen({
         title="Cause list"
         subtitle={displayDay(date)}
         action={
-          <View style={{ flexDirection: "row", gap: 6 }}>
+          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            {requestBytes ? (
+              <ActionChip
+                testID="cause-list-download-pdf-btn"
+                label={downloadingPdf ? "Generating PDF..." : "Download PDF"}
+                icon="document-text-outline"
+                variant="primary"
+                disabled={downloadingPdf}
+                onPress={() => void handleDownloadPdf()}
+              />
+            ) : null}
             {dec22 ? (
               <ActionChip
                 testID="cause-list-official-btn"

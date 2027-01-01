@@ -229,7 +229,11 @@ export function OutsideCounselDirectorySearch({
                           <span className="text-sm font-medium text-[var(--color-ink)]">
                             {ws.name}
                           </span>
-                          <Badge tone="success">On workspace panel</Badge>
+                          {ws.status === "inactive" ? (
+                            <Badge tone="neutral">Archived on panel</Badge>
+                          ) : (
+                            <Badge tone="success">On workspace panel</Badge>
+                          )}
                           {ws.city ? (
                             <span className="text-xs text-[var(--color-mute)]">· {ws.city}</span>
                           ) : null}

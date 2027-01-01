@@ -1449,7 +1449,7 @@ test("MatterExtendedTabs: CreateMatterModal (code check, eCourts, pickers, date 
   await cmTree.changeText("create-matter-ecourts-input", "ab");
   await cmTree.press("create-matter-ecourts-fetch");
   await cmTree.flush(2);
-  assert.match(cmTree.textContent(), /Enter a 16-character CNR or case number/);
+  assert.match(cmTree.textContent(), /Enter a 16-character CNR, case number, or party name/);
 
   await cmTree.changeText("create-matter-ecourts-input", "DLHC010090122026");
   await cmTree.press("create-matter-ecourts-fetch");
@@ -1518,7 +1518,7 @@ test("MatterExtendedTabs: CreateMatterModal (code check, eCourts, pickers, date 
   await cmTree.changeText("create-matter-filing-date", "2026-99-99");
   await cmTree.press(exactPressable(cmTree, "Create matter")!);
   await cmTree.flush(2);
-  assert.match(cmTree.textContent(), /Enter filing date in valid YYYY-MM-DD/);
+  assert.match(cmTree.textContent(), /Enter filing date in DD-MM-YYYY or YYYY-MM-DD/);
 
   await cmTree.changeText("create-matter-filing-date", "2026-01-10");
   // Set invalid nextHearingOn via NativeDatePicker onChange prop

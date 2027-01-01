@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -799,7 +799,7 @@ def _seed_qa_bot_and_sibling_data(
                 created_by_membership_id=qa_mid,
                 title="QA Assistant Chat",
                 policy_version=1,
-                retention_expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+                retention_expires_at=datetime.now(UTC) + timedelta(days=90),
             )
         )
         session.add(
@@ -871,7 +871,7 @@ def _seed_qa_bot_and_sibling_data(
                 operation_key="ocr",
                 amount_minor=150,
                 status="settled",
-                expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+                expires_at=datetime.now(UTC) + timedelta(days=1),
             )
         )
         session.add(

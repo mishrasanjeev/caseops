@@ -22,6 +22,8 @@ import {
 } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
 import {
+  formatTypedDateInput,
+  formatTypedDateTimeInput,
   isoToDisplayDate,
   isoToDisplayDateTime,
   parseDateInputToIso,
@@ -326,7 +328,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
   );
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const raw = event.target.value;
+    const raw = formatTypedDateInput(event.target.value, text);
     const trimmed = raw.trim();
 
     if (trimmed === "") {
@@ -340,7 +342,10 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
     const validity = computeDateValidity(raw, parsed, minIso, maxIso, false);
 
     if (parsed) {
-      const nextDisplay = ISO_DATE_ONLY.test(trimmed) ? isoToDisplayDate(parsed) : raw;
+      const nextDisplay =
+        ISO_DATE_ONLY.test(trimmed) || /^\d{8}$/.test(trimmed)
+          ? isoToDisplayDate(parsed)
+          : raw;
       setText(nextDisplay);
       setBadDate(false);
       emitIso(parsed, false, validity.message, event);
@@ -430,7 +435,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
         {...rest}
         ref={setInputRefs}
         type="text"
-        inputMode="numeric"
+        inputMode="text"
         autoComplete="off"
         placeholder={placeholder}
         min={min}
@@ -722,7 +727,7 @@ export const DateTimeInput = forwardRef<HTMLInputElement, DateInputProps>(functi
   );
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const raw = event.target.value;
+    const raw = formatTypedDateTimeInput(event.target.value, text);
     const trimmed = raw.trim();
 
     if (trimmed === "") {
@@ -736,7 +741,10 @@ export const DateTimeInput = forwardRef<HTMLInputElement, DateInputProps>(functi
     const validity = computeDateValidity(raw, parsed, minIso, maxIso, true);
 
     if (parsed) {
-      const nextDisplay = ISO_DATETIME_ONLY.test(trimmed) ? isoToDisplayDateTime(parsed) : raw;
+      const nextDisplay =
+        ISO_DATETIME_ONLY.test(trimmed) || /^\d{8}\s+\d{2}:\d{2}/.test(trimmed)
+          ? isoToDisplayDateTime(parsed)
+          : raw;
       setText(nextDisplay);
       setBadDate(false);
       emitIso(parsed, false, validity.message, event);
@@ -824,7 +832,7 @@ export const DateTimeInput = forwardRef<HTMLInputElement, DateInputProps>(functi
         {...rest}
         ref={setInputRefs}
         type="text"
-        inputMode="numeric"
+        inputMode="text"
         autoComplete="off"
         placeholder={placeholder}
         min={min}

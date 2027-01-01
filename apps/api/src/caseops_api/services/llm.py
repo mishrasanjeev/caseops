@@ -1829,8 +1829,33 @@ class GeminiProvider:
             "config": config,
         }
 
-    @staticmethod
-    def _strict_json_schema(schema: type[BaseModel]) -> dict[str, Any]:
+    # Gemini compiles responseJsonSchema into a finite-state grammar for
+    # constrained decoding. Array/string/numeric count bounds (especially
+    # maxItems=40..600 on arrays of rich objects) unroll the item grammar N
+    # times and trigger HTTP 400 INVALID_ARGUMENT ("too many states for
+    # serving"). Strip only those grammar-exploding bounds from the wire schema;
+    # generate_structured still enforces every Pydantic constraint locally via
+    # schema.model_validate_json(..., extra="forbid").
+    _GEMINI_STRIPPED_SCHEMA_BOUNDS = frozenset(
+        {
+            "minItems",
+            "maxItems",
+            "minLength",
+            "maxLength",
+            "minimum",
+            "maximum",
+            "exclusiveMinimum",
+            "exclusiveMaximum",
+            "multipleOf",
+            "minProperties",
+            "maxProperties",
+            "uniqueItems",
+            "pattern",
+        }
+    )
+
+    @classmethod
+    def _strict_json_schema(cls, schema: type[BaseModel]) -> dict[str, Any]:
         contract = schema.model_json_schema()
 
         def close(node: Any) -> None:
@@ -1840,6 +1865,8 @@ class GeminiProvider:
                 key in node for key in ("type", "$ref", "enum", "const", "anyOf", "oneOf", "allOf")
             ):
                 raise LLMProviderError("Gemini requires a closed structured response schema.")
+            for bound_key in cls._GEMINI_STRIPPED_SCHEMA_BOUNDS:
+                node.pop(bound_key, None)
             if node.get("type") == "object" or "properties" in node:
                 # An arbitrary mapping cannot be made strict by silently dropping
                 # its values. Fail before reserving spend instead.
@@ -1887,6 +1914,11 @@ class GeminiProvider:
             or status_code == 402
             or any(marker in str(exc).lower() for marker in quota_markers)
         ):
+            logger.warning(
+                "gemini call failed model=%s category=quota status=%s",
+                getattr(self, "model", None),
+                status_code if isinstance(status_code, int) else "none",
+            )
             raise _categorized(
                 LLMQuotaExhaustedError(
                     "Gemini quota exhausted. Check the provider billing account."
@@ -1905,6 +1937,12 @@ class GeminiProvider:
                 requests.exceptions.ConnectionError,
             ),
         ) or (status_code in {408, 429, 500, 502, 503, 504}):
+            logger.warning(
+                "gemini call failed model=%s category=transient status=%s error=%s",
+                getattr(self, "model", None),
+                status_code if isinstance(status_code, int) else "none",
+                type(exc).__name__,
+            )
             raise _categorized(
                 LLMTransientProviderError(
                     "Gemini is temporarily unavailable or the request timed out."
@@ -1919,6 +1957,13 @@ class GeminiProvider:
             else "model_or_location_not_found"
             if status_code == 404
             else "configuration"
+        )
+        logger.warning(
+            "gemini call failed model=%s category=%s status=%s error=%s",
+            getattr(self, "model", None),
+            category,
+            status_code if isinstance(status_code, int) else "none",
+            type(exc).__name__,
         )
         raise _categorized(
             LLMProviderError("Gemini call failed. Check provider configuration."),

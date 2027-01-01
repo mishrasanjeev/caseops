@@ -232,6 +232,7 @@ const schema = z.object({
       const err = cnrError(value);
       if (err) ctx.addIssue({ code: "custom", message: err });
     }),
+  filing_number: z.string().max(120, "Filing number is too long.").optional(),
   next_hearing_on: z
     .string()
     .optional()
@@ -294,6 +295,7 @@ const DETAIL_FIELDS = [
   "temporary_e_case_number",
   "case_number",
   "cnr_number",
+  "filing_number",
   "filing_date",
   "court_forum_number",
   "item_number",
@@ -346,6 +348,8 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
   const [customTagInput, setCustomTagInput] = useState("");
   const [customTagError, setCustomTagError] = useState<string | null>(null);
   const [customTags, setCustomTags] = useState<string[]>([]);
+  const courtManuallySelectedRef = useRef(false);
+  const lastAutoLookupKeyRef = useRef<string | null>(null);
   const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const detailsId = `new-matter-details-${baseId}`;
   const clientListId = `new-matter-client-list-${baseId}`;
@@ -383,6 +387,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
       case_number: "",
       temporary_e_case_number: "",
       cnr_number: "",
+      filing_number: "",
       filing_date: "",
       court_forum_number: "",
       item_number: "",
@@ -553,6 +558,8 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     setClientListOpen(false);
     setCourtListOpen(false);
     setCourtDefaultApplied(false);
+    courtManuallySelectedRef.current = false;
+    lastAutoLookupKeyRef.current = null;
     setCourtQuery("");
     setSelectedTagIds([]);
     setOtherTagChecked(false);
@@ -563,12 +570,14 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
   }
 
   function selectCatalogCourt(entry: ForumCatalogEntry) {
+    courtManuallySelectedRef.current = true;
     setForumSelection(forumSelectionFromEntry(entry));
     setCourtQuery(entry.name);
     setCourtListOpen(false);
   }
 
   function selectUncataloguedCourt(initialName?: string) {
+    courtManuallySelectedRef.current = true;
     const name = (initialName ?? courtQuery).trim();
     setForumSelection({
       ...EMPTY_FORUM_SELECTION,
@@ -616,15 +625,25 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
         : `${totalSelectedTags} tags selected`;
 
   const ecourtsLookupMutation = useMutation({
-    mutationFn: () =>
-      lookupMatterDetailsFromEcourts({
-        cnr_number: form.getValues("cnr_number")?.trim() || null,
-        case_number: form.getValues("case_number")?.trim() || null,
+    mutationFn: (opts?: { silent?: boolean }) => {
+      const cnr = form.getValues("cnr_number")?.trim() || null;
+      const caseNo = form.getValues("case_number")?.trim() || null;
+      const partyName =
+        !cnr && !caseNo
+          ? form.getValues("client_name")?.trim() || form.getValues("title")?.trim() || null
+          : null;
+      return lookupMatterDetailsFromEcourts({
+        cnr_number: cnr,
+        case_number: caseNo,
         court_name: forumSelection.court_name?.trim() || null,
-      }),
-    onSuccess: (result) => {
+        party_name: partyName,
+      }).then((result) => ({ result, silent: Boolean(opts?.silent) }));
+    },
+    onSuccess: ({ result, silent }) => {
       if (!result.found) {
-        toast.info(result.message || "No eCourts match found; enter matter details manually.");
+        if (!silent) {
+          toast.info(result.message || "No eCourts match found; enter matter details manually.");
+        }
         return;
       }
       if (result.title && !form.getValues("title")?.trim()) {
@@ -639,36 +658,76 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
       if (result.practice_area && !form.getValues("practice_area")?.trim()) {
         form.setValue("practice_area", result.practice_area, { shouldValidate: true });
       }
-      if (result.judge_name) {
+      if (result.court_name && !courtManuallySelectedRef.current) {
+        const normReturned = result.court_name.trim().toLowerCase();
+        const matchedEntry = forumCatalogEntries.find(
+          (entry) =>
+            entry.name.trim().toLowerCase() === normReturned ||
+            entry.name.trim().toLowerCase().includes(normReturned) ||
+            normReturned.includes(entry.name.trim().toLowerCase()),
+        );
+        if (matchedEntry) {
+          setForumSelection(forumSelectionFromEntry(matchedEntry));
+          setCourtQuery(matchedEntry.name);
+        } else {
+          setForumSelection({
+            ...EMPTY_FORUM_SELECTION,
+            forum_category: "legacy",
+            forum_level: /high court/i.test(result.court_name)
+              ? "high_court"
+              : /supreme court/i.test(result.court_name)
+                ? "supreme_court"
+                : /tribunal|nclt|nclat|drt|itat|sat|cat|ngt/i.test(result.court_name)
+                  ? "tribunal"
+                  : "lower_court",
+            court_name: result.court_name.trim(),
+          });
+          setCourtQuery(result.court_name.trim());
+        }
+      }
+      if (result.judge_name && !form.getValues("judge_name")?.trim()) {
         form.setValue("judge_name", result.judge_name, { shouldValidate: true });
       }
-      if (result.court_forum_number) {
+      if (result.court_forum_number && !form.getValues("court_forum_number")?.trim()) {
         form.setValue("court_forum_number", result.court_forum_number, {
           shouldValidate: true,
         });
       }
-      if (result.item_number) {
+      if (result.item_number && !form.getValues("item_number")?.trim()) {
         form.setValue("item_number", result.item_number, { shouldValidate: true });
       }
-      if (result.cnr_number) {
+      if (result.cnr_number && !form.getValues("cnr_number")?.trim()) {
         form.setValue("cnr_number", result.cnr_number, { shouldValidate: true });
       }
-      if (result.case_number) {
+      if (result.case_number && !form.getValues("case_number")?.trim()) {
         form.setValue("case_number", result.case_number, { shouldValidate: true });
       }
-      if (result.filing_date) {
+      if (result.filing_number && !form.getValues("filing_number")?.trim()) {
+        form.setValue("filing_number", result.filing_number, { shouldValidate: true });
+      }
+      if (result.filing_date && !form.getValues("filing_date")?.trim()) {
         form.setValue("filing_date", result.filing_date, { shouldValidate: true });
       }
-      if (result.next_hearing_on) {
+      if (result.next_hearing_on && !form.getValues("next_hearing_on")?.trim()) {
         form.setValue("next_hearing_on", result.next_hearing_on, { shouldValidate: true });
       }
       setDetailsOpen(true);
       toast.success(result.message || "Populated matter details from eCourts.");
     },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not fetch case details from eCourts."));
+    onError: (err, opts) => {
+      if (!opts?.silent) {
+        toast.error(apiErrorMessage(err, "Could not fetch case details from eCourts."));
+      }
     },
   });
+
+  function maybeAutoLookupOnCnrBlur(rawValue: string) {
+    const normalized = rawValue.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (!/^[A-Z]{4}\d{12}$/.test(normalized)) return;
+    if (ecourtsLookupMutation.isPending || lastAutoLookupKeyRef.current === normalized) return;
+    lastAutoLookupKeyRef.current = normalized;
+    ecourtsLookupMutation.mutate({ silent: true });
+  }
 
   const mutation = useMutation({
     mutationFn: (values: FormValues) => {
@@ -683,6 +742,9 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
         temporary_e_case_number:
           values.temporary_e_case_number?.trim() || undefined,
         cnr_number: values.cnr_number?.trim() || undefined,
+        ...(values.filing_number?.trim()
+          ? { filing_number: values.filing_number.trim() }
+          : {}),
         filing_date: values.filing_date || undefined,
         court_forum_number: values.court_forum_number?.trim() || undefined,
         item_number: values.item_number?.trim() || undefined,
@@ -1259,20 +1321,43 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               label="CNR number"
               error={form.formState.errors.cnr_number?.message}
             >
+              {({ fieldId, errorId, invalid }) => {
+                const cnrField = form.register("cnr_number");
+                return (
+                  <Input
+                    id={fieldId}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={errorId}
+                    placeholder="DLHC010012342026"
+                    {...cnrField}
+                    onBlur={(e) => {
+                      cnrField.onBlur(e);
+                      maybeAutoLookupOnCnrBlur(e.target.value);
+                    }}
+                  />
+                );
+              }}
+            </Field>
+            <Field
+              label="Filing number"
+              error={form.formState.errors.filing_number?.message}
+            >
               {({ fieldId, errorId, invalid }) => (
                 <Input
                   id={fieldId}
                   aria-invalid={invalid || undefined}
                   aria-describedby={errorId}
-                  placeholder="DLHC010012342026"
-                  {...form.register("cnr_number")}
+                  maxLength={120}
+                  placeholder="e.g. 12345/2026"
+                  data-testid="new-matter-filing-number"
+                  {...form.register("filing_number")}
                 />
               )}
             </Field>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 md:col-span-2">
               <p className="text-xs text-[var(--color-ink-2)]">
-                Enter a CNR number or Case number to auto-populate judge, parties,
-                court/item number, filing date, and next hearing from eCourts India.
+                Enter a 16-character CNR or Case number to auto-populate court, judge,
+                parties, court/item number, filing number/date, and next hearing from eCourts India.
               </p>
               <Button
                 type="button"
@@ -1281,9 +1366,11 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 disabled={
                   ecourtsLookupMutation.isPending ||
                   (!form.watch("cnr_number")?.trim() &&
-                    !form.watch("case_number")?.trim())
+                    !form.watch("case_number")?.trim() &&
+                    !form.watch("client_name")?.trim() &&
+                    !form.watch("title")?.trim())
                 }
-                onClick={() => ecourtsLookupMutation.mutate()}
+                onClick={() => ecourtsLookupMutation.mutate({ silent: false })}
                 data-testid="new-matter-fetch-ecourts"
               >
                 {ecourtsLookupMutation.isPending ? (

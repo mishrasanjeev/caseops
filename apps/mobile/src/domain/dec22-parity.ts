@@ -639,6 +639,7 @@ export type MatterEcourtsLookupResult = {
   next_hearing_on: string | null;
   cnr_number: string | null;
   case_number: string | null;
+  filing_number: string | null;
   filing_date: string | null;
 };
 
@@ -1673,11 +1674,18 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
     async lookupMatterEcourts(payload: {
       cnr_number?: string | null;
       case_number?: string | null;
+      party_name?: string | null;
       court_name?: string | null;
       court_code?: string | null;
     }): Promise<MatterEcourtsLookupResult> {
-      if (!payload.cnr_number?.trim() && !payload.case_number?.trim()) {
-        throw new ContractError("Enter a CNR number or Case number to fetch from eCourts.");
+      if (
+        !payload.cnr_number?.trim() &&
+        !payload.case_number?.trim() &&
+        !payload.party_name?.trim()
+      ) {
+        throw new ContractError(
+          "Enter a CNR number, case number, or party name to fetch from eCourts.",
+        );
       }
       const raw = asObj(
         await request<unknown>(
@@ -1685,6 +1693,9 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
           jsonInit("POST", {
             cnr_number: payload.cnr_number?.trim() || null,
             case_number: payload.case_number?.trim() || null,
+            ...(payload.party_name?.trim()
+              ? { party_name: payload.party_name.trim() }
+              : {}),
             court_name: payload.court_name?.trim() || null,
             court_code: payload.court_code?.trim() || null,
           }),
@@ -1707,6 +1718,7 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
         next_hearing_on: optStr(raw.next_hearing_on),
         cnr_number: optStr(raw.cnr_number),
         case_number: optStr(raw.case_number),
+        filing_number: optStr(raw.filing_number),
         filing_date: optStr(raw.filing_date),
       };
     },

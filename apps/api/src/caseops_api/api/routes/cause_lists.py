@@ -161,6 +161,7 @@ def post_official_cause_list_auto_sync(
         session,
         context=context,
         payload=payload,
+        interactive=True,
     )
 
 

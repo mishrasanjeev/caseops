@@ -1400,6 +1400,7 @@ export function SearchBar({
   const [focused, setFocused] = useState(false);
   return (
     <View
+      testID={testID ? `${testID}-container` : undefined}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -1407,18 +1408,21 @@ export function SearchBar({
         borderWidth: focused ? 1.5 : 1,
         borderColor: focused ? colors.brand : colors.borderInteractive,
         borderRadius: radii.lg,
-        minHeight: target,
-        paddingLeft: 13,
+        minHeight: target + 10,
+        paddingVertical: 4,
+        paddingLeft: 12,
         paddingRight: 5,
-        gap: 8,
+        gap: 6,
         ...cardShadow,
       }}
     >
-      <ChamberIcon
-        name="search-outline"
-        size={17}
-        color={focused ? colors.brand : colors.muted}
-      />
+      <View style={{ flexShrink: 0 }}>
+        <ChamberIcon
+          name="search-outline"
+          size={17}
+          color={focused ? colors.brand : colors.muted}
+        />
+      </View>
       <TextInput
         testID={testID}
         accessibilityLabel={accessibilityLabel ?? placeholder}
@@ -1442,7 +1446,7 @@ export function SearchBar({
           fontFamily: fonts.sans,
           fontSize: 15,
           lineHeight: 20,
-          paddingVertical: 10,
+          paddingVertical: 8,
         }}
       />
       {(value.length > 0 || showClear) && onClear ? (
@@ -1454,6 +1458,7 @@ export function SearchBar({
           style={{
             minWidth: target,
             minHeight: target,
+            flexShrink: 0,
             alignItems: "center",
             justifyContent: "center",
           }}
@@ -1472,13 +1477,15 @@ export function SearchBar({
             borderRadius: radii.sm,
             minHeight: target,
             minWidth: target,
-            paddingHorizontal: 13,
+            flexShrink: 0,
+            paddingHorizontal: 14,
             justifyContent: "center",
             alignItems: "center",
             opacity: pressed ? 0.8 : 1,
           })}
         >
           <Text
+            numberOfLines={1}
             style={{
               color: colors.surface,
               fontFamily: fonts.sansSemiBold,

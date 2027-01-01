@@ -3879,7 +3879,11 @@ test("ContractsIpScreen OutsideCounselHubScreen & NotificationPrefsScreen: error
   await ocTree.flush(4);
   assert.match(ocTree.textContent(), /Desai Chambers assigned to matter/);
 
-  // Activate inactive profile directly (no ConfirmSheet needed)
+  // MOB-018: inactive profile must be hidden from Active panel and visible under Archived
+  assert.equal(ocTree.queryByTestId("outside-counsel-toggle-oc-inact-2"), null);
+  await ocTree.press("outside-counsel-panel-filter-archived");
+  await ocTree.flush(4);
+  // Activate inactive profile directly from Archived (no ConfirmSheet needed)
   await ocTree.press("outside-counsel-toggle-oc-inact-2");
   await ocTree.flush(4);
   assert.match(ocTree.textContent(), /Inactive Legal LLP activated/);

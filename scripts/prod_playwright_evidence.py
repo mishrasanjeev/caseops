@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 945, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 928, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 948, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 931, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -612,6 +612,13 @@ DEC30_BUGS_DESKTOP_CASES = (
     (DEC30_BUGS_FILE, "IP docket in-app alerts render newest first with formatted DD-MM-YYYY dates and unverified source badges"),
     (DEC30_BUGS_FILE, "Matters menu exposes Bulk upload, Bulk update, and Litigant lookup flows cleanly"),
 )
+# Dec 31 Bugs & Enhancements (Web & Mobile — 31 Dec 2026).
+DEC31_BUGS_FILE = "dec31-2026-bugs-and-enhancements.spec.ts"
+DEC31_BUGS_DESKTOP_CASES = (
+    (DEC31_BUGS_FILE, "IP top navigation exposes secondary IP modules via More IP dropdown across desktop and phone viewports"),
+    (DEC31_BUGS_FILE, "DateInput retains DD-MM-YYYY separators during manual typing and New Matter eCourts lookup populates blank fields"),
+    (DEC31_BUGS_FILE, "Cause List preview and PDF export populate matched court, judge, and item numbers and contracts AI endpoints succeed"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -1035,6 +1042,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in DEC29_BUGS_DESKTOP_CASES),
     # Dec 30 Bugs & Enhancements (Web & Mobile — 30 Dec 2026).
     *(("app-chromium", file, (file, title)) for file, title in DEC30_BUGS_DESKTOP_CASES),
+    # Dec 31 Bugs & Enhancements (Web & Mobile — 31 Dec 2026).
+    *(("app-chromium", file, (file, title)) for file, title in DEC31_BUGS_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

@@ -3817,7 +3817,10 @@ export function OutsideCounselDirectorySheet({
                       {w.name}
                     </Text>
                     <View style={{ flexShrink: 0 }}>
-                      <StatusMarker status={w.status} />
+                      <StatusMarker
+                        status={w.status}
+                        label={isInactive ? "Archived on panel" : undefined}
+                      />
                     </View>
                   </View>
                   <Text style={styles.muted}>
