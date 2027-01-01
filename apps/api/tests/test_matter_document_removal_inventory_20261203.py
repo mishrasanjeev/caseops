@@ -141,6 +141,11 @@ _REVIEWED_RAW_TABLE_NAMES = {
         "fail-closed hard-delete cleanup restricted to allowlisted QA bot workspaces "
         "(caseops-qa, caseops-ip-qa); reaches active and soft-deleted documents for purge"
     ),
+    "scripts/cleanup_test_legal_synthetic_data.py": (
+        "fail-closed synthetic E2E leftover purge restricted to test-legal; removes "
+        "attachments owned exclusively by disposed synthetic E2E matters while preserving "
+        "all pinned fixtures and real workspace records"
+    ),
     "services/corpus_ingest.py": "pgvector write to one chunk by id; it reads nothing",
     "services/purge_propagation.py": (
         "tenant purge inventory: it must reach deleted documents too"

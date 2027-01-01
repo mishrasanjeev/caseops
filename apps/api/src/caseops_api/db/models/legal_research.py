@@ -268,13 +268,19 @@ class LegalUpdateAlert(Base):
             "matter_id",
             "company_id",
         ),
+        Index(
+            "ix_legal_update_alerts_company_read_created",
+            "company_id",
+            "is_read",
+            "created_at",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     watchlist_id: Mapped[str] = mapped_column(
         ForeignKey("legal_update_watchlists.id", ondelete="CASCADE"),

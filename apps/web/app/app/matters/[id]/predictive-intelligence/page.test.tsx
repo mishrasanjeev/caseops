@@ -750,4 +750,28 @@ describe("PredictiveIntelligencePage", () => {
       "/app/matters/m-1/hearings",
     );
   });
+
+  it("renders a calm read-only state without a broken retry button when a matter is disposed (HTTP 409)", async () => {
+    fetchPredictiveIntelligenceMock.mockRejectedValueOnce({
+      name: "ApiError",
+      status: 409,
+      detail:
+        "Cannot build predictive intelligence because this matter is disposed and cannot receive operational work.",
+    });
+
+    render(withClient(<PredictiveIntelligencePage />));
+
+    const disposed = await screen.findByTestId("predictive-matter-disposed");
+    expect(disposed).toHaveTextContent(
+      /Predictive intelligence unavailable for closed or disposed matter/i,
+    );
+    expect(disposed).toHaveTextContent(/disposed and cannot receive operational work/i);
+    expect(
+      within(disposed).getByRole("link", { name: "Back to matter overview" }),
+    ).toHaveAttribute("href", "/app/matters/m-1");
+    expect(
+      within(disposed).getByRole("link", { name: "View matter timeline" }),
+    ).toHaveAttribute("href", "/app/matters/m-1/timeline");
+    expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+  });
 });

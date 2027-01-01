@@ -481,6 +481,7 @@ def _drafts_in_review(
         .join(Matter, Matter.id == Draft.matter_id)
         .where(
             Matter.company_id == context.company.id,
+            Draft.company_id == context.company.id,
             Matter.is_active.is_(True),
             Matter.status.notin_(("closed", "disposed")),
             visible_matters_filter(session, context=context),
@@ -519,6 +520,7 @@ def _overdue_invoices(
         .join(Matter, Matter.id == MatterInvoice.matter_id)
         .where(
             Matter.company_id == context.company.id,
+            MatterInvoice.company_id == context.company.id,
             Matter.is_active.is_(True),
             Matter.status.notin_(("closed", "disposed")),
             visible_matters_filter(session, context=context),

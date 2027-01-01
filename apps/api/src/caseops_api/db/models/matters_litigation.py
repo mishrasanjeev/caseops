@@ -279,6 +279,15 @@ class Matter(Base):
         UniqueConstraint("company_id", "matter_code", name="uq_company_matter_code"),
         UniqueConstraint("id", "company_id", name="uq_matters_id_company_id"),
         Index("ix_matters_company_created_id", "company_id", "created_at", "id"),
+        Index("ix_matters_company_updated_id", "company_id", "updated_at", "id"),
+        Index(
+            "ix_matters_company_active_next_hearing",
+            "company_id",
+            "is_active",
+            "next_hearing_on",
+            "matter_code",
+            "id",
+        ),
         CheckConstraint(
             "(status IN ('disposed', 'closed') AND is_active = false) OR "
             "(status NOT IN ('disposed', 'closed') AND is_active = true)",
@@ -969,11 +978,31 @@ class MatterTask(Base):
             "owner_membership_id",
             "company_id",
         ),
+        Index(
+            "ix_matter_tasks_company_status_due",
+            "company_id",
+            "status",
+            "due_on",
+            "id",
+        ),
+        Index(
+            "ix_matter_tasks_company_due",
+            "company_id",
+            "due_on",
+            "id",
+        ),
+        Index(
+            "ix_matter_tasks_matter_status_due",
+            "matter_id",
+            "status",
+            "due_on",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str | None] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=True
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -1213,11 +1242,30 @@ class MatterHearing(Base):
             "responsible_membership_id",
             "company_id",
         ),
+        Index(
+            "ix_matter_hearings_company_hearing_on",
+            "company_id",
+            "hearing_on",
+            "id",
+        ),
+        Index(
+            "ix_matter_hearings_company_status_hearing_on",
+            "company_id",
+            "status",
+            "hearing_on",
+            "id",
+        ),
+        Index(
+            "ix_matter_hearings_matter_hearing_on",
+            "matter_id",
+            "hearing_on",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str | None] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=True
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -1503,6 +1551,23 @@ class TrackedCase(Base):
             "identity_key",
             name="uq_tracked_cases_provider_identity",
         ),
+        Index(
+            "ix_tracked_cases_company_next_hearing",
+            "company_id",
+            "next_hearing_on",
+            "id",
+        ),
+        Index(
+            "ix_tracked_cases_company_norm_cnr",
+            "company_id",
+            "normalized_cnr_number",
+        ),
+        Index(
+            "ix_tracked_cases_company_freshness_refresh",
+            "company_id",
+            "provider_freshness_status",
+            "next_provider_refresh_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1608,6 +1673,13 @@ class TrackedCaseBookmark(Base):
         Index(
             "ix_tracking_bookmarks_company_matter_active", "company_id", "matter_id", "is_archived"
         ),
+        Index(
+            "ix_tracked_case_bookmarks_company_archived_updated",
+            "company_id",
+            "is_archived",
+            "updated_at",
+            "id",
+        ),
         UniqueConstraint(
             "company_id",
             "tracked_case_id",
@@ -1695,13 +1767,18 @@ class TrackedCaseUpdate(Base):
             "update_type",
             name="uq_tracked_case_updates_source",
         ),
+        Index(
+            "ix_tracked_case_updates_company_order_date",
+            "company_id",
+            "order_date",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     tracked_case_id: Mapped[str] = mapped_column(String(36), nullable=False)
     update_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
@@ -1995,13 +2072,18 @@ class MatterCourtOrder(Base):
             "('none', 'granted', 'continued', 'modified', 'vacated', 'unknown')",
             name="ck_matter_court_orders_stay_status",
         ),
+        Index(
+            "ix_matter_court_orders_matter_order_date",
+            "matter_id",
+            "order_date",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     sync_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_court_sync_runs.id", ondelete="SET NULL"),
@@ -2375,13 +2457,19 @@ class MatterComplianceItem(Base):
             "reviewed_by_membership_id",
             "company_id",
         ),
+        Index(
+            "ix_matter_compliance_items_company_status_due",
+            "company_id",
+            "status",
+            "due_on",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     court_order_id: Mapped[str | None] = mapped_column(
@@ -2793,13 +2881,18 @@ class MatterAttachment(Base):
             postgresql_where=text("removed_at IS NOT NULL"),
             sqlite_where=text("removed_at IS NOT NULL"),
         ),
+        Index(
+            "ix_matter_attachments_matter_created_id",
+            "matter_id",
+            "created_at",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     uploaded_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -3822,6 +3915,13 @@ class MatterInvoice(Base):
             "ix_fk_matter_invoices_submitted_by_po_53d7ce68",
             "submitted_by_portal_user_id",
             "company_id",
+        ),
+        Index(
+            "ix_matter_invoices_company_status_due",
+            "company_id",
+            "status",
+            "due_on",
+            "id",
         ),
     )
 
@@ -5868,11 +5968,24 @@ class MatterDeadline(Base):
             "created_by_membership_id",
             "company_id",
         ),
+        Index(
+            "ix_matter_deadlines_company_status_due",
+            "company_id",
+            "status",
+            "due_on",
+            "id",
+        ),
+        Index(
+            "ix_matter_deadlines_company_due",
+            "company_id",
+            "due_on",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str | None] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=True
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),

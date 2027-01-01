@@ -2724,6 +2724,7 @@ def _run_deploy_with_fakes(
     run_judgment_crawler_backfill: str | None = None,
     run_corpus_s3_sync_now: str | None = None,
     run_qa_bot_cleanup: str | None = None,
+    run_test_legal_synthetic_cleanup: str | None = None,
     voyage_secret_state: str = "ENABLED",
     sql_disk_gb: str = "200",
 ) -> subprocess.CompletedProcess[str]:
@@ -3632,6 +3633,8 @@ exec "${FAKE_REAL_PYTHON}" "$@"
         env["CASEOPS_RUN_CORPUS_S3_SYNC_NOW"] = run_corpus_s3_sync_now
     if run_qa_bot_cleanup is not None:
         env["CASEOPS_RUN_QA_BOT_CLEANUP"] = run_qa_bot_cleanup
+    if run_test_legal_synthetic_cleanup is not None:
+        env["CASEOPS_RUN_TEST_LEGAL_SYNTHETIC_CLEANUP"] = run_test_legal_synthetic_cleanup
     command = [
         _find_working_bash(),
         "-c",
@@ -5856,6 +5859,10 @@ def test_deploy_prod_crawler_and_s3_regular_sync_triggers_verify_digest_and_laun
             {"run_qa_bot_cleanup": "yes"},
             "CASEOPS_RUN_QA_BOT_CLEANUP must be true or false",
         ),
+        (
+            {"run_test_legal_synthetic_cleanup": "yes"},
+            "CASEOPS_RUN_TEST_LEGAL_SYNTHETIC_CLEANUP must be true or false",
+        ),
     ],
 )
 def test_deploy_prod_rejects_invalid_opt_in_boolean_flags_before_cloud_calls(
@@ -5899,6 +5906,43 @@ def test_deploy_prod_qa_bot_cleanup_job_runs_synchronously_before_qa_bootstrap(
         i
         for i, line in enumerate(calls)
         if "logging read" in line and "caseops-qa-bot-cleanup" in line
+    )
+    assert update_idx < exec_idx < log_idx < bootstrap_exec_idx
+
+
+def test_deploy_prod_test_legal_synthetic_cleanup_runs_synchronously_before_qa_bootstrap(
+    tmp_path: Path,
+) -> None:
+    ok_dir = tmp_path / "ok-test-legal"
+    ok_dir.mkdir()
+    result = _run_deploy_with_fakes(
+        ok_dir,
+        run_test_legal_synthetic_cleanup="true",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "caseops-test-legal-synthetic-cleanup completed synchronously" in result.stdout
+    calls = (ok_dir / "gcloud.log").read_text(encoding="utf-8").splitlines()
+    update_idx = next(
+        i
+        for i, line in enumerate(calls)
+        if "run jobs update caseops-test-legal-synthetic-cleanup" in line
+    )
+    exec_idx = next(
+        i
+        for i, line in enumerate(calls)
+        if "run jobs execute caseops-test-legal-synthetic-cleanup" in line
+    )
+    bootstrap_exec_idx = next(
+        i for i, line in enumerate(calls) if "run jobs execute caseops-ip-qa-bootstrap" in line
+    )
+    assert "--command caseops-cleanup-test-legal-synthetic" in calls[update_idx]
+    assert "--confirm-test-legal-synthetic-purge" in calls[update_idx]
+    assert "CASEOPS_LLM_PROVIDER=mock" in calls[update_idx]
+    assert "--wait" in calls[exec_idx]
+    log_idx = next(
+        i
+        for i, line in enumerate(calls)
+        if "logging read" in line and "caseops-test-legal-synthetic-cleanup" in line
     )
     assert update_idx < exec_idx < log_idx < bootstrap_exec_idx
 
