@@ -128,6 +128,13 @@ describe("DateInput (wired via Input type='date')", () => {
     expect(input).toHaveValue("31-12-2026");
     expect(screen.getByTestId("iso")).toHaveTextContent("2026-12-31");
     expect(input.checkValidity()).toBe(true);
+
+    // Typing ISO YYYY-MM-DD character-by-character must not mangle the 4-digit year prefix.
+    await user.clear(input);
+    await user.type(input, "2026-08-15");
+    expect(input).toHaveValue("15-08-2026");
+    expect(screen.getByTestId("iso")).toHaveTextContent("2026-08-15");
+    expect(input.checkValidity()).toBe(true);
   });
 
   it("rejects impossible calendar dates like 31-02-2026 with bad-date and customValidity", async () => {

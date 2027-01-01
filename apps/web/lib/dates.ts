@@ -70,12 +70,11 @@ export function formatTypedDateInput(raw: string, previousText = ""): string {
   if (/^\d{4}-/.test(trimmed)) {
     return raw;
   }
-  // Pure digits: leave 1-2 digits untouched (e.g. "02" stays "02"); auto-insert
-  // hyphens once 3+ digits are typed ("311" -> "31-1", "31122026" -> "31-12-2026").
-  if (/^\d{3,8}$/.test(trimmed)) {
-    if (trimmed.length <= 4) {
-      return `${trimmed.slice(0, 2)}-${trimmed.slice(2)}`;
-    }
+  // Pure digits: leave 1-4 digits untouched so both partial day ("02") and
+  // character-by-character ISO year prefixes ("2026" before "-08-15") stay
+  // intact; once 5-8 consecutive digits are entered without separators (which
+  // cannot be ISO YYYY-MM-DD), format as DD-MM-YYYY ("31122026" -> "31-12-2026").
+  if (/^\d{5,8}$/.test(trimmed)) {
     return `${trimmed.slice(0, 2)}-${trimmed.slice(2, 4)}-${trimmed.slice(4)}`;
   }
   // First hyphen already present, user continued typing digits past MM ("31-122026" -> "31-12-2026").
