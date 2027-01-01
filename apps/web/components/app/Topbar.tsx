@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BookOpenText, LogOut, Menu, Settings, ShieldCheck, Sparkles, Wrench } from "lucide-react";
+import { Bell, BookOpenText, Compass, LogOut, Menu, Settings, ShieldCheck, Sparkles, Wrench } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -30,6 +30,7 @@ import {
 import { Tooltip } from "@/components/ui/Tooltip";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
+import { openPlatformTour } from "@/lib/platform-tour";
 import { useSession } from "@/lib/use-session";
 
 export function Topbar() {
@@ -109,7 +110,19 @@ export function Topbar() {
           without ml-auto this group sat after the search box instead of at the
           header's right edge. Workspace label and firm name stay stacked with
           the avatar beside them. */}
-      <div className="ml-auto flex min-w-0 items-center gap-3" data-testid="topbar-workspace">
+      <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3" data-testid="topbar-workspace">
+        <Tooltip label="Interactive platform tour">
+          <button
+            type="button"
+            data-testid="topbar-tour-trigger"
+            aria-label="Interactive platform tour"
+            onClick={() => openPlatformTour()}
+            className="hidden h-9 shrink-0 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-2.5 text-sm font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] sm:inline-flex"
+          >
+            <Compass className="h-4 w-4 text-[var(--color-brand-700)]" aria-hidden />
+            <span className="hidden lg:inline">Tour</span>
+          </button>
+        </Tooltip>
         <NotificationBell />
         <div className="hidden min-w-0 md:flex md:flex-col md:items-end md:leading-tight">
           <span className="text-xs font-semibold text-[var(--color-mute)]">
@@ -157,6 +170,13 @@ export function Topbar() {
                 <BookOpenText className="h-4 w-4" aria-hidden />
                 User guide
               </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => openPlatformTour()}
+              data-testid="user-menu-tour"
+            >
+              <Compass className="h-4 w-4" aria-hidden />
+              Interactive tour
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <Link href="/app/settings" data-testid="user-menu-settings">

@@ -1,4 +1,5 @@
 import { GuideHashScroll } from "@/components/guide/GuideHashScroll";
+import { GuideTourButton } from "@/components/guide/GuideTourButton";
 import { ProductGuideSearch } from "@/components/guide/ProductGuideSearch";
 import { Container } from "@/components/ui/Container";
 import { cn } from "@/lib/cn";
@@ -170,7 +171,7 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
             return for the section that matches the task in front of you after that.
           </p>
           <div
-            className={`${inWorkspace ? "mt-4" : "mt-8"} flex flex-wrap gap-x-6 gap-y-2 text-sm text-[var(--color-ink-2)]`}
+            className={`${inWorkspace ? "mt-4" : "mt-8"} flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[var(--color-ink-2)]`}
           >
             <span>
               <span className="font-mono text-[var(--color-ink-2)]">Audience</span>{" "}
@@ -184,6 +185,7 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
               <span className="font-mono text-[var(--color-ink-2)]">Updated</span>{" "}
               {formatGuideDate(PRODUCT_GUIDE_CATALOG.updated_on)}
             </span>
+            {inWorkspace ? <GuideTourButton /> : null}
           </div>
         </Frame>
       </header>

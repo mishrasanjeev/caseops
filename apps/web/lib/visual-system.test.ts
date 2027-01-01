@@ -150,7 +150,15 @@ describe("visual system: the public pages stay separate from the signed-in produ
     // tokens the public rule sets; the others below were not restyled. A
     // restyled component on a public page would change that page's look
     // without a decision.
-    const allowed = new Set(["Badge", "Button", "Container", "SectionHeader", "SkipLink", "Tooltip"]);
+    const allowed = new Set([
+      "Badge",
+      "Button",
+      "Container",
+      "FragmentAnchor",
+      "SectionHeader",
+      "SkipLink",
+      "Tooltip",
+    ]);
     for (const { file, text } of publicSources) {
       for (const match of text.matchAll(/from "@\/components\/ui\/([A-Za-z]+)"/g)) {
         expect(allowed.has(match[1]), `${file} imports components/ui/${match[1]}`).toBe(true);

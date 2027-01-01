@@ -326,7 +326,7 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
               </p>
             </section>
 
-            <section id="directory" className="scroll-mt-24">
+            <section id="directory" tabIndex={-1} className="scroll-mt-24 focus:outline-none">
               <div className="max-w-[70ch]">
                 <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                   High Court directory: seats, benches and cities

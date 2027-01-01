@@ -99,7 +99,11 @@ const features = [
 
 export function Features() {
   return (
-    <section id="product" className="border-t border-[var(--color-line-2)] py-20 md:py-28">
+    <section
+      id="product"
+      tabIndex={-1}
+      className="scroll-mt-20 border-t border-[var(--color-line-2)] py-20 focus:outline-none md:py-28"
+    >
       <Container>
         <SectionHeader
           eyebrow="Product"

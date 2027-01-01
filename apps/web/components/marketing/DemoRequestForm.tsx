@@ -110,7 +110,7 @@ export function DemoRequestForm({ source, segment = "solo", intent = "demo", sel
 
   return <form aria-label="Request a demo" onSubmit={submit} noValidate className="grid min-w-0 gap-4 text-[var(--color-ink)]">
     <fieldset disabled={state !== "idle"} className="grid min-w-0 gap-4 disabled:opacity-80">
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
         <div className="grid min-w-0 gap-1.5">
           <label htmlFor={nameId} className="text-sm font-medium text-[var(--color-ink)]">Full name</label>
           <input
@@ -121,6 +121,7 @@ export function DemoRequestForm({ source, segment = "solo", intent = "demo", sel
             minLength={2}
             maxLength={255}
             required
+            data-fragment-focus-input="true"
             aria-invalid={fieldErrors.nameError ? true : undefined}
             aria-describedby={fieldErrors.nameError ? `${nameId}-error` : undefined}
             onChange={() => clearFieldError("nameError")}

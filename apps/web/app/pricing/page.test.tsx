@@ -149,4 +149,122 @@ describe("PricingPage", () => {
     await user.type(screen.getByLabelText("Full name"), "Asha Rao");
     expect(screen.getByLabelText("Full name")).not.toHaveAttribute("aria-invalid");
   });
+
+  it("scrolls and focuses the sales form when clicking Talk to sales even when #pricing-request is already active", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/pricing#pricing-request");
+    render(<PricingPage />);
+    await screen.findByText("Solo Pro");
+
+    const section = document.getElementById("pricing-request")!;
+    const scrollIntoView = vi.fn();
+    section.scrollIntoView = scrollIntoView;
+
+    const talkToSales = screen.getByRole("link", { name: /Talk to sales/i });
+    await user.click(talkToSales);
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe("#pricing-request");
+    expect(section).toHaveAttribute("data-fragment-highlight", "true");
+    expect(screen.getByLabelText("Full name")).toHaveFocus();
+
+    // Repeat click from the same hash must still scroll and refocus without corrupting the hash.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.click(talkToSales);
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(window.location.hash).toBe("#pricing-request");
+    expect(screen.getByLabelText("Full name")).toHaveFocus();
+  });
+
+  it("shows and clears the selected plan banner on Request plan and uses a 4-column layout for 4-plan segments", async () => {
+    const baseFirm = planCatalog.plans.find((plan) => plan.plan_code === "firm_growth")!;
+    const fourFirmPlans = [
+      { ...baseFirm, id: "plan-firm-starter", plan_code: "firm_starter", display_name: "Firm Starter" },
+      baseFirm,
+      { ...baseFirm, id: "plan-firm-scale", plan_code: "firm_scale", display_name: "Firm Scale" },
+      { ...baseFirm, id: "plan-firm-ent", plan_code: "firm_enterprise", display_name: "Firm Enterprise", prices: [] },
+    ];
+    const catalogFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) =>
+      String(input).includes("/api/billing/plans")
+        ? Promise.resolve(
+            Response.json({
+              ...planCatalog,
+              plans: [
+                ...planCatalog.plans.filter((plan) => !plan.plan_code.startsWith("firm_")),
+                ...fourFirmPlans,
+              ],
+            }),
+          )
+        : catalogFetch(input, init),
+    );
+
+    const user = userEvent.setup();
+    render(<PricingPage />);
+    await screen.findByText("Solo Pro");
+
+    const section = document.getElementById("pricing-request")!;
+    section.scrollIntoView = vi.fn();
+
+    expect(screen.getByTestId("pricing-plan-grid").className).toContain("lg:grid-cols-3");
+
+    const soloProCard = screen.getByTestId("plan-solo_pro");
+    await user.click(within(soloProCard).getByRole("button", { name: "Request plan" }));
+
+    expect(screen.getByTestId("selected-plan-banner")).toHaveTextContent("Selected plan: Solo Pro");
+    expect(screen.getByLabelText("Full name")).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.queryByTestId("selected-plan-banner")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /law firms/i }));
+    await screen.findByText("Firm Enterprise");
+    expect(screen.getByTestId("pricing-plan-grid").className).toContain("xl:grid-cols-4");
+  });
+
+  it("handles FragmentAnchor section focus, same-page vs cross-page /# links, missing targets, and modifier clicks", async () => {
+    const { FragmentAnchor, resolveSamePageFragmentId, scrollAndFocusFragment } = await import(
+      "@/components/ui/FragmentAnchor"
+    );
+
+    window.history.replaceState({}, "", "/");
+    expect(resolveSamePageFragmentId("/#features")).toBe("features");
+    expect(resolveSamePageFragmentId("#pricing")).toBe("pricing");
+    expect(resolveSamePageFragmentId("/pricing")).toBeNull();
+
+    window.history.replaceState({}, "", "/pricing");
+    expect(resolveSamePageFragmentId("/#features")).toBeNull();
+    expect(scrollAndFocusFragment("missing-section")).toBe(false);
+
+    const user = userEvent.setup();
+    render(
+      <div>
+        <FragmentAnchor href="#plain-section">Jump to section</FragmentAnchor>
+        <FragmentAnchor href="/#features">Home features</FragmentAnchor>
+        <section id="plain-section">Plain section</section>
+      </div>,
+    );
+
+    const section = document.getElementById("plain-section")!;
+    const scrollSpy = vi.fn();
+    section.scrollIntoView = scrollSpy;
+
+    // Plain click focuses the section itself and sets tabindex=-1 + highlight.
+    await user.click(screen.getByRole("link", { name: "Jump to section" }));
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    expect(section).toHaveAttribute("tabindex", "-1");
+    expect(section).toHaveAttribute("data-fragment-highlight", "true");
+    expect(section).toHaveFocus();
+
+    // Cross-page /# link does not intercept on /pricing.
+    await user.click(screen.getByRole("link", { name: "Home features" }));
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+    // Ctrl+click leaves browser default intact (does not re-scroll).
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByRole("link", { name: "Jump to section" }));
+    await user.keyboard("{/Control}");
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+  });
 });

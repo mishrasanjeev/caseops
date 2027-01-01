@@ -138,7 +138,7 @@ export default async function LegalMatterManagementIndiaPage() {
                 </p>
               </section>
 
-              <section id="checklist" className="scroll-mt-24">
+              <section id="checklist" tabIndex={-1} className="scroll-mt-24 focus:outline-none">
                 <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                   Seven checks to run in a demo
                 </h2>

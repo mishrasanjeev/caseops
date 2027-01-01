@@ -549,6 +549,14 @@ function readerHarness(loadReader: () => unknown) {
         return { TodayScreen: "TodayScreen" };
       case "./screens/MatterScreen":
         return { MatterScreen: "MatterScreen" };
+      case "../domain/platform-tour":
+        return {
+          buildMobilePlatformTourSteps: () => [],
+          readMobilePlatformTourState: async () => null,
+          writeMobilePlatformTourState: async () => null,
+        };
+      case "../components/InteractiveMobileTour":
+        return { InteractiveMobileTour: "InteractiveMobileTour" };
       case "../viewer/PrivateDocumentViewer":
         readerLoads += 1;
         return loadReader();

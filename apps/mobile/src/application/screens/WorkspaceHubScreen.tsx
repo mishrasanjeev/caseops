@@ -367,12 +367,14 @@ export function WorkspaceHubScreen({
   role,
   capabilities,
   onNavigate,
+  onStartTour,
 }: {
   companyName: string;
   userName: string;
   role: string;
   capabilities?: string[];
   onNavigate: (destination: WorkspaceDestination) => void;
+  onStartTour?: () => void;
 }) {
   const [moduleFilter, setModuleFilter] = useState("");
   const allowAndroidCheckout = isInAppCheckoutAllowedForPlatform(Platform.OS);
@@ -478,6 +480,33 @@ export function WorkspaceHubScreen({
               Help
             </Text>
           </Pressable>
+          {onStartTour ? (
+            <Pressable
+              testID="hub-platform-tour"
+              accessibilityRole="button"
+              accessibilityLabel="Start interactive app tour"
+              onPress={onStartTour}
+              style={({ pressed }) => ({
+                flex: 1,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                minHeight: target,
+                paddingHorizontal: 10,
+                borderRadius: radii.lg,
+                borderWidth: 1,
+                borderColor: colors.line,
+                backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
+                ...cardShadow,
+              })}
+            >
+              <ChamberIcon name="compass-outline" size={18} color={colors.brand} />
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14 }}>
+                Tour
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 

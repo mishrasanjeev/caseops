@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
+import { FragmentAnchor } from "@/components/ui/FragmentAnchor";
 import { siteConfig } from "@/lib/site";
 
 const proofPoints = [
@@ -53,13 +54,13 @@ export function Hero() {
             </Button>
           </div>
 
-          <a
+          <FragmentAnchor
             href="#mobile"
             className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-brand-700)] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-brand-700)]"
           >
             CaseOps for Android is now on Google Play
             <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-          </a>
+          </FragmentAnchor>
         </div>
 
         <ul className="mt-10 flex flex-wrap gap-x-6 gap-y-2 border-t border-[var(--color-line)] pt-4 text-sm text-[var(--color-mute)] lg:col-span-2 lg:mt-16 lg:justify-between">

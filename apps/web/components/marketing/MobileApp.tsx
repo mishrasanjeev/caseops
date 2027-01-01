@@ -69,7 +69,7 @@ export function MobileApp() {
       id="mobile"
       tabIndex={-1}
       aria-labelledby="mobile-heading"
-      className="border-t border-[var(--color-line-2)] py-20 focus:outline-none md:py-28"
+      className="scroll-mt-20 border-t border-[var(--color-line-2)] py-20 focus:outline-none md:py-28"
     >
       <Container>
         <div className="grid gap-12 md:grid-cols-[minmax(0,1fr)_16rem] md:items-start lg:gap-20">

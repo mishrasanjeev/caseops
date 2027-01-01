@@ -26,6 +26,7 @@ export type AccountScreenProps = Pick<
   request?: MobileApplicationProps["request"];
   localUnlock?: MobileApplicationProps["localUnlock"];
   headerContent?: ReactNode;
+  onStartTour?: () => void;
 };
 
 export function AccountScreen({
@@ -34,6 +35,7 @@ export function AccountScreen({
   request,
   localUnlock,
   headerContent,
+  onStartTour,
 }: AccountScreenProps) {
   const [busy, setBusy] = useState(false),
     [sessionBusy, setSessionBusy] = useState(false),
@@ -270,6 +272,14 @@ export function AccountScreen({
 
       <View style={[styles.card, { gap: 12 }]}>
         <Text style={styles.sectionLabel}>SUPPORT &amp; GOVERNANCE</Text>
+        {onStartTour ? (
+          <NativeButton
+            testID="account-start-tour"
+            label="Interactive app tour"
+            disabled={busy || sessionBusy || privacyBusy}
+            onPress={onStartTour}
+          />
+        ) : null}
         <AccountHelp
           disabled={busy || sessionBusy || privacyBusy}
           requestPanelPresent={!!request}

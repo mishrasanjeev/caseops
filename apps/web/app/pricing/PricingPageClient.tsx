@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { DemoRequestForm } from "@/components/marketing/DemoRequestForm";
 import { Button } from "@/components/ui/Button";
+import { scrollAndFocusFragment } from "@/components/ui/FragmentAnchor";
 import { cn } from "@/lib/cn";
 import {
   fetchBillingPlans,
@@ -171,17 +172,19 @@ export function PricingPageClient() {
       .sort((a, b) => sortKey(a) - sortKey(b));
   }, [activeSegment, catalog]);
 
+  const selectedPlanRecord = useMemo(
+    () => (selectedPlan ? visiblePlans.find((plan) => plan.plan_code === selectedPlan) ?? null : null),
+    [selectedPlan, visiblePlans],
+  );
+
   function requestPlan(planCode: string) {
     setSelectedPlan(planCode);
-    document.getElementById("pricing-request")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    scrollAndFocusFragment("pricing-request");
   }
 
   return (
     <main id="main" tabIndex={-1} className="min-h-screen bg-[var(--color-bg)] focus:outline-none">
-      <section className="mx-auto grid max-w-7xl gap-8 px-5 pb-10 pt-12 md:pt-16 lg:grid-cols-[0.8fr_1.2fr] lg:items-end">
+      <section className="mx-auto grid max-w-7xl gap-8 px-5 pb-8 pt-10 md:pt-12 lg:grid-cols-[0.8fr_1.2fr] lg:items-end">
         <div>
           <div className="flex items-center gap-2 text-[0.8125rem] font-medium text-[var(--color-mute)]">
             <ShieldCheck className="h-4 w-4" aria-hidden />
@@ -203,7 +206,7 @@ export function PricingPageClient() {
             </Button>
           </div>
         </div>
-        <div className="grid overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-line)] sm:grid-cols-3">
+        <div className="grid overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-line)] bg-[var(--color-surface)] sm:grid-cols-3">
           {SEGMENTS.map((segment) => (
             <button
               key={segment.key}
@@ -211,7 +214,7 @@ export function PricingPageClient() {
               aria-pressed={activeSegment === segment.key}
               onClick={() => { setActiveSegment(segment.key); setSelectedPlan(null); }}
               className={cn(
-                "border-b border-[var(--color-line)] px-4 py-3 text-left last:border-b-0 sm:border-b-0 sm:border-l sm:first:border-l-0",
+                "border-b border-[var(--color-line)] px-4 py-3 text-left transition-colors last:border-b-0 sm:border-b-0 sm:border-l sm:first:border-l-0",
                 activeSegment === segment.key
                   ? "bg-[var(--color-ink)] text-white"
                   : "text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]",
@@ -234,7 +237,13 @@ export function PricingPageClient() {
             {error}
           </div>
         ) : (
-          <div className="grid overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-line)] lg:grid-cols-3">
+          <div
+            data-testid="pricing-plan-grid"
+            className={cn(
+              "grid overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-line)] bg-[var(--color-surface)] shadow-[var(--shadow-soft)]",
+              visiblePlans.length === 4 ? "md:grid-cols-2 xl:grid-cols-4" : "lg:grid-cols-3",
+            )}
+          >
             {visiblePlans.map((plan) => {
               const monthly = priceFor(plan, "month");
               const annual = priceFor(plan, "year");
@@ -248,19 +257,22 @@ export function PricingPageClient() {
                   key={plan.plan_code}
                   data-testid={`plan-${plan.plan_code}`}
                   className={cn(
-                    "flex flex-col border-b border-[var(--color-line)] p-6 last:border-b-0 lg:border-b-0 lg:border-l lg:first:border-l-0",
+                    "flex flex-col border-b border-[var(--color-line)] p-6 last:border-b-0",
+                    visiblePlans.length === 4
+                      ? "md:odd:border-r md:[&:nth-last-child(2)]:border-b-0 xl:border-b-0 xl:border-r xl:last:border-r-0"
+                      : "lg:border-b-0 lg:border-l lg:first:border-l-0",
                     highlighted && "bg-[var(--color-bg-2)] shadow-[inset_0_2px_0_0_var(--color-ink)]",
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h2 className="text-lg font-medium tracking-[-0.012em] text-[var(--color-ink)]">{plan.display_name}</h2>
-                      <p className="mt-1 text-sm text-[var(--color-mute)]">
+                      <p className="mt-1 text-sm text-[var(--color-mute)] lg:min-h-[2.5rem]">
                         {plan.description ?? "CaseOps plan"}
                       </p>
                     </div>
                     {highlighted ? (
-                      <span className="shrink-0 text-xs font-medium text-[var(--color-ink-2)]">
+                      <span className="shrink-0 rounded-full bg-[var(--color-ink)] px-2.5 py-0.5 text-xs font-medium text-white">
                         Recommended
                       </span>
                     ) : null}
@@ -347,8 +359,12 @@ export function PricingPageClient() {
         </div>
       </section>
 
-      <section id="pricing-request" className="border-t border-[var(--color-line-2)] bg-[var(--color-bg-2)]">
-        <div className="mx-auto grid max-w-7xl gap-8 px-5 py-14 lg:grid-cols-[0.8fr_1.2fr]">
+      <section
+        id="pricing-request"
+        tabIndex={-1}
+        className="scroll-mt-20 border-t border-[var(--color-line-2)] bg-[var(--color-bg-2)] focus:outline-none"
+      >
+        <div className="mx-auto grid max-w-7xl items-start gap-8 px-5 py-14 lg:grid-cols-[0.8fr_1.2fr]">
           <div>
             <h2 className="font-display text-[1.75rem] font-normal leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
               Start a trial or request a plan.
@@ -365,7 +381,29 @@ export function PricingPageClient() {
               </Button>
             </div>
           </div>
-          <DemoRequestForm source="pricing_page" segment={activeSegment} intent="pricing" selectedPlan={selectedPlan} />
+          <div
+            data-testid="pricing-request-card"
+            className="rounded-[var(--radius-xl)] border border-[var(--color-line)] bg-[var(--color-surface)] p-6 shadow-[var(--shadow-soft)] transition-shadow duration-300 md:p-8 [[data-fragment-highlight=true]_&]:ring-2 [[data-fragment-highlight=true]_&]:ring-[var(--color-ink)] [[data-fragment-highlight=true]_&]:ring-offset-2"
+          >
+            {selectedPlanRecord ? (
+              <div
+                data-testid="selected-plan-banner"
+                className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3.5 py-2.5 text-sm text-[var(--color-ink)]"
+              >
+                <span>
+                  Selected plan: <strong className="font-semibold">{selectedPlanRecord.display_name}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlan(null)}
+                  className="text-xs font-medium text-[var(--color-ink-2)] underline underline-offset-4 hover:text-[var(--color-ink)]"
+                >
+                  Clear selection
+                </button>
+              </div>
+            ) : null}
+            <DemoRequestForm source="pricing_page" segment={activeSegment} intent="pricing" selectedPlan={selectedPlan} />
+          </div>
         </div>
       </section>
     </main>

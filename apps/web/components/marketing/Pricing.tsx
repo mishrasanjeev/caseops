@@ -53,7 +53,11 @@ const tiers = [
 
 export function Pricing() {
   return (
-    <section id="pricing" className="border-t border-[var(--color-line-2)] py-20 md:py-28">
+    <section
+      id="pricing"
+      tabIndex={-1}
+      className="scroll-mt-20 border-t border-[var(--color-line-2)] py-20 focus:outline-none md:py-28"
+    >
       <Container>
         <SectionHeader
           eyebrow="Pricing"

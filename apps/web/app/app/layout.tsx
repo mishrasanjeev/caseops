@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
+import { InteractivePlatformTour } from "@/components/app/InteractivePlatformTour";
 import { OfflineBanner } from "@/components/app/OfflineBanner";
 import { RequireAuth } from "@/components/app/RequireAuth";
 import { Sidebar } from "@/components/app/Sidebar";
@@ -36,13 +37,16 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <div className="flex min-h-screen min-w-0 flex-1 flex-col">
             <OfflineBanner />
             <Topbar />
-            <main
-              id="main"
-              tabIndex={-1}
-              className="min-w-0 flex-1 px-4 py-5 focus:outline-none md:px-7 md:py-6"
-            >
-              {children}
-            </main>
+            <div className="flex min-w-0 flex-1">
+              <main
+                id="main"
+                tabIndex={-1}
+                className="min-w-0 flex-1 px-4 py-5 focus:outline-none md:px-7 md:py-6"
+              >
+                {children}
+              </main>
+              <InteractivePlatformTour />
+            </div>
           </div>
         </div>
       </RequireAuth>
