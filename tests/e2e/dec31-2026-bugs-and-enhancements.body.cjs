@@ -289,6 +289,7 @@ async function ipTopNavigationMoreIpDropdownDesktopAndPhone({ page }) {
     await expect(link).toBeVisible();
     const box = await link.boundingBox();
     expect(box, `Primary IP tab ${label} must have a layout box`).not.toBeNull();
+    if (!box) throw new Error(`Primary IP tab ${label} missing bounding box`);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(900);
     expect(box.x + box.width).toBeLessThanOrEqual(1440);
@@ -299,6 +300,7 @@ async function ipTopNavigationMoreIpDropdownDesktopAndPhone({ page }) {
   await expect(moreBtn).toContainText("More IP");
   const moreBox = await moreBtn.boundingBox();
   expect(moreBox).not.toBeNull();
+  if (!moreBox) throw new Error("More IP button missing bounding box");
   expect(moreBox.y + moreBox.height).toBeLessThanOrEqual(900);
   expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(1440);
 
@@ -647,11 +649,13 @@ async function causeListAutoRetrievalPdfAndContractsAiEndpoints({ page }) {
       ].join("\n"),
       {},
     );
-    const wsRes = await readJson(
-      await page.request.get(`${apiBaseUrl}/api/contracts/${contract.id}/workspace`, {
-        headers: tenant.headers,
-      }),
-      "Fetch indexed contract workspace",
+    const wsRes = /** @type {{ attachments?: Array<{ id: string; processing_status?: string }> }} */ (
+      await readJson(
+        await page.request.get(`${apiBaseUrl}/api/contracts/${contract.id}/workspace`, {
+          headers: tenant.headers,
+        }),
+        "Fetch indexed contract workspace",
+      )
     );
     const indexedAttachment = (wsRes.attachments || []).find(
       (a) => a.id === uploadedAttachment.id,
