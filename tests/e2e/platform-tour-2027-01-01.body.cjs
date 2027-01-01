@@ -148,7 +148,7 @@ async function pricingTalkToSalesAndHomepageCtaFragmentAnchors({ page }) {
 /** @param {{ page: Page }} args */
 async function interactivePlatformTourFirstLoginAndAnytimeRelaunch({ page }) {
   const tenant = await freshTenant(page);
-  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await signIn(page, tenant);
 
   const card = page.getByTestId("platform-tour-card");
@@ -159,6 +159,16 @@ async function interactivePlatformTourFirstLoginAndAnytimeRelaunch({ page }) {
   await expect(card.getByTestId("platform-tour-on-screen")).toContainText(
     "You are on this screen",
   );
+  // Desktop (>= 1280px): tour docks beside <main> so it never covers dashboard controls.
+  const mainBox = await page.locator("main").boundingBox();
+  const cardBox = await card.boundingBox();
+  if (!mainBox || !cardBox) {
+    throw new Error("Expected both <main> and platform-tour-card bounding boxes to exist");
+  }
+  expect(cardBox.x).toBeGreaterThanOrEqual(mainBox.x + mainBox.width - 1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true);
 
   await card.getByTestId("platform-tour-next").click();
   await expect(card).toHaveAttribute("data-tour-step", "matters");

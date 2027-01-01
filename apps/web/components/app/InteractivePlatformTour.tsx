@@ -72,6 +72,19 @@ export function InteractivePlatformTour() {
     }
   }, [engaged, open, pathname]);
 
+  // On narrow viewports where the tour floats over the bottom edge, fold away
+  // an untouched auto-popup if the user scrolls down to work on the dashboard.
+  useEffect(() => {
+    if (!open || engaged || typeof window === "undefined") return;
+    const onScroll = () => {
+      if (window.innerWidth < 1280 && window.scrollY > 80) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [engaged, open]);
+
   // Listen for anytime relaunch requests from Topbar, User menu, or Guide.
   useEffect(() => {
     return subscribePlatformTourOpen((startStepId) => {
@@ -125,7 +138,7 @@ export function InteractivePlatformTour() {
       data-testid="platform-tour-card"
       data-tour-step={currentStep.id}
       onKeyDown={handleKeyDown}
-      className="fixed bottom-3 left-3 right-3 z-40 max-h-[62vh] overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--color-rule)] bg-[var(--color-surface)] p-4 text-[var(--color-ink)] shadow-[var(--shadow-lifted)] md:bottom-5 md:left-auto md:right-5 md:w-[25.5rem] md:p-5"
+      className="fixed bottom-3 left-3 right-3 z-40 max-h-[62vh] overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--color-rule)] bg-[var(--color-surface)] p-4 text-[var(--color-ink)] shadow-[var(--shadow-lifted)] md:bottom-5 md:left-auto md:right-5 md:w-[24rem] md:p-5 xl:sticky xl:top-14 xl:bottom-auto xl:left-auto xl:right-auto xl:z-20 xl:max-h-[calc(100vh-3.5rem)] xl:min-h-[calc(100vh-3.5rem)] xl:w-[20rem] xl:shrink-0 xl:self-start xl:rounded-none xl:border-y-0 xl:border-r-0 xl:border-l xl:border-[var(--color-line)] xl:p-4 xl:shadow-none"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
@@ -229,17 +242,18 @@ export function InteractivePlatformTour() {
         })}
       </nav>
 
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--color-line-2)] pt-3">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-line-2)] pt-3">
         <Button
           type="button"
           variant="outline"
           size="sm"
           disabled={isFirst}
+          aria-label="Previous tour step"
           data-testid="platform-tour-prev"
           onClick={() => goToStep(safeIndex - 1)}
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-          <span>Previous tour step</span>
+          <span>Previous</span>
         </Button>
 
         {isLast ? (
@@ -258,10 +272,11 @@ export function InteractivePlatformTour() {
             type="button"
             variant="primary"
             size="sm"
+            aria-label="Next tour step"
             data-testid="platform-tour-next"
             onClick={() => goToStep(safeIndex + 1)}
           >
-            <span>Next tour step</span>
+            <span>Next</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden />
           </Button>
         )}

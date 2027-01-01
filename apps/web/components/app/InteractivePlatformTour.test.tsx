@@ -149,6 +149,19 @@ describe("InteractivePlatformTour", () => {
     // Leaving without dismissing does not mark the tour completed.
     expect(readPlatformTourState("comp-1", "user-1")).toBeNull();
     second.unmount();
+
+    // Narrow viewport scroll folds an untouched auto-open without persisting completion.
+    pathnameState.current = "/app";
+    Object.defineProperty(window, "innerWidth", { value: 393, configurable: true });
+    Object.defineProperty(window, "scrollY", { value: 140, configurable: true });
+    const third = render(<InteractivePlatformTour />);
+    expect(await screen.findByTestId("platform-tour-card")).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(screen.queryByTestId("platform-tour-card")).toBeNull();
+    expect(readPlatformTourState("comp-1", "user-1")).toBeNull();
+    third.unmount();
     rerender;
   });
 });
