@@ -164,6 +164,7 @@ RUN_S3_METADATA_GRAPH_SYNC="${CASEOPS_RUN_S3_METADATA_GRAPH_SYNC:-false}"
 RUN_JUDGMENT_CRAWLER_BACKFILL="${CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL:-false}"
 RUN_CORPUS_S3_SYNC_NOW="${CASEOPS_RUN_CORPUS_S3_SYNC_NOW:-false}"
 RUN_QA_BOT_CLEANUP="${CASEOPS_RUN_QA_BOT_CLEANUP:-false}"
+RUN_TEST_LEGAL_SYNTHETIC_CLEANUP="${CASEOPS_RUN_TEST_LEGAL_SYNTHETIC_CLEANUP:-false}"
 # Only fresh admissions snapshot the versioned owner notification policy.
 # Deployments never retrofit eligibility onto historical or replayed requests.
 PUBLIC_LEAD_MAIL_ENV="CASEOPS_DEMO_NOTIFICATION_ENABLED=true|CASEOPS_DEMO_RETENTION_ENABLED=false"
@@ -218,6 +219,10 @@ if [[ "${RUN_CORPUS_S3_SYNC_NOW}" != "true" && "${RUN_CORPUS_S3_SYNC_NOW}" != "f
 fi
 if [[ "${RUN_QA_BOT_CLEANUP}" != "true" && "${RUN_QA_BOT_CLEANUP}" != "false" ]]; then
   echo "ERROR: CASEOPS_RUN_QA_BOT_CLEANUP must be true or false."
+  exit 2
+fi
+if [[ "${RUN_TEST_LEGAL_SYNTHETIC_CLEANUP}" != "true" && "${RUN_TEST_LEGAL_SYNTHETIC_CLEANUP}" != "false" ]]; then
+  echo "ERROR: CASEOPS_RUN_TEST_LEGAL_SYNTHETIC_CLEANUP must be true or false."
   exit 2
 fi
 
@@ -2000,6 +2005,55 @@ if [[ "${RUN_QA_BOT_CLEANUP}" == "true" ]]; then
   fi
   echo "  ${QA_CLEANUP_JOB} completed synchronously from ${API_IMMUTABLE_IMAGE} (caseops-qa & caseops-ip-qa cleaned)."
   assert_current_main "post-qa-bot-cleanup-job gate"
+fi
+
+if [[ "${RUN_TEST_LEGAL_SYNTHETIC_CLEANUP}" == "true" ]]; then
+  echo "--- execute fail-closed test-legal synthetic E2E leftover cleanup job ---"
+  assert_current_main "pre-test-legal-synthetic-cleanup-job gate"
+  TL_CLEANUP_JOB=caseops-test-legal-synthetic-cleanup
+  TL_CLEANUP_ACTION=update
+  if ! gcloud run jobs describe "${TL_CLEANUP_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1; then
+    TL_CLEANUP_ACTION=create
+  fi
+  gcloud run jobs "${TL_CLEANUP_ACTION}" "${TL_CLEANUP_JOB}" \
+    --image "${API_IMMUTABLE_IMAGE}" \
+    --command caseops-cleanup-test-legal-synthetic \
+    --args "^|^--slug|test-legal|--execute|--confirm-test-legal-synthetic-purge" \
+    --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
+    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false,CASEOPS_GCP_PROJECT_ID=${PROJECT},CASEOPS_DOCUMENT_STORAGE_BACKEND=gcs,CASEOPS_DOCUMENT_STORAGE_GCS_BUCKET=caseops-prod-documents,CASEOPS_LLM_PROVIDER=mock,CASEOPS_EMBEDDING_PROVIDER=mock,CASEOPS_DB_STATEMENT_TIMEOUT_MS=300000,CASEOPS_DB_LOCK_TIMEOUT_MS=15000,CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=300000" \
+    --set-secrets "CASEOPS_DATABASE_URL=caseops-database-url:latest,CASEOPS_AUTH_SECRET=caseops-auth-secret:latest" \
+    --set-cloudsql-instances "${PROJECT}:${REGION}:caseops-db" \
+    --cpu 2 \
+    --memory 2Gi \
+    --task-timeout 1800s \
+    --tasks 1 \
+    --parallelism 1 \
+    --max-retries 0 \
+    --region "${REGION}" --project "${PROJECT}" --quiet
+  TL_CLEANUP_IMAGE=$(gcloud run jobs describe "${TL_CLEANUP_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  if [[ "${TL_CLEANUP_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+    echo "ERROR: ${TL_CLEANUP_JOB} is not pinned to the candidate API digest."
+    exit 1
+  fi
+  set +e
+  gcloud run jobs execute "${TL_CLEANUP_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" --wait --quiet
+  TL_CLEANUP_RC=$?
+  set -e
+  echo "  ${TL_CLEANUP_JOB} logs (redacted counts/errors):"
+  gcloud logging read \
+    "resource.type=cloud_run_job AND resource.labels.job_name=${TL_CLEANUP_JOB} AND (textPayload:* OR jsonPayload:*)" \
+    --project "${PROJECT}" --limit 80 --freshness 45m \
+    --format='value(timestamp,severity,textPayload,jsonPayload)' 2>/dev/null || true
+  if [[ "${TL_CLEANUP_RC}" -ne 0 ]]; then
+    echo "ERROR: ${TL_CLEANUP_JOB} failed with exit code ${TL_CLEANUP_RC}."
+    exit "${TL_CLEANUP_RC}"
+  fi
+  echo "  ${TL_CLEANUP_JOB} completed synchronously from ${API_IMMUTABLE_IMAGE} (test-legal synthetic leftovers cleaned)."
+  assert_current_main "post-test-legal-synthetic-cleanup-job gate"
 fi
 
 # The release-specific production canary is a synthetic QA mutation and may run

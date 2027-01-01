@@ -100,6 +100,14 @@ export default function PredictiveIntelligencePage() {
     if (isApiErrorShape(query.error) && query.error.status === 403) {
       return <PolicyDisabledState message={query.error.detail} />;
     }
+    if (isApiErrorShape(query.error) && query.error.status === 409) {
+      return (
+        <MatterDisposedState
+          matterId={matterId}
+          message={query.error.detail}
+        />
+      );
+    }
     return (
       <QueryErrorState
         title="Could not load predictive intelligence"
@@ -901,6 +909,45 @@ function PolicyDisabledState({ message }: { message: string }) {
         <div>
           <Button href="/app/admin" variant="outline" size="sm">
             Open admin settings
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function MatterDisposedState({
+  matterId,
+  message,
+}: {
+  matterId: string;
+  message: string;
+}) {
+  return (
+    <Card data-testid="predictive-matter-disposed">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Scale className="h-4 w-4" aria-hidden />
+          Predictive intelligence unavailable for closed or disposed matter
+        </CardTitle>
+        <CardDescription>{message}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm text-[var(--color-mute)]">
+        <p>
+          Disposed or closed matters are read-only and do not generate new
+          predictive intelligence runs. Review the preserved case record in the
+          overview or timeline instead.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button href={`/app/matters/${matterId}`} variant="outline" size="sm">
+            Back to matter overview
+          </Button>
+          <Button
+            href={`/app/matters/${matterId}/timeline`}
+            variant="outline"
+            size="sm"
+          >
+            View matter timeline
           </Button>
         </div>
       </CardContent>

@@ -108,6 +108,7 @@ caseops-sync-judgment-crawlers = "caseops_api.scripts.run_judgment_crawler_sync:
 caseops-sync-corpus-s3 = "caseops_api.scripts.run_corpus_s3_regular_sync:main"
 caseops-reconcile-saas-billing = "caseops_api.scripts.reconcile_saas_billing:main"
 caseops-cleanup-qa-bot-data = "caseops_api.scripts.cleanup_qa_bot_data:main"
+caseops-cleanup-test-legal-synthetic = "caseops_api.scripts.cleanup_test_legal_synthetic_data:main"
 
 [dependency-groups]
 dev = [

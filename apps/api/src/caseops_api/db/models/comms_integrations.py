@@ -2079,6 +2079,14 @@ class NotificationDeliveryIntent(Base):
             "recipient_portal_user_id",
             "company_id",
         ),
+        Index(
+            "ix_notification_delivery_intents_status_attempt",
+            "status",
+            "next_attempt_at",
+            "scheduled_for",
+            "created_at",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -2118,7 +2126,6 @@ class NotificationDeliveryIntent(Base):
         String(24),
         nullable=False,
         default=NotificationDeliveryStatus.QUEUED,
-        index=True,
     )
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
@@ -2317,13 +2324,25 @@ class CompanyNotice(Base):
             name="uq_company_notices_id_company_id",
         ),
         UniqueConstraint("storage_key", name="uq_company_notices_storage_key"),
+        Index(
+            "ix_company_notices_company_created",
+            "company_id",
+            "created_at",
+            "id",
+        ),
+        Index(
+            "ix_company_notices_company_status_reply_due",
+            "company_id",
+            "status",
+            "reply_due_on",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     owner_membership_id: Mapped[str | None] = mapped_column(
         String(36),

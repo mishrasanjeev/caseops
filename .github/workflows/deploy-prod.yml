@@ -64,6 +64,11 @@ on:
         required: false
         default: false
         type: boolean
+      run_test_legal_synthetic_cleanup:
+        description: "Synchronously execute fail-closed caseops-test-legal-synthetic-cleanup Cloud Run Job to purge strictly allowlisted synthetic E2E leftovers on test-legal while preserving all pinned fixtures and real records (default false)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-prod
@@ -186,6 +191,7 @@ jobs:
           CASEOPS_RUN_JUDGMENT_CRAWLER_BACKFILL: ${{ inputs.run_judgment_crawler_backfill }}
           CASEOPS_RUN_CORPUS_S3_SYNC_NOW: ${{ inputs.run_corpus_s3_sync_now }}
           CASEOPS_RUN_QA_BOT_CLEANUP: ${{ inputs.run_qa_bot_cleanup }}
+          CASEOPS_RUN_TEST_LEGAL_SYNTHETIC_CLEANUP: ${{ inputs.run_test_legal_synthetic_cleanup }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

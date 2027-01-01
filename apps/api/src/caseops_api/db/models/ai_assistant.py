@@ -607,13 +607,18 @@ class ModelRun(Base):
             "matter_id",
             "company_id",
         ),
+        Index(
+            "ix_model_runs_company_created",
+            "company_id",
+            "created_at",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str | None] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
@@ -1325,6 +1330,19 @@ class Draft(Base):
             name="ck_draft_ip_proceeding_requires_docket",
         ),
         Index("ix_drafts_company_ip_docket", "company_id", "ip_docket_id"),
+        Index(
+            "ix_drafts_company_status_updated",
+            "company_id",
+            "status",
+            "updated_at",
+            "id",
+        ),
+        Index(
+            "ix_drafts_company_updated",
+            "company_id",
+            "updated_at",
+            "id",
+        ),
         Index(
             "ix_fk_drafts_source_recommen_7a6e2990",
             "source_recommendation_id",

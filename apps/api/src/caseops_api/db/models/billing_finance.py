@@ -328,13 +328,18 @@ class BillingSubscription(Base):
             "('none', 'pending', 'active', 'paused', 'halted', 'cancelled', 'expired')",
             name="ck_billing_subscriptions_mandate_status",
         ),
+        Index(
+            "ix_billing_subscriptions_company_created",
+            "company_id",
+            "created_at",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     billing_account_id: Mapped[str | None] = mapped_column(
         ForeignKey("billing_accounts.id", ondelete="SET NULL"),
@@ -761,13 +766,18 @@ class BillingUsageAttribution(Base):
             "tracked_case_id",
             "company_id",
         ),
+        Index(
+            "ix_billing_usage_attribution_company_created",
+            "company_id",
+            "created_at",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     subscription_id: Mapped[str | None] = mapped_column(
         ForeignKey("billing_subscriptions.id", ondelete="SET NULL"),
