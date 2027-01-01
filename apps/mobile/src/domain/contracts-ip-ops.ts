@@ -2157,6 +2157,564 @@ function decodePatentProceeding(raw: unknown): PatentProceedingRecord {
   };
 }
 
+// --- Extended IP Suite Parity (MOB-019: Foreign Associates, Madrid/Families, Post-Registration, Registry, Portal) ---
+
+export type IpPortfolioFamilyMember = {
+  application_id: string;
+  docket_id: string;
+  asset_id: string | null;
+  office: string | null;
+  jurisdiction: string | null;
+  filing_phase: string;
+  lifecycle_version: number;
+  primary_identifier: string | null;
+  open_deadline_count: number;
+  overdue_deadline_count: number;
+};
+
+export type IpPortfolioFamily = {
+  grouping: string;
+  family_key: string;
+  label: string;
+  member_count: number;
+  distinct_jurisdictions: string[];
+  distinct_filing_phases: string[];
+  members: IpPortfolioFamilyMember[];
+};
+
+export type IpPortfolioFamilyPage = {
+  grouping: string;
+  families: IpPortfolioFamily[];
+  ungrouped_member_count: number;
+  limit: number;
+  next_cursor: string | null;
+};
+
+export type IpForeignAssociateInstructionItem = {
+  id: string;
+  docket_id: string;
+  instruction_thread_key: string;
+  instruction_version: number;
+  row_version: number;
+  target_jurisdiction: string;
+  outside_counsel_id: string;
+  assignment_id: string | null;
+  responsible_membership_id: string;
+  budget_policy_reference: string;
+  status: string;
+  response_due_at: string | null;
+  dispatched_at: string | null;
+  acknowledged_at: string | null;
+  acknowledgement_reference: string | null;
+  filing_identifier: string | null;
+  filing_reported_at: string | null;
+  filing_verified_at: string | null;
+  filing_kind: string | null;
+  source_reference: string | null;
+  updated_at: string;
+};
+
+export type IpForeignAssociateReminderItem = {
+  id: string;
+  event_type: string;
+  channel: string;
+  status: string;
+  scheduled_for: string | null;
+  delivered_at: string | null;
+  critical: boolean;
+};
+
+export type IpForeignAssociateWorkspaceDetail = {
+  instruction: IpForeignAssociateInstructionItem;
+  docket_title: string;
+  docket_lifecycle_version: number;
+  associate_name: string;
+  delivery_status: string;
+  delivered_at: string | null;
+  acknowledgement_status: "outstanding" | "received";
+  filing_evidence_status: "not_reported" | "reported_unverified" | "verified";
+  invoice_status: string | null;
+  response_overdue: boolean;
+  reminders: IpForeignAssociateReminderItem[];
+  transaction_count: number;
+  document_count: number;
+};
+
+export type IpForeignAssociateCreateOptions = {
+  docket_id: string;
+  docket_title: string;
+  lifecycle_version: number;
+  matter_id: string | null;
+  matter_title: string | null;
+  target_jurisdiction: string | null;
+  jurisdictions: Array<{ code: string; name: string; associate_count: number }>;
+  associates: Array<{
+    id: string;
+    name: string;
+    firm_city: string | null;
+    panel_status: string;
+    filing_jurisdictions: string[];
+  }>;
+  assignment_required: boolean;
+  assignments: Array<{
+    id: string;
+    counsel_id: string;
+    counsel_name: string;
+    status: string;
+    currency: string;
+    budget_amount_minor: number;
+    compatible_estimate_ids: string[];
+  }>;
+  estimates: Array<{
+    id: string;
+    description: string;
+    amount_minor: number | null;
+    currency: string;
+    evidence_reference: string;
+  }>;
+  client_instructions: Array<{
+    id: string;
+    submitted_by: string;
+    instruction_kind: string;
+    instruction_version: number;
+  }>;
+  documents: Array<{ id: string; title: string; is_privileged: boolean }>;
+  blockers: Array<{ code: string; field: string; message: string }>;
+};
+
+export type IpMadridRecordItem = {
+  id: string;
+  docket_id: string;
+  record_kind: "international_registration" | "international_designation";
+  direction: "outbound" | "inbound";
+  parent_registration_id: string | null;
+  international_application_number: string | null;
+  ir_number: string | null;
+  wipo_reference: string;
+  holder_name: string;
+  mark_name: string;
+  office_of_origin: string | null;
+  designated_member_code: string | null;
+  designated_office: string | null;
+  jurisdiction: string | null;
+  classes_json: number[];
+  wipo_status: string | null;
+  national_status: string | null;
+  local_agent_name: string | null;
+  source_url: string;
+  source_reference: string;
+  application_date: string | null;
+  international_registration_date: string | null;
+  renewal_due_date: string | null;
+  dependency_end_date: string | null;
+  version: number;
+  updated_at: string;
+};
+
+export type IpMadridWorkspaceDetail = {
+  record: IpMadridRecordItem;
+  docket_title: string;
+  docket_lifecycle_version: number;
+  parent: IpMadridRecordItem | null;
+  designations: IpMadridRecordItem[];
+  data_quality_gaps: string[];
+  next_required_actions: string[];
+  provider_mode: string;
+  unresolved_source_candidate_count: number;
+  deadline_count: number;
+  event_count: number;
+};
+
+export type IpRecordalItem = {
+  id: string;
+  docket_id: string;
+  docket_title: string;
+  recordal_type: string;
+  legal_basis: string;
+  form_code: string;
+  parties: Array<{ role: string; name: string; evidence_reference: string | null }>;
+  executed_on: string | null;
+  effective_on: string | null;
+  affected_registration_refs_json: string[];
+  affected_classes_json: number[];
+  status: string;
+  version: number;
+  updated_at: string;
+};
+
+export type IpRecordalWorkspaceDetail = {
+  recordal: IpRecordalItem;
+  docket_title: string;
+  docket_lifecycle_version: number;
+  document_count: number;
+  cited_document_count: number;
+  registry_workspace_count: number;
+  open_deadline_count: number;
+};
+
+export type IpRegistryLinkItem = {
+  id: string;
+  docket_id: string;
+  application_id: string | null;
+  proceeding_id: string | null;
+  provider_key: string;
+  office: string;
+  jurisdiction: string;
+  identifier_kind: string;
+  raw_identifier: string;
+  normalized_identifier: string;
+  source_url: string;
+  match_status: "candidate" | "confirmed" | "mismatch" | "retired";
+  match_confidence: number;
+  freshness_status: "never_succeeded" | "current" | "stale" | "failed" | "blocked";
+  last_successful_at: string | null;
+  last_error_redacted: string | null;
+  version: number;
+  updated_at: string;
+};
+
+export type IpRegistryWorkspaceItem = {
+  link: IpRegistryLinkItem;
+  attempt_count: number;
+  snapshot_count: number;
+  latest_snapshot_at: string | null;
+};
+
+export type IpRegistryDiffItem = {
+  id: string;
+  snapshot_id: string;
+  field_path: string;
+  change_kind: "added" | "changed" | "removed";
+  before_value: string | null;
+  after_value: string | null;
+  risk_level: "low" | "high";
+  risk_reasons: string[];
+  resolution_status: "pending" | "accepted" | "rejected" | "mapped" | "deferred";
+  resolution_reason: string | null;
+  deadline_recalculation_state: string;
+  version: number;
+};
+
+export type IpLiveRegistryProviderInfo = {
+  provider_key: string;
+  display_name: string;
+  asset_scope: string[];
+  automation_mode: string;
+  requires_captcha: boolean;
+  configured: boolean;
+  enabled: boolean;
+  cost_note: string;
+  coverage_summary: string;
+  reason: string | null;
+};
+
+export type IpLiveRegistryProvidersSummary = {
+  journal_watch_schedule_ist: string;
+  tm_journal_documents: number;
+  tm_journal_entries: number;
+  patent_design_journal_documents: number;
+  patent_design_journal_notices: number;
+  well_known_tm_count: number;
+  registered_gi_count: number;
+  gi_journal_documents: number;
+  gi_journal_notices: number;
+  providers: IpLiveRegistryProviderInfo[];
+};
+
+export type IpLiveRegistryHit = {
+  source_kind: string;
+  source_label: string;
+  asset_type: string;
+  application_number: string | null;
+  title: string;
+  applicant_or_proprietor: string | null;
+  status: string | null;
+  filing_date: string | null;
+  publication_date: string | null;
+  classes_or_ipc: string[];
+  journal_number: string | null;
+  source_url: string | null;
+  from_cache: boolean;
+};
+
+export type IpLiveRegistrySearchResult = {
+  asset_type: string;
+  routing_mode: string;
+  vendor_fallback_used: boolean;
+  sources_consulted: string[];
+  sources_skipped: Record<string, string>;
+  total_results: number;
+  results: IpLiveRegistryHit[];
+  checked_at: string;
+};
+
+export type IpOfficialFeedSyncResult = {
+  results: Array<{
+    source_key: string;
+    status: string;
+    records_stored: number;
+    unchanged: boolean;
+    reason: string | null;
+  }>;
+  synced_at: string;
+};
+
+export type IpPortalGrantItem = {
+  id: string;
+  portal_user_id: string;
+  portal_user_email: string;
+  portal_user_name: string;
+  client_id: string;
+  client_name: string;
+  ip_docket_record_id: string;
+  docket_title: string;
+  status: string;
+  document_categories: string[];
+  expires_at: string | null;
+  revoked_at: string | null;
+  row_version: number;
+  publishable: boolean;
+  publication_blocked_reason: string | null;
+};
+
+export type IpPortalShareableDocumentItem = {
+  document_id: string;
+  document_title: string;
+  version_number: number;
+  version_state: string;
+  display_name: string;
+  taxonomy_key: string;
+  taxonomy_label: string;
+};
+
+export type IpPortalClientInstructionItem = {
+  id: string;
+  docket_id: string;
+  docket_title: string;
+  publication_id: string;
+  instruction_version: number;
+  row_version: number;
+  instruction_kind: string;
+  decision: string;
+  status: string;
+  note: string;
+  submitted_by: string;
+  received_at: string;
+  acknowledged_at: string | null;
+  acknowledgement_reason: string | null;
+};
+
+function decodeForeignAssociateInstruction(raw: unknown): IpForeignAssociateInstructionItem {
+  const o = asObj(raw, "foreign associate instruction");
+  const scope = optObj(o.scope_json);
+  return {
+    id: reqStr(o.id, "instruction id"),
+    docket_id: reqStr(o.docket_id, "docket id"),
+    instruction_thread_key: optStr(o.instruction_thread_key) ?? "",
+    instruction_version: optNum(o.instruction_version) ?? 1,
+    row_version: optNum(o.row_version) ?? 1,
+    target_jurisdiction: optStr(o.target_jurisdiction) ?? "INTL",
+    outside_counsel_id: optStr(o.outside_counsel_id) ?? "",
+    assignment_id: optStr(o.assignment_id),
+    responsible_membership_id: optStr(o.responsible_membership_id) ?? "",
+    budget_policy_reference: optStr(o.budget_policy_reference) ?? "",
+    status: optStr(o.status) ?? "draft",
+    response_due_at: optStr(o.response_due_at),
+    dispatched_at: optStr(o.dispatched_at),
+    acknowledged_at: optStr(o.acknowledged_at),
+    acknowledgement_reference: optStr(o.acknowledgement_reference),
+    filing_identifier: optStr(o.filing_identifier),
+    filing_reported_at: optStr(o.filing_reported_at),
+    filing_verified_at: optStr(o.filing_verified_at),
+    filing_kind: optStr(scope?.filing_kind),
+    source_reference: optStr(scope?.source_reference),
+    updated_at: optStr(o.updated_at) ?? "",
+  };
+}
+
+function decodeMadridRecord(raw: unknown): IpMadridRecordItem {
+  const o = asObj(raw, "madrid record");
+  return {
+    id: reqStr(o.id, "madrid id"),
+    docket_id: reqStr(o.docket_id, "docket id"),
+    record_kind:
+      optStr(o.record_kind) === "international_designation"
+        ? "international_designation"
+        : "international_registration",
+    direction: optStr(o.direction) === "inbound" ? "inbound" : "outbound",
+    parent_registration_id: optStr(o.parent_registration_id),
+    international_application_number: optStr(o.international_application_number),
+    ir_number: optStr(o.ir_number),
+    wipo_reference: optStr(o.wipo_reference) ?? "",
+    holder_name: optStr(o.holder_name) ?? "",
+    mark_name: optStr(o.mark_name) ?? "International mark",
+    office_of_origin: optStr(o.office_of_origin),
+    designated_member_code: optStr(o.designated_member_code),
+    designated_office: optStr(o.designated_office),
+    jurisdiction: optStr(o.jurisdiction),
+    classes_json: asNumArr(o.classes_json),
+    wipo_status: optStr(o.wipo_status),
+    national_status: optStr(o.national_status),
+    local_agent_name: optStr(o.local_agent_name),
+    source_url: optStr(o.source_url) ?? "",
+    source_reference: optStr(o.source_reference) ?? "",
+    application_date: optStr(o.application_date),
+    international_registration_date: optStr(o.international_registration_date),
+    renewal_due_date: optStr(o.renewal_due_date),
+    dependency_end_date: optStr(o.dependency_end_date),
+    version: optNum(o.version) ?? 1,
+    updated_at: optStr(o.updated_at) ?? "",
+  };
+}
+
+function decodeRecordalItem(raw: unknown): IpRecordalItem {
+  const o = asObj(raw, "recordal");
+  return {
+    id: reqStr(o.id, "recordal id"),
+    docket_id: reqStr(o.docket_id, "docket id"),
+    docket_title: optStr(o.docket_title) ?? "Trademark docket",
+    recordal_type: optStr(o.recordal_type) ?? "assignment",
+    legal_basis: optStr(o.legal_basis) ?? "",
+    form_code: optStr(o.form_code) ?? "",
+    parties: asArr(o.parties_json, (p) => {
+      const po = asObj(p, "recordal party");
+      return {
+        role: optStr(po.role) ?? "party",
+        name: optStr(po.name) ?? "",
+        evidence_reference: optStr(po.evidence_reference),
+      };
+    }),
+    executed_on: optStr(o.executed_on),
+    effective_on: optStr(o.effective_on),
+    affected_registration_refs_json: asStrArr(o.affected_registration_refs_json),
+    affected_classes_json: asNumArr(o.affected_classes_json),
+    status: optStr(o.status) ?? "draft",
+    version: optNum(o.version) ?? 1,
+    updated_at: optStr(o.updated_at) ?? "",
+  };
+}
+
+function decodeRegistryLink(raw: unknown): IpRegistryLinkItem {
+  const o = asObj(raw, "registry link");
+  const matchStatusRaw = optStr(o.match_status);
+  const freshnessRaw = optStr(o.freshness_status);
+  return {
+    id: reqStr(o.id, "registry link id"),
+    docket_id: reqStr(o.docket_id, "docket id"),
+    application_id: optStr(o.application_id),
+    proceeding_id: optStr(o.proceeding_id),
+    provider_key: optStr(o.provider_key) ?? "ipindia-registry",
+    office: optStr(o.office) ?? "IP India",
+    jurisdiction: optStr(o.jurisdiction) ?? "IN",
+    identifier_kind: optStr(o.identifier_kind) ?? "application",
+    raw_identifier: optStr(o.raw_identifier) ?? "",
+    normalized_identifier: optStr(o.normalized_identifier) ?? "",
+    source_url: optStr(o.source_url) ?? "",
+    match_status:
+      matchStatusRaw === "confirmed" ||
+      matchStatusRaw === "mismatch" ||
+      matchStatusRaw === "retired"
+        ? matchStatusRaw
+        : "candidate",
+    match_confidence:
+      typeof o.match_confidence === "number"
+        ? o.match_confidence
+        : Number(o.match_confidence ?? 0) || 0,
+    freshness_status:
+      freshnessRaw === "current" ||
+      freshnessRaw === "stale" ||
+      freshnessRaw === "failed" ||
+      freshnessRaw === "blocked"
+        ? freshnessRaw
+        : "never_succeeded",
+    last_successful_at: optStr(o.last_successful_at),
+    last_error_redacted: optStr(o.last_error_redacted),
+    version: optNum(o.version) ?? 1,
+    updated_at: optStr(o.updated_at) ?? "",
+  };
+}
+
+function summarizeDiffValue(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  try {
+    const text = JSON.stringify(v);
+    return text.length > 180 ? `${text.slice(0, 177)}...` : text;
+  } catch {
+    return String(v);
+  }
+}
+
+function decodeRegistryDiff(raw: unknown): IpRegistryDiffItem {
+  const o = asObj(raw, "registry diff");
+  const changeRaw = optStr(o.change_kind);
+  const resRaw = optStr(o.resolution_status);
+  return {
+    id: reqStr(o.id, "diff id"),
+    snapshot_id: optStr(o.snapshot_id) ?? "",
+    field_path: optStr(o.field_path) ?? "",
+    change_kind:
+      changeRaw === "added" || changeRaw === "removed" ? changeRaw : "changed",
+    before_value: summarizeDiffValue(o.before_value_json),
+    after_value: summarizeDiffValue(o.after_value_json),
+    risk_level: optStr(o.risk_level) === "high" ? "high" : "low",
+    risk_reasons: asStrArr(o.risk_reasons_json),
+    resolution_status:
+      resRaw === "accepted" ||
+      resRaw === "rejected" ||
+      resRaw === "mapped" ||
+      resRaw === "deferred"
+        ? resRaw
+        : "pending",
+    resolution_reason: optStr(o.resolution_reason),
+    deadline_recalculation_state:
+      optStr(o.deadline_recalculation_state) ?? "not_applicable",
+    version: optNum(o.version) ?? 1,
+  };
+}
+
+function decodePortalGrant(raw: unknown): IpPortalGrantItem {
+  const o = asObj(raw, "portal ip grant");
+  return {
+    id: reqStr(o.id, "grant id"),
+    portal_user_id: optStr(o.portal_user_id) ?? "",
+    portal_user_email: optStr(o.portal_user_email) ?? "",
+    portal_user_name: optStr(o.portal_user_name) ?? optStr(o.portal_user_email) ?? "Portal user",
+    client_id: optStr(o.client_id) ?? "",
+    client_name: optStr(o.client_name) ?? "Client",
+    ip_docket_record_id: optStr(o.ip_docket_record_id) ?? "",
+    docket_title: optStr(o.docket_title) ?? "IP Docket",
+    status: optStr(o.status) ?? "active",
+    document_categories: asStrArr(o.document_categories),
+    expires_at: optStr(o.expires_at),
+    revoked_at: optStr(o.revoked_at),
+    row_version: optNum(o.row_version) ?? 1,
+    publishable: asBool(o.publishable, false),
+    publication_blocked_reason: optStr(o.publication_blocked_reason),
+  };
+}
+
+function decodePortalInstruction(raw: unknown): IpPortalClientInstructionItem {
+  const o = asObj(raw, "portal client instruction");
+  return {
+    id: reqStr(o.id, "instruction id"),
+    docket_id: optStr(o.docket_id) ?? "",
+    docket_title: optStr(o.docket_title) ?? "IP Docket",
+    publication_id: optStr(o.publication_id) ?? "",
+    instruction_version: optNum(o.instruction_version) ?? 1,
+    row_version: optNum(o.row_version) ?? 1,
+    instruction_kind: optStr(o.instruction_kind) ?? "instruction",
+    decision: optStr(o.decision) ?? "",
+    status: optStr(o.status) ?? "pending",
+    note: optStr(o.note) ?? "",
+    submitted_by: optStr(o.submitted_by) ?? "Client",
+    received_at: optStr(o.received_at) ?? "",
+    acknowledged_at: optStr(o.acknowledged_at),
+    acknowledgement_reason: optStr(o.acknowledgement_reason),
+  };
+}
+
 export function createContractsIpOpsRepository(request: AuthorizedRequest) {
   const get = (path: string, signal?: AbortSignal) =>
     request<unknown>(path, { signal });
@@ -5292,6 +5850,755 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
           is_active: asBool(t.is_active, true),
         };
       }).filter((t) => Boolean(t.id));
+    },
+
+    // --- Extended IP Suite Parity (MOB-019) ---
+    async listIpPortfolioFamilies(
+      grouping: "mark" | "client",
+      q?: string,
+      cursor?: string | null,
+      signal?: AbortSignal,
+    ): Promise<IpPortfolioFamilyPage> {
+      const params = new URLSearchParams({ grouping, limit: "25" });
+      if (q?.trim()) params.set("query", q.trim());
+      if (cursor) params.set("cursor", cursor);
+      const raw = asObj(await get(`/api/ip/portfolio/families?${params}`, signal), "ip families");
+      return {
+        grouping: optStr(raw.grouping) ?? grouping,
+        families: asArr(raw.families, (f) => {
+          const fo = asObj(f, "ip family");
+          return {
+            grouping: optStr(fo.grouping) ?? grouping,
+            family_key: optStr(fo.family_key) ?? "",
+            label: optStr(fo.label) ?? "Portfolio family",
+            member_count: optNum(fo.member_count) ?? 0,
+            distinct_jurisdictions: asStrArr(fo.distinct_jurisdictions),
+            distinct_filing_phases: asStrArr(fo.distinct_filing_phases),
+            members: asArr(fo.members, (m) => {
+              const mo = asObj(m, "family member");
+              return {
+                application_id: reqStr(mo.application_id, "application id"),
+                docket_id: reqStr(mo.docket_id, "docket id"),
+                asset_id: optStr(mo.asset_id),
+                office: optStr(mo.office),
+                jurisdiction: optStr(mo.jurisdiction),
+                filing_phase: optStr(mo.filing_phase) ?? "filed",
+                lifecycle_version: optNum(mo.lifecycle_version) ?? 1,
+                primary_identifier: optStr(mo.primary_identifier),
+                open_deadline_count: optNum(mo.open_deadline_count) ?? 0,
+                overdue_deadline_count: optNum(mo.overdue_deadline_count) ?? 0,
+              };
+            }),
+          };
+        }),
+        ungrouped_member_count: optNum(raw.ungrouped_member_count) ?? 0,
+        limit: optNum(raw.limit) ?? 25,
+        next_cursor: optStr(raw.next_cursor),
+      };
+    },
+
+    async listIpForeignAssociates(
+      opts?: {
+        status?: string | null;
+        outstanding_response?: boolean | null;
+        offset?: number;
+      },
+      signal?: AbortSignal,
+    ): Promise<{ items: IpForeignAssociateInstructionItem[]; total: number; offset: number }> {
+      const params = new URLSearchParams({
+        limit: "25",
+        offset: String(opts?.offset ?? 0),
+      });
+      if (opts?.status) params.set("status", opts.status);
+      if (opts?.outstanding_response !== undefined && opts?.outstanding_response !== null) {
+        params.set("outstanding_response", String(opts.outstanding_response));
+      }
+      const raw = asObj(
+        await get(`/api/ip/foreign-associate-instructions?${params}`, signal),
+        "foreign associate instructions",
+      );
+      return {
+        items: asArr(raw.items, decodeForeignAssociateInstruction),
+        total: optNum(raw.total) ?? 0,
+        offset: optNum(raw.offset) ?? 0,
+      };
+    },
+
+    async getIpForeignAssociateWorkspace(
+      instructionId: string,
+      signal?: AbortSignal,
+    ): Promise<IpForeignAssociateWorkspaceDetail> {
+      const raw = asObj(
+        await get(
+          `/api/ip/foreign-associate-instructions/${encodeURIComponent(instructionId)}/workspace`,
+          signal,
+        ),
+        "foreign associate workspace",
+      );
+      const docket = optObj(raw.docket);
+      const ackRaw = optStr(raw.acknowledgement_status);
+      const filingRaw = optStr(raw.filing_evidence_status);
+      return {
+        instruction: decodeForeignAssociateInstruction(raw.instruction),
+        docket_title: optStr(docket?.title) ?? "IP Docket",
+        docket_lifecycle_version: optNum(docket?.lifecycle_version) ?? 1,
+        associate_name: optStr(raw.associate_name) ?? "Foreign Associate",
+        delivery_status: optStr(raw.delivery_status) ?? "pending",
+        delivered_at: optStr(raw.delivered_at),
+        acknowledgement_status: ackRaw === "received" ? "received" : "outstanding",
+        filing_evidence_status:
+          filingRaw === "verified" || filingRaw === "reported_unverified"
+            ? filingRaw
+            : "not_reported",
+        invoice_status: optStr(raw.invoice_status),
+        response_overdue: asBool(raw.response_overdue, false),
+        reminders: asArr(raw.reminders, (r) => {
+          const ro = asObj(r, "reminder");
+          return {
+            id: reqStr(ro.id, "reminder id"),
+            event_type: optStr(ro.event_type) ?? "reminder",
+            channel: optStr(ro.channel) ?? "in_app",
+            status: optStr(ro.status) ?? "scheduled",
+            scheduled_for: optStr(ro.scheduled_for),
+            delivered_at: optStr(ro.delivered_at),
+            critical: asBool(ro.critical, false),
+          };
+        }),
+        transaction_count: Array.isArray(raw.transactions) ? raw.transactions.length : 0,
+        document_count: Array.isArray(raw.documents) ? raw.documents.length : 0,
+      };
+    },
+
+    async getIpForeignAssociateCreateOptions(
+      docketId: string,
+      targetJurisdiction?: string | null,
+      signal?: AbortSignal,
+    ): Promise<IpForeignAssociateCreateOptions> {
+      const params = new URLSearchParams({ docket_id: docketId });
+      if (targetJurisdiction?.trim()) {
+        params.set("target_jurisdiction", targetJurisdiction.trim().toUpperCase());
+      }
+      const raw = asObj(
+        await get(`/api/ip/foreign-associate-instructions/create-options?${params}`, signal),
+        "foreign associate create options",
+      );
+      return {
+        docket_id: reqStr(raw.docket_id, "docket id"),
+        docket_title: optStr(raw.docket_title) ?? "IP Docket",
+        lifecycle_version: optNum(raw.lifecycle_version) ?? 1,
+        matter_id: optStr(raw.matter_id),
+        matter_title: optStr(raw.matter_title),
+        target_jurisdiction: optStr(raw.target_jurisdiction),
+        jurisdictions: asArr(raw.jurisdictions, (j) => {
+          const jo = asObj(j, "jurisdiction");
+          return {
+            code: optStr(jo.code) ?? "",
+            name: optStr(jo.name) ?? "",
+            associate_count: optNum(jo.associate_count) ?? 0,
+          };
+        }),
+        associates: asArr(raw.associates, (a) => {
+          const ao = asObj(a, "associate");
+          return {
+            id: reqStr(ao.id, "associate id"),
+            name: optStr(ao.name) ?? "Associate",
+            firm_city: optStr(ao.firm_city),
+            panel_status: optStr(ao.panel_status) ?? "active",
+            filing_jurisdictions: asStrArr(ao.filing_jurisdictions),
+          };
+        }),
+        assignment_required: asBool(raw.assignment_required, false),
+        assignments: asArr(raw.assignments, (a) => {
+          const ao = asObj(a, "assignment");
+          return {
+            id: reqStr(ao.id, "assignment id"),
+            counsel_id: optStr(ao.counsel_id) ?? "",
+            counsel_name: optStr(ao.counsel_name) ?? "Associate",
+            status: optStr(ao.status) ?? "active",
+            currency: optStr(ao.currency) ?? "INR",
+            budget_amount_minor: optNum(ao.budget_amount_minor) ?? 0,
+            compatible_estimate_ids: asStrArr(ao.compatible_estimate_ids),
+          };
+        }),
+        estimates: asArr(raw.estimates, (e) => {
+          const eo = asObj(e, "estimate");
+          return {
+            id: reqStr(eo.id, "estimate id"),
+            description: optStr(eo.description) ?? "Estimate",
+            amount_minor: optNum(eo.amount_minor),
+            currency: optStr(eo.currency) ?? "INR",
+            evidence_reference: optStr(eo.evidence_reference) ?? "",
+          };
+        }),
+        client_instructions: asArr(raw.client_instructions, (c) => {
+          const co = asObj(c, "client instruction");
+          return {
+            id: reqStr(co.id, "client instruction id"),
+            submitted_by: optStr(co.submitted_by) ?? "Client",
+            instruction_kind: optStr(co.instruction_kind) ?? "instruction",
+            instruction_version: optNum(co.instruction_version) ?? 1,
+          };
+        }),
+        documents: asArr(raw.documents, (d) => {
+          const do_ = asObj(d, "document");
+          return {
+            id: reqStr(do_.id, "document id"),
+            title: optStr(do_.title) ?? "Document",
+            is_privileged: asBool(do_.is_privileged, false),
+          };
+        }),
+        blockers: asArr(raw.blockers, (b) => {
+          const bo = asObj(b, "blocker");
+          return {
+            code: optStr(bo.code) ?? "blocker",
+            field: optStr(bo.field) ?? "",
+            message: optStr(bo.message) ?? "Prerequisite required.",
+          };
+        }),
+      };
+    },
+
+    async scheduleIpForeignAssociateReminders(
+      instructionId: string,
+      payload: {
+        expected_version: number;
+        expected_lifecycle_version: number;
+        reminder_offsets_hours?: number[];
+        channels?: Array<"in_app" | "email">;
+        escalation_after_hours?: number;
+      },
+    ): Promise<{ created_count: number; existing_count: number }> {
+      const raw = asObj(
+        await request<unknown>(
+          `/api/ip/foreign-associate-instructions/${encodeURIComponent(instructionId)}/reminders`,
+          jsonInit("POST", {
+            expected_version: payload.expected_version,
+            expected_lifecycle_version: payload.expected_lifecycle_version,
+            reminder_offsets_hours: payload.reminder_offsets_hours ?? [72, 24, 0],
+            channels: payload.channels ?? ["in_app"],
+            escalation_after_hours: payload.escalation_after_hours ?? 24,
+            escalation_membership_id: null,
+          }),
+        ),
+        "foreign associate reminders",
+      );
+      return {
+        created_count: optNum(raw.created_count) ?? 0,
+        existing_count: optNum(raw.existing_count) ?? 0,
+      };
+    },
+
+    async listIpInternationalRegistrations(
+      opts?: {
+        record_kind?: "international_registration" | "international_designation" | null;
+        offset?: number;
+      },
+      signal?: AbortSignal,
+    ): Promise<{ items: IpMadridRecordItem[]; total: number; offset: number }> {
+      const params = new URLSearchParams({
+        limit: "25",
+        offset: String(opts?.offset ?? 0),
+      });
+      if (opts?.record_kind) params.set("record_kind", opts.record_kind);
+      const raw = asObj(
+        await get(`/api/ip/international-registrations?${params}`, signal),
+        "madrid registrations",
+      );
+      return {
+        items: asArr(raw.items, decodeMadridRecord),
+        total: optNum(raw.total) ?? 0,
+        offset: optNum(raw.offset) ?? 0,
+      };
+    },
+
+    async getIpInternationalWorkspace(
+      recordId: string,
+      signal?: AbortSignal,
+    ): Promise<IpMadridWorkspaceDetail> {
+      const raw = asObj(
+        await get(
+          `/api/ip/international-registrations/${encodeURIComponent(recordId)}/workspace`,
+          signal,
+        ),
+        "madrid workspace",
+      );
+      const docket = optObj(raw.docket);
+      return {
+        record: decodeMadridRecord(raw.record),
+        docket_title: optStr(docket?.title) ?? "Madrid Docket",
+        docket_lifecycle_version: optNum(docket?.lifecycle_version) ?? 1,
+        parent: raw.parent ? decodeMadridRecord(raw.parent) : null,
+        designations: asArr(raw.designations, decodeMadridRecord),
+        data_quality_gaps: asStrArr(raw.data_quality_gaps),
+        next_required_actions: asStrArr(raw.next_required_actions),
+        provider_mode: optStr(raw.provider_mode) ?? "manual_sourced_only",
+        unresolved_source_candidate_count: Array.isArray(raw.unresolved_source_candidates)
+          ? raw.unresolved_source_candidates.length
+          : 0,
+        deadline_count: Array.isArray(raw.deadlines) ? raw.deadlines.length : 0,
+        event_count: Array.isArray(raw.events) ? raw.events.length : 0,
+      };
+    },
+
+    async createIpInternationalRegistration(payload: {
+      record_kind: "international_registration" | "international_designation";
+      direction: "outbound" | "inbound";
+      docket_title: string;
+      wipo_reference: string;
+      holder_name: string;
+      mark_name: string;
+      classes: number[];
+      goods_services: Record<string, string>;
+      source_url: string;
+      source_reference: string;
+      source_retrieved_at: string;
+      office_of_origin?: string | null;
+      ir_number?: string | null;
+      designated_member_code?: string | null;
+      designated_office?: string | null;
+      jurisdiction?: string | null;
+      parent_registration_id?: string | null;
+      basic_application_id?: string | null;
+      application_date?: string | null;
+      renewal_due_date?: string | null;
+    }): Promise<IpMadridRecordItem> {
+      return decodeMadridRecord(
+        await request<unknown>(
+          "/api/ip/international-registrations",
+          jsonInit("POST", {
+            docket_title: payload.docket_title.trim(),
+            restricted: false,
+            record_kind: payload.record_kind,
+            direction: payload.direction,
+            parent_registration_id: payload.parent_registration_id ?? null,
+            basic_application_id: payload.basic_application_id ?? null,
+            international_application_number: null,
+            ir_number: payload.ir_number?.trim() || null,
+            wipo_reference: payload.wipo_reference.trim(),
+            holder_name: payload.holder_name.trim(),
+            mark_name: payload.mark_name.trim(),
+            office_of_origin: payload.office_of_origin?.trim() || null,
+            designated_member_code: payload.designated_member_code?.trim().toUpperCase() || null,
+            designated_office: payload.designated_office?.trim() || null,
+            jurisdiction: payload.jurisdiction?.trim() || null,
+            designation_kind:
+              payload.record_kind === "international_designation" ? "original" : null,
+            classes: payload.classes,
+            goods_services: payload.goods_services,
+            priority_claims: [],
+            form_kind: null,
+            wipo_status: null,
+            national_status: null,
+            local_agent_name: null,
+            source_url: payload.source_url.trim(),
+            source_reference: payload.source_reference.trim(),
+            source_retrieved_at: payload.source_retrieved_at,
+            application_date: payload.application_date ?? null,
+            international_registration_date: null,
+            designation_effective_date: null,
+            notification_date: null,
+            publication_date: null,
+            statement_date: null,
+            dependency_end_date: null,
+            renewal_due_date: payload.renewal_due_date ?? null,
+          }),
+        ),
+      );
+    },
+
+    async listIpRecordals(
+      opts?: {
+        recordal_type?: string | null;
+        status?: string | null;
+        offset?: number;
+      },
+      signal?: AbortSignal,
+    ): Promise<{ items: IpRecordalItem[]; total: number; offset: number }> {
+      const params = new URLSearchParams({
+        limit: "25",
+        offset: String(opts?.offset ?? 0),
+      });
+      if (opts?.recordal_type) params.set("recordal_type", opts.recordal_type);
+      if (opts?.status) params.set("status", opts.status);
+      const raw = asObj(await get(`/api/ip/recordals?${params}`, signal), "ip recordals");
+      return {
+        items: asArr(raw.items, decodeRecordalItem),
+        total: optNum(raw.total) ?? 0,
+        offset: optNum(raw.offset) ?? 0,
+      };
+    },
+
+    async getIpRecordalWorkspace(
+      recordalId: string,
+      signal?: AbortSignal,
+    ): Promise<IpRecordalWorkspaceDetail> {
+      const raw = asObj(
+        await get(`/api/ip/recordals/${encodeURIComponent(recordalId)}/workspace`, signal),
+        "ip recordal workspace",
+      );
+      const docket = optObj(raw.docket);
+      const dw = optObj(raw.deadline_workspace);
+      const deadlines = Array.isArray(dw?.deadlines) ? dw.deadlines : [];
+      return {
+        recordal: decodeRecordalItem({
+          ...asObj(raw.recordal, "recordal"),
+          docket_title: optStr(docket?.title) ?? "IP Docket",
+        }),
+        docket_title: optStr(docket?.title) ?? "IP Docket",
+        docket_lifecycle_version: optNum(docket?.lifecycle_version) ?? 1,
+        document_count: Array.isArray(raw.documents) ? raw.documents.length : 0,
+        cited_document_count: Array.isArray(raw.cited_documents)
+          ? raw.cited_documents.length
+          : 0,
+        registry_workspace_count: Array.isArray(raw.registry_workspaces)
+          ? raw.registry_workspaces.length
+          : 0,
+        open_deadline_count: deadlines.length,
+      };
+    },
+
+    async listIpRegistryWorkspaces(
+      docketId?: string | null,
+      offset = 0,
+      signal?: AbortSignal,
+    ): Promise<{ items: IpRegistryWorkspaceItem[]; total: number; offset: number }> {
+      const params = new URLSearchParams({ limit: "25", offset: String(offset) });
+      if (docketId) params.set("docket_id", docketId);
+      const raw = asObj(
+        await get(`/api/ip/registry-links?${params}`, signal),
+        "ip registry links",
+      );
+      return {
+        items: asArr(raw.items, (item) => {
+          const io = asObj(item, "registry workspace");
+          const snapshots = Array.isArray(io.snapshots) ? io.snapshots : [];
+          const firstSnap = snapshots.length > 0 ? optObj(snapshots[0]) : null;
+          return {
+            link: decodeRegistryLink(io.link),
+            attempt_count: Array.isArray(io.attempts) ? io.attempts.length : 0,
+            snapshot_count: snapshots.length,
+            latest_snapshot_at: optStr(firstSnap?.source_retrieved_at),
+          };
+        }),
+        total: optNum(raw.total) ?? 0,
+        offset: optNum(raw.offset) ?? 0,
+      };
+    },
+
+    async listIpRegistryDiffs(
+      linkId: string,
+      resolution: "unresolved" | "all" = "unresolved",
+      signal?: AbortSignal,
+    ): Promise<{ items: IpRegistryDiffItem[]; total: number }> {
+      const params = new URLSearchParams({ resolution, limit: "50", offset: "0" });
+      const raw = asObj(
+        await get(
+          `/api/ip/registry-links/${encodeURIComponent(linkId)}/diffs?${params}`,
+          signal,
+        ),
+        "ip registry diffs",
+      );
+      return {
+        items: asArr(raw.items, decodeRegistryDiff),
+        total: optNum(raw.total) ?? 0,
+      };
+    },
+
+    async decideIpRegistryMatch(
+      linkId: string,
+      payload: {
+        expected_version: number;
+        decision: "confirm" | "mismatch" | "retire";
+        reason: string;
+      },
+    ): Promise<IpRegistryLinkItem> {
+      return decodeRegistryLink(
+        await request<unknown>(
+          `/api/ip/registry-links/${encodeURIComponent(linkId)}/match-decision`,
+          jsonInit("POST", {
+            expected_version: payload.expected_version,
+            decision: payload.decision,
+            reason: payload.reason.trim(),
+          }),
+        ),
+      );
+    },
+
+    async resolveIpRegistryDiff(
+      diffId: string,
+      payload: {
+        expected_version: number;
+        decision: "accept" | "reject" | "map" | "defer";
+        reason: string;
+        mapped_field_path?: string | null;
+        effective_at?: string | null;
+        responsible_membership_id?: string | null;
+      },
+    ): Promise<IpRegistryDiffItem> {
+      return decodeRegistryDiff(
+        await request<unknown>(
+          `/api/ip/registry-diffs/${encodeURIComponent(diffId)}/resolve`,
+          jsonInit("POST", {
+            expected_version: payload.expected_version,
+            decision: payload.decision,
+            reason: payload.reason.trim(),
+            mapped_field_path: payload.mapped_field_path ?? null,
+            effective_at: payload.effective_at ?? null,
+            responsible_membership_id: payload.responsible_membership_id ?? null,
+          }),
+        ),
+      );
+    },
+
+    async listIpLiveRegistryProviders(
+      signal?: AbortSignal,
+    ): Promise<IpLiveRegistryProvidersSummary> {
+      const raw = asObj(
+        await get("/api/ip/registry/providers", signal),
+        "live ip registry providers",
+      );
+      return {
+        journal_watch_schedule_ist: optStr(raw.journal_watch_schedule_ist) ?? "",
+        tm_journal_documents: optNum(raw.tm_journal_documents) ?? 0,
+        tm_journal_entries: optNum(raw.tm_journal_entries) ?? 0,
+        patent_design_journal_documents: optNum(raw.patent_design_journal_documents) ?? 0,
+        patent_design_journal_notices: optNum(raw.patent_design_journal_notices) ?? 0,
+        well_known_tm_count: optNum(raw.well_known_tm_count) ?? 0,
+        registered_gi_count: optNum(raw.registered_gi_count) ?? 0,
+        gi_journal_documents: optNum(raw.gi_journal_documents) ?? 0,
+        gi_journal_notices: optNum(raw.gi_journal_notices) ?? 0,
+        providers: asArr(raw.providers, (p) => {
+          const po = asObj(p, "registry provider");
+          return {
+            provider_key: optStr(po.provider_key) ?? "",
+            display_name: optStr(po.display_name) ?? "Registry Source",
+            asset_scope: asStrArr(po.asset_scope),
+            automation_mode: optStr(po.automation_mode) ?? "direct",
+            requires_captcha: asBool(po.requires_captcha, false),
+            configured: asBool(po.configured, false),
+            enabled: asBool(po.enabled, false),
+            cost_note: optStr(po.cost_note) ?? "",
+            coverage_summary: optStr(po.coverage_summary) ?? "",
+            reason: optStr(po.reason),
+          };
+        }),
+      };
+    },
+
+    async searchIpLiveRegistry(payload: {
+      asset_type: "trademark" | "patent" | "design" | "copyright" | "geographical_indication";
+      query?: string | null;
+      application_number?: string | null;
+      class_number?: number | null;
+      routing_mode?: "direct_first" | "all_sources";
+      limit?: number;
+    }): Promise<IpLiveRegistrySearchResult> {
+      const raw = asObj(
+        await request<unknown>(
+          "/api/ip/registry/live-search",
+          jsonInit("POST", {
+            asset_type: payload.asset_type,
+            query: payload.query?.trim() || null,
+            application_number: payload.application_number?.trim() || null,
+            class_number: payload.class_number ?? null,
+            routing_mode: payload.routing_mode ?? "direct_first",
+            include_journal_archive: true,
+            include_indiacos: true,
+            include_epo_ops: true,
+            limit: payload.limit ?? 20,
+          }),
+        ),
+        "live ip registry search",
+      );
+      const skippedObj = optObj(raw.sources_skipped) ?? {};
+      const sources_skipped: Record<string, string> = {};
+      for (const [k, v] of Object.entries(skippedObj)) {
+        if (typeof v === "string") sources_skipped[k] = v;
+      }
+      return {
+        asset_type: optStr(raw.asset_type) ?? payload.asset_type,
+        routing_mode: optStr(raw.routing_mode) ?? "direct_first",
+        vendor_fallback_used: asBool(raw.vendor_fallback_used, false),
+        sources_consulted: asStrArr(raw.sources_consulted),
+        sources_skipped,
+        total_results: optNum(raw.total_results) ?? 0,
+        results: asArr(raw.results, (r) => {
+          const ro = asObj(r, "live registry hit");
+          return {
+            source_kind: optStr(ro.source_kind) ?? "official",
+            source_label: optStr(ro.source_label) ?? "IP India",
+            asset_type: optStr(ro.asset_type) ?? payload.asset_type,
+            application_number: optStr(ro.application_number),
+            title: optStr(ro.title) ?? "Official IP Record",
+            applicant_or_proprietor: optStr(ro.applicant_or_proprietor),
+            status: optStr(ro.status),
+            filing_date: optStr(ro.filing_date),
+            publication_date: optStr(ro.publication_date),
+            classes_or_ipc: asStrArr(ro.classes_or_ipc),
+            journal_number: optStr(ro.journal_number),
+            source_url: optStr(ro.source_url),
+            from_cache: asBool(ro.from_cache, false),
+          };
+        }),
+        checked_at: optStr(raw.checked_at) ?? "",
+      };
+    },
+
+    async syncIpOfficialFeeds(payload?: {
+      include_well_known_tm?: boolean;
+      include_gi_register?: boolean;
+      include_gi_journal?: boolean;
+      force?: boolean;
+    }): Promise<IpOfficialFeedSyncResult> {
+      const raw = asObj(
+        await request<unknown>(
+          "/api/ip/registry/sync-official-feeds",
+          jsonInit("POST", {
+            include_well_known_tm: payload?.include_well_known_tm ?? true,
+            include_gi_register: payload?.include_gi_register ?? true,
+            include_gi_journal: payload?.include_gi_journal ?? false,
+            force: payload?.force ?? false,
+          }),
+        ),
+        "sync ip official feeds",
+      );
+      return {
+        results: asArr(raw.results, (r) => {
+          const ro = asObj(r, "feed sync item");
+          return {
+            source_key: optStr(ro.source_key) ?? "",
+            status: optStr(ro.status) ?? "ok",
+            records_stored: optNum(ro.records_stored) ?? 0,
+            unchanged: asBool(ro.unchanged, false),
+            reason: optStr(ro.reason),
+          };
+        }),
+        synced_at: optStr(raw.synced_at) ?? "",
+      };
+    },
+
+    async listAdminPortalIpGrants(
+      signal?: AbortSignal,
+    ): Promise<{ grants: IpPortalGrantItem[] }> {
+      const raw = asObj(
+        await get("/api/admin/portal/ip-grants", signal),
+        "admin portal ip grants",
+      );
+      return {
+        grants: asArr(raw.grants, decodePortalGrant),
+      };
+    },
+
+    async revokePortalIpGrant(
+      grantId: string,
+      payload: { expected_row_version: number; reason: string },
+    ): Promise<IpPortalGrantItem> {
+      return decodePortalGrant(
+        await request<unknown>(
+          `/api/admin/portal/ip-grants/${encodeURIComponent(grantId)}/revoke`,
+          jsonInit("POST", {
+            expected_row_version: payload.expected_row_version,
+            reason: payload.reason.trim(),
+          }),
+        ),
+      );
+    },
+
+    async listPortalGrantShareableDocuments(
+      grantId: string,
+      signal?: AbortSignal,
+    ): Promise<{
+      grant_id: string;
+      docket_title: string;
+      document_categories: string[];
+      documents: IpPortalShareableDocumentItem[];
+    }> {
+      const raw = asObj(
+        await get(
+          `/api/ip/portal/grants/${encodeURIComponent(grantId)}/shareable-documents`,
+          signal,
+        ),
+        "portal shareable documents",
+      );
+      return {
+        grant_id: optStr(raw.grant_id) ?? grantId,
+        docket_title: optStr(raw.docket_title) ?? "IP Docket",
+        document_categories: asStrArr(raw.document_categories),
+        documents: asArr(raw.documents, (d) => {
+          const do_ = asObj(d, "shareable document");
+          return {
+            document_id: reqStr(do_.document_id, "document id"),
+            document_title: optStr(do_.document_title) ?? "Document",
+            version_number: optNum(do_.version_number) ?? 1,
+            version_state: optStr(do_.version_state) ?? "approved",
+            display_name: optStr(do_.display_name) ?? "Document",
+            taxonomy_key: optStr(do_.taxonomy_key) ?? "",
+            taxonomy_label: optStr(do_.taxonomy_label) ?? "",
+          };
+        }),
+      };
+    },
+
+    async publishIpDocumentToPortal(payload: {
+      portal_user_id: string;
+      grant_id: string;
+      document_id: string;
+      version_number: number;
+      title: string;
+    }): Promise<{ id: string; status: string }> {
+      const raw = asObj(
+        await request<unknown>(
+          "/api/ip/portal/document-publications",
+          jsonInit("POST", {
+            portal_user_id: payload.portal_user_id,
+            grant_id: payload.grant_id,
+            document_id: payload.document_id,
+            version_number: payload.version_number,
+            title: payload.title.trim(),
+            scheduled_for: null,
+          }),
+        ),
+        "portal document publication",
+      );
+      return {
+        id: reqStr(raw.id, "publication id"),
+        status: optStr(raw.status) ?? "published",
+      };
+    },
+
+    async listIpPortalClientInstructions(
+      signal?: AbortSignal,
+    ): Promise<{ instructions: IpPortalClientInstructionItem[]; total: number }> {
+      const raw = asObj(
+        await get("/api/ip/portal/client-instructions", signal),
+        "portal client instructions",
+      );
+      const instructions = asArr(raw.instructions, decodePortalInstruction);
+      return {
+        instructions,
+        total: optNum(raw.total) ?? instructions.length,
+      };
+    },
+
+    async acknowledgeIpPortalClientInstruction(
+      instructionId: string,
+      payload: {
+        expected_row_version: number;
+        status: "accepted" | "rejected" | "clarification_required";
+        reason: string;
+      },
+    ): Promise<IpPortalClientInstructionItem> {
+      return decodePortalInstruction(
+        await request<unknown>(
+          `/api/ip/portal/client-instructions/${encodeURIComponent(instructionId)}/acknowledge`,
+          jsonInit("POST", {
+            expected_status: "pending",
+            expected_row_version: payload.expected_row_version,
+            status: payload.status,
+            reason: payload.reason.trim(),
+          }),
+        ),
+      );
     },
   };
 }

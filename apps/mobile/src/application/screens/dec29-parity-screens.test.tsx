@@ -2437,6 +2437,10 @@ test("CourtOpsScreen, ContractsIpScreen, and CounselScreen cover search/bookmark
     ),
   );
   await ocHubTree.flush(8);
+  // MOB-018: inactive-only workspace shows empty Active panel with View archived action
+  assert.equal(ocHubTree.queryByTestId("outside-counsel-detail-oc-inact"), null);
+  await ocHubTree.press(ocHubTree.findByTestId("outside-counsel-panel-filter-archived"));
+  await ocHubTree.flush(4);
   await ocHubTree.press(ocHubTree.findByTestId("outside-counsel-detail-oc-inact"));
   await ocHubTree.flush(6);
   assert.match(ocHubTree.textContent(), /IP specialist|Opinion fee/i);

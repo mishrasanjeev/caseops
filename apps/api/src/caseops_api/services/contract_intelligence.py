@@ -520,10 +520,10 @@ class _ExtractedClause(BaseModel):
         "notices",
         "other",
     ]
-    title: str = Field(min_length=2, max_length=255)
-    clause_text: str = Field(min_length=10, max_length=4000)
+    title: str = Field(min_length=2, max_length=512)
+    clause_text: str = Field(min_length=10, max_length=8000)
     risk_level: Literal["low", "medium", "high"] = "medium"
-    rationale: str = Field(default="", max_length=500)
+    rationale: str = Field(default="", max_length=1500)
 
 
 class _ClauseExtractionPayload(BaseModel):
@@ -602,7 +602,7 @@ def extract_clauses(
             created_by_membership_id=membership_id,
             title=clause.title.strip()[:255],
             clause_type=clause.clause_type,
-            clause_text=clause.clause_text.strip(),
+            clause_text=clause.clause_text.strip()[:4000],
             risk_level=risk_enum.get(clause.risk_level, ContractClauseRiskLevel.MEDIUM),
             notes=f"AI extraction: {clause.rationale}"[:4000]
             if clause.rationale else "AI extraction",
@@ -970,7 +970,7 @@ class _PlaybookLlmFinding(BaseModel):
     rule_name: str
     status: Literal["matched", "missing", "deviation"]
     found_clause_id: str | None = None
-    summary: str = Field(max_length=500)
+    summary: str = Field(max_length=1500)
 
 
 class _PlaybookComparisonPayload(BaseModel):

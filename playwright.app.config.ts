@@ -142,6 +142,8 @@ export default defineConfig({
     /dec29-2026-bugs-and-enhancements\.spec\.ts$/,
     // Dec 30 Bugs & Enhancements (Web & Mobile): Ask Workspace multi-turn document continuity & fallback resilience, IP docket in-app alerts newest-first formatting, and Matters bulk/litigant lookup parity.
     /dec30-2026-bugs-and-enhancements\.spec\.ts$/,
+    // Dec 31 Bugs & Enhancements (Web & Mobile): IP More IP dropdown desktop/phone navigation, DateInput manual DD-MM-YYYY formatting & New Matter eCourts lookup, and Cause List auto-retrieval/PDF + Contracts AI endpoints.
+    /dec31-2026-bugs-and-enhancements\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

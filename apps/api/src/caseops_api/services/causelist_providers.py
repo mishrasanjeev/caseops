@@ -20,6 +20,7 @@ closed with zero external network calls.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
@@ -228,26 +229,42 @@ def _send_partner_request(
 
 def _item_from_row(row: dict[str, Any], *, default_date: date) -> CauseListBatchItem | None:
     cnr = _normalize_cnr(
-        str(row.get("cnr") or row.get("cnr_number") or row.get("cino") or "")
+        str(
+            row.get("cnr")
+            or row.get("cnr_number")
+            or row.get("cnrNumber")
+            or row.get("cino")
+            or ""
+        )
     )
     if not cnr:
         return None
     listing_dt = (
-        _parse_iso_date(row.get("date") or row.get("listing_date") or row.get("hearing_date"))
+        _parse_iso_date(
+            row.get("date")
+            or row.get("listing_date")
+            or row.get("listingDate")
+            or row.get("hearing_date")
+            or row.get("hearingDate")
+            or row.get("causeListDate")
+        )
         or default_date
     )
+    raw_court_name = (
+        row.get("court_name")
+        or row.get("courtName")
+        or row.get("court")
+        or row.get("court_title")
+        or row.get("courtTitle")
+        or row.get("establishment_name")
+        or row.get("establishmentName")
+        or ""
+    )
     court_name = (
-        " ".join(
-            str(
-                row.get("court_name")
-                or row.get("court")
-                or row.get("establishment_name")
-                or "District & Taluka Court (eCourtsIndia)"
-            ).split()
-        )[:255]
+        " ".join(str(raw_court_name).split())[:255]
         or "District & Taluka Court (eCourtsIndia)"
     )
-    raw_year = row.get("case_year") or row.get("year")
+    raw_year = row.get("case_year") or row.get("caseYear") or row.get("year")
     case_year: int | None = None
     if isinstance(raw_year, int) and 1900 <= raw_year <= 2100:
         case_year = raw_year
@@ -256,8 +273,13 @@ def _item_from_row(row: dict[str, Any], *, default_date: date) -> CauseListBatch
         if 1900 <= parsed_year <= 2100:
             case_year = parsed_year
 
-    parties = row.get("parties")
-    title = str(row.get("case_title") or row.get("title") or "").strip()
+    parties = row.get("parties") or row.get("partyNames") or row.get("party_names")
+    title = str(
+        row.get("case_title")
+        or row.get("caseTitle")
+        or row.get("title")
+        or ""
+    ).strip()
     if not title and isinstance(parties, str):
         title = parties.strip()
     elif not title and isinstance(parties, list):
@@ -272,21 +294,94 @@ def _item_from_row(row: dict[str, Any], *, default_date: date) -> CauseListBatch
                     return cleaned
         return None
 
+    court_number = _opt(
+        (
+            "courtroom_number",
+            "courtroomNumber",
+            "court_number",
+            "courtNumber",
+            "court_no",
+            "courtNo",
+            "court_hall",
+            "courtHall",
+            "room_no",
+            "roomNo",
+            "courtroom",
+            "courtRoom",
+        ),
+        120,
+    )
+    item_number = _opt(
+        (
+            "item_number",
+            "itemNumber",
+            "item_no",
+            "itemNo",
+            "serial_number",
+            "serialNumber",
+            "serial_no",
+            "serialNo",
+            "sr_no",
+            "srNo",
+            "cause_list_item_number",
+            "causeListItemNumber",
+            "causeListNumber",
+            "causeListNo",
+        ),
+        80,
+    )
+    judge_name = _opt(
+        (
+            "judge_name",
+            "judgeName",
+            "judge",
+            "coram",
+            "presiding_judge",
+            "presidingJudge",
+            "bench_name",
+            "benchName",
+        ),
+        255,
+    )
+    combined_court_judge = _opt(
+        ("courtNoAndJudge", "courtNumberAndJudge", "courtAndJudge", "court_and_judge"),
+        320,
+    )
+    if combined_court_judge:
+        parts = re.split(r"\s*[-–—:/|]\s*", combined_court_judge, maxsplit=1)
+        if len(parts) == 2:
+            if not court_number and parts[0].strip():
+                court_number = parts[0].strip()[:120]
+            if not judge_name and parts[1].strip():
+                judge_name = parts[1].strip()[:255]
+        elif not court_number and re.search(r"\d", combined_court_judge):
+            court_number = combined_court_judge[:120]
+        elif not judge_name:
+            judge_name = combined_court_judge[:255]
+
     return CauseListBatchItem(
         cnr_number=cnr,
         listing_date=listing_dt,
         court_name=court_name,
-        list_type=_normalize_list_type(row.get("list_type") or row.get("cause_list_type")),
-        bench_name=_opt(("bench_name", "bench"), 255),
-        court_number=_opt(("courtroom_number", "court_number", "court_no", "room_no"), 120),
-        item_number=_opt(("item_number", "sr_no", "serial_no", "item_no"), 80),
-        judge_name=_opt(("judge_name", "judge", "coram"), 255),
-        case_type=_opt(("case_type",), 80),
-        case_number=_opt(("case_number", "case_no", "reg_no"), 160),
+        list_type=_normalize_list_type(
+            row.get("list_type")
+            or row.get("listType")
+            or row.get("cause_list_type")
+            or row.get("causeListType")
+        ),
+        bench_name=_opt(("bench_name", "benchName", "bench"), 255),
+        court_number=court_number,
+        item_number=item_number,
+        judge_name=judge_name,
+        case_type=_opt(("case_type", "caseType"), 80),
+        case_number=_opt(
+            ("case_number", "caseNumber", "case_no", "caseNo", "reg_no", "regNo"),
+            160,
+        ),
         case_year=case_year,
         case_title=title[:360] if title else None,
-        purpose=_opt(("purpose", "stage"), 200),
-        source_url=_opt(("source_url", "pdf_url"), 1024),
+        purpose=_opt(("purpose", "stage", "hearingPurpose", "caseStage"), 200),
+        source_url=_opt(("source_url", "sourceUrl", "pdf_url", "pdfUrl"), 1024),
     )
 
 
@@ -423,6 +518,25 @@ def fetch_causelist_available_dates(
     return CauseListAvailableDatesResult(dates=parsed, source_cached=False, raw_count=len(parsed))
 
 
+def _company_slug_blocked_for_causelist(
+    company_slug: str | None,
+    *,
+    interactive: bool,
+) -> bool:
+    if not company_slug:
+        return False
+    normalized = company_slug.strip().lower()
+    if not normalized:
+        return False
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_slug
+
+    if is_automated_qa_bot_company_slug(normalized):
+        return True
+    if not interactive and normalized in _blocked_slugs():
+        return True
+    return False
+
+
 def batch_check_causelist_by_cnrs(
     session: Session,
     *,
@@ -430,6 +544,7 @@ def batch_check_causelist_by_cnrs(
     listing_date: date,
     company_slug: str | None = None,
     transport: httpx.BaseTransport | None = None,
+    interactive: bool = False,
 ) -> CauseListBatchCheckResult:
     """Check up to N CNRs via cached ``POST /api/partner/causelist/cnr/batch`` (100/call)."""
     result = CauseListBatchCheckResult()
@@ -444,7 +559,7 @@ def batch_check_causelist_by_cnrs(
     if paid_providers_blocked_for_request():
         result.skipped_reason = "automated_test_no_paid_fence"
         return result
-    if company_slug and company_slug.strip().lower() in _blocked_slugs():
+    if _company_slug_blocked_for_causelist(company_slug, interactive=interactive):
         result.skipped_reason = "blocked_qa_company_slug"
         return result
 
@@ -541,11 +656,12 @@ def search_causelist(
     court_code: str | None = None,
     company_slug: str | None = None,
     transport: httpx.BaseTransport | None = None,
+    interactive: bool = False,
 ) -> tuple[list[CauseListBatchItem], bool]:
     """Cached ``GET /api/partner/causelist/search`` returning ``(items, from_cache)``."""
     if paid_providers_blocked_for_request():
         return [], False
-    if company_slug and company_slug.strip().lower() in _blocked_slugs():
+    if _company_slug_blocked_for_causelist(company_slug, interactive=interactive):
         return [], False
     settings = get_settings()
     if not (

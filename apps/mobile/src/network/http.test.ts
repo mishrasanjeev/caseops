@@ -411,10 +411,13 @@ test("private byte options reject caller headers/method/URL and invalid caps bef
   for (const extra of [
     { headers: { Cookie: "private" } },
     { method: "POST" },
+    { method: "POST", body: { date: "2026-12-31" } },
     { url: "https://attacker.test" },
     { cache: "force-cache" },
   ]) {
-    const options = { maxBytes: 10, ...extra };
+    const options = { maxBytes: 10, ...extra } as unknown as Parameters<
+      typeof transport.requestBytes
+    >[1];
     await assert.rejects(
       transport.requestBytes(privatePath, options, "fixture-access"),
     );
@@ -1216,6 +1219,89 @@ test("checkedBytesRequest and JsonTransport allow rendition, matter invoice, cas
       );
     }
   }
+});
+
+test("MOB-021: checkedBytesRequest and JsonTransport allow bounded POST /api/cause-lists/download and reject GET/oversized/extra options", async () => {
+  const path = "/api/cause-lists/download";
+  for (const platform of ["ios", "android"] as const) {
+    assert.doesNotThrow(() =>
+      checkedBytesRequest(
+        path,
+        {
+          method: "POST",
+          body: { date: "2026-12-31", court: null, source: "both", sort: "hearing_date" },
+          maxBytes: 1024,
+        },
+        platform,
+      ),
+    );
+    // GET or missing body must be rejected
+    assert.throws(() => checkedBytesRequest(path, { maxBytes: 1024 }, platform));
+    // rangeProbe must be rejected on POST cause-list export
+    assert.throws(() =>
+      checkedBytesRequest(
+        path,
+        { method: "POST", body: { date: "2026-12-31" }, rangeProbe: true, maxBytes: 1024 },
+        platform,
+      ),
+    );
+    // Oversized JSON payload (> 4 KiB) must be rejected
+    assert.throws(() =>
+      checkedBytesRequest(
+        path,
+        { method: "POST", body: { note: "x".repeat(5000) }, maxBytes: 1024 },
+        platform,
+      ),
+    );
+    // Query-string variation must be rejected
+    assert.throws(() =>
+      checkedBytesRequest(
+        `${path}?format=pdf`,
+        { method: "POST", body: { date: "2026-12-31" }, maxBytes: 1024 },
+        platform,
+      ),
+    );
+  }
+
+  let capturedInit: RequestInit | undefined;
+  const transport = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "android", version: "1.9.0" },
+    async (url, init) => {
+      assert.equal(url, "https://caseops.ai/api/cause-lists/download");
+      capturedInit = init;
+      return byteResponse([new Uint8Array([0x25, 0x50, 0x44, 0x46])]);
+    },
+  );
+  const res = await transport.requestBytes(
+    path,
+    {
+      method: "POST",
+      body: { date: "2026-12-31", court: "Delhi High Court", source: "both", sort: "hearing_date" },
+      maxBytes: 4096,
+    },
+    "tok-pdf",
+  );
+  assert.equal(res.bytes.length, 4);
+  assert.equal(capturedInit?.method, "POST");
+  assert.equal(capturedInit?.credentials, "omit");
+  assert.equal(capturedInit?.redirect, "error");
+  assert.equal(
+    new Headers(capturedInit?.headers).get("Content-Type"),
+    "application/json",
+  );
+  assert.equal(
+    new Headers(capturedInit?.headers).get("Authorization"),
+    "Bearer tok-pdf",
+  );
+  assert.deepEqual(JSON.parse(String(capturedInit?.body)), {
+    date: "2026-12-31",
+    court: "Delhi High Court",
+    source: "both",
+    sort: "hearing_date",
+  });
 });
 
 test("requestBytes uses 120s deadline for full downloads on default timeout and keeps 20s for range probes", async (context) => {

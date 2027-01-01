@@ -577,31 +577,228 @@ def update_cause_list_row_notes(
     )
 
 
-def preview_cause_list(
+def _enrich_rows_from_tracked_cases(
+    session: Session,
+    *,
+    company_id: str,
+    rows: list[CauseListRow],
+) -> None:
+    """Backfill missing court/item/judge fields from linked TrackedCase snapshots."""
+    from caseops_api.db.models import TrackedCase, TrackedCaseBookmark
+
+    missing_matter_ids = {
+        row.matter_id
+        for row in rows
+        if row.matter_id
+        and (
+            row.item_number == _MISSING
+            or row.court_number == _MISSING
+            or row.judge_name == _MISSING
+        )
+    }
+    if not missing_matter_ids:
+        return
+    pairs = session.execute(
+        select(TrackedCaseBookmark.matter_id, TrackedCase)
+        .join(
+            TrackedCase,
+            (TrackedCase.id == TrackedCaseBookmark.tracked_case_id)
+            & (TrackedCase.company_id == TrackedCaseBookmark.company_id),
+        )
+        .where(
+            TrackedCaseBookmark.company_id == company_id,
+            TrackedCaseBookmark.matter_id.in_(missing_matter_ids),
+            TrackedCaseBookmark.is_archived.is_(False),
+        )
+        .order_by(TrackedCase.updated_at.desc())
+    ).all()
+    tracked_by_matter: dict[str, TrackedCase] = {}
+    for mid, tracked in pairs:
+        if mid and mid not in tracked_by_matter:
+            tracked_by_matter[mid] = tracked
+    if not tracked_by_matter:
+        return
+    for row in rows:
+        if not row.matter_id:
+            continue
+        tracked = tracked_by_matter.get(row.matter_id)
+        if tracked is None:
+            continue
+        meta = tracked.metadata_json if isinstance(tracked.metadata_json, dict) else {}
+        t_court = str(
+            meta.get("court_number") or meta.get("court_forum_number") or ""
+        ).strip()[:120]
+        t_judge = str(
+            meta.get("judge_name") or meta.get("bench_name") or ""
+        ).strip()[:255]
+        t_item = str(meta.get("item_number") or "").strip()[:80]
+        changed = False
+        if row.court_number == _MISSING and t_court:
+            row.court_number = t_court
+            row.missing_field_warnings = [
+                w for w in row.missing_field_warnings if w != "court number not available"
+            ]
+            changed = True
+        if row.judge_name == _MISSING and t_judge:
+            row.judge_name = t_judge
+            row.missing_field_warnings = [
+                w for w in row.missing_field_warnings if w != "judge name not available"
+            ]
+            changed = True
+        # Only use TrackedCase.item_number when it belongs to this hearing date (or no date set).
+        if (
+            row.item_number == _MISSING
+            and t_item
+            and (tracked.next_hearing_on is None or tracked.next_hearing_on == row.hearing_date)
+        ):
+            row.item_number = t_item
+            row.missing_field_warnings = [
+                w for w in row.missing_field_warnings if w != "item number not available"
+            ]
+            changed = True
+        if changed:
+            row.court_item = court_item_label(
+                None if row.court_number == _MISSING else row.court_number,
+                None if row.item_number == _MISSING else row.item_number,
+            )
+
+
+def _best_effort_sync_cause_list_for_preview(
     session: Session,
     *,
     context: SessionContext,
     payload: CauseListPreviewRequest,
-) -> CauseListPreviewResponse:
-    drafts: list[_DraftRow] = []
-    if payload.source in {"hearings", "both"}:
-        drafts.extend(_rows_from_hearings(session, context=context, payload=payload))
-    if payload.source in {"cause_list_entries", "both"}:
-        drafts.extend(_rows_from_cause_entries(session, context=context, payload=payload))
-    if payload.lawyer_membership_id:
-        drafts = [
-            draft for draft in drafts if draft.lawyer_membership_id == payload.lawyer_membership_id
-        ]
-    rows = [draft.row for draft in drafts]
+    rows: list[CauseListRow],
+) -> bool:
+    """Trigger bounded, cached official + eCourtsIndia sync during interactive Preview if needed."""
+    from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
+    from caseops_api.core.settings import get_settings
 
-    # Overlay latest verified Official Cause List entries (ENH-004) without touching lawyer notes.
-    matter_ids = {row.matter_id for row in rows if row.matter_id}
-    if matter_ids and payload.date_from is not None and payload.date_to is not None:
-        from caseops_api.services.official_cause_lists import (
-            load_latest_official_matches_for_rows,
-            official_entry_effective_values,
+    if payload.date_from is None or payload.date_to is None:
+        return False
+    day_span = (payload.date_to - payload.date_from).days
+    if day_span < 0 or day_span > 2:
+        return False
+    settings = get_settings()
+    if not settings.cause_list_live_sync_enabled or paid_providers_blocked_for_request():
+        return False
+    # Only run interactive sync if no rows exist yet or any row is missing listing fields.
+    needs_sync = (not rows) or any(
+        row.item_number == _MISSING
+        or row.court_number == _MISSING
+        or row.judge_name == _MISSING
+        for row in rows
+    )
+    if not needs_sync:
+        return False
+    try:
+        from datetime import timedelta
+
+        from caseops_api.schemas.cause_lists import OfficialCauseListAutoSyncRequest
+        from caseops_api.services.official_cause_lists import auto_sync_official_cause_lists
+
+        for offset in range(day_span + 1):
+            day = payload.date_from + timedelta(days=offset)
+            auto_sync_official_cause_lists(
+                session,
+                context=context,
+                payload=OfficialCauseListAutoSyncRequest(
+                    listing_date=day,
+                    court_name=_clean(payload.court),
+                    include_public_feeds=True,
+                    include_ecourtsindia_batch=True,
+                    notify_portal_clients=False,
+                ),
+                dispatch_now=False,
+                wall_budget_seconds=4.0,
+                interactive=True,
+            )
+        return True
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        return False
+
+
+def _overlay_official_cause_list_rows(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: CauseListPreviewRequest,
+    rows: list[CauseListRow],
+) -> None:
+    """Overlay verified OfficialCauseListEntry rows and surface official-only matched rows."""
+    if payload.date_from is None or payload.date_to is None:
+        return
+    from caseops_api.db.models import OfficialCauseListEntry, OfficialCauseListSnapshot
+    from caseops_api.services.official_cause_lists import (
+        load_latest_official_matches_for_rows,
+        official_entry_effective_values,
+    )
+
+    existing_pairs = {(row.matter_id, row.hearing_date) for row in rows if row.matter_id}
+    matched_stmt = (
+        select(OfficialCauseListEntry, OfficialCauseListSnapshot, Matter)
+        .join(
+            OfficialCauseListSnapshot,
+            (OfficialCauseListSnapshot.id == OfficialCauseListEntry.snapshot_id)
+            & (OfficialCauseListSnapshot.company_id == OfficialCauseListEntry.company_id),
         )
+        .join(Matter, Matter.id == OfficialCauseListEntry.matter_id)
+        .where(
+            OfficialCauseListEntry.company_id == context.company.id,
+            OfficialCauseListEntry.match_status == "matched",
+            OfficialCauseListEntry.listing_date >= payload.date_from,
+            OfficialCauseListEntry.listing_date <= payload.date_to,
+        )
+        .order_by(
+            OfficialCauseListSnapshot.version_number.desc(),
+            OfficialCauseListSnapshot.retrieved_at.desc(),
+        )
+    )
+    matched_stmt = _apply_matter_filters(
+        session,
+        matched_stmt,
+        context=context,
+        payload=payload,
+        row_forum_column=OfficialCauseListSnapshot.court_name,
+    )
+    matched_triples = session.execute(matched_stmt).all()
+    if matched_triples:
+        extra_lawyer_ids = {
+            entry.id: effective_lawyer_membership_id(matter, None)
+            for entry, _snap, matter in matched_triples
+        }
+        extra_labels = _membership_labels(
+            session,
+            company_id=context.company.id,
+            membership_ids=extra_lawyer_ids.values(),
+        )
+        for entry, snap, matter in matched_triples:
+            pair_key = (matter.id, entry.listing_date)
+            if pair_key in existing_pairs:
+                continue
+            lawyer_mid = extra_lawyer_ids[entry.id]
+            if payload.lawyer_membership_id and lawyer_mid != payload.lawyer_membership_id:
+                continue
+            eff_item, eff_court, eff_judge, _ov, _orig = official_entry_effective_values(entry)
+            extra_draft = _draft_row(
+                matter=matter,
+                lawyer_membership_id=lawyer_mid,
+                lawyer_labels=extra_labels,
+                court_name=matter.court_name or snap.court_name,
+                judge_name=eff_judge or matter.judge_name,
+                court_number=eff_court or matter.court_forum_number,
+                item_number=eff_item or matter.item_number,
+                case_source_ref=entry.case_number,
+                hearing_date=entry.listing_date,
+                source="cause_list_entries",
+                source_ref=entry.id,
+            )
+            rows.append(extra_draft.row)
+            existing_pairs.add(pair_key)
 
+    matter_ids = {row.matter_id for row in rows if row.matter_id}
+    if matter_ids:
         official_matches = load_latest_official_matches_for_rows(
             session,
             company_id=context.company.id,
@@ -616,8 +813,8 @@ def preview_cause_list(
             if hit is None:
                 continue
             snap, official_entry = hit
-            eff_item, eff_court, eff_judge, ov_fields, orig_vals = official_entry_effective_values(
-                official_entry
+            eff_item, eff_court, eff_judge, ov_fields, orig_vals = (
+                official_entry_effective_values(official_entry)
             )
             if eff_court:
                 row.court_number = eff_court
@@ -649,6 +846,36 @@ def preview_cause_list(
             row.official_retrieved_at = snap.retrieved_at
             row.official_manual_override_fields = ov_fields
             row.official_original_values = orig_vals
+
+
+def preview_cause_list(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: CauseListPreviewRequest,
+) -> CauseListPreviewResponse:
+    drafts: list[_DraftRow] = []
+    if payload.source in {"hearings", "both"}:
+        drafts.extend(_rows_from_hearings(session, context=context, payload=payload))
+    if payload.source in {"cause_list_entries", "both"}:
+        drafts.extend(_rows_from_cause_entries(session, context=context, payload=payload))
+    if payload.lawyer_membership_id:
+        drafts = [
+            draft for draft in drafts if draft.lawyer_membership_id == payload.lawyer_membership_id
+        ]
+    rows = [draft.row for draft in drafts]
+
+    # First apply already-synced official cause lists and linked TrackedCase metadata
+    # so complete rows return immediately with zero network wait.
+    _overlay_official_cause_list_rows(session, context=context, payload=payload, rows=rows)
+    _enrich_rows_from_tracked_cases(session, company_id=context.company.id, rows=rows)
+
+    # Best-effort bounded live/cached sync ONLY if rows are still empty or missing listing fields.
+    if _best_effort_sync_cause_list_for_preview(
+        session, context=context, payload=payload, rows=rows
+    ):
+        _overlay_official_cause_list_rows(session, context=context, payload=payload, rows=rows)
+        _enrich_rows_from_tracked_cases(session, company_id=context.company.id, rows=rows)
 
     _apply_overrides(rows, payload.overrides)
     if payload.sort == "court":

@@ -536,6 +536,16 @@ def _match_entry_to_matter(
             if _norm_token(m.cnr_number) == norm_cnr
             and _courts_compatible(m.court_name, snapshot_court)
         ]
+        # A 16-character Indian CNR uniquely identifies a case across India.
+        # When eCourtsIndia omits court_name and falls back to its generic label
+        # ("District & Taluka Court (eCourtsIndia)"), never reject an exact CNR hit.
+        if not cnr_hits and len(norm_cnr) == 16:
+            generic_snapshot_court = (
+                not (snapshot_court or "").strip()
+                or "ecourtsindia" in (snapshot_court or "").lower()
+            )
+            if generic_snapshot_court:
+                cnr_hits = [m for m in visible_matters if _norm_token(m.cnr_number) == norm_cnr]
         if len(cnr_hits) == 1:
             return cnr_hits[0], "matched", f"Exact CNR match ({cnr_number}) on {snapshot_court}"
         if len(cnr_hits) > 1:
@@ -1534,6 +1544,7 @@ def auto_sync_official_cause_lists(
     public_transport=None,
     dispatch_now: bool = True,
     wall_budget_seconds: float | None = None,
+    interactive: bool = False,
 ):
     """Run lawful automated cause-list sync (concurrent public portals + eCourtsIndia batch)."""
     from caseops_api.schemas.cause_lists import (
@@ -1556,6 +1567,7 @@ def auto_sync_official_cause_lists(
         CauseListProviderError,
         batch_check_causelist_by_cnrs,
         fetch_causelist_available_dates,
+        search_causelist,
     )
 
     listing_date = payload.listing_date or default_ist_listing_date()
@@ -1656,10 +1668,10 @@ def auto_sync_official_cause_lists(
                 if fetched.status == "disabled":
                     public_refused[portal.portal_key] = "live_sync_disabled"
                     continue
-                covered_portal_keys.add(portal.portal_key)
-                public_refused.pop(portal.portal_key, None)
                 if not fetched.entries:
                     continue
+                covered_portal_keys.add(portal.portal_key)
+                public_refused.pop(portal.portal_key, None)
 
                 snap_rec, part_notify = _persist_synced_entries(
                     session,
@@ -1703,10 +1715,10 @@ def auto_sync_official_cause_lists(
                 continue
             uncovered_cnrs.append(str(matter.cnr_number))
 
+        date_published = True
         if all_cnr_matters and not uncovered_cnrs:
             batch_result.skipped_reason = "covered_by_direct_official_feeds"
         else:
-            date_published = True
             if uncovered_cnrs:
                 try:
                     avail = fetch_causelist_available_dates(
@@ -1726,13 +1738,46 @@ def auto_sync_official_cause_lists(
                         listing_date=listing_date,
                         company_slug=context.company.slug,
                         transport=ecourts_transport,
+                        interactive=interactive,
                     )
                 except CauseListProviderError as exc:
                     batch_result.skipped_reason = f"provider_error:{exc}"[:160]
 
+        # Bounded case-number fallback via cached GET /causelist/search for scheduled matters
+        # that do not have a 16-char CNR recorded and were not matched by public feeds.
+        extra_search_items = []
+        if date_published and hearing_by_matter_id:
+            non_cnr_candidates = [
+                m
+                for m in visible_matters
+                if m.id in hearing_by_matter_id
+                and m.id not in matched_matter_ids
+                and not (m.cnr_number or "").strip()
+                and (m.case_number or "").strip()
+            ]
+            seen_queries: set[str] = set()
+            for m in non_cnr_candidates[:5]:
+                q = (m.case_number or "").strip()
+                q_key = q.casefold()
+                if not q or q_key in seen_queries:
+                    continue
+                seen_queries.add(q_key)
+                try:
+                    found_items, _from_cache = search_causelist(
+                        session,
+                        listing_date=listing_date,
+                        query=q,
+                        company_slug=context.company.slug,
+                        transport=ecourts_transport,
+                        interactive=interactive,
+                    )
+                    extra_search_items.extend(found_items)
+                except CauseListProviderError:
+                    continue
+
         grouped: dict[tuple[str, str], list[OfficialCauseListIngestEntryInput]] = {}
         source_urls: dict[tuple[str, str], str] = {}
-        for item in batch_result.items:
+        for item in [*batch_result.items, *extra_search_items]:
             key = (item.court_name, item.list_type)
             grouped.setdefault(key, []).append(
                 OfficialCauseListIngestEntryInput(

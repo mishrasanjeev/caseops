@@ -99,6 +99,37 @@ describe("DateInput (wired via Input type='date')", () => {
     expect(input.checkValidity()).toBe(true);
   });
 
+  it("BUG-004: preserves DD-MM-YYYY hyphens on manual typing and auto-formats compact 31122026 without mutating 2-digit partial input", async () => {
+    const user = userEvent.setup();
+    render(<ControlledDate />);
+    const input = screen.getByLabelText("Hearing date") as HTMLInputElement;
+    expect(input).toHaveAttribute("inputMode", "text");
+
+    // 2-digit partial must stay "02" with badDate=true (no eager trailing hyphen).
+    await user.type(input, "02");
+    expect(input).toHaveValue("02");
+    expect(input.dataset.badDate).toBe("true");
+
+    // Typing pure digits 31122026 auto-inserts hyphens into 31-12-2026 and emits 2026-12-31.
+    await user.clear(input);
+    await user.type(input, "31122026");
+    expect(input).toHaveValue("31-12-2026");
+    expect(screen.getByTestId("iso")).toHaveTextContent("2026-12-31");
+    expect(input.checkValidity()).toBe(true);
+
+    // Pasting compact 31122026 directly also formats to 31-12-2026.
+    fireEvent.change(input, { target: { value: "31122026" } });
+    expect(input).toHaveValue("31-12-2026");
+    expect(screen.getByTestId("iso")).toHaveTextContent("2026-12-31");
+
+    // Typing 31-12-2026 with hyphens retains 31-12-2026 cleanly.
+    await user.clear(input);
+    await user.type(input, "31-12-2026");
+    expect(input).toHaveValue("31-12-2026");
+    expect(screen.getByTestId("iso")).toHaveTextContent("2026-12-31");
+    expect(input.checkValidity()).toBe(true);
+  });
+
   it("rejects impossible calendar dates like 31-02-2026 with bad-date and customValidity", async () => {
     const user = userEvent.setup();
     render(<ControlledDate />);

@@ -63,6 +63,13 @@ import {
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import { safeHttpsUrl } from "../../domain/safe-url";
+import {
+  IpClientPortalPanel,
+  IpForeignAssociatesPanel,
+  IpMadridMergedPanel,
+  IpPostRegistrationPanel,
+  IpRegistryReconciliationPanel,
+} from "./ip/IpExtendedModules";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { pickBoundedDocumentBytes } from "../../files/native";
 import { openPrivateExportFile } from "../../files/private-export";
@@ -1878,10 +1885,23 @@ type WatchDispositionChoice =
   | "reviewing"
   | "client_instruction";
 
+export type IpSuiteTab =
+  | "portfolio"
+  | "renewals"
+  | "docket"
+  | "patents"
+  | "watch"
+  | "foreign_associates"
+  | "madrid"
+  | "post_registration"
+  | "registry"
+  | "client_portal";
+
 export function IpSuiteScreen({
   repo,
   capabilities,
   initialDocketId,
+  initialTab,
   requestBytes,
   onOpenIpDocket,
   backHandler,
@@ -1889,6 +1909,7 @@ export function IpSuiteScreen({
   repo: ContractsIpOpsRepository;
   capabilities?: string[];
   initialDocketId?: string;
+  initialTab?: IpSuiteTab;
   requestBytes?: RequestBytes;
   onOpenIpDocket?: (docketId: string) => void;
   backHandler?: MutableRefObject<(() => boolean) | null>;
@@ -1896,7 +1917,21 @@ export function IpSuiteScreen({
   const toast = useToast();
   const canWriteIp = hasAnyCap(capabilities, ["ip:write", "matters:write"]);
   const canDecideWatch = hasAnyCap(capabilities, ["ip:watch_manage", "ip:write", "matters:write"]);
-  const [tab, setTab] = useState<"portfolio" | "renewals" | "docket" | "patents" | "watch">("portfolio");
+  const canManagePortalGrants = hasAnyCap(capabilities, ["portal:manage_grants"]);
+  const resolvedInitialTab: IpSuiteTab =
+    initialTab === "client_portal" && !canManagePortalGrants
+      ? "portfolio"
+      : (initialTab ?? "portfolio");
+  const [tab, setTab] = useState<IpSuiteTab>(resolvedInitialTab);
+
+  useEffect(() => {
+    if (!initialTab) return;
+    setTab(
+      initialTab === "client_portal" && !canManagePortalGrants
+        ? "portfolio"
+        : initialTab,
+    );
+  }, [initialTab, canManagePortalGrants]);
 
   // Creation modals (MOB-012)
   const [createTmOpen, setCreateTmOpen] = useState(false);
@@ -2158,10 +2193,10 @@ export function IpSuiteScreen({
         testID="screen-ip-hub"
         eyebrow="Intellectual Property"
         title="IP"
-        subtitle="Trademark portfolio, renewals, daily docket coverage, patent families, and journal watch."
+        subtitle="Trademark portfolio, renewals, deadlines, patents, watch, foreign associates, Madrid, recordals, and registry."
       />
 
-      <HorizontalTabStrip
+      <HorizontalTabStrip<IpSuiteTab>
         value={tab}
         onChange={setTab}
         tabs={[
@@ -2170,6 +2205,13 @@ export function IpSuiteScreen({
           { value: "docket", label: "Deadlines" },
           { value: "patents", label: "Patents" },
           { value: "watch", label: "Watch" },
+          { value: "foreign_associates", label: "Foreign Associates" },
+          { value: "madrid", label: "Madrid & Families" },
+          { value: "post_registration", label: "Post-Registration" },
+          { value: "registry", label: "Registry" },
+          ...(canManagePortalGrants
+            ? [{ value: "client_portal" as const, label: "Client Portal" }]
+            : []),
         ]}
       />
     </View>
@@ -2772,6 +2814,35 @@ export function IpSuiteScreen({
             </View>
           )}
         </View>
+      ) : tab === "foreign_associates" ? (
+        <IpForeignAssociatesPanel
+          repo={repo}
+          capabilities={capabilities}
+          onOpenDocket={(docketId) => openDocket(docketId)}
+        />
+      ) : tab === "madrid" ? (
+        <IpMadridMergedPanel
+          repo={repo}
+          capabilities={capabilities}
+          onOpenDocket={(docketId) => openDocket(docketId)}
+        />
+      ) : tab === "post_registration" ? (
+        <IpPostRegistrationPanel
+          repo={repo}
+          onOpenDocket={(docketId) => openDocket(docketId)}
+        />
+      ) : tab === "registry" ? (
+        <IpRegistryReconciliationPanel
+          repo={repo}
+          capabilities={capabilities}
+          onOpenDocket={(docketId) => openDocket(docketId)}
+        />
+      ) : tab === "client_portal" ? (
+        <IpClientPortalPanel
+          repo={repo}
+          capabilities={capabilities}
+          onOpenDocket={(docketId) => openDocket(docketId)}
+        />
       ) : watch.resource.state === "loading" ? (
         <SkeletonRows count={3} />
       ) : watch.resource.state === "error" ? (
@@ -3058,6 +3129,7 @@ export function OutsideCounselHubScreen({
   const toast = useToast();
   const canWrite = hasAnyCap(capabilities, ["outside_counsel:manage"]);
   const [tab, setTab] = useState<"directory" | "spend">("directory");
+  const [panelFilter, setPanelFilter] = useState<"active" | "archived">("active");
   const [addOpen, setAddOpen] = useState(false);
   const [editProfile, setEditProfile] = useState<OutsideCounselProfile | null>(
     null,
@@ -3108,6 +3180,11 @@ export function OutsideCounselHubScreen({
   const ws = useResource("outside-counsel-hub", (signal) =>
     repo.outsideCounselWorkspace(signal),
   );
+
+  const allProfiles = ws.resource.state === "ready" ? ws.resource.data.profiles : [];
+  const activeProfiles = allProfiles.filter((p) => p.panel_status !== "inactive");
+  const archivedProfiles = allProfiles.filter((p) => p.panel_status === "inactive");
+  const visibleProfiles = panelFilter === "archived" ? archivedProfiles : activeProfiles;
 
   const splitCsv = (raw: string): string[] =>
     raw
@@ -3175,7 +3252,7 @@ export function OutsideCounselHubScreen({
       toast.show(
         nextStatus === "active"
           ? `${p.name} activated.`
-          : `${p.name} deactivated.`,
+          : `${p.name} deactivated and moved to Archived.`,
         "success",
       );
       ws.reload();
@@ -3240,7 +3317,7 @@ export function OutsideCounselHubScreen({
           {
             value: "directory",
             label: "Panel",
-            count: ws.resource.state === "ready" ? ws.resource.data.profiles.length : undefined,
+            count: ws.resource.state === "ready" ? activeProfiles.length : undefined,
           },
           {
             value: "spend",
@@ -3260,113 +3337,165 @@ export function OutsideCounselHubScreen({
           onAction={ws.reload}
         />
       ) : tab === "directory" ? (
-        ws.resource.data.profiles.length === 0 ? (
+        allProfiles.length === 0 ? (
           <Empty
             icon="people-outline"
             title="No outside counsel empanelled"
             message="Add senior advocates or law firms to track assignments and fee spend."
           />
         ) : (
-          ws.resource.data.profiles.map((p) => {
-            const isInactive = p.panel_status === "inactive";
-            return (
-              <SurfaceCard
-                key={p.id}
-                testID={`outside-counsel-profile-${p.id}`}
-                accentColor={colors.brand}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    gap: 8,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: colors.ink,
-                      fontFamily: fonts.sansBold,
-                      fontSize: 15.5,
-                      flex: 1,
-                      minWidth: 0,
-                    }}
-                  >
-                    {p.name}
-                  </Text>
-                  <View style={{ flexShrink: 0 }}>
-                    <StatusMarker status={p.panel_status} />
-                  </View>
-                </View>
-                <Text style={styles.muted}>
-                  {[p.primary_contact_name, p.firm_city, p.primary_contact_email]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-                {p.practice_areas.length > 0 ? (
-                  <Text style={styles.label}>{p.practice_areas.join(" · ")}</Text>
-                ) : null}
-                <View style={[styles.row, { flexWrap: "wrap", gap: 8, paddingTop: 4 }]}>
-                  <ActionChip
-                    testID={`outside-counsel-detail-${p.id}`}
-                    label="Details"
-                    icon="eye-outline"
-                    variant="outline"
-                    onPress={() => void openDetailModal(p)}
-                  />
-                  {canWrite && !isInactive && parity ? (
-                    <ActionChip
-                      testID={`outside-counsel-assign-${p.id}`}
-                      label="Assign to matter"
-                      icon="person-add-outline"
-                      variant="primary"
-                      disabled={saving}
-                      onPress={() => {
-                        setAssignProfile(p);
-                        setAssignMatterId(null);
-                        setAssignMatterLabel(null);
-                        setAssignMatterPickerOpen(false);
-                        setAssignRole("Outside Counsel");
-                        setAssignErr(null);
-                      }}
-                    />
-                  ) : null}
-                  {canWrite ? (
-                    <>
+          <View style={{ gap: 10 }}>
+            <FilterChipRow<"active" | "archived">
+              value={panelFilter}
+              onChange={setPanelFilter}
+              options={[
+                {
+                  value: "active",
+                  label: `Active (${activeProfiles.length})`,
+                  testID: "outside-counsel-panel-filter-active",
+                },
+                {
+                  value: "archived",
+                  label: `Archived (${archivedProfiles.length})`,
+                  testID: "outside-counsel-panel-filter-archived",
+                },
+              ]}
+            />
+            {visibleProfiles.length === 0 ? (
+              panelFilter === "active" ? (
+                <Empty
+                  icon="people-outline"
+                  title="No active outside counsel"
+                  message={
+                    archivedProfiles.length > 0
+                      ? `${archivedProfiles.length} deactivated counsel ${archivedProfiles.length === 1 ? "profile is" : "profiles are"} in Archived.`
+                      : "Add senior advocates or law firms to track assignments and fee spend."
+                  }
+                  action={
+                    archivedProfiles.length > 0 ? (
                       <ActionChip
-                        testID={`outside-counsel-edit-${p.id}`}
-                        label="Edit"
-                        icon="create-outline"
+                        testID="outside-counsel-view-archived-btn"
+                        label={`View archived (${archivedProfiles.length})`}
+                        icon="archive-outline"
                         variant="outline"
-                        disabled={saving}
-                        onPress={() => openEditModal(p)}
+                        onPress={() => setPanelFilter("archived")}
                       />
-                      <ActionChip
-                        testID={`outside-counsel-toggle-${p.id}`}
-                        label={isInactive ? "Activate" : "Deactivate"}
-                        icon={
-                          isInactive
-                            ? "checkmark-circle-outline"
-                            : "close-circle-outline"
-                        }
-                        variant={isInactive ? "secondary" : "danger"}
-                        disabled={saving}
-                        onPress={() => {
-                          if (isInactive) {
-                            void toggleProfileActive(p);
-                          } else {
-                            setDeactivateErr(null);
-                            setDeactivateTarget(p);
-                          }
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <Empty
+                  icon="archive-outline"
+                  title="No archived outside counsel"
+                  message="Deactivated outside counsel appear here so historical assignments and spend remain auditable."
+                />
+              )
+            ) : (
+              visibleProfiles.map((p) => {
+                const isInactive = p.panel_status === "inactive";
+                return (
+                  <SurfaceCard
+                    key={p.id}
+                    testID={`outside-counsel-profile-${p.id}`}
+                    accentColor={isInactive ? colors.muted : colors.brand}
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: colors.ink,
+                          fontFamily: fonts.sansBold,
+                          fontSize: 15.5,
+                          flex: 1,
+                          minWidth: 0,
                         }}
+                      >
+                        {p.name}
+                      </Text>
+                      <View style={{ flexShrink: 0 }}>
+                        <StatusMarker
+                          status={p.panel_status}
+                          label={isInactive ? "Archived" : undefined}
+                        />
+                      </View>
+                    </View>
+                    <Text style={styles.muted}>
+                      {[p.primary_contact_name, p.firm_city, p.primary_contact_email]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                    {p.practice_areas.length > 0 ? (
+                      <Text style={styles.label}>{p.practice_areas.join(" · ")}</Text>
+                    ) : null}
+                    <View style={[styles.row, { flexWrap: "wrap", gap: 8, paddingTop: 4 }]}>
+                      <ActionChip
+                        testID={`outside-counsel-detail-${p.id}`}
+                        label="Details"
+                        icon="eye-outline"
+                        variant="outline"
+                        onPress={() => void openDetailModal(p)}
                       />
-                    </>
-                  ) : null}
-                </View>
-              </SurfaceCard>
-            );
-          })
+                      {canWrite && !isInactive && parity ? (
+                        <ActionChip
+                          testID={`outside-counsel-assign-${p.id}`}
+                          label="Assign to matter"
+                          icon="person-add-outline"
+                          variant="primary"
+                          disabled={saving}
+                          onPress={() => {
+                            setAssignProfile(p);
+                            setAssignMatterId(null);
+                            setAssignMatterLabel(null);
+                            setAssignMatterPickerOpen(false);
+                            setAssignRole("Outside Counsel");
+                            setAssignErr(null);
+                          }}
+                        />
+                      ) : null}
+                      {canWrite ? (
+                        <>
+                          <ActionChip
+                            testID={`outside-counsel-edit-${p.id}`}
+                            label="Edit"
+                            icon="create-outline"
+                            variant="outline"
+                            disabled={saving}
+                            onPress={() => openEditModal(p)}
+                          />
+                          <ActionChip
+                            testID={`outside-counsel-toggle-${p.id}`}
+                            label={isInactive ? "Activate" : "Deactivate"}
+                            icon={
+                              isInactive
+                                ? "checkmark-circle-outline"
+                                : "close-circle-outline"
+                            }
+                            variant={isInactive ? "secondary" : "danger"}
+                            disabled={saving}
+                            onPress={() => {
+                              if (isInactive) {
+                                void toggleProfileActive(p);
+                              } else {
+                                setDeactivateErr(null);
+                                setDeactivateTarget(p);
+                              }
+                            }}
+                          />
+                        </>
+                      ) : null}
+                    </View>
+                  </SurfaceCard>
+                );
+              })
+            )}
+          </View>
         )
       ) : ws.resource.data.spend_records.length === 0 ? (
         <Empty

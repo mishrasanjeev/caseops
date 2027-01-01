@@ -2067,6 +2067,7 @@ export type MatterEcourtsLookupInput = {
   case_number?: string | null;
   court_name?: string | null;
   court_code?: string | null;
+  party_name?: string | null;
 };
 
 export type MatterEcourtsLookupResponse = {
@@ -2090,6 +2091,7 @@ export type MatterEcourtsLookupResponse = {
   next_hearing_on: string | null;
   cnr_number: string | null;
   case_number: string | null;
+  filing_number: string | null;
   filing_date: string | null;
 };
 

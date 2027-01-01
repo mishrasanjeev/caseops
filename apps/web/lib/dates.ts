@@ -21,9 +21,11 @@
  */
 
 const ISO_DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DMY_DATE_INPUT = /^(\d{2})([-/])(\d{2})\2(\d{4})$/;
+const DMY_DATE_INPUT = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/;
+const COMPACT_DMY_DATE_INPUT = /^(\d{2})(\d{2})(\d{4})$/;
 const ISO_DATETIME_INPUT = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/;
-const DMY_DATETIME_INPUT = /^(\d{2})([-/])(\d{2})\2(\d{4})(?:,\s*|\s+)(\d{2}):(\d{2})(?::(\d{2}))?$/;
+const DMY_DATETIME_INPUT = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?:,\s*|\s+)(\d{2}):(\d{2})(?::(\d{2}))?$/;
+const COMPACT_DMY_DATETIME_INPUT = /^(\d{2})(\d{2})(\d{4})(?:,\s*|\s+)(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 export type LegalDateInput = string | Date | null | undefined;
 
@@ -53,6 +55,61 @@ function isValidClockTime(hour: number, minute: number, second = 0): boolean {
 }
 
 /**
+ * Auto-formats forward-typed date strings into `DD-MM-YYYY` while never
+ * interfering with Backspace, 2-digit partial inputs (e.g. `"02"`),
+ * explicit `/` or `.` separators, or ISO `YYYY-MM-DD` `.fill()` inputs.
+ */
+export function formatTypedDateInput(raw: string, previousText = ""): string {
+  if (!raw) return raw;
+  // Never fight the user when deleting characters.
+  if (previousText && raw.length < previousText.length) {
+    return raw;
+  }
+  const trimmed = raw.trim();
+  // Preserve ISO YYYY-MM-DD inputs (e.g. Playwright/Vitest `.fill("2026-12-28")`).
+  if (/^\d{4}-/.test(trimmed)) {
+    return raw;
+  }
+  // Pure digits: leave 1-2 digits untouched (e.g. "02" stays "02"); auto-insert
+  // hyphens once 3+ digits are typed ("311" -> "31-1", "31122026" -> "31-12-2026").
+  if (/^\d{3,8}$/.test(trimmed)) {
+    if (trimmed.length <= 4) {
+      return `${trimmed.slice(0, 2)}-${trimmed.slice(2)}`;
+    }
+    return `${trimmed.slice(0, 2)}-${trimmed.slice(2, 4)}-${trimmed.slice(4)}`;
+  }
+  // First hyphen already present, user continued typing digits past MM ("31-122026" -> "31-12-2026").
+  const missingSecondSep = /^(\d{2})([-/.])(\d{2})(\d{1,4})$/.exec(trimmed);
+  if (missingSecondSep) {
+    return `${missingSecondSep[1]}${missingSecondSep[2]}${missingSecondSep[3]}${missingSecondSep[2]}${missingSecondSep[4]}`;
+  }
+  return raw;
+}
+
+/**
+ * Auto-formats forward-typed date-time strings (`DDMMYYYY HH:MM` -> `DD-MM-YYYY HH:MM`)
+ * while preserving ISO `YYYY-MM-DDTHH:MM`, Backspace, and explicit separators.
+ */
+export function formatTypedDateTimeInput(raw: string, previousText = ""): string {
+  if (!raw) return raw;
+  if (previousText && raw.length < previousText.length) {
+    return raw;
+  }
+  const trimmed = raw.trim();
+  if (/^\d{4}-/.test(trimmed)) {
+    return raw;
+  }
+  const spaceIdx = raw.search(/\s/);
+  if (spaceIdx === -1) {
+    return formatTypedDateInput(raw, previousText);
+  }
+  const datePart = raw.slice(0, spaceIdx);
+  const timePart = raw.slice(spaceIdx);
+  const formattedDate = formatTypedDateInput(datePart, "");
+  return `${formattedDate}${timePart}`;
+}
+
+/**
  * Strictly converts a valid canonical ISO calendar date (`YYYY-MM-DD`)
  * into `DD-MM-YYYY` display format. Returns `""` for empty or invalid input.
  */
@@ -69,9 +126,10 @@ export function isoToDisplayDate(iso: string | null | undefined): string {
 }
 
 /**
- * Parses a date string typed in `DD-MM-YYYY`, `DD/MM/YYYY`, or `YYYY-MM-DD`
- * with strict Gregorian calendar validation (rejects `31-02-2026`, `32-01-2026`,
- * `00-12-2026`, `14-13-2026`, etc.). Returns canonical `YYYY-MM-DD` or `null`.
+ * Parses a date string typed in `DD-MM-YYYY`, `DD/MM/YYYY`, `DD.MM.YYYY`,
+ * compact `DDMMYYYY`, or `YYYY-MM-DD` with strict Gregorian calendar validation
+ * (rejects `31-02-2026`, `32-01-2026`, `00-12-2026`, `14-13-2026`, etc.).
+ * Returns canonical `YYYY-MM-DD` or `null`.
  */
 export function parseDateInputToIso(input: string): string | null {
   const trimmed = input.trim();
@@ -83,7 +141,16 @@ export function parseDateInputToIso(input: string): string | null {
     const month = Number(dmy[3]);
     const year = Number(dmy[4]);
     if (!isValidCalendarDate(year, month, day)) return null;
-    return `${dmy[4]}-${dmy[3]}-${dmy[1]}`;
+    return `${dmy[4]}-${padDatePart(month)}-${padDatePart(day)}`;
+  }
+
+  const compactDmy = COMPACT_DMY_DATE_INPUT.exec(trimmed);
+  if (compactDmy) {
+    const day = Number(compactDmy[1]);
+    const month = Number(compactDmy[2]);
+    const year = Number(compactDmy[3]);
+    if (!isValidCalendarDate(year, month, day)) return null;
+    return `${compactDmy[3]}-${compactDmy[2]}-${compactDmy[1]}`;
   }
 
   const iso = ISO_DATE_ONLY.exec(trimmed);
@@ -120,8 +187,9 @@ export function isoToDisplayDateTime(iso: string | null | undefined): string {
 
 /**
  * Parses a date-time string in `DD-MM-YYYY HH:MM`, `DD-MM-YYYY, HH:MM`,
- * `DD/MM/YYYY HH:MM`, `YYYY-MM-DDTHH:MM`, or `YYYY-MM-DD HH:MM` with strict
- * calendar & 24-hour clock validation. Returns canonical `YYYY-MM-DDTHH:MM` or `null`.
+ * `DD/MM/YYYY HH:MM`, `DD.MM.YYYY HH:MM`, `DDMMYYYY HH:MM`, `YYYY-MM-DDTHH:MM`,
+ * or `YYYY-MM-DD HH:MM` with strict calendar & 24-hour clock validation.
+ * Returns canonical `YYYY-MM-DDTHH:MM` or `null`.
  */
 export function parseDateTimeInputToIso(input: string): string | null {
   const trimmed = input.trim();
@@ -137,7 +205,20 @@ export function parseDateTimeInputToIso(input: string): string | null {
     const second = dmy[7] ? Number(dmy[7]) : 0;
     if (!isValidCalendarDate(year, month, day)) return null;
     if (!isValidClockTime(hour, minute, second)) return null;
-    return `${dmy[4]}-${dmy[3]}-${dmy[1]}T${dmy[5]}:${dmy[6]}`;
+    return `${dmy[4]}-${padDatePart(month)}-${padDatePart(day)}T${dmy[5]}:${dmy[6]}`;
+  }
+
+  const compactDmy = COMPACT_DMY_DATETIME_INPUT.exec(trimmed);
+  if (compactDmy) {
+    const day = Number(compactDmy[1]);
+    const month = Number(compactDmy[2]);
+    const year = Number(compactDmy[3]);
+    const hour = Number(compactDmy[4]);
+    const minute = Number(compactDmy[5]);
+    const second = compactDmy[6] ? Number(compactDmy[6]) : 0;
+    if (!isValidCalendarDate(year, month, day)) return null;
+    if (!isValidClockTime(hour, minute, second)) return null;
+    return `${compactDmy[3]}-${compactDmy[2]}-${compactDmy[1]}T${compactDmy[4]}:${compactDmy[5]}`;
   }
 
   const iso = ISO_DATETIME_INPUT.exec(trimmed);

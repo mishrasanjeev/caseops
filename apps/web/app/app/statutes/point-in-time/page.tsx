@@ -295,7 +295,9 @@ export default function PointInTimeStatutesPage() {
                   onChange={(e) => {
                     const nextDate = e.target.value;
                     setAsOfDate(nextDate);
-                    setUrlParams({ date: nextDate });
+                    if (nextDate) {
+                      setUrlParams({ date: nextDate });
+                    }
                   }}
                 />
               </div>

@@ -35,7 +35,7 @@ export type RecordLinkRoute =
   | Readonly<{ type: "assistant"; sessionId?: string }>
   | Readonly<{ type: "clients"; clientId?: string }>
   | Readonly<{ type: "contracts-hub"; contractId?: string }>
-  | Readonly<{ type: "ip-hub"; docketId?: string }>
+  | Readonly<{ type: "ip-hub"; docketId?: string; initialTab?: string }>
   | Readonly<{ type: "calendar" }>
   | Readonly<{ type: "case-tracking" }>
   | Readonly<{ type: "intake" }>
@@ -233,7 +233,26 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
       validLowerUuid(search.get("docket")) ||
       validLowerUuid(parts[1]) ||
       (parts[1] === "trademarks" ? validLowerUuid(parts[2]) : null);
-    return Object.freeze(docketId ? { type: "ip-hub", docketId } : { type: "ip-hub" });
+    if (docketId) {
+      return Object.freeze({ type: "ip-hub", docketId });
+    }
+    const ipTabMap: Record<string, string> = {
+      renewals: "renewals",
+      docket: "docket",
+      patents: "patents",
+      watch: "watch",
+      "foreign-associates": "foreign_associates",
+      international: "madrid",
+      "post-registration": "post_registration",
+      registry: "registry",
+      "official-search": "registry",
+      "journal-search": "watch",
+      portal: "client_portal",
+    };
+    const mappedTab = parts[1] ? ipTabMap[parts[1]] : undefined;
+    return Object.freeze(
+      mappedTab ? { type: "ip-hub", initialTab: mappedTab } : { type: "ip-hub" },
+    );
   }
   if (parts[0] === "notices") {
     const noticeId =

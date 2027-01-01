@@ -151,6 +151,7 @@ class CaseTrackingSearchResultRecord(BaseModel):
     # whether the scoped Matter already tracks this case.
     existing_matters: list[CaseTrackingExistingMatter] = Field(default_factory=list)
     linked_to_matter: bool = False
+    metadata: dict[str, object] = Field(default_factory=dict)
 
 
 class CaseTrackingSearchReplay(BaseModel):
@@ -389,13 +390,17 @@ class MatterEcourtsLookupRequest(BaseModel):
     case_number: str | None = Field(default=None, max_length=120)
     court_name: str | None = Field(default=None, max_length=255)
     court_code: str | None = Field(default=None, max_length=64)
+    party_name: str | None = Field(default=None, max_length=255)
 
     @model_validator(mode="after")
     def _require_identifier(self) -> MatterEcourtsLookupRequest:
         cnr = (self.cnr_number or "").strip()
         case_no = (self.case_number or "").strip()
-        if not cnr and not case_no:
-            raise ValueError("Provide a CNR number or a case number to fetch eCourts details.")
+        party = (self.party_name or "").strip()
+        if not cnr and not case_no and not party:
+            raise ValueError(
+                "Provide a CNR number, case number, or party name to fetch eCourts details."
+            )
         return self
 
 
@@ -421,6 +426,7 @@ class MatterEcourtsLookupResponse(BaseModel):
     next_hearing_on: date | None = None
     cnr_number: str | None = None
     case_number: str | None = None
+    filing_number: str | None = None
     filing_date: date | None = None
 
 

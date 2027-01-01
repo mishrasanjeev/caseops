@@ -29,6 +29,8 @@ export type RequestBytes = (
     signal?: AbortSignal;
     maxBytes: number;
     rangeProbe?: boolean;
+    method?: "GET" | "POST";
+    body?: Record<string, unknown>;
   },
 ) => Promise<{
   bytes: Uint8Array;

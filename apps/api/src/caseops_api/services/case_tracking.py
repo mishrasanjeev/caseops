@@ -1890,6 +1890,7 @@ def _search_record(snapshot: ProviderCaseSnapshot) -> CaseTrackingSearchResultRe
         # Source documents/case links can require provider bearer auth. Tenant
         # browsers must use CaseOps-controlled routes, not provider URLs.
         source_url=None,
+        metadata=dict(snapshot.metadata) if isinstance(snapshot.metadata, dict) else {},
     )
 
 
@@ -1900,6 +1901,7 @@ def search_cases(
     payload: CaseTrackingSearchRequest,
     provider: CaseTrackingProvider | None = None,
     require_complete_results: bool = False,
+    required_capability: str = "authorities:search",
 ) -> CaseTrackingSearchResponse:
     matter = _matter_or_none(session, context=context, matter_id=payload.matter_id)
     frozen_matter = None
@@ -2097,7 +2099,7 @@ def search_cases(
     session.expire_all()
     context = get_session_context(session, membership_id, token_issued_at=token_issued_at)
     if context.company.id != company_id or not membership_has_capability(
-        session, context.membership, "authorities:search"
+        session, context.membership, required_capability
     ):
         raise HTTPException(status_code=403, detail="Case tracking access has changed.")
     assert_paid_provider_call_allowed(
@@ -4134,21 +4136,46 @@ def apply_snapshot(
                 )
                 if ev_update:
                     created.append(ev_update)
+        snap_meta = snapshot.metadata if isinstance(snapshot.metadata, dict) else {}
         snapshot_court_no = (
-            str(snapshot.metadata.get("court_number") or "").strip()[:120] or None
-            if isinstance(snapshot.metadata, dict)
-            else None
+            str(snap_meta.get("court_number") or snap_meta.get("court_forum_number") or "")
+            .strip()[:120]
+            or None
         )
-        snapshot_item_no = (
-            str(snapshot.metadata.get("item_number") or "").strip()[:80] or None
-            if isinstance(snapshot.metadata, dict)
-            else None
+        snapshot_item_no = str(snap_meta.get("item_number") or "").strip()[:80] or None
+        snapshot_judge = (
+            str(snap_meta.get("judge_name") or snap_meta.get("bench_name") or "").strip()[:255]
+            or None
         )
+        snapshot_filing_no = str(snap_meta.get("filing_number") or "").strip()[:120] or None
+        snapshot_filing_date = _parse_iso_date_optional(snap_meta.get("filing_date"))
+        snapshot_client_name, snapshot_opposing_party = _split_parties(
+            snapshot.party_names, snapshot.case_title
+        )
+        snapshot_cnr = normalize_cnr(snapshot.cnr_number)
+        snapshot_case_no = (snapshot.case_number or "").strip()[:120] or None
+        snapshot_court_name = (snapshot.court_name or "").strip()[:255] or None
         for matter in operational_linked_matters:
             if snapshot_court_no and not matter.court_forum_number:
                 matter.court_forum_number = snapshot_court_no
             if snapshot_item_no:
                 matter.item_number = snapshot_item_no
+            if snapshot_judge and not (matter.judge_name or "").strip():
+                matter.judge_name = snapshot_judge
+            if snapshot_filing_date and matter.filing_date is None:
+                matter.filing_date = snapshot_filing_date
+            if snapshot_filing_no and not (matter.filing_number or "").strip():
+                matter.filing_number = snapshot_filing_no
+            if snapshot_opposing_party and not (matter.opposing_party or "").strip():
+                matter.opposing_party = snapshot_opposing_party[:255]
+            if snapshot_client_name and not (matter.client_name or "").strip():
+                matter.client_name = snapshot_client_name[:255]
+            if snapshot_cnr and not (matter.cnr_number or "").strip():
+                matter.cnr_number = snapshot_cnr
+            if snapshot_case_no and not (matter.case_number or "").strip():
+                matter.case_number = snapshot_case_no
+            if snapshot_court_name and not (matter.court_name or "").strip():
+                matter.court_name = snapshot_court_name
             if hearing_resolution_state == "verified_upcoming" and snapshot.next_hearing_on:
                 apply_next_hearing_update(
                     session,
@@ -4163,8 +4190,8 @@ def apply_snapshot(
                     confidence_label="high",
                     authoritative_automatic=True,
                 )
-                # Populate eCourts court_number & item_number on the synced primary hearing row.
-                if snapshot_court_no or snapshot_item_no:
+                # Populate eCourts court_number, item_number & judge_name on synced hearing row.
+                if snapshot_court_no or snapshot_item_no or snapshot_judge:
                     primary_row = session.scalar(
                         select(MatterHearing)
                         .where(
@@ -4181,6 +4208,8 @@ def apply_snapshot(
                             primary_row.court_number = snapshot_court_no
                         if snapshot_item_no:
                             primary_row.item_number = snapshot_item_no
+                        if snapshot_judge and not primary_row.judge_name:
+                            primary_row.judge_name = snapshot_judge
                         session.add(primary_row)
                 # Sync any additional future hearing dates in snapshot.hearings
                 # without duplicating existing rows on the same date.
@@ -7286,17 +7315,31 @@ def lookup_matter_details_from_ecourts(
 ) -> MatterEcourtsLookupResponse:
     """Fetch structured case details from eCourts India (with tracked-case and catalog fallbacks).
 
-    BUG-005 (2026-12-21): Powers one-click auto-populate in manual Matter creation
-    and optional enrichment in Bulk Matter Import. Never bypasses official portal
-    CAPTCHAs and always reports its exact source and provider readiness honestly.
+    BUG-005 (2026-12-21) & BUG-002 (2026-12-31): Powers one-click & automatic
+    auto-populate in manual Matter creation and optional enrichment in Bulk
+    Matter Import. Never bypasses official portal CAPTCHAs and always reports
+    its exact source and provider readiness honestly.
     """
     raw_cnr = (payload.cnr_number or "").strip() or None
     norm_cnr = normalize_cnr(raw_cnr)
     raw_case = (payload.case_number or "").strip() or None
     norm_case = normalize_case_number(raw_case)
+    raw_party = (getattr(payload, "party_name", None) or "").strip() or None
     court_name = (payload.court_name or "").strip() or None
-    court_code = _normalize_court_code(payload.court_code) or _resolve_court_code_for_name(
+    explicit_court_code = _normalize_court_code(payload.court_code)
+    resolved_court_code = explicit_court_code or _resolve_court_code_for_name(
         session, court_name
+    )
+    # Only send 6-char eCourts establishment codes (e.g. DLND02) to /api/partner/search;
+    # short aliases like "DLHC" do not match eCourtsIndia's courtCodes filter and cause 0 hits.
+    provider_court_code = (
+        resolved_court_code
+        if resolved_court_code
+        and (
+            explicit_court_code is not None
+            or re.fullmatch(r"[A-Z]{4}\d{2}", resolved_court_code)
+        )
+        else None
     )
 
     # 1. Check tenant-scoped TrackedCase cache first (zero external spend).
@@ -7316,9 +7359,12 @@ def lookup_matter_details_from_ecourts(
             TrackedCase.company_id == context.company.id,
             TrackedCase.normalized_case_number == norm_case,
         )
-        if court_code:
+        if resolved_court_code:
             stmt = stmt.where(
-                or_(TrackedCase.court_code == court_code, TrackedCase.court_code.is_(None))
+                or_(
+                    TrackedCase.court_code == resolved_court_code,
+                    TrackedCase.court_code.is_(None),
+                )
             )
         tracked = session.scalar(stmt.order_by(TrackedCase.updated_at.desc()).limit(1))
 
@@ -7329,6 +7375,7 @@ def lookup_matter_details_from_ecourts(
         court_num_val = str(
             meta.get("court_number") or meta.get("court_forum_number") or ""
         ).strip()[:120]
+        filing_num_val = str(meta.get("filing_number") or "").strip()[:120]
         return MatterEcourtsLookupResponse(
             found=True,
             source="tracked_case_cache",
@@ -7348,6 +7395,7 @@ def lookup_matter_details_from_ecourts(
             next_hearing_on=tracked.next_hearing_on,
             cnr_number=tracked.cnr_number,
             case_number=tracked.case_number or raw_case,
+            filing_number=filing_num_val or None,
             filing_date=_parse_iso_date_optional(meta.get("filing_date")),
         )
 
@@ -7438,6 +7486,7 @@ def lookup_matter_details_from_ecourts(
             next_hearing_on=cl_entry.listing_date,
             cnr_number=normalize_cnr(cl_entry.cnr_number) or norm_cnr,
             case_number=formatted_case_no or raw_case,
+            filing_number=None,
             filing_date=None,
         )
 
@@ -7473,6 +7522,7 @@ def lookup_matter_details_from_ecourts(
             next_hearing_on=None,
             cnr_number=norm_cnr,
             case_number=matched_case_num or raw_case,
+            filing_number=None,
             filing_date=None,
         )
 
@@ -7496,18 +7546,56 @@ def lookup_matter_details_from_ecourts(
                 session,
                 context=context,
                 payload=CaseTrackingSearchRequest(
+                    query=raw_party if not norm_cnr and not raw_case else None,
                     cnr_number=norm_cnr,
                     case_number=None if norm_cnr else raw_case,
-                    court_code=court_code,
+                    court_code=provider_court_code,
                     court_name=court_name,
                 ),
                 provider=active_provider,
                 require_complete_results=False,
+                required_capability="matters:create",
             )
             if search_resp.results:
                 hit = search_resp.results[0]
                 raw_meta = getattr(hit, "metadata", None)
-                meta = raw_meta if isinstance(raw_meta, dict) else {}
+                meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+                hit_cnr = normalize_cnr(hit.cnr_number) or norm_cnr
+                # When a case-number/party search returns a 16-char CNR with sparse detail
+                # fields, follow up with a cached CNR detail lookup to hydrate judge,
+                # court number, filing date, filing number, and next hearing date.
+                if (
+                    not norm_cnr
+                    and hit_cnr
+                    and re.fullmatch(r"[A-Z]{4}\d{12}", hit_cnr)
+                    and not (
+                        meta.get("judge_name")
+                        and meta.get("filing_date")
+                        and meta.get("filing_number")
+                        and hit.next_hearing_on
+                    )
+                ):
+                    try:
+                        detail_resp = search_cases(
+                            session,
+                            context=context,
+                            payload=CaseTrackingSearchRequest(cnr_number=hit_cnr),
+                            provider=active_provider,
+                            require_complete_results=False,
+                            required_capability="matters:create",
+                        )
+                        if detail_resp.results:
+                            detail_hit = detail_resp.results[0]
+                            detail_meta = (
+                                dict(detail_hit.metadata)
+                                if isinstance(getattr(detail_hit, "metadata", None), dict)
+                                else {}
+                            )
+                            merged_meta = {**meta, **{k: v for k, v in detail_meta.items() if v}}
+                            hit = detail_hit
+                            meta = merged_meta
+                    except Exception:  # noqa: BLE001
+                        pass
                 client_name, opposing_party = _split_parties(hit.party_names, hit.case_title)
                 hit_judge = str(meta.get("judge_name") or meta.get("bench_name") or "").strip()[
                     :255
@@ -7515,11 +7603,12 @@ def lookup_matter_details_from_ecourts(
                 hit_court_num = str(
                     meta.get("court_number") or meta.get("court_forum_number") or ""
                 ).strip()[:120]
+                hit_filing_num = str(meta.get("filing_number") or "").strip()[:120]
                 return MatterEcourtsLookupResponse(
                     found=True,
                     source="ecourts_provider",
                     provider_status="ok",
-                    message="Fetched live case details from optional eCourtsIndia fallback.",
+                    message="Fetched live case details from eCourtsIndia.",
                     title=hit.case_title or None,
                     judge_name=hit_judge or None,
                     client_name=client_name,
@@ -7534,6 +7623,7 @@ def lookup_matter_details_from_ecourts(
                     next_hearing_on=hit.next_hearing_on,
                     cnr_number=hit.cnr_number or norm_cnr,
                     case_number=hit.case_number or raw_case,
+                    filing_number=hit_filing_num or None,
                     filing_date=_parse_iso_date_optional(meta.get("filing_date")),
                 )
             provider_status_reason = "no_match"
@@ -7559,3 +7649,135 @@ def lookup_matter_details_from_ecourts(
         case_number=raw_case,
         court_name=court_name,
     )
+
+
+def enrich_matter_from_ecourts_post_commit(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+    provider: CaseTrackingProvider | None = None,
+) -> bool:
+    """Post-commit, lock-free eCourts enrichment for a newly created Matter (BUG-002).
+
+    Runs strictly AFTER ``create_matter`` has committed and released all DB locks.
+    Backfills ONLY blank fields on the Matter without clobbering user-supplied values
+    and respects ``next_hearing_manual_lock``, ``paid_providers_blocked_for_request``,
+    and shared eCourtsIndia cache.
+    """
+    from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
+    from caseops_api.services.paid_provider_safety import is_automated_qa_bot_company_slug
+
+    try:
+        matter = session.scalar(
+            select(Matter).where(
+                Matter.id == matter_id,
+                Matter.company_id == context.company.id,
+            )
+        )
+        if matter is None:
+            return False
+        norm_cnr = normalize_cnr(matter.cnr_number)
+        has_valid_cnr = bool(norm_cnr and re.fullmatch(r"[A-Z]{4}\d{12}", norm_cnr))
+        raw_case = (matter.case_number or "").strip() or None
+        if not has_valid_cnr and not raw_case:
+            return False
+        needs_enrichment = not all(
+            (
+                (matter.judge_name or "").strip(),
+                matter.filing_date is not None,
+                (matter.filing_number or "").strip(),
+                (matter.court_forum_number or "").strip(),
+                matter.next_hearing_on is not None,
+                (matter.opposing_party or "").strip(),
+            )
+        )
+        if not needs_enrichment:
+            return False
+        allow_live = (
+            provider is not None
+            or (
+                not paid_providers_blocked_for_request()
+                and not is_automated_qa_bot_company_slug(context.company.slug)
+            )
+        )
+        lookup = lookup_matter_details_from_ecourts(
+            session,
+            context=context,
+            payload=MatterEcourtsLookupRequest(
+                cnr_number=norm_cnr if has_valid_cnr else None,
+                case_number=raw_case,
+                court_name=matter.court_name,
+            ),
+            provider=provider,
+            allow_live_provider=allow_live,
+            allow_authority_catalog=False,
+        )
+        if not lookup.found:
+            return False
+        # Re-fetch Matter cleanly after any network call so we never hold stale ORM state.
+        matter = session.scalar(
+            select(Matter).where(
+                Matter.id == matter_id,
+                Matter.company_id == context.company.id,
+            )
+        )
+        if matter is None or not matter_is_operational(matter):
+            return False
+        changed = False
+        if lookup.judge_name and not (matter.judge_name or "").strip():
+            matter.judge_name = lookup.judge_name[:255]
+            changed = True
+        if lookup.court_forum_number and not (matter.court_forum_number or "").strip():
+            matter.court_forum_number = lookup.court_forum_number[:120]
+            changed = True
+        if lookup.item_number and not (matter.item_number or "").strip():
+            matter.item_number = lookup.item_number[:80]
+            changed = True
+        if lookup.filing_date and matter.filing_date is None:
+            matter.filing_date = lookup.filing_date
+            changed = True
+        if lookup.filing_number and not (matter.filing_number or "").strip():
+            matter.filing_number = lookup.filing_number[:120]
+            changed = True
+        if lookup.opposing_party and not (matter.opposing_party or "").strip():
+            matter.opposing_party = lookup.opposing_party[:255]
+            changed = True
+        if lookup.client_name and not (matter.client_name or "").strip():
+            matter.client_name = lookup.client_name[:255]
+            changed = True
+        if lookup.cnr_number and not (matter.cnr_number or "").strip():
+            matter.cnr_number = normalize_cnr(lookup.cnr_number)
+            changed = True
+        if lookup.case_number and not (matter.case_number or "").strip():
+            matter.case_number = lookup.case_number[:120]
+            changed = True
+        if lookup.court_name and not (matter.court_name or "").strip():
+            matter.court_name = lookup.court_name[:255]
+            changed = True
+        if (
+            lookup.next_hearing_on is not None
+            and matter.next_hearing_on is None
+            and not getattr(matter, "next_hearing_manual_lock", False)
+        ):
+            apply_next_hearing_update(
+                session,
+                matter=matter,
+                new_date=lookup.next_hearing_on,
+                source="case_tracking",
+                actor_membership_id=context.membership.id,
+                context=context,
+                source_ref_type="ecourts_auto_lookup",
+                source_ref_id=matter.id,
+                reason="matter_created_ecourts_enrichment",
+                confidence_label="high",
+                authoritative_automatic=True,
+            )
+            changed = True
+        if changed:
+            session.add(matter)
+            session.commit()
+        return changed
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        return False

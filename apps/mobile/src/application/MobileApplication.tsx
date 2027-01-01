@@ -118,6 +118,7 @@ import {
   IpSuiteScreen,
   NotificationPrefsScreen,
   OutsideCounselHubScreen,
+  type IpSuiteTab,
 } from "./screens/ContractsIpScreen";
 import {
   KnowledgeScreen,
@@ -198,7 +199,7 @@ type Route =
   | { type: "notices"; initialNoticeId?: string }
   | { type: "intake" }
   | { type: "contracts-hub"; initialContractId?: string }
-  | { type: "ip-hub"; initialDocketId?: string }
+  | { type: "ip-hub"; initialDocketId?: string; initialTab?: IpSuiteTab }
   | { type: "outside-counsel-hub" }
   | { type: "notification-prefs" };
 
@@ -276,7 +277,13 @@ function recordLinkToAppRoute(
         route: { type: "contracts-hub", initialContractId: target.contractId },
       };
     case "ip-hub":
-      return { route: { type: "ip-hub", initialDocketId: target.docketId } };
+      return {
+        route: {
+          type: "ip-hub",
+          initialDocketId: target.docketId,
+          initialTab: target.initialTab as IpSuiteTab | undefined,
+        },
+      };
     case "case-tracking":
       return { route: { type: "case-tracking" } };
     case "intake":
@@ -2236,6 +2243,7 @@ function ApplicationContent({
               <GlobalSearchScreen
                 parity={parity}
                 canCreateMatter={canWriteMatters}
+                capabilities={identity.capabilities}
                 onOpenMatter={(m) => openMatter(m)}
                 onOpenClient={(id) => push({ type: "clients", initialClientId: id })}
                 onOpenContract={(id) =>
@@ -2256,20 +2264,95 @@ function ApplicationContent({
                         setCreateMatterSignal((n) => n + 1),
                       );
                       break;
+                    case "matters":
+                      handoffToTab("matters");
+                      break;
+                    case "calendar":
+                      handoffToTab("calendar");
+                      break;
+                    case "work":
+                      handoffToTab("work");
+                      break;
                     case "assistant":
                       push({ type: "assistant" });
                       break;
                     case "research":
                       push({ type: "research", initialTab: "search" });
                       break;
+                    case "statutes":
+                      push({ type: "research", initialTab: "statutes" });
+                      break;
+                    case "pit-statutes":
+                      push({ type: "pit-statutes" });
+                      break;
+                    case "brief-analyzer":
+                      push({ type: "brief-analyzer" });
+                      break;
+                    case "litigation-analytics":
+                      push({ type: "litigation-analytics" });
+                      break;
                     case "cause-list":
                       push({ type: "cause-list" });
+                      break;
+                    case "case-tracking":
+                      push({ type: "case-tracking" });
+                      break;
+                    case "litigant-lookup":
+                      push({ type: "litigant-lookup" });
+                      break;
+                    case "court-cards":
+                      push({ type: "court-cards" });
+                      break;
+                    case "related-matters":
+                      push({ type: "related-matters" });
+                      break;
+                    case "active-alerts":
+                      push({ type: "active-alerts" });
                       break;
                     case "notices":
                       push({ type: "notices" });
                       break;
                     case "intake":
                       push({ type: "intake" });
+                      break;
+                    case "clients":
+                      push({ type: "clients" });
+                      break;
+                    case "contracts":
+                      push({ type: "contracts-hub" });
+                      break;
+                    case "outside-counsel":
+                      push({ type: "outside-counsel-hub" });
+                      break;
+                    case "vaults":
+                      push({ type: "vaults" });
+                      break;
+                    case "knowledge":
+                      push({ type: "knowledge" });
+                      break;
+                    case "agentic-workflows":
+                      push({ type: "agentic-workflows" });
+                      break;
+                    case "shared-spaces":
+                      push({ type: "shared-spaces" });
+                      break;
+                    case "bulk-matter-import":
+                      push({ type: "bulk-matter-import" });
+                      break;
+                    case "bulk-matter-update":
+                      push({ type: "bulk-matter-update" });
+                      break;
+                    case "admin-hub":
+                      push({ type: "admin-hub" });
+                      break;
+                    case "notification-prefs":
+                      push({ type: "notification-prefs" });
+                      break;
+                    case "product-guide":
+                      push({ type: "product-guide" });
+                      break;
+                    case "ip-hub":
+                      push({ type: "ip-hub", initialTab: action.initialTab });
                       break;
                   }
                 }}
@@ -2435,6 +2518,7 @@ function ApplicationContent({
                 parity={parity}
                 dec22={dec22Parity}
                 asyncJobs={asyncJobs}
+                requestBytes={viewer?.requestBytes}
                 canWrite={canWriteMatters}
                 cacheScope={cacheScope}
                 initialDate={route.initialDate}
@@ -2541,11 +2625,12 @@ function ApplicationContent({
               />
             ) : route.type === "ip-hub" ? (
               <IpSuiteScreen
-                key={route.initialDocketId ?? "all"}
+                key={`${route.initialDocketId ?? "all"}:${route.initialTab ?? "portfolio"}`}
                 repo={contractsIp}
                 requestBytes={viewer?.requestBytes}
                 capabilities={identity.capabilities}
                 initialDocketId={route.initialDocketId}
+                initialTab={route.initialTab}
                 backHandler={screenBackRef}
                 onOpenIpDocket={(id) =>
                   push({ type: "source", source: { kind: "ip_docket", id } })
