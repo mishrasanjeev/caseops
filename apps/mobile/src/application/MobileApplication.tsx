@@ -25,7 +25,14 @@ import {
   useSafeInsets,
 } from "../components/BoundRegister";
 import { NativeButton } from "../components/NativeControls";
+import { InteractiveMobileTour } from "../components/InteractiveMobileTour";
 import { PrivateErrorBoundary } from "../components/PrivateErrorBoundary";
+import {
+  buildMobilePlatformTourSteps,
+  readMobilePlatformTourState,
+  writeMobilePlatformTourState,
+  type MobileTourStep,
+} from "../domain/platform-tour";
 import {
   buildRecordShareUrl,
   navigateRecordLink,
@@ -1304,6 +1311,98 @@ function ApplicationContent({
         break;
     }
   };
+
+  const tourSteps = useMemo(
+    () => buildMobilePlatformTourSteps(identity.capabilities),
+    [identity.capabilities],
+  );
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [tourEngaged, setTourEngaged] = useState(false);
+  const tourCheckedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const scope = `${identity.company.id}:${identity.user.id}`;
+    if (tourCheckedRef.current === scope) return;
+    if (initialAccount || initialFilesMatterId) return;
+    if (tab !== "today" || route.type !== "home") return;
+    tourCheckedRef.current = scope;
+    let cancelled = false;
+    void readMobilePlatformTourState(identity.company.id, identity.user.id).then(
+      (saved) => {
+        if (!cancelled && !saved) {
+          setTourStepIndex(0);
+          setTourEngaged(false);
+          setTourOpen(true);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    identity.company.id,
+    identity.user.id,
+    initialAccount,
+    initialFilesMatterId,
+    route.type,
+    tab,
+  ]);
+
+  useEffect(() => {
+    if (!tourOpen || tourEngaged) return;
+    if (tab !== "today" || route.type !== "home") {
+      setTourOpen(false);
+    }
+  }, [route.type, tab, tourEngaged, tourOpen]);
+
+  const startMobileTour = useCallback(() => {
+    setTourStepIndex(0);
+    setTourEngaged(true);
+    setTourOpen(true);
+  }, []);
+
+  const dismissMobileTour = useCallback(() => {
+    const step = tourSteps[Math.min(tourStepIndex, tourSteps.length - 1)];
+    setTourOpen(false);
+    setTourEngaged(false);
+    void writeMobilePlatformTourState(
+      identity.company.id,
+      identity.user.id,
+      "dismissed",
+      step?.id ?? "today",
+    );
+  }, [identity.company.id, identity.user.id, tourStepIndex, tourSteps]);
+
+  const finishMobileTour = useCallback(() => {
+    const step = tourSteps[Math.min(tourStepIndex, tourSteps.length - 1)];
+    setTourOpen(false);
+    setTourEngaged(false);
+    void writeMobilePlatformTourState(
+      identity.company.id,
+      identity.user.id,
+      "completed",
+      step?.id ?? "more-help",
+    );
+  }, [identity.company.id, identity.user.id, tourStepIndex, tourSteps]);
+
+  const selectMobileTourStep = useCallback(
+    (nextIndex: number) => {
+      setTourEngaged(true);
+      setTourStepIndex(Math.min(Math.max(nextIndex, 0), tourSteps.length - 1));
+    },
+    [tourSteps.length],
+  );
+
+  const exploreMobileTourStep = (step: MobileTourStep) => {
+    setTourEngaged(true);
+    if (step.target.kind === "tab") {
+      handoffToTab(step.target.tab);
+    } else {
+      navigateWorkspace(step.target.destination);
+    }
+  };
+
   const completeNote = () => {
     leaveGuard.current = null;
     setRevision((value) => value + 1);
@@ -1963,6 +2062,7 @@ function ApplicationContent({
                 role={identity.membership.role}
                 capabilities={identity.capabilities}
                 onNavigate={navigateWorkspace}
+                onStartTour={startMobileTour}
               />
             </View>
             {route.type === "quick-work" ? (
@@ -2238,6 +2338,7 @@ function ApplicationContent({
                 onSignOut={onSignOut}
                 localUnlock={localUnlock}
                 headerContent={<NativeSourcesButton onPress={openSourceList} />}
+                onStartTour={startMobileTour}
               />
             ) : route.type === "global-search" ? (
               <GlobalSearchScreen
@@ -2488,6 +2589,7 @@ function ApplicationContent({
               <ProductGuideScreen
                 repo={workflowsSpacesAdmin}
                 onNavigate={navigateWorkspace}
+                onStartTour={startMobileTour}
                 onOpenTab={(coreTab) => {
                   if (coreTab === "today") handoffToTab("today");
                   else if (coreTab === "matters") handoffToTab("matters");
@@ -2661,6 +2763,15 @@ function ApplicationContent({
             ) : null}
           </PrivateErrorBoundary>
         </View>
+        <InteractiveMobileTour
+          visible={tourOpen && route.type !== "viewer"}
+          steps={tourSteps}
+          stepIndex={tourStepIndex}
+          onSelectStep={selectMobileTourStep}
+          onExploreStep={exploreMobileTourStep}
+          onDismiss={dismissMobileTour}
+          onFinish={finishMobileTour}
+        />
         {!isTablet && showNavChrome ? (
           <View
             testID="phone-bottom-tabs"

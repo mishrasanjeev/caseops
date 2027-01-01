@@ -33,6 +33,7 @@ import {
 } from "../../components/BoundRegister";
 import { AsyncJobBanner } from "../../components/AsyncJobBanner";
 import { Empty, ResourceView } from "../../components/Content";
+import { NativeButton } from "../../components/NativeControls";
 import {
   MfaStepUpSheet,
   type MfaStepUpMethod,
@@ -945,10 +946,12 @@ export function ProductGuideScreen({
   repo,
   onNavigate,
   onOpenTab,
+  onStartTour,
 }: {
   repo: WorkflowsSpacesAdminRepository;
   onNavigate: (destination: WorkspaceDestination) => void;
   onOpenTab?: (tab: ProductGuideCoreTab) => void;
+  onStartTour?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [searchResult, setSearchResult] =
@@ -997,6 +1000,15 @@ export function ProductGuideScreen({
         title="CaseOps Product Guide"
         subtitle="Capability-aware navigation commands and verified workflow guidance"
       />
+
+      {onStartTour ? (
+        <NativeButton
+          testID="guide-start-tour"
+          label="Start interactive app tour"
+          secondary
+          onPress={onStartTour}
+        />
+      ) : null}
 
       <SearchBar
         value={query}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
+import { InteractivePlatformTour } from "@/components/app/InteractivePlatformTour";
 import { OfflineBanner } from "@/components/app/OfflineBanner";
 import { RequireAuth } from "@/components/app/RequireAuth";
 import { Sidebar } from "@/components/app/Sidebar";
@@ -45,6 +46,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </main>
           </div>
         </div>
+        <InteractivePlatformTour />
       </RequireAuth>
     </AppProviders>
   );

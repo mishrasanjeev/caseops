@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
+import { FragmentAnchor } from "@/components/ui/FragmentAnchor";
 import { cn } from "@/lib/cn";
 
 type Variant = "primary" | "secondary" | "ghost" | "outline" | "selected";
@@ -65,6 +66,13 @@ export function Button(props: ButtonAsButton | ButtonAsLink) {
         <a className={classes} href={href} {...anchorProps}>
           {children}
         </a>
+      );
+    }
+    if (href.startsWith("#") || href.startsWith("/#")) {
+      return (
+        <FragmentAnchor className={classes} href={href} {...anchorProps}>
+          {children}
+        </FragmentAnchor>
       );
     }
     return (

@@ -39,7 +39,11 @@ const pillars = [
 export function Security() {
   return (
     // The one dark band on the page: `surface-ink` turns the same tokens light on ink.
-    <section id="security" className="surface-ink py-20 md:py-28">
+    <section
+      id="security"
+      tabIndex={-1}
+      className="surface-ink scroll-mt-20 py-20 focus:outline-none md:py-28"
+    >
       <Container>
         <SectionHeader
           eyebrow="Trust"
