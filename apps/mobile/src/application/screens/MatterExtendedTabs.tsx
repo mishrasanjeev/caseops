@@ -25,7 +25,7 @@ import { Empty, Fact } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
 import type { AsyncAiJobsRepository } from "../../domain/ai-jobs";
-import { dateOnly, localDay, parseFlexibleDateInput } from "../../domain/contracts";
+import { localDay, parseFlexibleDateInput } from "../../domain/contracts";
 import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import { pickBoundedDocumentBytes } from "../../files/native";
@@ -44,10 +44,6 @@ import type {
 import { useMobileAsyncAiJob } from "../useAsyncAiJob";
 import { useResource } from "../useResource";
 import { NoticesScreen } from "./PracticeOpsScreen";
-
-function isValidIsoDate(raw: string): boolean {
-  return parseFlexibleDateInput(raw) !== null;
-}
 
 export async function shareRenditionPdf(payload: {
   filename: string;
