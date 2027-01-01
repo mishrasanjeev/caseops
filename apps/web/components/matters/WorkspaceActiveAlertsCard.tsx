@@ -340,7 +340,7 @@ export function WorkspaceActiveAlertsCard({
       <CardContent className="space-y-3">
         {/* ENH-002: Filter controls (searched across the complete workspace alert dataset) */}
         <div
-          className="grid gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)]/50 p-2.5 sm:grid-cols-4"
+          className="grid gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)]/50 p-2.5 sm:grid-cols-2 2xl:grid-cols-4"
           data-testid="active-alerts-filters"
         >
           <Input
@@ -377,11 +377,11 @@ export function WorkspaceActiveAlertsCard({
             <option value="read">Read</option>
             <option value="acknowledged">Acknowledged</option>
           </select>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Input
               aria-label="Filter by court"
               placeholder="Court filter…"
-              className="h-8 flex-1 text-xs"
+              className="h-8 min-w-0 flex-1 text-xs"
               value={courtFilter}
               onChange={(e) => setCourtFilter(e.target.value)}
             />
