@@ -222,4 +222,49 @@ describe("PricingPage", () => {
     await screen.findByText("Firm Enterprise");
     expect(screen.getByTestId("pricing-plan-grid").className).toContain("xl:grid-cols-4");
   });
+
+  it("handles FragmentAnchor section focus, same-page vs cross-page /# links, missing targets, and modifier clicks", async () => {
+    const { FragmentAnchor, resolveSamePageFragmentId, scrollAndFocusFragment } = await import(
+      "@/components/ui/FragmentAnchor"
+    );
+
+    window.history.replaceState({}, "", "/");
+    expect(resolveSamePageFragmentId("/#features")).toBe("features");
+    expect(resolveSamePageFragmentId("#pricing")).toBe("pricing");
+    expect(resolveSamePageFragmentId("/pricing")).toBeNull();
+
+    window.history.replaceState({}, "", "/pricing");
+    expect(resolveSamePageFragmentId("/#features")).toBeNull();
+    expect(scrollAndFocusFragment("missing-section")).toBe(false);
+
+    const user = userEvent.setup();
+    render(
+      <div>
+        <FragmentAnchor href="#plain-section">Jump to section</FragmentAnchor>
+        <FragmentAnchor href="/#features">Home features</FragmentAnchor>
+        <section id="plain-section">Plain section</section>
+      </div>,
+    );
+
+    const section = document.getElementById("plain-section")!;
+    const scrollSpy = vi.fn();
+    section.scrollIntoView = scrollSpy;
+
+    // Plain click focuses the section itself and sets tabindex=-1 + highlight.
+    await user.click(screen.getByRole("link", { name: "Jump to section" }));
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    expect(section).toHaveAttribute("tabindex", "-1");
+    expect(section).toHaveAttribute("data-fragment-highlight", "true");
+    expect(section).toHaveFocus();
+
+    // Cross-page /# link does not intercept on /pricing.
+    await user.click(screen.getByRole("link", { name: "Home features" }));
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+    // Ctrl+click leaves browser default intact (does not re-scroll).
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByRole("link", { name: "Jump to section" }));
+    await user.keyboard("{/Control}");
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+  });
 });

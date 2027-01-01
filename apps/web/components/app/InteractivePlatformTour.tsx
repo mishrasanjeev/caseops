@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 import {
   buildPlatformTourSteps,
@@ -146,15 +147,17 @@ export function InteractivePlatformTour() {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          aria-label="Dismiss tour"
-          data-testid="platform-tour-dismiss"
-          onClick={dismissTour}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
-        >
-          <X className="h-4 w-4" aria-hidden />
-        </button>
+        <Tooltip label="Dismiss tour">
+          <button
+            type="button"
+            aria-label="Dismiss tour"
+            data-testid="platform-tour-dismiss"
+            onClick={dismissTour}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </Tooltip>
       </div>
 
       <p className="mt-2.5 text-sm leading-relaxed text-[var(--color-ink-2)]">

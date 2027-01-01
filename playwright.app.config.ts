@@ -144,6 +144,8 @@ export default defineConfig({
     /dec30-2026-bugs-and-enhancements\.spec\.ts$/,
     // Dec 31 Bugs & Enhancements (Web & Mobile): IP More IP dropdown desktop/phone navigation, DateInput manual DD-MM-YYYY formatting & New Matter eCourts lookup, and Cause List auto-retrieval/PDF + Contracts AI endpoints.
     /dec31-2026-bugs-and-enhancements\.spec\.ts$/,
+    // Jan 1 2027 Public /pricing Talk to sales fragment anchors & Web interactive first-login platform tour.
+    /platform-tour-2027-01-01\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

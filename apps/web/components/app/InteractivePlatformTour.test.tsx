@@ -46,6 +46,7 @@ vi.mock("@/lib/use-session", () => ({
   }),
 }));
 
+import { GuideTourButton } from "@/components/guide/GuideTourButton";
 import { InteractivePlatformTour } from "./InteractivePlatformTour";
 
 describe("InteractivePlatformTour", () => {
@@ -70,9 +71,12 @@ describe("InteractivePlatformTour", () => {
     expect(screen.getByTestId("platform-tour-on-screen")).toHaveTextContent("You are on this screen");
     expect(screen.getByTestId("platform-tour-prev")).toBeDisabled();
 
-    // Advance to Matters step and click live screen jump.
+    // Advance to Matters step, step back with Previous, then advance again and click live screen jump.
     await user.click(screen.getByTestId("platform-tour-next"));
     expect(screen.getByTestId("platform-tour-card")).toHaveAttribute("data-tour-step", "matters");
+    await user.click(screen.getByTestId("platform-tour-prev"));
+    expect(screen.getByTestId("platform-tour-card")).toHaveAttribute("data-tour-step", "today");
+    await user.click(screen.getByTestId("platform-tour-next"));
     await user.click(screen.getByTestId("platform-tour-open-screen"));
     expect(routerPushMock).toHaveBeenCalledWith("/app/matters");
 
@@ -96,13 +100,16 @@ describe("InteractivePlatformTour", () => {
     pathnameState.current = "/app/matters";
     sessionState.capabilities = [];
 
-    render(<InteractivePlatformTour />);
+    render(
+      <>
+        <GuideTourButton />
+        <InteractivePlatformTour />
+      </>,
+    );
     expect(screen.queryByTestId("platform-tour-card")).toBeNull();
 
-    // Trigger manual relaunch from Topbar / Avatar menu / Guide.
-    act(() => {
-      openPlatformTour();
-    });
+    // Trigger manual relaunch via GuideTourButton.
+    await user.click(screen.getByTestId("guide-start-tour"));
 
     expect(await screen.findByTestId("platform-tour-card")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Tour step 6: Contracts" }));

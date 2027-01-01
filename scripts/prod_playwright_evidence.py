@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 948, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 931, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 950, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 933, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -619,6 +619,12 @@ DEC31_BUGS_DESKTOP_CASES = (
     (DEC31_BUGS_FILE, "DateInput retains DD-MM-YYYY separators during manual typing and New Matter eCourts lookup populates blank fields"),
     (DEC31_BUGS_FILE, "Cause List preview and PDF export populate matched court, judge, and item numbers and contracts AI endpoints succeed"),
 )
+# Public /pricing Talk to sales fragment anchors & Web interactive first-login platform tour (1 Jan 2027).
+JAN01_TOUR_FILE = "platform-tour-2027-01-01.spec.ts"
+JAN01_TOUR_DESKTOP_CASES = (
+    (JAN01_TOUR_FILE, "pricing Talk to sales and homepage Request a demo scroll cleanly and hand focus to the form even when the hash is already active"),
+    (JAN01_TOUR_FILE, "Interactive platform tour pops up on first login, traverses screens, persists completion, and relaunches from topbar, user menu, and guide"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -1044,6 +1050,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in DEC30_BUGS_DESKTOP_CASES),
     # Dec 31 Bugs & Enhancements (Web & Mobile — 31 Dec 2026).
     *(("app-chromium", file, (file, title)) for file, title in DEC31_BUGS_DESKTOP_CASES),
+    # Public /pricing Talk to sales fragment anchors & Web interactive first-login platform tour (1 Jan 2027).
+    *(("app-chromium", file, (file, title)) for file, title in JAN01_TOUR_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip
