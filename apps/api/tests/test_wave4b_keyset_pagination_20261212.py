@@ -318,7 +318,7 @@ def test_ip_portfolio_opt_in_totals_skips_portfolio_counts(client: TestClient) -
                 session.execute(
                     update(TrademarkApplication)
                     .where(TrademarkApplication.id == extra["id"])
-                    .values(updated_at=datetime(2026, 12, 31, 23, 59, 0, tzinfo=UTC))
+                    .values(updated_at=datetime.now(UTC) + timedelta(days=30))
                 )
                 session.commit()
         cursor = body["next_cursor"]
@@ -411,7 +411,7 @@ def test_matter_audit_events_keyset_pagination_and_opt_in_totals(client: TestCli
                         target_type="matter",
                         target_id=matter_id,
                         result="success",
-                        created_at=datetime(2026, 12, 31, 23, 0, 0, tzinfo=UTC),
+                        created_at=datetime.now(UTC) + timedelta(days=30),
                     )
                 )
                 session.commit()
@@ -497,7 +497,7 @@ def test_ip_docket_audit_events_keyset_pagination_and_opt_in_totals(client: Test
                         target_type="ip_docket",
                         target_id=docket_id,
                         result="success",
-                        created_at=datetime(2026, 12, 31, 23, 0, 0, tzinfo=UTC),
+                        created_at=datetime.now(UTC) + timedelta(days=30),
                     )
                 )
                 session.commit()
@@ -969,6 +969,7 @@ def test_workspace_assistant_sessions_and_turns_keyset_pagination(client: TestCl
         if page_num == 1:
             first_s_cursor = body["next_cursor"]
             assert first_s_cursor is not None
+            future_ts = datetime.now(UTC) + timedelta(days=30)
             with get_session_factory()() as db:
                 db.add(
                     AssistantSession(
@@ -977,9 +978,9 @@ def test_workspace_assistant_sessions_and_turns_keyset_pagination(client: TestCl
                         title="Concurrent head session",
                         status=AssistantSessionStatus.ACTIVE.value,
                         policy_version=1,
-                        retention_expires_at=base_ts + timedelta(days=90),
-                        created_at=datetime(2026, 12, 31, 20, 0, 0, tzinfo=UTC),
-                        updated_at=datetime(2026, 12, 31, 20, 0, 0, tzinfo=UTC),
+                        retention_expires_at=future_ts + timedelta(days=90),
+                        created_at=future_ts,
+                        updated_at=future_ts,
                     )
                 )
                 db.commit()
@@ -1360,7 +1361,7 @@ def test_hearing_portfolio_and_follow_up_keyset_pagination_and_opt_in_totals(
                         practice_area="Commercial",
                         forum_level="high_court",
                         next_hearing_on=None,
-                        created_at=datetime(2026, 12, 31, 22, 0, 0, tzinfo=UTC),
+                        created_at=datetime.now(UTC) + timedelta(days=30),
                     )
                 )
                 session.commit()
