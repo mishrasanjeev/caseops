@@ -1052,7 +1052,24 @@ def test_postgres_explain_uses_trigram_indexes_and_health_checks_work(
         )
         session.add_all([asset_row, audit_row])
         # Seed realistic decoy rows so PG's cost model genuinely prefers GIN trigram
-        # bitmap scans over btree scans on partial unique / matter_id indexes.
+        # bitmap scans over btree scans on composite / partial unique / matter_id indexes.
+        decoy_matters = [
+            {
+                "id": str(uuid4()),
+                "company_id": company.id,
+                "matter_code": f"DEC-MAT-{idx:04d}",
+                "title": f"Unrelated Commercial Dispute {idx}",
+                "practice_area": "commercial",
+                "forum_level": "high_court",
+                "client_name": f"Decoy Client {idx}",
+                "opposing_party": f"Decoy Counterparty {idx}",
+                "case_number": f"CS-DEC-{idx:04d}-2026",
+                "status": "active",
+                "is_active": True,
+            }
+            for idx in range(1500)
+        ]
+        session.execute(sa.insert(Matter), decoy_matters)
         decoy_dockets = [
             {
                 "id": str(uuid4()),
@@ -1089,6 +1106,11 @@ def test_postgres_explain_uses_trigram_indexes_and_health_checks_work(
         # Flush GIN fastupdate pending lists before ANALYZE so PG estimates
         # steady-state GIN posting-tree costs rather than pending-list scan costs.
         for gin_index in (
+            "ix_matters_title_trgm",
+            "ix_matters_matter_code_trgm",
+            "ix_matters_client_name_trgm",
+            "ix_matters_opposing_party_trgm",
+            "ix_matters_case_number_trgm",
             "ix_ip_docket_records_title_trgm",
             "ix_ip_docket_records_identifier_trgm",
             "ix_audit_events_search_trgm",

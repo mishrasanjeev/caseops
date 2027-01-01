@@ -107,27 +107,25 @@ PINNED_INVOICE_NUMBERS: frozenset[str] = frozenset({"INVR-2026-028", "INVR-2026-
 
 # Strict allowlisted synthetic E2E regexes — never match human/real workspace records.
 SYNTHETIC_IP_DOCKET_TITLE_RE = re.compile(
-    r"^(?:IP18 \d{8}-\d{6}-[a-f0-9]+ |PINE LABS foreign filing \d{8}-\d{6}-[a-z0-9]+$)"
+    r"^IP18 \d{8}-\d{6}-[a-f0-9]+ |^PINE LABS foreign filing \d{8}-\d{6}-[a-z0-9]+$"
 )
 SYNTHETIC_IP_IMPORT_FILENAME_RE = re.compile(r"^ip18-\d{8}-\d{6}-[a-f0-9]+\.csv$")
 SYNTHETIC_DISPOSED_MATTER_CODE_RE = re.compile(
     r"^(?:QA|NOV27|N27S|N27R|OCR27|QAE001|B5|B5R|COMMS|CAL13|N1008|BUGS6|BUG003|ADJ|ML|B8M|B6)-"
 )
 SYNTHETIC_NOTICE_SUBJECT_RE = re.compile(
-    r"^(?:N1008-[a-z0-9-]+ |Nov27 (?:sent recovery|received demand) )"
+    r"^N1008-[a-z0-9-]+ |^Nov27 (?:sent recovery|received demand) "
 )
 SYNTHETIC_CONTRACT_CODE_RE = re.compile(
     r"^(?:IDX-[a-f0-9]{8}|CAI-[a-f0-9]{8}|B8(?:PB|C)-\d{8}-\d{6}-[a-f0-9]+|B6CT-\d{8}-\d{6}-\d+)$"
 )
 SYNTHETIC_CLIENT_NAME_RE = re.compile(
-    r"^(?:"
-    r"Nov27 KYC |"
-    r"Archived U5 |"
-    r"Billing Notify Client \d{8}-\d{6}-[a-f0-9]+$|"
-    r"QA Audit Client [a-z0-9]{6,}$|"
-    r"Deccan Thermal Systems \d{8}-\d{6}-\d+$|"
-    r"Sahyadri Packaging \d{8}-\d{6}-\d+$"
-    r")"
+    r"^Nov27 KYC "
+    r"|^Archived U5 "
+    r"|^Billing Notify Client \d{8}-\d{6}-[a-f0-9]+$"
+    r"|^QA Audit Client [a-z0-9]{6,}$"
+    r"|^Deccan Thermal Systems \d{8}-\d{6}-\d+$"
+    r"|^Sahyadri Packaging \d{8}-\d{6}-\d+$"
 )
 
 _IP_DOCKET_BATCH_SIZE = 100
