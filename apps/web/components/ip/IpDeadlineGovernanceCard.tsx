@@ -282,7 +282,7 @@ export function IpDeadlineGovernanceCard({ docket }: { docket: IpDocket }) {
     <Card
       id="ip-deadline-governance"
       tabIndex={-1}
-      className="min-w-0 scroll-mt-24 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] xl:col-span-2"
+      className="min-w-0 scroll-mt-24 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] xl:col-span-2"
       data-testid="ip-deadline-governance"
     >
       <CardHeader><CardTitle as="h3">Rule and calendar governance</CardTitle></CardHeader>
