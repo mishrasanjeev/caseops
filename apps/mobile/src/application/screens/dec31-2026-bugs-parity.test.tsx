@@ -1534,10 +1534,15 @@ test("MOB-019 repository decoders: sparse fallbacks and query params across all 
     asset_type: "patent",
     application_number: "202611000111",
     class_number: null,
+    jurisdiction: "ALL",
     routing_mode: "all_sources",
+    live_refresh: true,
+    include_live_utilities: true,
   });
+  assert.equal(live.jurisdiction, "ALL");
   assert.equal(live.sources_skipped.ip_india, "captcha_required");
   assert.equal(live.results[0]?.title, "Official IP Record");
+  assert.ok(Array.isArray(live.results[0]?.legal_status_events));
   const sync = await repo.syncIpOfficialFeeds({
     include_well_known_tm: false,
     include_gi_register: false,

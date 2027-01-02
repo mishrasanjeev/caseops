@@ -459,6 +459,113 @@ describe("IPLF-052D official trade mark search page", () => {
       force: false,
     });
   });
+
+  it("escalates to full 35.3L+ live registry when direct_first skips commercial API and supports global live refresh", async () => {
+    const user = userEvent.setup();
+    liveSearchMock
+      .mockResolvedValueOnce({
+        asset_type: "trademark",
+        jurisdiction: "IN",
+        routing_mode: "direct_first",
+        live_refresh: false,
+        live_refresh_pending: false,
+        retry_after_seconds: null,
+        vendor_fallback_used: false,
+        sources_consulted: ["ipindia_public_journal", "ipindia_tmr_hearings"],
+        sources_skipped: { indiacos_api: "satisfied_by_direct_official_sources" },
+        indiacos_provider_calls: 0,
+        indiacos_from_cache: false,
+        epo_ops_provider_calls: 0,
+        epo_ops_from_cache: false,
+        total_results: 1,
+        results: [
+          {
+            source_kind: "ipindia_public_journal",
+            source_label: "IP India Official Trade Marks Journal Archive",
+            asset_type: "trademark",
+            application_number: "6011122",
+            title: "MATATALAB",
+            applicant_or_proprietor: "Matatalab Co",
+            status: "Advertised in Trade Marks Journal",
+            filing_date: "2026-01-10",
+            publication_date: "2026-12-28",
+            classes_or_ipc: ["9"],
+            journal_number: "2293",
+            legal_status_events: ["Scheduled TMR Hearing · 15-01-2027 · Mumbai"],
+            family_members: [],
+            source_url: "https://tmrsearch.ipindia.gov.in/TMRDynamicUtility/CauseListForHearingCase/Index",
+            from_cache: false,
+            raw_fields: {},
+          },
+        ],
+        checked_at: "2027-01-02T10:00:00Z",
+      })
+      .mockResolvedValueOnce({
+        asset_type: "trademark",
+        jurisdiction: "ALL",
+        routing_mode: "all_sources",
+        live_refresh: true,
+        live_refresh_pending: true,
+        retry_after_seconds: 12,
+        vendor_fallback_used: true,
+        sources_consulted: ["ipindia_public_journal", "indiacos_api"],
+        sources_skipped: {},
+        indiacos_provider_calls: 1,
+        indiacos_from_cache: false,
+        epo_ops_provider_calls: 0,
+        epo_ops_from_cache: false,
+        total_results: 1,
+        results: [
+          {
+            source_kind: "indiacos_api",
+            source_label: "IndiaCos Live CGPDTM Status (?live=1)",
+            asset_type: "trademark",
+            application_number: "5551234",
+            title: "TATA NEXON",
+            applicant_or_proprietor: "Tata Sons Pvt Ltd",
+            status: "Registered",
+            filing_date: "2023-05-01",
+            publication_date: "2024-01-15",
+            classes_or_ipc: ["12"],
+            journal_number: "2100",
+            legal_status_events: ["Court case · Delhi High Court · CS(COMM) 412/2026"],
+            family_members: [],
+            source_url: null,
+            from_cache: false,
+            raw_fields: { jurisdiction: "IN" },
+          },
+        ],
+        checked_at: "2027-01-02T10:01:00Z",
+      });
+
+    renderPage();
+    await user.type(screen.getByTestId("ip-live-query-input"), "TATA");
+    await user.click(screen.getByTestId("ip-live-search-submit"));
+
+    const escalateBtn = await screen.findByTestId("ip-live-escalate-all-sources");
+    expect(screen.getByText(/Scheduled TMR Hearing · 15-01-2027 · Mumbai/)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByTestId("ip-live-jurisdiction"), "ALL");
+    await user.click(screen.getByTestId("ip-live-refresh-toggle"));
+    await user.click(screen.getByTestId("ip-live-litigation-toggle"));
+    await user.click(escalateBtn);
+
+    await waitFor(() => expect(liveSearchMock).toHaveBeenCalledTimes(2));
+    expect(liveSearchMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        asset_type: "trademark",
+        query: "TATA",
+        jurisdiction: "ALL",
+        routing_mode: "all_sources",
+        live_refresh: true,
+        include_litigation: true,
+        include_live_utilities: true,
+      }),
+    );
+    expect(await screen.findByTestId("ip-live-refresh-pending-banner")).toBeInTheDocument();
+    expect(screen.getByText("TATA NEXON")).toBeInTheDocument();
+    expect(screen.getByText(/CS\(COMM\) 412\/2026/)).toBeInTheDocument();
+  });
 });
 
 

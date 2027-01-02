@@ -42,6 +42,7 @@ REQUEST_TIMEOUT_SECONDS = 30.0
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 _DECODED_BODY_HEADERS = ("content-encoding", "content-length", "transfer-encoding")
 _SAFE_APP_NO_RE = re.compile(r"^[A-Za-z0-9/._-]{1,64}$")
+_SAFE_EXACT_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 IpAssetType = Literal["trademark", "patent", "design", "copyright"]
 
@@ -81,6 +82,8 @@ class IndiaCosSearchResult:
     provider_calls: int = 0
     estimated_cost_minor: int = 0
     skipped_reason: str | None = None
+    live_refresh_pending: bool = False
+    retry_after_seconds: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +161,19 @@ def _send_indiacos_get(
             response = _buffered_response(streamed, bytes(buf))
             if response.status_code == 404:
                 return {"results": []}
+            if response.status_code == 202:
+                try:
+                    pending_body = json.loads(response.content.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    pending_body = {}
+                retry_val = (
+                    pending_body.get("retry_after") if isinstance(pending_body, dict) else None
+                )
+                return {
+                    "_live_refresh_pending": True,
+                    "retry_after": retry_val,
+                    "results": [],
+                }
             response.raise_for_status()
     except httpx.TimeoutException as exc:
         raise IndiaCosProviderError("IndiaCos IP API request timed out.") from exc
@@ -206,11 +222,37 @@ def _extract_classes(row: dict[str, Any]) -> list[str]:
     return [part.strip()[:40] for part in text.replace(";", ",").split(",") if part.strip()][:20]
 
 
+def _format_litigation_case(case_row: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
+    court = _clean_str(case_row.get("court") or case_row.get("court_name"), 120)
+    case_no = _clean_str(
+        case_row.get("case_number") or case_row.get("citation") or case_row.get("cnr"), 80
+    )
+    title = _clean_str(case_row.get("title") or case_row.get("case_title"), 180)
+    decision_date = _clean_str(
+        case_row.get("decision_date") or case_row.get("date") or case_row.get("order_date"), 40
+    )
+    summary_parts = [p for p in ("Court case", court, case_no, title, decision_date) if p]
+    summary = " · ".join(summary_parts)[:240] if len(summary_parts) > 1 else None
+    clean_obj: dict[str, Any] = {}
+    if court:
+        clean_obj["court"] = court
+    if case_no:
+        clean_obj["case_number"] = case_no
+    if title:
+        clean_obj["title"] = title
+    if decision_date:
+        clean_obj["date"] = decision_date
+    return summary, clean_obj
+
+
 def _normalize_row(
     row: dict[str, Any],
     *,
     asset_type: str,
     from_cache: bool,
+    extra_legal_events: list[str] | None = None,
+    extra_litigation_cases: list[dict[str, Any]] | None = None,
+    live_refreshed: bool = False,
 ) -> LiveIpRegistryHit | None:
     app_no = _clean_str(
         row.get("application_number")
@@ -265,13 +307,35 @@ def _normalize_row(
         "ipc",
         "grant_number",
         "roc_number",
+        "hearing_date",
+        "last_checked_at",
     ):
         if row.get(k) is not None:
             safe_raw[k] = _clean_str(row.get(k), 400)
+    if live_refreshed:
+        safe_raw["live_refreshed"] = True
+
+    legal_events: list[str] = []
+    raw_events = row.get("legal_status_events") or row.get("status_history")
+    if isinstance(raw_events, list):
+        for ev in raw_events[:15]:
+            ev_text = _clean_str(ev, 240)
+            if ev_text and ev_text not in legal_events:
+                legal_events.append(ev_text)
+    if extra_legal_events:
+        for ev in extra_legal_events:
+            if ev and ev not in legal_events and len(legal_events) < 25:
+                legal_events.append(ev)
+    if extra_litigation_cases:
+        safe_raw["litigation_cases"] = extra_litigation_cases[:10]
 
     return LiveIpRegistryHit(
         source_kind="indiacos_api",
-        source_label="IndiaCos Licensed IP Registry API",
+        source_label=(
+            "IndiaCos Live CGPDTM Status (?live=1)"
+            if live_refreshed
+            else "IndiaCos Licensed IP Registry API"
+        ),
         asset_type=asset_type,
         application_number=app_no,
         title=title,
@@ -281,10 +345,26 @@ def _normalize_row(
         publication_date=pub_date,
         classes_or_ipc=_extract_classes(row),
         journal_number=journal_no,
+        legal_status_events=legal_events,
         source_url=source_url,
         from_cache=from_cache,
         raw_fields=safe_raw,
     )
+
+
+_SINGLE_ROW_KEYS: tuple[str, ...] = (
+    "application_number",
+    "app_no",
+    "word_mark",
+    "title",
+    "diary_number",
+    "design_number",
+    "patent_number",
+    "registration_number",
+    "roc_number",
+    "work_title",
+    "article_name",
+)
 
 
 def _extract_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -292,25 +372,84 @@ def _extract_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
     if isinstance(data, list):
         return [r for r in data if isinstance(r, dict)]
     if isinstance(data, dict):
-        for key in ("results", "items", "records"):
+        for key in ("results", "items", "records", "cases"):
             candidate = data.get(key)
             if isinstance(candidate, list):
                 return [r for r in candidate if isinstance(r, dict)]
-        if any(
-            k in data
-            for k in ("application_number", "app_no", "word_mark", "title", "diary_number")
-        ):
+        if any(k in data for k in _SINGLE_ROW_KEYS):
             return [data]
-    for key in ("results", "items", "records"):
+    for key in ("results", "items", "records", "cases"):
         candidate = payload.get(key)
         if isinstance(candidate, list):
             return [r for r in candidate if isinstance(r, dict)]
-    if any(
-        k in payload
-        for k in ("application_number", "app_no", "word_mark", "title", "diary_number")
-    ):
+    if any(k in payload for k in _SINGLE_ROW_KEYS):
         return [payload]
     return []
+
+
+def _fetch_trademark_litigation_cases(
+    session: Session,
+    *,
+    base_url: str,
+    api_key: str,
+    cache_ttl_seconds: int,
+    app_clean: str,
+    live_refresh: bool,
+    transport: httpx.BaseTransport | None,
+) -> tuple[list[str], list[dict[str, Any]], int, int]:
+    """Fetch IndiaCos trademark litigation cases (/trademark/{app_no}/cases) non-fatally."""
+    if not _SAFE_EXACT_SEGMENT_RE.fullmatch(app_clean):
+        return [], [], 0, 0
+    cache_key = make_cache_key("trademark_cases", app_clean.upper())
+    raw_cases: list[dict[str, Any]] = []
+    calls = 0
+    cost_minor = 0
+
+    cached = (
+        None
+        if live_refresh
+        else get_cached_json(
+            session,
+            provider=PROVIDER_KEY,
+            resource_kind="ip_trademark_cases",
+            cache_key=cache_key,
+        )
+    )
+    if cached is not None:
+        raw_cases = [r for r in (cached.payload.get("cases") or []) if isinstance(r, dict)]
+    else:
+        try:
+            body = _send_indiacos_get(
+                base_url=base_url,
+                api_key=api_key,
+                path=f"/trademark/{quote(app_clean, safe='')}/cases",
+                transport=transport,
+            )
+            calls = 1
+            cost_minor = COST_PER_CALL_PAISE
+            raw_cases = _extract_rows(body)[:10]
+            upsert_cached_json(
+                session,
+                provider=PROVIDER_KEY,
+                resource_kind="ip_trademark_cases",
+                cache_key=cache_key,
+                canonical_ref=f"trademark_cases:{app_clean}"[:255],
+                payload={"cases": raw_cases},
+                ttl_seconds=cache_ttl_seconds,
+                now=datetime.now(UTC),
+            )
+        except IndiaCosProviderError:
+            return [], [], 0, 0
+
+    events: list[str] = []
+    clean_cases: list[dict[str, Any]] = []
+    for row in raw_cases[:10]:
+        summary, clean_obj = _format_litigation_case(row)
+        if summary:
+            events.append(summary)
+        if clean_obj:
+            clean_cases.append(clean_obj)
+    return events, clean_cases, calls, cost_minor
 
 
 def indiacos_provider_readiness() -> IpRegistryProviderReadiness:
@@ -330,8 +469,14 @@ def indiacos_provider_readiness() -> IpRegistryProviderReadiness:
         requires_captcha=False,
         configured=has_creds,
         enabled=enabled,
-        cost_note="INR 0.40/call; shared 24h ExternalProviderCache deduplicates repeat lookups.",
-        coverage_summary="34.9L Trademarks · 10.9L Patents · 2.04L Designs · 2.78L Copyrights",
+        cost_note=(
+            "INR 0.40/call (HTTP 202 live refresh free); shared 24h ExternalProviderCache "
+            "deduplicates repeat lookups."
+        ),
+        coverage_summary=(
+            "35.3L+ Trademarks (live ?live=1 status & court cases) · "
+            "11.0L+ Patents · 2.04L+ Designs · 2.78L+ Copyrights"
+        ),
         reason=reason,
     )
 
@@ -345,6 +490,8 @@ def search_indiacos_ip(
     class_number: int | None = None,
     company_slug: str | None = None,
     limit: int = 20,
+    live_refresh: bool = False,
+    include_litigation: bool = False,
     transport: httpx.BaseTransport | None = None,
 ) -> IndiaCosSearchResult:
     """Search or fetch Indian Trademarks, Patents, Designs, or Copyrights via IndiaCos."""
@@ -389,12 +536,39 @@ def search_indiacos_ip(
         resource_kind=resource_kind,
         cache_key=cache_key,
     )
-    if cached is not None:
+
+    extra_events: list[str] = []
+    extra_cases: list[dict[str, Any]] = []
+    if (
+        include_litigation
+        and asset_type == "trademark"
+        and app_clean
+        and _SAFE_EXACT_SEGMENT_RE.fullmatch(app_clean)
+    ):
+        extra_events, extra_cases, case_calls, case_cost = _fetch_trademark_litigation_cases(
+            session,
+            base_url=settings.indiacos_api_base_url,
+            api_key=settings.indiacos_api_key,
+            cache_ttl_seconds=settings.indiacos_cache_ttl_seconds,
+            app_clean=app_clean,
+            live_refresh=live_refresh,
+            transport=transport,
+        )
+        res.provider_calls += case_calls
+        res.estimated_cost_minor += case_cost
+
+    if cached is not None and not live_refresh:
         raw_rows = cached.payload.get("rows") or []
         hits = [
             hit
             for hit in (
-                _normalize_row(row, asset_type=asset_type, from_cache=True)
+                _normalize_row(
+                    row,
+                    asset_type=asset_type,
+                    from_cache=True,
+                    extra_legal_events=extra_events,
+                    extra_litigation_cases=extra_cases,
+                )
                 for row in raw_rows
                 if isinstance(row, dict)
             )
@@ -404,16 +578,27 @@ def search_indiacos_ip(
         res.from_cache = True
         return res
 
-    # Exact trademark lookup uses /trademark/{app_no}; other assets use static search paths.
+    # Exact lookups use /{asset}/{id} when the identifier is a safe single path segment;
+    # trademark exact lookups additionally support live CGPDTM refresh via ?live=1.
     static_search_paths: dict[str, str] = {
         "trademark": "/trademark/search",
         "patent": "/patent/search",
         "design": "/design/search",
         "copyright": "/copyright/search",
     }
-    if asset_type == "trademark" and app_clean and _SAFE_APP_NO_RE.fullmatch(app_clean):
-        path = f"/trademark/{quote(app_clean, safe='')}"
-        params: dict[str, object] | None = None
+    exact_lookup_prefixes: dict[str, str] = {
+        "trademark": "/trademark/",
+        "patent": "/patent/",
+        "design": "/design/",
+        "copyright": "/copyright/",
+    }
+    is_live_trademark_exact = False
+    if app_clean and _SAFE_EXACT_SEGMENT_RE.fullmatch(app_clean):
+        path = f"{exact_lookup_prefixes[asset_type]}{quote(app_clean, safe='')}"
+        params: dict[str, object] | None = (
+            {"live": "1"} if (asset_type == "trademark" and live_refresh) else None
+        )
+        is_live_trademark_exact = bool(asset_type == "trademark" and live_refresh)
     else:
         path = static_search_paths[asset_type]
         params = {"limit": bounded_limit}
@@ -425,8 +610,6 @@ def search_indiacos_ip(
         if class_number is not None and asset_type == "trademark":
             params["class"] = int(class_number)
 
-    res.provider_calls = 1
-    res.estimated_cost_minor = COST_PER_CALL_PAISE
     body = _send_indiacos_get(
         base_url=settings.indiacos_api_base_url,
         api_key=settings.indiacos_api_key,
@@ -434,6 +617,35 @@ def search_indiacos_ip(
         params=params,
         transport=transport,
     )
+    if body.get("_live_refresh_pending"):
+        res.live_refresh_pending = True
+        retry_val = body.get("retry_after")
+        if isinstance(retry_val, int | float) and retry_val >= 0:
+            res.retry_after_seconds = int(retry_val)
+        elif isinstance(retry_val, str) and retry_val.isdigit():
+            res.retry_after_seconds = int(retry_val)
+        if cached is not None:
+            raw_rows = cached.payload.get("rows") or []
+            res.hits = [
+                hit
+                for hit in (
+                    _normalize_row(
+                        row,
+                        asset_type=asset_type,
+                        from_cache=True,
+                        extra_legal_events=extra_events,
+                        extra_litigation_cases=extra_cases,
+                    )
+                    for row in raw_rows
+                    if isinstance(row, dict)
+                )
+                if hit is not None
+            ][:bounded_limit]
+            res.from_cache = True
+        return res
+
+    res.provider_calls += 1
+    res.estimated_cost_minor += COST_PER_CALL_PAISE
     rows = _extract_rows(body)[:bounded_limit]
     upsert_cached_json(
         session,
@@ -448,7 +660,15 @@ def search_indiacos_ip(
     res.hits = [
         hit
         for hit in (
-            _normalize_row(row, asset_type=asset_type, from_cache=False) for row in rows
+            _normalize_row(
+                row,
+                asset_type=asset_type,
+                from_cache=False,
+                extra_legal_events=extra_events,
+                extra_litigation_cases=extra_cases,
+                live_refreshed=is_live_trademark_exact,
+            )
+            for row in rows
         )
         if hit is not None
     ]

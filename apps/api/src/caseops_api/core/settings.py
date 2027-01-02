@@ -53,7 +53,9 @@ def parse_activity_report_recipients(value: str) -> tuple[str, ...]:
             raise ValueError(message)
         try:
             normalized = validate_email(
-                address, check_deliverability=False, allow_display_name=False,
+                address,
+                check_deliverability=False,
+                allow_display_name=False,
             ).normalized
         except EmailNotValidError:
             raise ValueError(message) from None
@@ -153,10 +155,12 @@ class Settings(BaseSettings):
     gcp_project_id: str | None = Field(default=None)
     portfolio_export_dispatch_mode: Literal["local_background", "cloud_tasks"] = "local_background"
     portfolio_export_task_region: str = Field(
-        default="asia-south1", pattern=r"^[a-z]+-[a-z]+[0-9]$",
+        default="asia-south1",
+        pattern=r"^[a-z]+-[a-z]+[0-9]$",
     )
     portfolio_export_task_queue: str = Field(
-        default="caseops-portfolio-exports", pattern=r"^[a-z][a-z0-9-]{0,62}$",
+        default="caseops-portfolio-exports",
+        pattern=r"^[a-z][a-z0-9-]{0,62}$",
     )
     portfolio_export_task_url: str = "https://api.caseops.ai/api/internal/portfolio-exports/run"
     portfolio_export_worker_secret: str | None = Field(default=None, min_length=32)
@@ -304,9 +308,11 @@ class Settings(BaseSettings):
     ip_rule_governance_enabled: bool = Field(default=True)
     ip_rule_governance_rollout_expires_at: datetime | None = Field(default=None)
 
-    # All-India IP Registry live providers (CAPTCHA-free):
-    # - IndiaCos licensed API (Trademarks, Patents, Designs, Copyrights; cached 24h)
-    # - Free official EPO Open Patent Services (Indian IN published patent biblio/INPADOC/family)
+    # All-India & Global IP Registry live providers (CAPTCHA-free):
+    # - IndiaCos licensed API (Trademarks, Patents, Designs, Copyrights; cached 24h; ?live=1)
+    # - Free official EPO Open Patent Services (Indian IN + global published patents/INPADOC/family)
+    # - Polite CAPTCHA-free IP India live utilities (TMR VC Hearings & Live GI Public Search)
+    # - Optional plug-and-play real-time trademark APIs (Trademark Search Pro, TMSearch.ai, EUIPO)
     indiacos_enabled: bool = Field(default=False)
     indiacos_api_base_url: str = Field(default="https://indiacos.com/api/v1")
     indiacos_api_key: str | None = Field(default=None)
@@ -316,6 +322,24 @@ class Settings(BaseSettings):
     epo_ops_consumer_key: str | None = Field(default=None)
     epo_ops_consumer_secret: str | None = Field(default=None)
     epo_ops_cache_ttl_seconds: int = Field(default=86400, ge=300, le=2592000)
+    ip_realtime_utilities_enabled: bool = Field(default=True)
+    ip_realtime_utilities_cache_ttl_seconds: int = Field(default=900, ge=60, le=86400)
+    trademark_search_pro_enabled: bool = Field(default=False)
+    trademark_search_pro_api_base_url: str = Field(
+        default="https://api.trademarksearchpro.com/india"
+    )
+    trademark_search_pro_api_key: str | None = Field(default=None)
+    trademark_search_pro_cache_ttl_seconds: int = Field(default=21600, ge=300, le=604800)
+    tmsearch_ai_enabled: bool = Field(default=False)
+    tmsearch_ai_api_base_url: str = Field(default="https://api.tmsearch.ai")
+    tmsearch_ai_api_key: str | None = Field(default=None)
+    tmsearch_ai_cache_ttl_seconds: int = Field(default=21600, ge=300, le=604800)
+    euipo_api_enabled: bool = Field(default=False)
+    euipo_api_base_url: str = Field(default="https://api.euipo.europa.eu/trademark-search")
+    euipo_token_url: str = Field(default="https://auth.euipo.europa.eu/oidc/accessToken")
+    euipo_client_id: str | None = Field(default=None)
+    euipo_client_secret: str | None = Field(default=None)
+    euipo_cache_ttl_seconds: int = Field(default=21600, ge=300, le=604800)
 
     # IPLF-027A reliability/workflow foundations. A deploy must not start
     # draining the shared outbox merely because Temporal or a broader IP
@@ -350,7 +374,8 @@ class Settings(BaseSettings):
     )
     # Keep the legacy environment key and single-address default.
     activity_report_recipient_email: str = Field(
-        default="mishra.sanjeev@gmail.com", max_length=ACTIVITY_REPORT_RECIPIENT_MAX_LENGTH,
+        default="mishra.sanjeev@gmail.com",
+        max_length=ACTIVITY_REPORT_RECIPIENT_MAX_LENGTH,
     )
     activity_report_enabled: bool = Field(default=True)
     # Public key that SendGrid signs event webhooks with. When set,
@@ -399,9 +424,7 @@ class Settings(BaseSettings):
     # for 1-tap inbound WhatsApp verification (`VERIFY <code>`). When configured
     # alongside the webhook verify token and app secret, WhatsApp does not
     # require Meta's Authentication OTP template to verify user numbers.
-    whatsapp_business_phone_e164: str | None = Field(
-        default=None, pattern=r"^\+[1-9][0-9]{7,14}$"
-    )
+    whatsapp_business_phone_e164: str | None = Field(default=None, pattern=r"^\+[1-9][0-9]{7,14}$")
     phone_provider_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
 
     # LW-S10: Outlook calendar sync. Manual sync is enabled only when
@@ -524,14 +547,16 @@ class Settings(BaseSettings):
     google_translation_project_id: str | None = Field(
         default=None,
         validation_alias=AliasChoices(
-            "CASEOPS_GOOGLE_TRANSLATION_PROJECT_ID", "GOOGLE_CLOUD_PROJECT_ID",
+            "CASEOPS_GOOGLE_TRANSLATION_PROJECT_ID",
+            "GOOGLE_CLOUD_PROJECT_ID",
         ),
     )
     google_translation_location: str = Field(
         default="us-central1",
         pattern=r"^(global|[a-z]+-[a-z]+[0-9])$",
         validation_alias=AliasChoices(
-            "CASEOPS_GOOGLE_TRANSLATION_LOCATION", "GOOGLE_CLOUD_LOCATION",
+            "CASEOPS_GOOGLE_TRANSLATION_LOCATION",
+            "GOOGLE_CLOUD_LOCATION",
         ),
     )
     google_translation_api_base_url: str = Field(default="https://translate.googleapis.com")
@@ -588,9 +613,7 @@ class Settings(BaseSettings):
     # enables it, the gate starts only in the configured period and missing
     # reconciliation blocks transport rather than inventing a zero balance.
     ai_money_budget_enabled: bool = Field(default=False)
-    ai_money_budget_start_month: str = Field(
-        default="2026-12", pattern=r"^\d{4}-(0[1-9]|1[0-2])$"
-    )
+    ai_money_budget_start_month: str = Field(default="2026-12", pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     # Fallback model when a purpose-specific one is not set. Per-purpose
     # routing lets operators use the best legal drafting model (e.g. Gemini 4
     # Neon on Gemini/Vertex) for citation-grounded drafting while keeping a
@@ -633,9 +656,7 @@ class Settings(BaseSettings):
     # scripts/deploy-prod.sh). A fallback must finish 20 s before it.
     api_request_timeout_seconds: int = Field(default=120, ge=30, le=3600)
     llm_fallback_model: Literal["gemini-3.8-flash"] = "gemini-3.8-flash"
-    llm_gemini_project: str | None = Field(
-        default=None, pattern=r"^[a-z][a-z0-9-]{4,61}[a-z0-9]$"
-    )
+    llm_gemini_project: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{4,61}[a-z0-9]$")
     llm_gemini_location: Literal["global"] = "global"
     # 2026-05-01: $/day cap on Layer 2 corpus metadata extraction
     # (services/corpus_structured.py). Set to 0 or negative to fall
@@ -809,6 +830,7 @@ class Settings(BaseSettings):
         if value is None:
             return None
         from caseops_api.core.native_client_versions import version_parts
+
         if type(value) is not str:
             raise ValueError("Client version must contain three numeric components.")
         version_parts(value)
@@ -873,7 +895,10 @@ class Settings(BaseSettings):
             if existing
         ):
             raise ValueError("Portfolio export worker authentication requires a dedicated key.")
-        if self.portfolio_export_task_url != "https://api.caseops.ai/api/internal/portfolio-exports/run":
+        if (
+            self.portfolio_export_task_url
+            != "https://api.caseops.ai/api/internal/portfolio-exports/run"
+        ):
             raise ValueError("Portfolio export tasks require the canonical HTTPS worker URL.")
         return self
 

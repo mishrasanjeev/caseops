@@ -83,15 +83,26 @@ def _validate_base_url(raw_url: str) -> str:
     return raw_url.rstrip("/")
 
 
+SUPPORTED_EPO_JURISDICTIONS: frozenset[str] = frozenset(
+    {"IN", "ALL", "WO", "US", "EP", "CN", "JP", "KR", "GB", "DE", "AU"}
+)
 _SAFE_IN_NUMBER_RE = re.compile(r"^IN(?:[0-9]{4,15}|[0-9]{1,8}(?:CH|DE|KO|MU)[0-9]{4})$")
 _SAFE_IN_DOCDB_RE = re.compile(
     r"^IN\.(?:[0-9]{4,15}|[0-9]{1,8}(?:CH|DE|KO|MU)[0-9]{4})(?:\.(?:A|A1|B|B1|C))?$"
+)
+_SAFE_GLOBAL_NUMBER_RE = re.compile(
+    r"^(?:IN|WO|US|EP|CN|JP|KR|GB|DE|AU)(?:[0-9]{4,15}|[0-9]{1,8}(?:CH|DE|KO|MU)[0-9]{4})$"
+)
+_SAFE_GLOBAL_DOCDB_RE = re.compile(
+    r"^(?:IN|WO|US|EP|CN|JP|KR|GB|DE|AU)\."
+    r"(?:[0-9]{4,15}|[0-9]{1,8}(?:CH|DE|KO|MU)[0-9]{4})(?:\.[A-Z][0-9]?)?$"
 )
 _PRE2016_IN_RE = re.compile(
     r"^(?:IN)?([0-9]{1,8})(CHENP|DELNP|KOLNP|MUMNP|CHE|DEL|KOL|MUM|CH|DE|KO|MU)"
     r"([0-9]{4})([A-Z][0-9]?)?$"
 )
 _MODERN_IN_RE = re.compile(r"^(?:IN)?([0-9]{4,15})([A-Z][0-9]?)?$")
+_GLOBAL_PUB_RE = re.compile(r"^(WO|US|EP|CN|JP|KR|GB|DE|AU)([0-9]{4,15})([A-Z][0-9]?)?$")
 _ISO_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _IN_SEPARATOR_CHARS = frozenset(" \t\r\n/-")
 
@@ -100,6 +111,15 @@ _IN_SEPARATOR_CHARS = frozenset(" \t\r\n/-")
 class _NormalizedInPatentId:
     epodoc: str
     docdb_with_kind: str
+
+
+def _canonical_epo_jurisdiction(raw: str | None) -> str:
+    cleaned = (raw or "IN").strip().upper()
+    if cleaned == "UK":
+        cleaned = "GB"
+    elif cleaned == "EU":
+        cleaned = "EP"
+    return cleaned if cleaned in SUPPORTED_EPO_JURISDICTIONS else "IN"
 
 
 def _canonical_in_office_code(raw: str) -> str | None:
@@ -117,16 +137,8 @@ def _canonical_in_office_code(raw: str) -> str | None:
 def _canonical_kind_code(raw: str | None) -> str | None:
     if not raw:
         return None
-    if raw == "A":
-        return "A"
-    if raw == "A1":
-        return "A1"
-    if raw == "B":
-        return "B"
-    if raw == "B1":
-        return "B1"
-    if raw == "C":
-        return "C"
+    if raw in {"A", "A1", "A2", "A3", "B", "B1", "B2", "C", "U", "U1"}:
+        return raw
     return None
 
 
@@ -174,6 +186,44 @@ def _normalize_in_patent_id(raw: str | None) -> _NormalizedInPatentId | None:
     if not _SAFE_IN_NUMBER_RE.fullmatch(epodoc) or not _SAFE_IN_DOCDB_RE.fullmatch(docdb_with_kind):
         return None
     return _NormalizedInPatentId(epodoc=epodoc, docdb_with_kind=docdb_with_kind)
+
+
+def _normalize_global_patent_id(
+    raw: str | None,
+    *,
+    jurisdiction: str = "IN",
+) -> _NormalizedInPatentId | None:
+    cleaned = (raw or "").strip().upper()
+    if not cleaned or len(cleaned) > 64:
+        return None
+    compact = "".join(ch for ch in cleaned if ch not in _IN_SEPARATOR_CHARS)
+    if not compact or len(compact) > 32:
+        return None
+
+    jur = _canonical_epo_jurisdiction(jurisdiction)
+    global_match = _GLOBAL_PUB_RE.fullmatch(compact)
+    if global_match:
+        cc = global_match.group(1)
+        digits = global_match.group(2)
+        kind_literal = _canonical_kind_code(global_match.group(3)) or "A1"
+        epodoc = f"{cc}{digits}"
+        docdb_with_kind = f"{cc}.{digits}.{kind_literal}"
+        if _SAFE_GLOBAL_NUMBER_RE.fullmatch(epodoc) and _SAFE_GLOBAL_DOCDB_RE.fullmatch(
+            docdb_with_kind
+        ):
+            return _NormalizedInPatentId(epodoc=epodoc, docdb_with_kind=docdb_with_kind)
+        return None
+
+    if jur not in {"IN", "ALL"} and compact.isdigit() and 4 <= len(compact) <= 15:
+        epodoc = f"{jur}{compact}"
+        docdb_with_kind = f"{jur}.{compact}.A1"
+        if _SAFE_GLOBAL_NUMBER_RE.fullmatch(epodoc) and _SAFE_GLOBAL_DOCDB_RE.fullmatch(
+            docdb_with_kind
+        ):
+            return _NormalizedInPatentId(epodoc=epodoc, docdb_with_kind=docdb_with_kind)
+        return None
+
+    return _normalize_in_patent_id(raw)
 
 
 def _normalize_in_number(raw: str | None) -> str | None:
@@ -398,8 +448,9 @@ def parse_epo_biblio_xml(xml_bytes: bytes, *, from_cache: bool = False) -> list[
         applicants = preferred_applicants or fallback_applicants
         records.append(
             {
+                "country": country,
                 "application_number": pub_id,
-                "title": (title or pub_id or "Indian Patent Publication")[:360],
+                "title": (title or pub_id or "Patent Publication")[:360],
                 "applicant_or_proprietor": "; ".join(applicants[:4])[:255] if applicants else None,
                 "filing_date": filing_date,
                 "publication_date": pub_date,
@@ -480,12 +531,22 @@ def parse_epo_family_xml(xml_bytes: bytes) -> list[str]:
 
 
 def _hit_from_cached_record(rec: dict[str, object], *, from_cache: bool) -> LiveIpRegistryHit:
+    app_no = str(rec.get("application_number") or "") or None
+    country = str(rec.get("country") or "").strip().upper()
+    if not country and app_no and len(app_no) >= 2 and app_no[:2].isalpha():
+        country = app_no[:2].upper()
+    country = country or "IN"
+    source_label = (
+        "EPO Open Patent Services (Official IN Patent / INPADOC)"
+        if country == "IN"
+        else f"EPO Open Patent Services (Official {country} Patent / INPADOC)"
+    )
     return LiveIpRegistryHit(
         source_kind="epo_ops",
-        source_label="EPO Open Patent Services (Official IN Patent / INPADOC)",
+        source_label=source_label,
         asset_type="patent",
-        application_number=str(rec.get("application_number") or "") or None,
-        title=str(rec.get("title") or "Indian Patent Publication"),
+        application_number=app_no,
+        title=str(rec.get("title") or "Patent Publication"),
         applicant_or_proprietor=(
             str(rec.get("applicant_or_proprietor")) if rec.get("applicant_or_proprietor") else None
         ),
@@ -497,6 +558,7 @@ def _hit_from_cached_record(rec: dict[str, object], *, from_cache: bool) -> Live
         family_members=[str(m) for m in (rec.get("family_members") or []) if m],
         source_url=str(rec.get("source_url")) if rec.get("source_url") else None,
         from_cache=from_cache,
+        raw_fields={"jurisdiction": country},
     )
 
 
@@ -518,7 +580,7 @@ def epo_ops_provider_readiness() -> IpRegistryProviderReadiness:
         )
     return IpRegistryProviderReadiness(
         provider_key="epo_ops",
-        display_name="EPO Open Patent Services (Indian IN Patents & INPADOC)",
+        display_name="EPO Open Patent Services (Indian & Global Patents + INPADOC)",
         asset_scope=["patent"],
         automation_mode="official_open_api",
         requires_captcha=False,
@@ -526,7 +588,8 @@ def epo_ops_provider_readiness() -> IpRegistryProviderReadiness:
         enabled=enabled,
         cost_note="Free official EPO OPS API (INR 0, up to 4 GB/week free tier, cached 24h).",
         coverage_summary=(
-            "Indian (IN) published patents · Bibliographic · INPADOC legal status · Families"
+            "Indian (IN) & Global (WO, US, EP, CN, JP, KR, GB, DE, AU) published patents · "
+            "INPADOC legal status · Patent families"
         ),
         reason=reason,
     )
@@ -537,15 +600,18 @@ def search_epo_indian_patents(
     *,
     query: str | None = None,
     application_number: str | None = None,
+    jurisdiction: str = "IN",
+    live_refresh: bool = False,
     limit: int = 15,
     transport: httpx.BaseTransport | None = None,
 ) -> EpoOpsSearchResult:
-    """Query free official EPO OPS for Indian (`IN`) patent biblio, INPADOC & families."""
+    """Query free official EPO OPS for Indian (`IN`) or global patent biblio, INPADOC & families."""
     res = EpoOpsSearchResult()
-    in_id = _normalize_in_patent_id(application_number)
-    in_number = in_id.epodoc if in_id is not None else None
+    jur = _canonical_epo_jurisdiction(jurisdiction)
+    patent_id = _normalize_global_patent_id(application_number, jurisdiction=jur)
+    pub_number = patent_id.epodoc if patent_id is not None else None
     q_norm = normalize_search_text(query)
-    if not in_number and not q_norm:
+    if not pub_number and not q_norm:
         res.skipped_reason = "empty_query"
         return res
 
@@ -562,22 +628,27 @@ def search_epo_indian_patents(
         return res
 
     bounded_limit = max(1, min(int(limit), 25))
-    cache_key = make_cache_key("in_patent_v2", in_number or "", q_norm, str(bounded_limit))
-    cached = get_cached_json(
-        session,
-        provider=PROVIDER_KEY,
-        resource_kind=RESOURCE_IN_PATENT,
-        cache_key=cache_key,
+    cache_key = (
+        make_cache_key("in_patent_v2", pub_number or "", q_norm, str(bounded_limit))
+        if jur == "IN"
+        else make_cache_key("global_patent_v1", jur, pub_number or "", q_norm, str(bounded_limit))
     )
-    if cached is not None:
-        raw_recs = cached.payload.get("records") or []
-        res.hits = [
-            _hit_from_cached_record(rec, from_cache=True)
-            for rec in raw_recs
-            if isinstance(rec, dict)
-        ][:bounded_limit]
-        res.from_cache = True
-        return res
+    if not live_refresh:
+        cached = get_cached_json(
+            session,
+            provider=PROVIDER_KEY,
+            resource_kind=RESOURCE_IN_PATENT,
+            cache_key=cache_key,
+        )
+        if cached is not None:
+            raw_recs = cached.payload.get("records") or []
+            res.hits = [
+                _hit_from_cached_record(rec, from_cache=True)
+                for rec in raw_recs
+                if isinstance(rec, dict)
+            ][:bounded_limit]
+            res.from_cache = True
+            return res
 
     base_url = _validate_base_url(settings.epo_ops_api_base_url)
     records: list[dict[str, object]] = []
@@ -592,17 +663,17 @@ def search_epo_indian_patents(
             consumer_key=settings.epo_ops_consumer_key,
             consumer_secret=settings.epo_ops_consumer_secret,
         )
-        if in_id is not None and _SAFE_IN_NUMBER_RE.fullmatch(in_id.epodoc):
-            safe_in = quote(in_id.epodoc, safe="")
+        if patent_id is not None and _SAFE_GLOBAL_NUMBER_RE.fullmatch(patent_id.epodoc):
+            safe_pub = quote(patent_id.epodoc, safe="")
             use_docdb = False
             res.provider_calls += 1
             biblio_xml = _ops_get_xml(
                 client,
-                url=f"{base_url}/rest-services/published-data/publication/epodoc/{safe_in}/biblio",
+                url=f"{base_url}/rest-services/published-data/publication/epodoc/{safe_pub}/biblio",
                 access_token=access_token,
             )
-            if not biblio_xml and _SAFE_IN_DOCDB_RE.fullmatch(in_id.docdb_with_kind):
-                safe_docdb = quote(in_id.docdb_with_kind, safe="")
+            if not biblio_xml and _SAFE_GLOBAL_DOCDB_RE.fullmatch(patent_id.docdb_with_kind):
+                safe_docdb = quote(patent_id.docdb_with_kind, safe="")
                 res.provider_calls += 1
                 biblio_xml = _ops_get_xml(
                     client,
@@ -629,13 +700,13 @@ def search_epo_indian_patents(
                             merged_ipc.append(code_str)
                     primary["classes_or_ipc"] = merged_ipc
 
-                if use_docdb and _SAFE_IN_DOCDB_RE.fullmatch(in_id.docdb_with_kind):
-                    safe_docdb = quote(in_id.docdb_with_kind, safe="")
+                if use_docdb and _SAFE_GLOBAL_DOCDB_RE.fullmatch(patent_id.docdb_with_kind):
+                    safe_docdb = quote(patent_id.docdb_with_kind, safe="")
                     legal_url = f"{base_url}/rest-services/legal/publication/docdb/{safe_docdb}"
                     family_url = f"{base_url}/rest-services/family/publication/docdb/{safe_docdb}"
                 else:
-                    legal_url = f"{base_url}/rest-services/legal/publication/epodoc/{safe_in}"
-                    family_url = f"{base_url}/rest-services/family/publication/epodoc/{safe_in}"
+                    legal_url = f"{base_url}/rest-services/legal/publication/epodoc/{safe_pub}"
+                    family_url = f"{base_url}/rest-services/family/publication/epodoc/{safe_pub}"
 
                 res.provider_calls += 1
                 legal_xml = _ops_get_xml(client, url=legal_url, access_token=access_token)
@@ -653,11 +724,8 @@ def search_epo_indian_patents(
         else:
             safe_q = " ".join(re.sub(r'["<>()]+', " ", (query or "").strip()).split())
             if safe_q:
-                cql = (
-                    f'pn=IN and txt all "{safe_q}"'
-                    if " " in safe_q
-                    else f'pn=IN and txt="{safe_q}"'
-                )
+                text_expr = f'txt all "{safe_q}"' if " " in safe_q else f'txt="{safe_q}"'
+                cql = text_expr if jur == "ALL" else f"pn={jur} and {text_expr}"
                 res.provider_calls += 1
                 search_xml = _ops_get_xml(
                     client,
@@ -673,10 +741,13 @@ def search_epo_indian_patents(
         provider=PROVIDER_KEY,
         resource_kind=RESOURCE_IN_PATENT,
         cache_key=cache_key,
-        canonical_ref=f"epo-ops:{in_number or q_norm}"[:255],
+        canonical_ref=f"epo-ops:{jur}:{pub_number or q_norm}"[:255],
         payload={"records": records},
         ttl_seconds=settings.epo_ops_cache_ttl_seconds,
         now=datetime.now(UTC),
     )
     res.hits = [_hit_from_cached_record(rec, from_cache=False) for rec in records]
     return res
+
+
+search_epo_patents = search_epo_indian_patents
