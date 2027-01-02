@@ -2549,4 +2549,135 @@ def test_frictionless_billing_emails_reminders_alerts_and_deep_links_20270102(
     assert cli_mod._int_counter({"payment_reminders_sent": 3}, "payment_reminders_sent") == 3
 
 
+def test_upi_mandate_self_heals_stale_uat_plan_and_customer_ids_20270102(
+    in_memory_db, monkeypatch
+):
+    """Switching UAT -> Production leaves UAT provider_plan_id & provider_customer_id cached.
+    Verify create_upi_mandate_subscription_checkout self-heals BOTH on Pine Labs rejection
+    ('Plan not available...' HTTP 400 and 'Customer not found' HTTP 500), overwrites DB rows,
+    and succeeds cleanly without failing the user."""
+
+    from sqlalchemy import select
+
+    from caseops_api.services import saas_wallet_and_invoicing as wallet_mod
+    from caseops_api.services.pine_labs import (
+        PineLabsCustomerResult,
+        PineLabsSubscriptionPlanResult,
+        PineLabsSubscriptionResult,
+    )
+    from caseops_api.services.saas_billing_core import ensure_billing_account
+
+    session = in_memory_db.session
+    company = in_memory_db.company
+    account = ensure_billing_account(session, company)
+    price = session.scalar(
+        select(BillingPlanPrice).where(
+            BillingPlanPrice.plan_version_id == in_memory_db.subscription.plan_version_id,
+            BillingPlanPrice.interval == "month",
+        )
+    )
+    assert price is not None
+
+    # Seed stale UAT IDs into account and price rows.
+    account.provider_customer_id = "uat-cust-stale-1"
+    price.provider_plan_id = "uat-plan-stale-1"
+    price.provider_plan_reference = "co-solo-pro-m-stale"
+    session.add_all([account, price])
+    session.commit()
+
+    _configure_live_pinelabs(monkeypatch)
+
+    seen_calls: list[tuple[str, str, str]] = []
+    created_cust_refs: list[str] = []
+    created_plan_refs: list[str] = []
+
+    def _fake_create_customer(self, **kwargs):
+        created_cust_refs.append(kwargs["merchant_customer_reference"])
+        return PineLabsCustomerResult(
+            customer_id="prod-cust-fresh-1", status="ACTIVE", raw_payload={}
+        )
+
+    def _fake_create_plan(self, **kwargs):
+        created_plan_refs.append(kwargs["merchant_plan_reference"])
+        return PineLabsSubscriptionPlanResult(
+            plan_id="prod-plan-fresh-1", status="ACTIVE", raw_payload={}
+        )
+
+    def _fake_create_sub(self, **kwargs):
+        seen_calls.append(
+            (kwargs["plan_id"], kwargs["customer_id"], kwargs["merchant_subscription_reference"])
+        )
+        if kwargs["plan_id"] == "uat-plan-stale-1":
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Pine Labs gateway error during create_subscription (HTTP 400) "
+                    "(Plan not available for the Merchant for the plan id.)."
+                ),
+            )
+        if kwargs["customer_id"] == "uat-cust-stale-1":
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Pine Labs gateway error during create_subscription (HTTP 500) "
+                    "(Customer not found)."
+                ),
+            )
+        return PineLabsSubscriptionResult(
+            subscription_id="prod-sub-live-1",
+            order_id="prod-ord-live-1",
+            redirect_url="https://checkout.pinelabsonline.com/mandate/prod-sub-live-1",
+            status="CREATED",
+            mandate_status=BillingMandateStatus.PENDING,
+            raw_payload={"subscription_id": "prod-sub-live-1"},
+        )
+
+    monkeypatch.setattr(PineLabsGatewayClient, "create_customer", _fake_create_customer)
+    monkeypatch.setattr(PineLabsGatewayClient, "create_subscription_plan", _fake_create_plan)
+    monkeypatch.setattr(PineLabsGatewayClient, "create_subscription", _fake_create_sub)
+
+    resp = wallet_mod.create_upi_mandate_subscription_checkout(
+        session,
+        context=in_memory_db.context,
+        plan_code="solo_pro",
+        interval="month",
+    )
+    assert resp.status == BillingCheckoutStatus.PAYMENT_PENDING
+    assert resp.provider_checkout_url == (
+        "https://checkout.pinelabsonline.com/mandate/prod-sub-live-1"
+    )
+    assert len(seen_calls) == 3
+    assert seen_calls[0][:2] == ("uat-plan-stale-1", "uat-cust-stale-1")
+    assert seen_calls[1][:2] == ("prod-plan-fresh-1", "uat-cust-stale-1")
+    assert seen_calls[2][:2] == ("prod-plan-fresh-1", "prod-cust-fresh-1")
+    assert len({ref for _, _, ref in seen_calls}) == 3
+    assert created_plan_refs[0].startswith("co-prod-")
+    assert created_cust_refs[0].startswith("co-prod-")
+
+    # Verify DB rows were overwritten with fresh Production IDs so next call has zero retries.
+    session.refresh(account)
+    session.refresh(price)
+    assert account.provider_customer_id == "prod-cust-fresh-1"
+    assert price.provider_plan_id == "prod-plan-fresh-1"
+    assert (price.provider_plan_reference or "").startswith("co-prod-")
+
+    # Non-stale provider failure still raises immediately without retrying.
+    monkeypatch.setattr(
+        PineLabsGatewayClient,
+        "create_subscription",
+        lambda self, **kwargs: (_ for _ in ()).throw(
+            HTTPException(status_code=502, detail="Pine Labs gateway timeout")
+        ),
+    )
+    with pytest.raises(HTTPException) as exc_non_stale:
+        wallet_mod.create_upi_mandate_subscription_checkout(
+            session,
+            context=in_memory_db.context,
+            plan_code="solo_pro",
+            interval="month",
+        )
+    assert exc_non_stale.value.status_code == 502
+
+
+
 
