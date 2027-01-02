@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import html
 import logging
 import os
 import re
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -1468,12 +1470,137 @@ def render_saas_payment_receipt_pdf(
     return rendered
 
 
+def _resolve_billing_recipient_email(
+    session: Session,
+    *,
+    company: Company,
+    account: BillingAccount,
+    to_email: str | None = None,
+) -> str:
+    """Resolve recipient email from explicit override, billing profile, or active owner/admin."""
+
+    explicit = (to_email or "").strip()
+    if explicit:
+        return explicit
+    configured = (account.billing_email or "").strip()
+    if configured:
+        return configured
+    memberships = list(
+        session.scalars(
+            select(CompanyMembership)
+            .options(selectinload(CompanyMembership.user))
+            .where(
+                CompanyMembership.company_id == company.id,
+                CompanyMembership.is_active.is_(True),
+                CompanyMembership.role.in_(("owner", "admin")),
+            )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
+            .limit(10)
+        ).all()
+    )
+    memberships.sort(key=lambda m: 0 if m.role == "owner" else 1)
+    for member in memberships:
+        if member.user is not None and member.user.is_active:
+            email = (member.user.email or "").strip()
+            if email:
+                return email
+    return ""
+
+
+def _safe_http_url(url: str | None) -> str | None:
+    cleaned = (url or "").strip()
+    if cleaned.startswith(("https://", "http://")):
+        return cleaned
+    return None
+
+
+def _render_billing_email_html(
+    *,
+    badge_text: str,
+    badge_bg: str,
+    badge_fg: str,
+    heading: str,
+    greeting_name: str,
+    lead_paragraph: str,
+    summary_rows: list[tuple[str, str]],
+    primary_cta_label: str,
+    primary_cta_url: str | None,
+    secondary_cta_label: str | None = None,
+    secondary_cta_url: str | None = None,
+    footer_note: str,
+    seller_legal_name: str,
+    seller_trade_name: str,
+    seller_gstin: str,
+) -> str:
+    """Render an escaped, mobile-friendly HTML billing email with direct CTA buttons."""
+
+    rows_html = "".join(
+        "<tr>"
+        f'<td style="padding:8px 0;color:#475569;font-size:13px;border-bottom:1px solid #e2e8f0;">'
+        f"{html.escape(label)}</td>"
+        '<td style="padding:8px 0;color:#0f172a;font-size:13px;font-weight:600;'
+        f'text-align:right;border-bottom:1px solid #e2e8f0;">{html.escape(value)}</td>'
+        "</tr>"
+        for label, value in summary_rows
+    )
+    cta_blocks: list[str] = []
+    safe_primary = _safe_http_url(primary_cta_url)
+    if safe_primary:
+        cta_blocks.append(
+            f'<a href="{html.escape(safe_primary, quote=True)}" '
+            'style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;'
+            "font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px;"
+            f'margin:4px 8px 4px 0;">{html.escape(primary_cta_label)}</a>'
+        )
+    safe_secondary = _safe_http_url(secondary_cta_url)
+    if secondary_cta_label and safe_secondary and safe_secondary != safe_primary:
+        cta_blocks.append(
+            f'<a href="{html.escape(safe_secondary, quote=True)}" '
+            'style="display:inline-block;background:#ffffff;color:#0f172a;text-decoration:none;'
+            "font-weight:600;font-size:14px;padding:11px 18px;border-radius:8px;"
+            f'border:1px solid #cbd5e1;margin:4px 0;">{html.escape(secondary_cta_label)}</a>'
+        )
+    buttons_html = (
+        f'<div style="margin:22px 0 18px 0;">{"".join(cta_blocks)}</div>' if cta_blocks else ""
+    )
+    return (
+        '<!doctype html><html><body style="margin:0;padding:24px;background:#f8fafc;'
+        "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
+        'color:#0f172a;">'
+        '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;'
+        'border-radius:12px;overflow:hidden;">'
+        '<div style="padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#ffffff;">'
+        f'<span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;'
+        f'font-weight:700;letter-spacing:0.04em;background:{badge_bg};color:{badge_fg};">'
+        f"{html.escape(badge_text)}</span>"
+        f'<h1 style="margin:12px 0 0 0;font-size:20px;line-height:1.3;color:#0f172a;">'
+        f"{html.escape(heading)}</h1>"
+        "</div>"
+        '<div style="padding:22px 24px;">'
+        f'<p style="margin:0 0 12px 0;font-size:14px;line-height:1.6;color:#334155;">'
+        f"Dear {html.escape(greeting_name)},</p>"
+        f'<p style="margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#334155;">'
+        f"{html.escape(lead_paragraph)}</p>"
+        '<table role="presentation" '
+        'style="width:100%;border-collapse:collapse;margin:8px 0 4px 0;">'
+        f"{rows_html}"
+        "</table>"
+        f"{buttons_html}"
+        f'<p style="margin:0 0 16px 0;font-size:13px;line-height:1.6;color:#475569;">'
+        f"{html.escape(footer_note)}</p>"
+        '<div style="padding-top:14px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">'
+        f"{html.escape(seller_legal_name)} ({html.escape(seller_trade_name)} Billing) · "
+        f"GSTIN: {html.escape(seller_gstin)}"
+        "</div></div></div></body></html>"
+    )
+
+
 def dispatch_billing_email_best_effort(
     session: Session,
     *,
     invoice: BillingManualInvoice,
     company: Company,
-    kind: Literal["invoice_pending", "payment_receipt"],
+    kind: Literal["invoice_pending", "payment_reminder", "payment_receipt"],
     to_email: str | None = None,
 ) -> tuple[bool, str | None]:
     """Email GST Invoice PDF (+ Pay Online link) or Payment Receipt PDF via SendGrid."""
@@ -1482,7 +1609,9 @@ def dispatch_billing_email_best_effort(
 
     settings = get_settings()
     account = ensure_billing_account(session, company)
-    recipient_email = (to_email or account.billing_email or "").strip()
+    recipient_email = _resolve_billing_recipient_email(
+        session, company=company, account=account, to_email=to_email
+    )
     if not recipient_email:
         return False, "no_billing_email"
     if not settings.sendgrid_api_key or not settings.sendgrid_sender_email:
@@ -1493,8 +1622,16 @@ def dispatch_billing_email_best_effort(
         return False, "pytest_email_suppressed"
 
     seller = get_active_seller_profile(session)
-    total = invoice.amount_minor + invoice.tax_amount_minor
+    total = int(invoice.amount_minor) + int(invoice.tax_amount_minor)
+    remaining_due = max(
+        0,
+        total - int(invoice.amount_received_minor or 0) - int(invoice.tds_deducted_minor or 0),
+    )
+    payable_amount = remaining_due if remaining_due > 0 else total
     app_billing_url = f"{str(settings.public_app_url).rstrip('/')}/app/admin/billing"
+    pay_page_url = f"{app_billing_url}?pay_invoice={invoice.id}"
+    invoices_page_url = f"{app_billing_url}?section=invoices"
+    greeting_name = account.billing_name or company.name
     attachments: list[dict[str, str]] = []
     try:
         # Allocate receipt_number BEFORE rendering the Tax Invoice PDF so both attachments
@@ -1535,55 +1672,153 @@ def dispatch_billing_email_best_effort(
                 invoice.amount_received_minor or total, invoice.currency
             )
             ref_txt = invoice.payment_utr or invoice.payment_reference or "Confirmed"
+            mode_txt = invoice.payment_mode or "Pine Labs Online"
             subject = (
                 f"Payment Receipt {invoice.receipt_number} & "
                 f"GST Invoice {invoice.invoice_number} — CaseOps"
             )
             body_text = (
-                f"Dear {account.billing_name or company.name},\n\n"
+                f"Dear {greeting_name},\n\n"
                 f"Thank you for your payment of {paid_fmt} "
                 f"towards CaseOps Tax Invoice {invoice.invoice_number}.\n\n"
                 f"Receipt Number: {invoice.receipt_number}\n"
-                f"Payment Mode: {invoice.payment_mode or 'Pine Labs Online'}\n"
+                f"Payment Mode: {mode_txt}\n"
                 f"Reference / UTR: {ref_txt}\n"
                 f"Seller: {seller.legal_name} (GSTIN: {seller.gstin})\n\n"
                 "Both your GST Tax Invoice PDF and official Payment Receipt PDF "
                 "are attached for your records and GST ITC / tax filings.\n"
                 "You can also download all past invoices, receipts, and GSTR-2B "
                 "summaries anytime at:\n"
-                f"{app_billing_url}\n\n"
+                f"{invoices_page_url}\n\n"
                 f"Regards,\n{seller.legal_name} ({seller.trade_name} Billing)"
             )
-        else:
-            total_fmt = format_money_minor(total, invoice.currency)
-            subject = (
-                f"Pending GST Invoice {invoice.invoice_number} ({total_fmt}) "
-                "— Pay Online | CaseOps"
+            body_html = _render_billing_email_html(
+                badge_text="PAYMENT CONFIRMED",
+                badge_bg="#dcfce7",
+                badge_fg="#166534",
+                heading=f"Payment Receipt {invoice.receipt_number}",
+                greeting_name=greeting_name,
+                lead_paragraph=(
+                    f"Thank you for your payment of {paid_fmt} towards CaseOps GST Tax Invoice "
+                    f"{invoice.invoice_number}."
+                ),
+                summary_rows=[
+                    ("Invoice Number", invoice.invoice_number),
+                    ("Receipt Number", invoice.receipt_number or "Issued"),
+                    ("Amount Paid", paid_fmt),
+                    ("Payment Mode", mode_txt),
+                    ("Reference / UTR", ref_txt),
+                ],
+                primary_cta_label="View Invoices & Tax Reports in CaseOps",
+                primary_cta_url=invoices_page_url,
+                footer_note=(
+                    "Both your GST Tax Invoice PDF and official Payment Receipt PDF are attached "
+                    "for your accounting records and GST Input Tax Credit (GSTR-2B) filings."
+                ),
+                seller_legal_name=seller.legal_name,
+                seller_trade_name=seller.trade_name,
+                seller_gstin=seller.gstin,
             )
-            pay_section = (
-                "\nPay Online securely (UPI / Cards / NetBanking / Wallets):\n"
-                f"{invoice.payment_link_url}\n"
+        else:
+            due_fmt = format_money_minor(payable_amount, invoice.currency)
+            today_local = company_today(company, at=_now())
+            is_overdue = invoice.due_on is not None and invoice.due_on < today_local
+            due_label = format_display_date(invoice.due_on) if invoice.due_on else "Upon receipt"
+            if kind == "payment_reminder":
+                subject = (
+                    f"Overdue Payment Reminder: GST Invoice {invoice.invoice_number} "
+                    f"({due_fmt}) — Pay Online | CaseOps"
+                    if is_overdue
+                    else f"Payment Reminder: GST Invoice {invoice.invoice_number} "
+                    f"({due_fmt}) — Pay Online | CaseOps"
+                )
+                badge_text = "OVERDUE PAYMENT REMINDER" if is_overdue else "PAYMENT REMINDER"
+                badge_bg = "#fee2e2" if is_overdue else "#fef3c7"
+                badge_fg = "#991b1b" if is_overdue else "#92400e"
+                heading = (
+                    f"Invoice {invoice.invoice_number} is Overdue ({due_fmt})"
+                    if is_overdue
+                    else f"Payment Reminder for Invoice {invoice.invoice_number} ({due_fmt})"
+                )
+                lead = (
+                    f"This is a friendly reminder that your CaseOps GST Tax Invoice "
+                    f"{invoice.invoice_number} for {due_fmt} (including GST) "
+                    + (
+                        f"was due on {due_label}."
+                        if is_overdue
+                        else f"is due on {due_label}."
+                    )
+                )
+            else:
+                subject = (
+                    f"Pending GST Invoice {invoice.invoice_number} ({due_fmt}) "
+                    "— Pay Online | CaseOps"
+                )
+                badge_text = "TAX INVOICE READY"
+                badge_bg = "#e0f2fe"
+                badge_fg = "#075985"
+                heading = f"Pending GST Invoice {invoice.invoice_number} ({due_fmt})"
+                lead = (
+                    f"Your CaseOps GST Tax Invoice {invoice.invoice_number} for {due_fmt} "
+                    "(including GST) is ready for online payment"
+                    f"{f' (due {due_label})' if invoice.due_on else ''}."
+                )
+
+            pay_lines = (
+                f"\nPay Online in 1 click (UPI / Cards / NetBanking / Wallets):\n"
+                f"{invoice.payment_link_url}\n\n"
+                f"Or open this invoice directly in CaseOps Billing (Pine Labs or Prepaid Wallet):\n"
+                f"{pay_page_url}\n"
                 if invoice.payment_link_url
-                else f"\nPay Online from your billing dashboard:\n{app_billing_url}\n"
+                else f"\nPay Online directly from CaseOps Billing:\n{pay_page_url}\n"
             )
             body_text = (
-                f"Dear {account.billing_name or company.name},\n\n"
-                f"Your CaseOps GST Tax Invoice {invoice.invoice_number} for "
-                f"{total_fmt} (including GST) is due"
-                f"{f' on {format_display_date(invoice.due_on)}' if invoice.due_on else ''}.\n"
-                f"{pay_section}\n"
+                f"Dear {greeting_name},\n\n"
+                f"{lead}\n"
+                f"{pay_lines}\n"
                 f"Seller: {seller.legal_name} (GSTIN: {seller.gstin})\n"
                 "The GST Tax Invoice PDF is attached. Once paid, your official "
                 "Payment Receipt PDF will be emailed automatically and available "
                 "for download in CaseOps.\n\n"
                 f"Regards,\n{seller.legal_name} ({seller.trade_name} Billing)"
             )
+            body_html = _render_billing_email_html(
+                badge_text=badge_text,
+                badge_bg=badge_bg,
+                badge_fg=badge_fg,
+                heading=heading,
+                greeting_name=greeting_name,
+                lead_paragraph=lead,
+                summary_rows=[
+                    ("Invoice Number", invoice.invoice_number),
+                    ("Amount Due (Incl. GST)", due_fmt),
+                    ("Due Date", due_label),
+                    ("Payment Modes", "UPI, Cards, NetBanking, Wallets or Prepaid Wallet"),
+                ],
+                primary_cta_label=(
+                    f"Pay Online Now ({due_fmt})"
+                    if invoice.payment_link_url
+                    else f"Open Payment Page ({due_fmt})"
+                ),
+                primary_cta_url=invoice.payment_link_url or pay_page_url,
+                secondary_cta_label="Open Invoice in CaseOps Billing",
+                secondary_cta_url=pay_page_url,
+                footer_note=(
+                    "Your GST Tax Invoice PDF is attached. Once paid, your official Payment "
+                    "Receipt PDF will be emailed automatically and stored in CaseOps for GST "
+                    "Input Tax Credit filings."
+                ),
+                seller_legal_name=seller.legal_name,
+                seller_trade_name=seller.trade_name,
+                seller_gstin=seller.gstin,
+            )
 
         ok, _msg_id, err = _send_via_sendgrid_with_attachments(
             to_email=recipient_email,
-            recipient_name=account.billing_name or company.name,
+            recipient_name=greeting_name,
             subject=subject,
             body_text=body_text,
+            body_html=body_html,
             custom_args={"invoice_id": invoice.id, "kind": kind},
             attachments=attachments,
         )
@@ -1593,6 +1828,13 @@ def dispatch_billing_email_best_effort(
                 invoice.receipt_emailed_at = now
                 if invoice.invoice_emailed_at is None:
                     invoice.invoice_emailed_at = now
+            elif kind == "payment_reminder":
+                if invoice.invoice_emailed_at is None:
+                    invoice.invoice_emailed_at = now
+                meta = dict(invoice.metadata_json or {})
+                meta["last_reminder_at"] = now.isoformat()
+                meta["reminder_count"] = int(meta.get("reminder_count") or 0) + 1
+                invoice.metadata_json = meta
             else:
                 invoice.invoice_emailed_at = now
             session.add(invoice)
@@ -2773,6 +3015,16 @@ def build_usage_narration(
     return " · ".join(segments)[:500]
 
 
+_low_wallet_notifier: Callable[[Session, str], int] | None = None
+
+
+def register_low_wallet_notifier(notifier: Callable[[Session, str], int]) -> None:
+    """Register an acyclic callback invoked best-effort when wallet dips below threshold."""
+
+    global _low_wallet_notifier
+    _low_wallet_notifier = notifier
+
+
 def _maybe_record_low_balance_alert(
     session: Session,
     *,
@@ -2817,6 +3069,16 @@ def _maybe_record_low_balance_alert(
             "low_balance_alert_minor": threshold,
         },
     )
+    notifier = _low_wallet_notifier
+    if notifier is not None:
+        try:
+            notifier(session, account.company_id)
+        except Exception as exc:  # pragma: no cover - best-effort admin alert
+            logger.warning(
+                "Low wallet notification dispatch skipped for company %s: %s",
+                account.company_id,
+                type(exc).__name__,
+            )
 
 
 def debit_wallet_for_usage(

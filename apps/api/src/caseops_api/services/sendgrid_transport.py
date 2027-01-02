@@ -69,10 +69,11 @@ def _send_via_sendgrid_with_attachments(
     recipient_name: str | None,
     subject: str,
     body_text: str,
+    body_html: str | None = None,
     custom_args: dict[str, str] | None = None,
     attachments: list[dict[str, str]] | None = None,
 ) -> tuple[bool, str | None, str | None]:
-    """SendGrid Web API v3 dispatch with optional base64 file attachments.
+    """SendGrid Web API v3 dispatch with optional HTML body and base64 attachments.
 
     Kept separate from ``_send_via_sendgrid`` so the neutral plain-text sender
     keeps its immutable AST wire contract unchanged.
@@ -83,6 +84,11 @@ def _send_via_sendgrid_with_attachments(
     to_block: dict = {"email": to_email}
     if recipient_name:
         to_block["name"] = recipient_name
+    content: list[dict[str, str]] = [
+        {"type": "text/plain", "value": body_text},
+    ]
+    if body_html:
+        content.append({"type": "text/html", "value": body_html})
     payload: dict = {
         "personalizations": [
             {
@@ -95,9 +101,7 @@ def _send_via_sendgrid_with_attachments(
             "name": settings.sendgrid_sender_name,
         },
         "subject": subject,
-        "content": [
-            {"type": "text/plain", "value": body_text},
-        ],
+        "content": content,
     }
     if attachments:
         payload["attachments"] = attachments

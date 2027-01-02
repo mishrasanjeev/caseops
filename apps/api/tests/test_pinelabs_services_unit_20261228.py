@@ -2118,3 +2118,435 @@ def test_pine_labs_subscription_payload_sanitization_and_uat_checkout_margin_gat
     assert live_checkout.provider_checkout_url is None
 
 
+def test_frictionless_billing_emails_reminders_alerts_and_deep_links_20270102(
+    in_memory_db, monkeypatch
+):
+    """Covers HTML CTA emails, owner email fallback, automated payment reminders,
+    mandate pre-debit/halted admin alerts, metered low-wallet alerts, and deep links."""
+
+    from sqlalchemy import select
+
+    from caseops_api.db.models import InAppNotification, NotificationDeliveryIntent
+    from caseops_api.scripts import reconcile_saas_billing as cli_mod
+    from caseops_api.services import notification_delivery as notif_mod
+    from caseops_api.services import notification_links as links_mod
+    from caseops_api.services import saas_reconciliation as recon_mod
+    from caseops_api.services import saas_wallet_and_invoicing as wallet_mod
+    from caseops_api.services import sendgrid_transport as sg_mod
+    from caseops_api.services.pine_labs import (
+        PineLabsPresentationResult,
+        PineLabsSubscriptionResult,
+    )
+    from caseops_api.services.saas_billing_core import ensure_billing_account
+
+    session = in_memory_db.session
+    company = in_memory_db.company
+    account = ensure_billing_account(session, company)
+    now = datetime.now(UTC)
+
+    # 1. SendGrid attachment transport includes text/html after text/plain when body_html given.
+    sg_payloads: list[dict] = []
+    monkeypatch.setenv("CASEOPS_SENDGRID_API_KEY", "sg-unit-key")
+    monkeypatch.setenv("CASEOPS_SENDGRID_SENDER_EMAIL", "hearings@caseops.ai")
+    monkeypatch.setenv("CASEOPS_SENDGRID_SENDER_NAME", "CaseOps Billing")
+    get_settings.cache_clear()
+
+    def _fake_sg_post(url, **kwargs):
+        sg_payloads.append(kwargs["json"])
+        return httpx.Response(202, headers={"X-Message-Id": "sg-html-1"})
+
+    monkeypatch.setattr(httpx, "post", _fake_sg_post)
+    ok_sg, msg_sg, err_sg = sg_mod._send_via_sendgrid_with_attachments(
+        to_email="owner@firm.in",
+        recipient_name="Firm Owner",
+        subject="Test HTML",
+        body_text="Plain text body",
+        body_html="<p>HTML body</p>",
+        attachments=[{"content": "YQ==", "type": "application/pdf", "filename": "a.pdf"}],
+    )
+    assert ok_sg and msg_sg == "sg-html-1" and err_sg is None
+    assert [c["type"] for c in sg_payloads[-1]["content"]] == ["text/plain", "text/html"]
+
+    # 2. Billing notification deep links preserve /app/admin/billing default & specialize safely.
+    sample_inv_id = str(uuid4())
+    assert (
+        links_mod.resolve_notification_action_path(
+            source_type="billing_wallet", event_type="wallet_low_balance"
+        )
+        == "/app/admin/billing"
+    )
+    assert (
+        links_mod.resolve_notification_action_path(
+            source_type="saas_billing",
+            event_type="billing_invoice_overdue",
+            metadata={"invoice_id": sample_inv_id},
+        )
+        == f"/app/admin/billing?pay_invoice={sample_inv_id}"
+    )
+    assert (
+        links_mod.sanitize_action_path(f"/app/admin/billing?pay_invoice={sample_inv_id}")
+        == f"/app/admin/billing?pay_invoice={sample_inv_id}"
+    )
+    assert (
+        links_mod.resolve_notification_action_path(
+            source_type="saas_billing",
+            event_type="wallet_low_balance",
+            metadata={"billing_action": "topup"},
+        )
+        == "/app/admin/billing?action=topup"
+    )
+    assert (
+        links_mod.resolve_notification_action_path(
+            source_type="saas_billing",
+            event_type="billing_mandate_halted",
+            metadata={"billing_action": "mandate"},
+        )
+        == "/app/admin/billing?section=mandate"
+    )
+    assert (
+        links_mod.resolve_notification_action_path(
+            source_type="saas_billing",
+            event_type="billing_receipt_ready",
+            metadata={"billing_action": "invoices"},
+        )
+        == "/app/admin/billing?section=invoices"
+    )
+
+    # 3. Owner email fallback when billing_email is blank + HTML CTAs + reminder kind.
+    account.billing_email = None
+    session.add(account)
+    session.flush()
+
+    inv_due_soon = BillingManualInvoice(
+        id=str(uuid4()),
+        company_id=company.id,
+        invoice_number="CO-INV-REM-1",
+        invoice_type="manual",
+        amount_minor=100000,
+        tax_amount_minor=18000,
+        amount_received_minor=0,
+        currency="INR",
+        status="issued",
+        issued_on=date.today() - timedelta(days=5),
+        due_on=date.today() + timedelta(days=2),
+        payment_link_url="https://pay.pluralpay.in/link/rem-1",
+        payment_link_expires_at=now + timedelta(days=5),
+    )
+    session.add(inv_due_soon)
+    session.flush()
+
+    sent_billing_emails: list[dict] = []
+    monkeypatch.setenv("CASEOPS_ALLOW_TEST_BILLING_EMAIL", "1")
+    monkeypatch.setattr(
+        wallet_mod,
+        "_send_via_sendgrid_with_attachments",
+        lambda **kwargs: (sent_billing_emails.append(kwargs) or (True, "sg-b1", None)),
+    )
+    ok_em, err_em = wallet_mod.dispatch_billing_email_best_effort(
+        session, invoice=inv_due_soon, company=company, kind="invoice_pending"
+    )
+    assert ok_em and err_em is None
+    assert sent_billing_emails[-1]["to_email"] == in_memory_db.context.user.email
+    assert f"?pay_invoice={inv_due_soon.id}" in sent_billing_emails[-1]["body_text"]
+    assert "https://pay.pluralpay.in/link/rem-1" in sent_billing_emails[-1]["body_html"]
+    assert f"?pay_invoice={inv_due_soon.id}" in sent_billing_emails[-1]["body_html"]
+    assert "Pay Online Now" in sent_billing_emails[-1]["body_html"]
+
+    # payment_reminder kind on due-soon invoice updates reminder metadata.
+    ok_rem, err_rem = wallet_mod.dispatch_billing_email_best_effort(
+        session, invoice=inv_due_soon, company=company, kind="payment_reminder"
+    )
+    assert ok_rem and err_rem is None
+    assert "Payment Reminder:" in sent_billing_emails[-1]["subject"]
+    assert "PAYMENT REMINDER" in sent_billing_emails[-1]["body_html"]
+    assert inv_due_soon.metadata_json["reminder_count"] == 1
+    assert inv_due_soon.metadata_json["last_reminder_at"]
+
+    # payment_receipt kind includes ?section=invoices link and HTML confirmation badge.
+    inv_due_soon.status = "paid"
+    inv_due_soon.amount_received_minor = 118000
+    inv_due_soon.paid_on = date.today()
+    session.add(inv_due_soon)
+    session.flush()
+    ok_rcp, err_rcp = wallet_mod.dispatch_billing_email_best_effort(
+        session, invoice=inv_due_soon, company=company, kind="payment_receipt"
+    )
+    assert ok_rcp and err_rcp is None
+    assert "PAYMENT CONFIRMED" in sent_billing_emails[-1]["body_html"]
+    assert "?section=invoices" in sent_billing_emails[-1]["body_html"]
+    assert len(sent_billing_emails[-1]["attachments"]) == 2
+
+    # Zero active owners/admins + blank billing_email returns no_billing_email cleanly.
+    orphan_company = Company(
+        id=str(uuid4()),
+        name="Orphan Firm",
+        slug="orphan-firm-billing-email",
+        company_type="law_firm",
+        tenant_key="orphan-firm-billing-email",
+        is_active=True,
+    )
+    session.add(orphan_company)
+    session.flush()
+    orphan_inv = BillingManualInvoice(
+        id=str(uuid4()),
+        company_id=orphan_company.id,
+        invoice_number="CO-INV-ORPHAN-1",
+        invoice_type="manual",
+        amount_minor=10000,
+        tax_amount_minor=1800,
+        amount_received_minor=0,
+        currency="INR",
+        status="issued",
+        issued_on=date.today(),
+    )
+    session.add(orphan_inv)
+    session.flush()
+    ok_no, err_no = wallet_mod.dispatch_billing_email_best_effort(
+        session, invoice=orphan_inv, company=orphan_company, kind="invoice_pending"
+    )
+    assert not ok_no and err_no == "no_billing_email"
+    orphan_inv.status = "void"
+    session.add(orphan_inv)
+    session.flush()
+    assert (
+        notif_mod.notify_billing_admin_alert(
+            session,
+            company_id=orphan_company.id,
+            event_type="billing_invoice_issued",
+            source_id="orphan-1",
+            title="Test",
+            body="Test",
+        )
+        == 0
+    )
+    assert (
+        notif_mod.notify_billing_admin_alert(
+            session,
+            company_id="nonexistent-company-id",
+            event_type="billing_invoice_issued",
+            source_id="missing-1",
+            title="Test",
+            body="Test",
+        )
+        == 0
+    )
+
+    # 4. Metered wallet debit below threshold triggers BOTH audit AND in-app/email alert.
+    account.wallet_balance_minor = 30000
+    account.low_balance_alert_minor = 25000
+    session.add(account)
+    session.flush()
+    wallet_mod.debit_wallet_for_usage(
+        session,
+        company_id=company.id,
+        amount_minor=10000,
+        narration="AI Draft Generation (Gemini)",
+        category="ai_usage",
+        feature_key="ai_drafting",
+        reference_code="draft-low-1",
+    )
+    session.flush()
+    low_wallet_alerts = list(
+        session.scalars(
+            select(InAppNotification).where(
+                InAppNotification.company_id == company.id,
+                InAppNotification.event_type == "wallet_low_balance",
+            )
+        ).all()
+    )
+    assert len(low_wallet_alerts) >= 1
+
+    # 5. Reconcile mandates + overdue/due-soon reminders + debounce + max-cap.
+    _configure_live_pinelabs(monkeypatch)
+    inv_overdue = BillingManualInvoice(
+        id=str(uuid4()),
+        company_id=company.id,
+        invoice_number="CO-INV-OVERDUE-1",
+        invoice_type="manual",
+        amount_minor=50000,
+        tax_amount_minor=9000,
+        amount_received_minor=0,
+        currency="INR",
+        status="issued",
+        issued_on=date.today() - timedelta(days=12),
+        due_on=date.today() - timedelta(days=2),
+        invoice_emailed_at=now - timedelta(hours=96),
+        payment_link_url="https://pay.pluralpay.in/link/overdue-1",
+        payment_link_expires_at=now + timedelta(days=5),
+    )
+    inv_capped = BillingManualInvoice(
+        id=str(uuid4()),
+        company_id=company.id,
+        invoice_number="CO-INV-CAPPED-1",
+        invoice_type="manual",
+        amount_minor=50000,
+        tax_amount_minor=9000,
+        amount_received_minor=0,
+        currency="INR",
+        status="issued",
+        issued_on=date.today() - timedelta(days=30),
+        due_on=date.today() - timedelta(days=20),
+        invoice_emailed_at=now - timedelta(days=25),
+        payment_link_url="https://pay.pluralpay.in/link/capped-1",
+        payment_link_expires_at=now + timedelta(days=5),
+        metadata_json={
+            "reminder_count": 5,
+            "last_reminder_at": (now - timedelta(days=5)).isoformat(),
+        },
+    )
+    inv_fresh_pending = BillingManualInvoice(
+        id=str(uuid4()),
+        company_id=company.id,
+        invoice_number="CO-INV-FRESH-1",
+        invoice_type="manual",
+        amount_minor=20000,
+        tax_amount_minor=3600,
+        amount_received_minor=0,
+        currency="INR",
+        status="issued",
+        issued_on=date.today(),
+        due_on=date.today() + timedelta(days=7),
+        payment_link_url="https://pay.pluralpay.in/link/fresh-1",
+        payment_link_expires_at=now + timedelta(days=7),
+    )
+    sub_pdn = in_memory_db.subscription
+    sub_pdn.mandate_status = BillingMandateStatus.ACTIVE
+    sub_pdn.provider_subscription_id = "pl-sub-pdn-1"
+    sub_pdn.mandate_next_debit_at = now + timedelta(hours=30)
+
+    company_b = Company(
+        id=str(uuid4()),
+        name="Beta Chambers LLP",
+        slug="beta-chambers-billing",
+        company_type="law_firm",
+        tenant_key="beta-chambers-billing",
+        is_active=True,
+    )
+    user_b = User(
+        id=str(uuid4()),
+        email="owner@beta-chambers.in",
+        full_name="Beta Owner",
+        password_hash="hashed",
+        is_active=True,
+    )
+    member_b = CompanyMembership(
+        id=str(uuid4()),
+        company_id=company_b.id,
+        user_id=user_b.id,
+        role="owner",
+        is_active=True,
+    )
+    sub_halted = BillingSubscription(
+        id=str(uuid4()),
+        company_id=company_b.id,
+        plan_version_id=in_memory_db.subscription.plan_version_id,
+        segment="solo",
+        billing_interval="month",
+        status=BillingSubscriptionStatus.ACTIVE,
+        mandate_status=BillingMandateStatus.ACTIVE,
+        provider_subscription_id="pl-sub-halted-1",
+    )
+    session.add_all(
+        [
+            inv_overdue,
+            inv_capped,
+            inv_fresh_pending,
+            sub_pdn,
+            company_b,
+            user_b,
+            member_b,
+            sub_halted,
+        ]
+    )
+    session.commit()
+
+    def _fake_fetch_sub(self, *, subscription_id: str) -> PineLabsSubscriptionResult:
+        if subscription_id == "pl-sub-halted-1":
+            return PineLabsSubscriptionResult(
+                subscription_id=subscription_id,
+                order_id=None,
+                redirect_url=None,
+                status="HALTED",
+                mandate_status=BillingMandateStatus.HALTED,
+                raw_payload={},
+            )
+        return PineLabsSubscriptionResult(
+            subscription_id=subscription_id,
+            order_id=None,
+            redirect_url=None,
+            status="ACTIVE",
+            mandate_status=BillingMandateStatus.ACTIVE,
+            raw_payload={},
+        )
+
+    monkeypatch.setattr(PineLabsGatewayClient, "fetch_subscription", _fake_fetch_sub)
+    monkeypatch.setattr(
+        PineLabsGatewayClient,
+        "send_subscription_pre_debit_notification",
+        lambda self, **kwargs: PineLabsPresentationResult(
+            presentation_id="pres-2027-1", status="NOTIFIED", raw_payload={}
+        ),
+    )
+
+    counts = recon_mod.reconcile_mandates_and_pending_invoices(
+        session, sync_mandates=True, send_pending_invoice_links=True
+    )
+    assert counts["mandates_synced"] == 2
+    assert counts["pre_debit_notified"] == 1
+    assert counts["pending_invoices_notified"] == 1
+    assert counts["payment_reminders_sent"] == 1
+    assert counts["errors"] == 0
+
+    # Verify overdue reminder email, mandate alerts, and direct ?pay_invoice action paths.
+    assert any("Overdue Payment Reminder:" in e["subject"] for e in sent_billing_emails)
+    in_app_rows = list(
+        session.scalars(
+            select(InAppNotification).where(InAppNotification.company_id == company.id)
+        ).all()
+    )
+    by_event = {row.event_type: row for row in in_app_rows}
+    in_app_rows_b = list(
+        session.scalars(
+            select(InAppNotification).where(InAppNotification.company_id == company_b.id)
+        ).all()
+    )
+    by_event_b = {row.event_type: row for row in in_app_rows_b}
+    assert by_event_b["billing_mandate_halted"].metadata_json["action_path"] == (
+        "/app/admin/billing?section=mandate"
+    )
+    assert by_event["billing_mandate_pre_debit"].metadata_json["action_path"] == (
+        "/app/admin/billing?section=mandate"
+    )
+    assert by_event["billing_invoice_issued"].metadata_json["action_path"] == (
+        f"/app/admin/billing?pay_invoice={inv_fresh_pending.id}"
+    )
+    assert by_event["billing_invoice_overdue"].metadata_json["action_path"] == (
+        f"/app/admin/billing?pay_invoice={inv_overdue.id}"
+    )
+    # Email intents created for mandate alerts; no duplicate email for emailed invoice.
+    email_events = {
+        row.event_type
+        for row in session.scalars(
+            select(NotificationDeliveryIntent).where(
+                NotificationDeliveryIntent.company_id.in_((company.id, company_b.id)),
+                NotificationDeliveryIntent.channel == "email",
+            )
+        ).all()
+    }
+    assert "billing_mandate_halted" in email_events
+    assert "billing_mandate_pre_debit" in email_events
+    assert "billing_invoice_overdue" not in email_events
+
+    # Immediate second run debounces the overdue reminder and never sends for capped invoice.
+    counts_second = recon_mod.reconcile_mandates_and_pending_invoices(
+        session, sync_mandates=False, send_pending_invoice_links=True
+    )
+    assert counts_second["payment_reminders_sent"] == 0
+    assert recon_mod._parse_utc_timestamp("not-a-timestamp") is None
+    assert recon_mod._parse_utc_timestamp(None) is None
+
+    # 6. CLI output includes payment_reminders_sent counter.
+    assert cli_mod._int_counter({"payment_reminders_sent": 3}, "payment_reminders_sent") == 3
+
+
+

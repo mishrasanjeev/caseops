@@ -225,6 +225,16 @@ def resolve_notification_action_path(
     if src_type in {"billing_wallet", "saas_billing"} or ev_type.startswith(
         ("wallet_", "billing_", "subscription_")
     ):
+        invoice_id = _valid_uuid(meta.get("invoice_id"))
+        if invoice_id:
+            return f"/app/admin/billing?pay_invoice={invoice_id}"
+        billing_action = str(meta.get("billing_action") or "").strip().lower()
+        if billing_action == "topup":
+            return "/app/admin/billing?action=topup"
+        if billing_action == "mandate":
+            return "/app/admin/billing?section=mandate"
+        if billing_action == "invoices":
+            return "/app/admin/billing?section=invoices"
         return "/app/admin/billing"
 
     if (

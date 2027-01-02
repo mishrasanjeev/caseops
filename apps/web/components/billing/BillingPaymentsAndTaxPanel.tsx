@@ -129,7 +129,12 @@ export function BillingPaymentsAndTaxPanel({
 
   return (
     <div className="flex flex-col gap-6">
-      <Card data-testid="tax-filing-summary-card">
+      <Card
+        id="tax"
+        tabIndex={-1}
+        className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]"
+        data-testid="tax-filing-summary-card"
+      >
         <CardHeader className="flex-row flex-wrap items-start justify-between gap-4">
           <div>
             <CardTitle as="h2">Tax Filings &amp; GST ITC Summary (GSTR-2B)</CardTitle>
