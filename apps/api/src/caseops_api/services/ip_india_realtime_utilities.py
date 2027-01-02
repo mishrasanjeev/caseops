@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -73,7 +73,6 @@ REQUEST_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 MAX_ROBOTS_BYTES = 512 * 1024
 MAX_HTML_BYTES = 4 * 1024 * 1024
 ROBOTS_CACHE_TTL_SECONDS = 3600.0
-_DECODED_BODY_HEADERS = ("content-encoding", "content-length", "transfer-encoding")
 _EXTRA_CHALLENGE_MARKERS: tuple[str, ...] = (
     "g-recaptcha",
     "h-captcha",
@@ -791,10 +790,15 @@ def search_ipindia_gir_live(
     bounded_limit = max(1, min(int(limit), 30))
     use_robots_cache = transport is None
     gi_digits_match = _GI_PREFIX_RE.fullmatch(app_clean) if app_clean else None
-    gi_digits = gi_digits_match.group(1) if gi_digits_match else None
+    gi_id: int | None = None
+    if gi_digits_match:
+        parsed_gi_id = int(gi_digits_match.group(1))
+        if 1 <= parsed_gi_id <= 999_999:
+            gi_id = parsed_gi_id
 
     # Exact numeric GI lookup hits /GIRPublicSearch/Application/Details/{id} directly.
-    if gi_digits:
+    if gi_id is not None:
+        gi_digits = f"{gi_id:d}"
         detail_cache_key = make_cache_key("gir_live_detail_v1", gi_digits)
         if not live_refresh:
             cached_detail = get_cached_json(
@@ -810,7 +814,7 @@ def search_ipindia_gir_live(
                 res.from_cache = True
                 return res
 
-        detail_url = f"{GIR_DETAIL_PREFIX}{quote(gi_digits, safe='')}"
+        detail_url = f"{GIR_DETAIL_PREFIX}{gi_id:d}"
         if not _host_allowed(detail_url, ALLOWED_GIR_HOSTS):
             res.skipped_reason = "host_not_allowed"
             return res
