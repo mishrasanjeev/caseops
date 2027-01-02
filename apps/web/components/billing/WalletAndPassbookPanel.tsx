@@ -112,7 +112,7 @@ export function WalletAndPassbookPanel({
 
   return (
     <div className="flex flex-col gap-6" data-testid="wallet-passbook-section">
-      <Card>
+      <Card id="wallet" tabIndex={-1} className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]">
         <CardHeader className="flex-row items-start justify-between gap-4">
           <div>
             <CardTitle as="h2">Prepaid INR Wallet (Load Money)</CardTitle>
