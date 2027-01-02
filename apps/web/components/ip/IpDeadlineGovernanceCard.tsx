@@ -191,15 +191,100 @@ export function IpDeadlineGovernanceCard({ docket }: { docket: IpDocket }) {
   });
   const governance = workspace.data?.governance;
   // Deep links from empty deadline pickers land here; the card renders after
-  // its data loads, so the browser's own hash scroll has nothing to reach.
+  // its data loads (and sibling schedule cards above it may finish hydrating
+  // asynchronously after Next.js route scroll), so align scroll + keyboard
+  // focus cleanly and cancel immediately on any user interaction.
   useEffect(() => {
-    if (workspace.isSuccess && window.location.hash === "#ip-deadline-governance") {
-      document.getElementById("ip-deadline-governance")?.scrollIntoView?.({ block: "start" });
+    if (!workspace.isSuccess || typeof window === "undefined") {
+      return;
     }
+    const alignGovernanceAnchor = () => {
+      if (window.location.hash !== "#ip-deadline-governance") {
+        return;
+      }
+      const target = document.getElementById("ip-deadline-governance");
+      if (!target) {
+        return;
+      }
+      target.scrollIntoView?.({ block: "start" });
+      target.focus?.({ preventScroll: true });
+    };
+
+    alignGovernanceAnchor();
+
+    let cancelled = false;
+    let rafId = 0;
+    let secondRafId = 0;
+    let settleTimer: number | null = null;
+    let observer: ResizeObserver | null = null;
+
+    const stopTracking = () => {
+      cancelled = true;
+      if (rafId) {
+        window.cancelAnimationFrame?.(rafId);
+        rafId = 0;
+      }
+      if (secondRafId) {
+        window.cancelAnimationFrame?.(secondRafId);
+        secondRafId = 0;
+      }
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      observer?.disconnect();
+      observer = null;
+    };
+
+    if (window.location.hash === "#ip-deadline-governance") {
+      rafId = window.requestAnimationFrame?.(() => {
+        if (cancelled) return;
+        alignGovernanceAnchor();
+        secondRafId = window.requestAnimationFrame?.(() => {
+          if (!cancelled) alignGovernanceAnchor();
+        }) ?? 0;
+      }) ?? 0;
+
+      const parent = document.getElementById("ip-deadline-governance")?.parentElement;
+      if (parent && typeof ResizeObserver !== "undefined") {
+        observer = new ResizeObserver(() => {
+          if (!cancelled) {
+            alignGovernanceAnchor();
+          }
+        });
+        observer.observe(parent);
+      }
+      settleTimer = window.setTimeout(stopTracking, 1200);
+      window.addEventListener("wheel", stopTracking, { passive: true, once: true });
+      window.addEventListener("touchstart", stopTracking, { passive: true, once: true });
+      window.addEventListener("pointerdown", stopTracking, { passive: true, once: true });
+      window.addEventListener("keydown", stopTracking, { once: true });
+    }
+
+    const onHashChange = () => {
+      if (window.location.hash === "#ip-deadline-governance") {
+        alignGovernanceAnchor();
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+
+    return () => {
+      stopTracking();
+      window.removeEventListener("wheel", stopTracking);
+      window.removeEventListener("touchstart", stopTracking);
+      window.removeEventListener("pointerdown", stopTracking);
+      window.removeEventListener("keydown", stopTracking);
+      window.removeEventListener("hashchange", onHashChange);
+    };
   }, [workspace.isSuccess]);
 
   return (
-    <Card id="ip-deadline-governance" className="min-w-0 scroll-mt-24 xl:col-span-2" data-testid="ip-deadline-governance">
+    <Card
+      id="ip-deadline-governance"
+      tabIndex={-1}
+      className="min-w-0 scroll-mt-24 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] xl:col-span-2"
+      data-testid="ip-deadline-governance"
+    >
       <CardHeader><CardTitle as="h3">Rule and calendar governance</CardTitle></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-5">
         <p className="text-sm text-[var(--color-mute)]">

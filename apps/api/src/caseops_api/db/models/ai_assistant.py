@@ -2093,6 +2093,21 @@ class PrivateIndexProjection(Base):
             postgresql_where=text("is_tombstoned"),
             sqlite_where=text("is_tombstoned"),
         ),
+        # Covering partial index for active-generation integrity scans so
+        # PostgreSQL serves live_rows in order via an Index-Only Scan without
+        # heap fetches or sorting wide content_text/embedding rows.
+        Index(
+            "ix_private_projection_live_integrity",
+            "company_id",
+            "generation_id",
+            "id",
+            "source_type",
+            "source_id",
+            "source_version",
+            "content_sha256",
+            postgresql_where=text("NOT is_tombstoned"),
+            sqlite_where=text("NOT is_tombstoned"),
+        ),
         # B4-ADJ-40: only rows that still hold a label, text or a vector.
         # Retired generations and tombstones are blanked, so the purge and the
         # integrity scan seek their few remaining entries instead of reading

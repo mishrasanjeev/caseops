@@ -84,6 +84,17 @@ PINNED_MATTER_IDS: frozenset[str] = frozenset(
         "8c1f9af3-4ab5-4e79-8444-365512f79218",  # Batch3 mutable draft matter
         "b361c53c-22f0-4223-91a7-40809166b65c",  # Batch3 QA matter
         "7771c86f-a6d6-442f-a675-4be40622dc05",  # Batch5 reported draft matter
+        "142d194a-2484-4d8c-b42b-1ff788e5d459",  # Reported counsel matter
+        "43352e31-164e-4f7f-8082-d595c0c866cd",  # Reported next-action matter
+        "87bd479f-78f7-4165-81e4-1d791fb98bf8",  # Reported hearings matter
+        "56264441-dd0d-48e6-9c57-691892c63912",  # Reported invoice/documents matter
+        "40ca1c24-2bef-4503-abc5-6a4042dc76db",  # Reported OCR tables matter
+        "9fcf975a-3dbc-482d-9d4a-8f196916bcc4",  # Reported operational matter
+    }
+)
+PINNED_IP_DOCKET_IDS: frozenset[str] = frozenset(
+    {
+        "2cc78d06-8fc5-535b-b21f-75da52914233",  # Reported Batch4/governance IP docket
     }
 )
 PINNED_DRAFT_IDS: frozenset[str] = frozenset(
@@ -107,9 +118,17 @@ PINNED_INVOICE_NUMBERS: frozenset[str] = frozenset({"INVR-2026-028", "INVR-2026-
 
 # Strict allowlisted synthetic E2E regexes — never match human/real workspace records.
 SYNTHETIC_IP_DOCKET_TITLE_RE = re.compile(
-    r"^(?:IP18 \d{8}-\d{6}-[a-f0-9]+ [^\r\n]*|PINE LABS foreign filing \d{8}-\d{6}-[a-z0-9]+)$"
+    r"^(?:"
+    r"IP18 \d{8}-\d{6}-[a-f0-9]+ [^\r\n]*|"
+    r"IP13 batch \d{8}-\d{6}-[a-f0-9]+ \d+|"
+    r"IP source \d{8}-\d{6}-[a-f0-9]+(?: optional)?|"
+    r"Synthetic IP1[57] [^\r\n]* \d{8}-\d{6}-[a-f0-9]+|"
+    r"PINE LABS foreign filing \d{8}-\d{6}-[a-z0-9]+"
+    r")$"
 )
-SYNTHETIC_IP_IMPORT_FILENAME_RE = re.compile(r"^ip18-\d{8}-\d{6}-[a-f0-9]+\.csv$")
+SYNTHETIC_IP_IMPORT_FILENAME_RE = re.compile(
+    r"^ip1[378](?:-[a-z0-9]+)*-\d{8}-\d{6}-[a-f0-9]+\.(?:csv|xlsx)$"
+)
 SYNTHETIC_DISPOSED_MATTER_CODE_RE = re.compile(
     r"^(?:QA|NOV27|N27S|N27R|OCR27|QAE001|B5|B5R|COMMS|CAL13|N1008|BUGS6|BUG003|ADJ|ML|B8M|B6)-"
 )
@@ -130,7 +149,7 @@ SYNTHETIC_CLIENT_NAME_RE = re.compile(
     r")$"
 )
 
-_IP_DOCKET_BATCH_SIZE = 100
+_IP_DOCKET_BATCH_SIZE = 250
 _MATTER_BATCH_SIZE = 25
 _CONTRACT_BATCH_SIZE = 50
 _NOTICE_BATCH_SIZE = 100
@@ -184,12 +203,15 @@ def _collect_synthetic_ip_docket_ids(session: Session, company_id: str) -> list[
             dockets_t.c.company_id == company_id
         )
     ):
+        docket_id_str = str(docket_id)
+        if docket_id_str in PINNED_IP_DOCKET_IDS:
+            continue
         title_str = str(title or "")
         # Never touch any docket with the real 4009154 identifier.
         if str(primary_identifier or "").strip() == "4009154":
             continue
         if SYNTHETIC_IP_DOCKET_TITLE_RE.match(title_str):
-            candidates.append(str(docket_id))
+            candidates.append(docket_id_str)
 
     if not candidates:
         return []
