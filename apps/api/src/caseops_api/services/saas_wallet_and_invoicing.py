@@ -3749,15 +3749,18 @@ def create_upi_mandate_subscription_checkout(
         resolved_plan_id = existing_provider_plan_id
         created_plan_ref: str | None = None
         if not resolved_plan_id:
+            safe_plan_slug = plan_code_val.replace("_", "-")[:14]
             created_plan_ref = (
-                f"co-{plan_code_val[:14]}-{interval[:1]}-{total}-{uuid.uuid4().hex[:6]}"[:50]
+                f"co-{safe_plan_slug}-{interval[:1]}-{total}-{uuid.uuid4().hex[:6]}"[:50]
             )
+            interval_label = "Monthly" if interval == "month" else "Annual"
             plan_desc = (
-                f"Recurring {interval}ly subscription for CaseOps {plan_display} (incl. 18% GST)"
+                f"Recurring {interval_label.lower()} subscription for CaseOps {plan_display} "
+                "including 18 percent GST"
             )
             plan_res = gateway.create_subscription_plan(
                 merchant_plan_reference=created_plan_ref,
-                plan_name=f"CaseOps {plan_display} ({interval})",
+                plan_name=f"CaseOps {plan_display} {interval_label}",
                 plan_description=plan_desc,
                 frequency="Month" if interval == "month" else "Year",
                 amount_minor=total,
@@ -3781,8 +3784,8 @@ def create_upi_mandate_subscription_checkout(
             failure_callback_url=failure_url,
             allowed_payment_methods=["UPI"],
             merchant_metadata={
-                "checkout_session_id": checkout_id,
-                "plan_code": plan_code_val,
+                "checkoutSessionId": checkout_id,
+                "planCode": plan_code_val.replace("_", "-"),
                 "interval": interval,
             },
         )

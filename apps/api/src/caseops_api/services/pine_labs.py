@@ -444,6 +444,32 @@ def _normalize_mobile_digits(phone: str | None) -> tuple[str, str] | None:
     return None
 
 
+def _sanitize_pine_labs_text(
+    value: str | None,
+    *,
+    max_len: int,
+    fallback: str = "CaseOps",
+) -> str:
+    """Strip characters rejected by Pine Labs text validators while keeping readable ASCII."""
+
+    cleaned = re.sub(r"[^A-Za-z0-9 -]+", " ", value or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return (cleaned or fallback)[:max_len]
+
+
+def _sanitize_pine_labs_ref(
+    value: str | None,
+    *,
+    max_len: int = 50,
+    fallback: str = "co-ref",
+) -> str:
+    """Normalize merchant references to Pine Labs-safe ASCII [A-Za-z0-9-]."""
+
+    cleaned = re.sub(r"[^A-Za-z0-9-]+", "-", (value or "").replace("_", "-"))
+    cleaned = re.sub(r"-{2,}", "-", cleaned).strip("-")
+    return (cleaned or fallback)[:max_len]
+
+
 class WebhookSecretNotConfigured(RuntimeError):
     """Raised when the Pine Labs webhook secret has not been configured."""
 
@@ -1043,7 +1069,9 @@ class PineLabsGatewayClient:
         if customer_id:
             block["customer_id"] = customer_id[:50]
         if merchant_customer_reference:
-            block["merchant_customer_reference"] = merchant_customer_reference[:50]
+            block["merchant_customer_reference"] = _sanitize_pine_labs_ref(
+                merchant_customer_reference, max_len=50
+            )
         if gstin:
             block["gstin"] = gstin.strip().upper()[:20]
         if billing_address:
@@ -1163,7 +1191,9 @@ class PineLabsGatewayClient:
         payload: dict[str, object] = {
             "amount": {"value": int(amount_minor), "currency": currency},
             "description": (description or "")[:250],
-            "merchant_payment_link_reference": merchant_order_id[:50],
+            "merchant_payment_link_reference": _sanitize_pine_labs_ref(
+                merchant_order_id, max_len=50
+            ),
             "pre_auth": "false",
             "allowed_payment_methods": (
                 allowed_payment_methods or list(self.settings.pine_labs_allowed_payment_methods)
@@ -1339,9 +1369,15 @@ class PineLabsGatewayClient:
         now = datetime.now(UTC)
         resolved_end = end_date or (now + timedelta(days=365 * 5))
         payload: dict[str, object] = {
-            "merchant_plan_reference": merchant_plan_reference[:50],
-            "plan_name": plan_name[:120],
-            "plan_description": plan_description[:250],
+            "merchant_plan_reference": _sanitize_pine_labs_ref(
+                merchant_plan_reference, max_len=50
+            ),
+            "plan_name": _sanitize_pine_labs_text(
+                plan_name, max_len=120, fallback="CaseOps Plan"
+            ),
+            "plan_description": _sanitize_pine_labs_text(
+                plan_description, max_len=250, fallback="CaseOps Subscription Plan"
+            ),
             "frequency": frequency,
             "amount": {"value": int(amount_minor), "currency": currency},
             "max_limit_amount": {"value": int(max_limit_amount_minor), "currency": currency},
@@ -1397,7 +1433,9 @@ class PineLabsGatewayClient:
         resolved_start = start_date or (now + timedelta(minutes=2))
         resolved_end = end_date or (resolved_start + timedelta(days=365 * 3))
         payload: dict[str, object] = {
-            "merchant_subscription_reference": merchant_subscription_reference[:50],
+            "merchant_subscription_reference": _sanitize_pine_labs_ref(
+                merchant_subscription_reference, max_len=50
+            ),
             "plan_id": plan_id,
             "customer_id": customer_id,
             "enable_notification": True,
@@ -1526,7 +1564,9 @@ class PineLabsGatewayClient:
                 "subscription_id": subscription_id,
                 "due_date": due_date.isoformat(timespec="seconds").replace("+00:00", "Z"),
                 "amount": {"value": int(amount_minor), "currency": currency},
-                "merchant_presentation_reference": merchant_presentation_reference[:50],
+                "merchant_presentation_reference": _sanitize_pine_labs_ref(
+                    merchant_presentation_reference, max_len=50
+                ),
             },
             action="create_subscription_presentation",
         )
@@ -1561,7 +1601,9 @@ class PineLabsGatewayClient:
                 "subscription_id": subscription_id,
                 "due_date": due_date.isoformat(timespec="seconds").replace("+00:00", "Z"),
                 "amount": {"value": int(amount_minor), "currency": currency},
-                "merchant_presentation_reference": merchant_presentation_reference[:50],
+                "merchant_presentation_reference": _sanitize_pine_labs_ref(
+                    merchant_presentation_reference, max_len=50
+                ),
                 "is_merchant_retry": is_merchant_retry,
             },
             action="send_subscription_pre_debit_notification",
@@ -1592,7 +1634,9 @@ class PineLabsGatewayClient:
             url,
             {
                 "presentation_id": presentation_id,
-                "merchant_presentation_reference": merchant_presentation_reference[:50],
+                "merchant_presentation_reference": _sanitize_pine_labs_ref(
+                    merchant_presentation_reference, max_len=50
+                ),
                 "is_merchant_retry": is_merchant_retry,
             },
             action="execute_subscription_debit",
@@ -1621,7 +1665,9 @@ class PineLabsGatewayClient:
             {
                 "subscription_id": subscription_id,
                 "presentation_id": presentation_id,
-                "merchant_presentation_reference": merchant_presentation_reference[:50],
+                "merchant_presentation_reference": _sanitize_pine_labs_ref(
+                    merchant_presentation_reference, max_len=50
+                ),
             },
             action="retry_subscription_debit",
         )

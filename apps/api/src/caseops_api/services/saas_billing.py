@@ -877,24 +877,25 @@ def create_checkout(
         order.provider_order_id = provider_order_id
         order.payment_url = checkout.provider_checkout_url
     else:
-        profitability = margin_readiness(session)
-        if profitability.blocked:
-            checkout.status = BillingCheckoutStatus.PROVIDER_DISABLED
-            checkout.metadata_json = {
-                **dict(checkout.metadata_json or {}),
-                "provider_disabled_reason": "margin_readiness_blocked",
-            }
-            session.add_all([checkout, order])
-            record_from_context(
-                session,
-                context,
-                action="billing.checkout.blocked_margin_readiness",
-                target_type="billing_checkout_session",
-                target_id=checkout.id,
-                metadata={"plan_code": plan.plan_code},
-            )
-            session.commit()
-            return checkout_response(checkout)
+        if readiness["live_mode"]:
+            profitability = margin_readiness(session)
+            if profitability.blocked:
+                checkout.status = BillingCheckoutStatus.PROVIDER_DISABLED
+                checkout.metadata_json = {
+                    **dict(checkout.metadata_json or {}),
+                    "provider_disabled_reason": "margin_readiness_blocked",
+                }
+                session.add_all([checkout, order])
+                record_from_context(
+                    session,
+                    context,
+                    action="billing.checkout.blocked_margin_readiness",
+                    target_type="billing_checkout_session",
+                    target_id=checkout.id,
+                    metadata={"plan_code": plan.plan_code},
+                )
+                session.commit()
+                return checkout_response(checkout)
         checkout_id = checkout.id
         order_id = order.id
         checkout_type_val = checkout.checkout_type

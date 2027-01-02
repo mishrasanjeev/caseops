@@ -1972,3 +1972,149 @@ def test_mandate_npci_pre_debit_positive_charge_guard_and_metered_wallet_modes(
         )
     assert exc_402.value.status_code == 402
 
+
+def test_pine_labs_subscription_payload_sanitization_and_uat_checkout_margin_gate(
+    in_memory_db,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regress live Pine Labs UAT findings: special-char 400 in subscription plans & UAT gate."""
+    import re
+
+    from caseops_api.schemas.saas_billing import BillingCheckoutRequest
+
+    # 1. Text and reference sanitizers strip characters rejected by Pine Labs ((), %, ., _).
+    assert (
+        pine_labs_mod._sanitize_pine_labs_text(
+            "CaseOps Solo Pro (month) — incl. 18% GST!", max_len=120
+        )
+        == "CaseOps Solo Pro month incl 18 GST"
+    )
+    assert pine_labs_mod._sanitize_pine_labs_text("!!!", max_len=20, fallback="Plan") == "Plan"
+    assert (
+        pine_labs_mod._sanitize_pine_labs_ref("co-solo_pro/m__199900!", max_len=50)
+        == "co-solo-pro-m-199900"
+    )
+    assert pine_labs_mod._sanitize_pine_labs_ref("___", max_len=20, fallback="co-ref") == "co-ref"
+
+    # 2. create_subscription_plan & create_subscription sanitize outgoing JSON payloads.
+    _configure_live_pinelabs(monkeypatch)
+    captured_payloads: list[tuple[str, dict[str, object]]] = []
+
+    def _fake_request(method: str, url: str, **kwargs):
+        if "/api/auth/v1/token" in url:
+            return _fake_response(200, {"access_token": "tok-san", "expires_in": 3600})
+        if "/ps/api/v1/public/plans" in url:
+            captured_payloads.append(("plan", dict(kwargs.get("json") or {})))
+            return _fake_response(201, {"plan_id": "pl-san-1", "status": "ACTIVE"})
+        if "/ps/api/v1/public/subscriptions" in url:
+            captured_payloads.append(("subscription", dict(kwargs.get("json") or {})))
+            return _fake_response(
+                201,
+                {
+                    "subscription_id": "sub-san-1",
+                    "order_id": "ord-san-1",
+                    "redirect_url": "https://plcheckout-uat.v2.pinepg.in/mandate/sub-san-1",
+                    "status": "CREATED",
+                },
+            )
+        if "/api/v1/customer" in url:
+            captured_payloads.append(("customer", dict(kwargs.get("json") or {})))
+            return _fake_response(201, {"customer_id": "cust-san-1", "status": "ACTIVE"})
+        raise AssertionError(f"Unexpected URL: {method} {url}")
+
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: _fake_request("POST", url, **kw))
+    monkeypatch.setattr(httpx, "request", _fake_request)
+    monkeypatch.setattr(pine_labs_mod, "request_with_retries", _fake_request)
+    client = PineLabsGatewayClient()
+    plan_res = client.create_subscription_plan(
+        merchant_plan_reference="co-solo_pro-m-199900-abc123",
+        plan_name="CaseOps Solo Pro (month)",
+        plan_description="Recurring monthly subscription for CaseOps Solo Pro (incl. 18% GST)",
+        frequency="Month",
+        amount_minor=199900,
+        max_limit_amount_minor=399800,
+    )
+    assert plan_res.plan_id == "pl-san-1"
+    plan_body = next(body for kind, body in captured_payloads if kind == "plan")
+    assert re.fullmatch(r"[A-Za-z0-9-]+", str(plan_body["merchant_plan_reference"]))
+    assert re.fullmatch(r"[A-Za-z0-9 -]+", str(plan_body["plan_name"]))
+    assert re.fullmatch(r"[A-Za-z0-9 -]+", str(plan_body["plan_description"]))
+
+    # Also verify full mandate service flow produces Pine Labs-safe fields end-to-end.
+    captured_payloads.clear()
+    mandate_resp = wallet_mod.create_upi_mandate_subscription_checkout(
+        in_memory_db.session,
+        context=in_memory_db.context,
+        plan_code="solo_pro",
+        interval="month",
+    )
+    assert mandate_resp.status == BillingCheckoutStatus.PAYMENT_PENDING
+    assert mandate_resp.provider_checkout_url == (
+        "https://plcheckout-uat.v2.pinepg.in/mandate/sub-san-1"
+    )
+    svc_plan = next(body for kind, body in captured_payloads if kind == "plan")
+    svc_sub = next(body for kind, body in captured_payloads if kind == "subscription")
+    assert svc_plan["plan_name"] == "CaseOps Solo Pro Monthly"
+    assert "including 18 percent GST" in str(svc_plan["plan_description"])
+    assert "_" not in str(svc_plan["merchant_plan_reference"])
+    assert "_" not in str(svc_sub["merchant_subscription_reference"])
+    assert all(
+        "_" not in str(k) and "_" not in str(v) for k, v in svc_sub["merchant_metadata"].items()
+    )
+
+    # 3. UAT checkout proceeds even when margin_readiness is blocked; live_mode STILL blocks!
+    monkeypatch.setattr(
+        saas_billing_mod,
+        "margin_readiness",
+        lambda _s: SimpleNamespace(blocked=True),
+    )
+
+    class _StubGateway:
+        def create_checkout_order(self, **_kwargs) -> PineLabsCreatePaymentLinkResult:
+            return PineLabsCreatePaymentLinkResult(
+                provider_order_id="v1-uat-ord-1",
+                payment_url="https://pluraluat.v2.pinepg.in/api/v3/checkout-bff/redirect?token=uat1",
+                provider_reference="co-uat-ref-1",
+                status="created",
+                raw_payload={"order_id": "v1-uat-ord-1"},
+            )
+
+    monkeypatch.setattr(saas_billing_mod, "PineLabsGatewayClient", _StubGateway)
+
+    # UAT mode (uat_safe=True, live_mode=False) -> succeeds even with blocked margin_readiness.
+    monkeypatch.setenv("CASEOPS_PINE_LABS_ENV", "uat")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_API_BASE_URL", "https://pluraluat.v2.pinepg.in")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_LIVE_CHECKOUT_ENABLED", "false")
+    get_settings.cache_clear()
+
+    uat_checkout = saas_billing_mod.create_checkout(
+        in_memory_db.session,
+        context=in_memory_db.context,
+        payload=BillingCheckoutRequest(
+            plan_code="solo_pro",
+            checkout_type="new_subscription",
+            interval="month",
+            quantity=1,
+        ),
+    )
+    assert uat_checkout.status == BillingCheckoutStatus.PAYMENT_PENDING
+    assert uat_checkout.provider_disabled is False
+    assert uat_checkout.provider_order_id == "v1-uat-ord-1"
+
+    # Production live_mode=True -> MUST stay blocked when margin_readiness is blocked.
+    _configure_live_pinelabs(monkeypatch)
+    live_checkout = saas_billing_mod.create_checkout(
+        in_memory_db.session,
+        context=in_memory_db.context,
+        payload=BillingCheckoutRequest(
+            plan_code="solo_pro",
+            checkout_type="new_subscription",
+            interval="month",
+            quantity=1,
+        ),
+    )
+    assert live_checkout.status == BillingCheckoutStatus.PROVIDER_DISABLED
+    assert live_checkout.provider_disabled is True
+    assert live_checkout.provider_checkout_url is None
+
+
