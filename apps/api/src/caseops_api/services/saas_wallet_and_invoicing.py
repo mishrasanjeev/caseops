@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -3014,6 +3015,16 @@ def build_usage_narration(
     return " · ".join(segments)[:500]
 
 
+_low_wallet_notifier: Callable[[Session, str], int] | None = None
+
+
+def register_low_wallet_notifier(notifier: Callable[[Session, str], int]) -> None:
+    """Register an acyclic callback invoked best-effort when wallet dips below threshold."""
+
+    global _low_wallet_notifier
+    _low_wallet_notifier = notifier
+
+
 def _maybe_record_low_balance_alert(
     session: Session,
     *,
@@ -3058,16 +3069,16 @@ def _maybe_record_low_balance_alert(
             "low_balance_alert_minor": threshold,
         },
     )
-    try:
-        from caseops_api.services.notification_delivery import maybe_notify_low_wallet_balance
-
-        maybe_notify_low_wallet_balance(session, company_id=account.company_id)
-    except Exception as exc:  # pragma: no cover - best-effort admin alert
-        logger.warning(
-            "Low wallet notification dispatch skipped for company %s: %s",
-            account.company_id,
-            type(exc).__name__,
-        )
+    notifier = _low_wallet_notifier
+    if notifier is not None:
+        try:
+            notifier(session, account.company_id)
+        except Exception as exc:  # pragma: no cover - best-effort admin alert
+            logger.warning(
+                "Low wallet notification dispatch skipped for company %s: %s",
+                account.company_id,
+                type(exc).__name__,
+            )
 
 
 def debit_wallet_for_usage(

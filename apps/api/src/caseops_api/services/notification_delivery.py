@@ -2821,6 +2821,19 @@ def notify_billing_admin_alert(
     return enqueued
 
 
+def _notify_low_wallet_callback(session: Session, company_id: str) -> int:
+    return maybe_notify_low_wallet_balance(session, company_id=company_id)
+
+
+def _register_low_wallet_hook() -> None:
+    from caseops_api.services.saas_wallet_and_invoicing import register_low_wallet_notifier
+
+    register_low_wallet_notifier(_notify_low_wallet_callback)
+
+
+_register_low_wallet_hook()
+
+
 def _block_phone_intent(
     session: Session,
     *,
