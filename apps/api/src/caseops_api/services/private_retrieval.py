@@ -549,30 +549,82 @@ def normalize_private_projection_text(content: str) -> str:
     return " ".join(content.split())
 
 
+def private_client_projection_text(
+    *,
+    name: str,
+    client_type: str,
+    kyc_status: str,
+) -> str:
+    return normalize_private_projection_text(
+        f"Client {name}. Type {client_type}. KYC {kyc_status}."
+    )
+
+
+def private_matter_projection_text(
+    *,
+    matter_code: str,
+    title: str,
+    status: str,
+    practice_area: str,
+    court_name: str | None,
+    forum_level: str,
+    client_name: str | None,
+    description: str | None,
+) -> str:
+    content = " ".join(
+        value
+        for value in (
+            f"Matter {matter_code}: {title}.",
+            f"Status {status}.",
+            f"Practice area {practice_area}.",
+            f"Forum {court_name or forum_level}.",
+            f"Client {client_name}." if client_name else "",
+            description or "",
+        )
+        if value
+    )
+    return normalize_private_projection_text(content)
+
+
+def private_ip_docket_projection_text(
+    *,
+    title: str,
+    record_type: str,
+    status: str,
+    primary_identifier: str | None,
+) -> str:
+    return normalize_private_projection_text(
+        f"IP docket {title}. Type {record_type}. Status {status}. "
+        f"Primary identifier {primary_identifier or 'not allocated'}."
+    )
+
+
 def private_source_projection_text(row: Client | Matter | IpDocketRecord) -> str:
     """Canonical text used by both indexing and source-currentness checks."""
 
     if isinstance(row, Client):
-        content = f"Client {row.name}. Type {row.client_type}. KYC {row.kyc_status}."
-    elif isinstance(row, Matter):
-        content = " ".join(
-            value
-            for value in (
-                f"Matter {row.matter_code}: {row.title}.",
-                f"Status {row.status}.",
-                f"Practice area {row.practice_area}.",
-                f"Forum {row.court_name or row.forum_level}.",
-                f"Client {row.client_name}." if row.client_name else "",
-                row.description or "",
-            )
-            if value
+        return private_client_projection_text(
+            name=row.name,
+            client_type=row.client_type,
+            kyc_status=row.kyc_status,
         )
-    else:
-        content = (
-            f"IP docket {row.title}. Type {row.record_type}. Status {row.status}. "
-            f"Primary identifier {row.primary_identifier or 'not allocated'}."
+    if isinstance(row, Matter):
+        return private_matter_projection_text(
+            matter_code=row.matter_code,
+            title=row.title,
+            status=row.status,
+            practice_area=row.practice_area,
+            court_name=row.court_name,
+            forum_level=row.forum_level,
+            client_name=row.client_name,
+            description=row.description,
         )
-    return normalize_private_projection_text(content)
+    return private_ip_docket_projection_text(
+        title=row.title,
+        record_type=row.record_type,
+        status=row.status,
+        primary_identifier=row.primary_identifier,
+    )
 
 
 def _active_generation_statement(company_id: str):

@@ -109,13 +109,15 @@ def test_integrity_inspection_scans_live_projections_once_without_payload_column
 
     # No separate COUNT(*) query over active-generation live rows should run
     # (the B4-ADJ-40 retained-payload check uses a subquery over retired/failed
-    # generations, not `generation_id = ?`).
+    # generations, not `generation_id = ?`, and the unscoped anti-join uses
+    # `NOT (EXISTS ...)`).
     active_count_selects = [
         sql
         for sql in statements
         if "FROM private_index_projections" in sql
         and "count(" in sql.lower()
         and "generation_id = " in sql
+        and "NOT (EXISTS" not in sql
         and "is_tombstoned IS false" in sql.replace("= 0", "IS false")
     ]
     assert active_count_selects == []

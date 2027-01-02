@@ -70,6 +70,9 @@ from caseops_api.services.private_retrieval import (
     insert_private_projection_batch,
     mark_private_generation_ready,
     normalize_private_projection_text,
+    private_client_projection_text,
+    private_ip_docket_projection_text,
+    private_matter_projection_text,
     private_projection_pgvector_column,
     private_projection_pgvector_update,
     private_source_projection_text,
@@ -1388,7 +1391,9 @@ def inspect_private_index_integrity(
     if generation is not None:
         # Single bounded scan over the active generation's identity/hash columns
         # supplies live_count, manifest SHA-256, and source-currentness rows in
-        # one pass (never selecting content_text or embedding_json).
+        # one pass (never selecting content_text or embedding_json). Using
+        # `~is_tombstoned` matches ix_private_projection_live_integrity's
+        # `WHERE NOT is_tombstoned` predicate for a PostgreSQL Index-Only Scan.
         live_rows = list(
             session.execute(
                 select(
@@ -1400,7 +1405,7 @@ def inspect_private_index_integrity(
                 .where(
                     PrivateIndexProjection.company_id == company_id,
                     PrivateIndexProjection.generation_id == generation.id,
-                    PrivateIndexProjection.is_tombstoned.is_(False),
+                    ~PrivateIndexProjection.is_tombstoned,
                 )
                 .order_by(PrivateIndexProjection.id)
                 .limit(MAX_PRIVATE_REBUILD_PROJECTIONS + 1)
@@ -1413,7 +1418,8 @@ def inspect_private_index_integrity(
                 select(func.count(PrivateIndexProjection.id)).where(
                     PrivateIndexProjection.company_id == company_id,
                     PrivateIndexProjection.generation_id == generation.id,
-                    PrivateIndexProjection.is_tombstoned.is_(True),
+                    # Bare boolean matches ix_private_projection_tombstoned.
+                    PrivateIndexProjection.is_tombstoned,
                 )
             )
             or 0
@@ -1425,7 +1431,7 @@ def inspect_private_index_integrity(
                     .where(
                         PrivateIndexProjection.company_id == company_id,
                         PrivateIndexProjection.generation_id == generation.id,
-                        PrivateIndexProjection.is_tombstoned.is_(False),
+                        ~PrivateIndexProjection.is_tombstoned,
                     )
                     .order_by(PrivateIndexProjection.id)
                 ).all()
@@ -1528,7 +1534,7 @@ def inspect_private_index_integrity(
                     PrivateIndexProjectionScope.company_id == company_id,
                     PrivateIndexProjectionScope.scope_type == scope_type,
                     PrivateIndexProjection.generation_id == active_generation_id,
-                    PrivateIndexProjection.is_tombstoned.is_(False),
+                    ~PrivateIndexProjection.is_tombstoned,
                     ~target_exists,
                 )
             )
@@ -1539,7 +1545,7 @@ def inspect_private_index_integrity(
             select(func.count(PrivateIndexProjection.id)).where(
                 PrivateIndexProjection.company_id == company_id,
                 PrivateIndexProjection.generation_id == active_generation_id,
-                PrivateIndexProjection.is_tombstoned.is_(False),
+                ~PrivateIndexProjection.is_tombstoned,
                 ~exists(
                     select(PrivateIndexProjectionScope.id).where(
                         PrivateIndexProjectionScope.company_id == company_id,
@@ -1552,58 +1558,125 @@ def inspect_private_index_integrity(
     )
     orphan_scope_count += unscoped
     mark("scopes")
+    # Fetch only the scalar columns required for currentness hashing/versioning
+    # (no full ORM entity hydration). When a tenant has >500 sources of one type,
+    # scan the tenant's active rows once instead of emitting a multi-megabyte
+    # IN ($1..$35000) bind list, then match against the target set in O(1).
+    source_in_threshold = 500
     current_versions: dict[tuple[str, str], str] = {}
     current_content_hashes: dict[tuple[str, str], str] = {}
     grouped_sources: dict[str, set[str]] = defaultdict(set)
     for row in live_sources:
         grouped_sources[row.source_type].add(row.source_id)
-    if grouped_sources.get("client"):
-        for row in session.scalars(
-            select(Client).where(
-                Client.company_id == company_id,
-                Client.id.in_(grouped_sources["client"]),
-                Client.is_active.is_(True),
-            )
-        ).all():
-            current_content_hashes[("client", row.id)] = hashlib.sha256(
-                private_source_projection_text(row).encode("utf-8")
-            ).hexdigest()
-    if grouped_sources.get("matter"):
-        for row in session.scalars(
-            select(Matter).where(
-                Matter.company_id == company_id,
-                Matter.id.in_(grouped_sources["matter"]),
-                Matter.is_active.is_(True),
-            )
-        ).all():
-            current_content_hashes[("matter", row.id)] = hashlib.sha256(
-                private_source_projection_text(row).encode("utf-8")
-            ).hexdigest()
-    if grouped_sources.get("matter_document"):
-        for attachment_id, sha256_hex in session.execute(
+    client_ids = grouped_sources.get("client")
+    if client_ids:
+        client_stmt = select(
+            Client.id,
+            Client.name,
+            Client.client_type,
+            Client.kyc_status,
+        ).where(
+            Client.company_id == company_id,
+            Client.is_active.is_(True),
+        )
+        if len(client_ids) <= source_in_threshold:
+            client_stmt = client_stmt.where(Client.id.in_(client_ids))
+        for cid, name, client_type, kyc_status in session.execute(client_stmt).all():
+            if cid in client_ids:
+                current_content_hashes[("client", cid)] = hashlib.sha256(
+                    private_client_projection_text(
+                        name=name,
+                        client_type=client_type,
+                        kyc_status=kyc_status,
+                    ).encode("utf-8")
+                ).hexdigest()
+    matter_ids = grouped_sources.get("matter")
+    if matter_ids:
+        matter_stmt = select(
+            Matter.id,
+            Matter.matter_code,
+            Matter.title,
+            Matter.status,
+            Matter.practice_area,
+            Matter.court_name,
+            Matter.forum_level,
+            Matter.client_name,
+            Matter.description,
+        ).where(
+            Matter.company_id == company_id,
+            Matter.is_active.is_(True),
+        )
+        if len(matter_ids) <= source_in_threshold:
+            matter_stmt = matter_stmt.where(Matter.id.in_(matter_ids))
+        for (
+            mid,
+            matter_code,
+            title,
+            status_val,
+            practice_area,
+            court_name,
+            forum_level,
+            client_name,
+            description,
+        ) in session.execute(matter_stmt).all():
+            if mid in matter_ids:
+                current_content_hashes[("matter", mid)] = hashlib.sha256(
+                    private_matter_projection_text(
+                        matter_code=matter_code,
+                        title=title,
+                        status=status_val,
+                        practice_area=practice_area,
+                        court_name=court_name,
+                        forum_level=forum_level,
+                        client_name=client_name,
+                        description=description,
+                    ).encode("utf-8")
+                ).hexdigest()
+    matter_doc_ids = grouped_sources.get("matter_document")
+    if matter_doc_ids:
+        matter_doc_stmt = (
             select(MatterAttachment.id, MatterAttachment.sha256_hex)
             .join(Matter, Matter.id == MatterAttachment.matter_id)
             .where(
                 Matter.company_id == company_id,
-                MatterAttachment.id.in_(grouped_sources["matter_document"]),
                 MatterAttachment.processing_status == "indexed",
             )
+        )
+        if len(matter_doc_ids) <= source_in_threshold:
+            matter_doc_stmt = matter_doc_stmt.where(MatterAttachment.id.in_(matter_doc_ids))
+        for attachment_id, sha256_hex in session.execute(matter_doc_stmt).all():
+            if attachment_id in matter_doc_ids:
+                current_versions[("matter_document", attachment_id)] = sha256_hex
+    docket_ids = grouped_sources.get("ip_docket")
+    if docket_ids:
+        docket_stmt = select(
+            IpDocketRecord.id,
+            IpDocketRecord.title,
+            IpDocketRecord.record_type,
+            IpDocketRecord.status,
+            IpDocketRecord.primary_identifier,
+        ).where(
+            IpDocketRecord.company_id == company_id,
+            IpDocketRecord.is_active.is_(True),
+        )
+        if len(docket_ids) <= source_in_threshold:
+            docket_stmt = docket_stmt.where(IpDocketRecord.id.in_(docket_ids))
+        for did, title, record_type, status_val, primary_identifier in session.execute(
+            docket_stmt
         ).all():
-            current_versions[("matter_document", attachment_id)] = sha256_hex
-    if grouped_sources.get("ip_docket"):
-        for row in session.scalars(
-            select(IpDocketRecord).where(
-                IpDocketRecord.company_id == company_id,
-                IpDocketRecord.id.in_(grouped_sources["ip_docket"]),
-                IpDocketRecord.is_active.is_(True),
-            )
-        ).all():
-            current_content_hashes[("ip_docket", row.id)] = hashlib.sha256(
-                private_source_projection_text(row).encode("utf-8")
-            ).hexdigest()
-    if grouped_sources.get("ip_document"):
-        for document, _version in session.execute(
-            select(IpDocument, IpDocumentVersion)
+            if did in docket_ids:
+                current_content_hashes[("ip_docket", did)] = hashlib.sha256(
+                    private_ip_docket_projection_text(
+                        title=title,
+                        record_type=record_type,
+                        status=status_val,
+                        primary_identifier=primary_identifier,
+                    ).encode("utf-8")
+                ).hexdigest()
+    ip_doc_ids = grouped_sources.get("ip_document")
+    if ip_doc_ids:
+        ip_doc_stmt = (
+            select(IpDocument.id, IpDocument.current_version)
             .join(
                 IpDocumentVersion,
                 and_(
@@ -1613,7 +1686,6 @@ def inspect_private_index_integrity(
             )
             .where(
                 IpDocument.company_id == company_id,
-                IpDocument.id.in_(grouped_sources["ip_document"]),
                 IpDocument.confidentiality == "internal",
                 IpDocument.is_privileged.is_(False),
                 IpDocumentVersion.processing_status == "indexed",
@@ -1622,8 +1694,12 @@ def inspect_private_index_integrity(
                     IpDocumentVersion.ocr_quality_score >= LOW_OCR_QUALITY_THRESHOLD,
                 ),
             )
-        ).all():
-            current_versions[("ip_document", document.id)] = str(document.current_version)
+        )
+        if len(ip_doc_ids) <= source_in_threshold:
+            ip_doc_stmt = ip_doc_stmt.where(IpDocument.id.in_(ip_doc_ids))
+        for doc_id, current_version in session.execute(ip_doc_stmt).all():
+            if doc_id in ip_doc_ids:
+                current_versions[("ip_document", doc_id)] = str(current_version)
     stale_source_count = sum(
         (
             current_content_hashes.get((row.source_type, row.source_id))

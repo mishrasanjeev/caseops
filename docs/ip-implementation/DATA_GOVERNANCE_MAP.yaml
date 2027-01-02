@@ -39254,12 +39254,12 @@
       }
     }
   ],
-  "schema_fingerprint": "e76718cd8188781857b34cc0f191626e99d49f7a733033e768c3bb78711b259f",
+  "schema_fingerprint": "050c19021090582e2ce9b77db80c32b578ab751665048a3c669b404e7fdd6420",
   "index_inventory": {
-    "orm_index_count": 1766,
-    "orm_index_fingerprint": "08af74cf10fa7f55ec06b3c449059526abe9bedc53fbadc028ecc764473452de",
-    "migration_index_count": 2063,
-    "migration_index_fingerprint": "2a870cf5ae8bbc8d453f48e0caa277b581acf18279ccedba6c455b10e4ad62b1",
+    "orm_index_count": 1767,
+    "orm_index_fingerprint": "17994b505604f128298b0c0495269ea83c54962fd90ddc94736ad55d6d717df4",
+    "migration_index_count": 2064,
+    "migration_index_fingerprint": "6e91b38997f311fae61fb1aa0abbb1d0ecb34c0e2d33a0dd90b317be256922f0",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

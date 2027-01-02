@@ -691,4 +691,49 @@ describe("IpDeadlineGovernanceCard", () => {
     expect(screen.getByText("Rule versions")).toBeVisible();
     expect(within(calendarsList).getByTestId("ip-calendar-version-cal-6")).toBeInTheDocument();
   });
+
+  it("transfers keyboard focus and re-aligns #ip-deadline-governance on layout shifts until user interaction", async () => {
+    const scrollIntoView = vi.fn();
+    const resizeCallbacks: ResizeObserverCallback[] = [];
+    const disconnect = vi.fn();
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        disconnect();
+      }
+    }
+    const prevResizeObserver = globalThis.ResizeObserver;
+    const prevScrollIntoView = Element.prototype.scrollIntoView;
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      window.history.replaceState(null, "", "/app/ip?docket=docket-1&view=schedule#ip-deadline-governance");
+      mocks.workspace.mockResolvedValue(workspace());
+      renderCard();
+
+      const card = await screen.findByTestId("ip-deadline-governance");
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" }));
+      expect(card).toHaveAttribute("tabindex", "-1");
+      expect(document.activeElement).toBe(card);
+
+      // Simulate an async sibling card expanding above the governance card.
+      const callsBeforeResize = scrollIntoView.mock.calls.length;
+      for (const cb of resizeCallbacks) cb([], {} as ResizeObserver);
+      expect(scrollIntoView.mock.calls.length).toBeGreaterThan(callsBeforeResize);
+
+      // User interaction immediately stops automatic scroll realignment.
+      fireEvent.wheel(window);
+      expect(disconnect).toHaveBeenCalled();
+      const callsAfterWheel = scrollIntoView.mock.calls.length;
+      for (const cb of resizeCallbacks) cb([], {} as ResizeObserver);
+      expect(scrollIntoView.mock.calls.length).toBe(callsAfterWheel);
+    } finally {
+      globalThis.ResizeObserver = prevResizeObserver;
+      Element.prototype.scrollIntoView = prevScrollIntoView;
+    }
+  });
 });
