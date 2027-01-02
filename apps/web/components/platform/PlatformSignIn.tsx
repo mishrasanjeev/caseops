@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 
 import { platformApi } from "@/lib/platform/client";
 import { usePlatformSession } from "@/lib/platform/session";
-import { safePlatformNextPath } from "@/lib/safe-next-path";
+import {
+  clearStoredPlatformNextPath,
+  readStoredPlatformNextPath,
+  safePlatformNextPath,
+} from "@/lib/safe-next-path";
 
 import { PlatformSignInForm } from "./PlatformSignInForm";
 import { PlatformResendInvitation } from "./PlatformResendInvitation";
@@ -16,11 +20,13 @@ export function PlatformSignIn() {
   return <PlatformSignInForm onSignIn={async (input) => {
       const auth = await platformApi.login(input);
       session.accept(auth);
-      const requested =
+      const queryNext =
         typeof window !== "undefined"
           ? new URLSearchParams(window.location.search).get("next")
           : null;
-      const destination = safePlatformNextPath(requested, "/platform/reports");
+      const storedNext = readStoredPlatformNextPath();
+      clearStoredPlatformNextPath();
+      const destination = safePlatformNextPath(queryNext || storedNext, "/platform/reports");
       router.replace(auth.state === "authenticated" ? destination : "/platform/security");
     }} footer={<div className="space-y-5 text-sm">
       <Link href="/platform/reset-password" prefetch={false} className="underline">Forgot password?</Link>

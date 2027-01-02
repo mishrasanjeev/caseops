@@ -148,3 +148,35 @@ export function safePlatformNextPath(
     return fallback;
   }
 }
+
+const PLATFORM_NEXT_STORAGE_KEY = "caseops_platform_next_path";
+
+export function storePlatformNextPath(candidate: string | null | undefined): void {
+  if (typeof window === "undefined") return;
+  const safe = safePlatformNextPath(candidate, "");
+  if (!safe || safe === "/platform/reports") return;
+  try {
+    window.sessionStorage.setItem(PLATFORM_NEXT_STORAGE_KEY, safe);
+  } catch {
+    /* ignore storage quota / private mode */
+  }
+}
+
+export function readStoredPlatformNextPath(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = safePlatformNextPath(window.sessionStorage.getItem(PLATFORM_NEXT_STORAGE_KEY), "");
+    return stored || null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredPlatformNextPath(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PLATFORM_NEXT_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
