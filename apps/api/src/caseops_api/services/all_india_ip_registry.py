@@ -48,6 +48,16 @@ from caseops_api.services.epo_ops_patent_provider import (
     epo_ops_provider_readiness,
     search_epo_indian_patents,
 )
+from caseops_api.services.global_ip_providers import (
+    GlobalIpProviderError,
+    GlobalIpSearchResult,
+    euipo_provider_readiness,
+    search_euipo_trademarks,
+    search_tmsearch_ai,
+    search_trademark_search_pro,
+    tmsearch_ai_provider_readiness,
+    trademark_search_pro_provider_readiness,
+)
 from caseops_api.services.indiacos_ip_provider import (
     IndiaCosProviderError,
     IndiaCosSearchResult,
@@ -68,6 +78,12 @@ from caseops_api.services.ip_india_official_registers import (
     run_gi_journal_archive,
     sync_registered_gi_register,
     sync_well_known_trademarks_register,
+)
+from caseops_api.services.ip_india_realtime_utilities import (
+    ipindia_gir_live_provider_readiness,
+    ipindia_tmr_hearings_provider_readiness,
+    search_ipindia_gir_live,
+    search_ipindia_tmr_hearings,
 )
 from caseops_api.services.session_context import SessionContext
 
@@ -237,8 +253,13 @@ def list_all_india_ip_registry_providers(session: Session) -> IpLiveRegistryProv
         patent_journal_provider,
         gi_register_provider,
         gi_journal_provider,
+        ipindia_tmr_hearings_provider_readiness(),
+        ipindia_gir_live_provider_readiness(),
         epo_ops_provider_readiness(),
+        euipo_provider_readiness(),
         indiacos_provider_readiness(),
+        trademark_search_pro_provider_readiness(),
+        tmsearch_ai_provider_readiness(),
         captcha_manual_provider,
     ]
     return IpLiveRegistryProvidersResponse(
@@ -568,17 +589,27 @@ def live_search_all_india_ip_registry(
     payload: IpLiveRegistrySearchRequest,
     indiacos_transport: httpx.BaseTransport | None = None,
     epo_transport: httpx.BaseTransport | None = None,
+    utilities_transport: httpx.BaseTransport | None = None,
+    tm_pro_transport: httpx.BaseTransport | None = None,
+    tmsearch_transport: httpx.BaseTransport | None = None,
+    euipo_transport: httpx.BaseTransport | None = None,
 ) -> IpLiveRegistrySearchResponse:
-    """Search across lawful All-India IP sources with shared 24h cache & audit trail."""
+    """Search across lawful India & Global IP sources with shared caching & audit trail."""
+    settings = get_settings()
     source_buckets: list[list[LiveIpRegistryHit]] = []
     sources_consulted: list[str] = []
     sources_skipped: dict[str, str] = {}
+    provider_calls_by_source: dict[str, int] = {}
     indiacos_calls = 0
     indiacos_cached = False
     epo_calls = 0
     epo_cached = False
+    live_refresh_pending = False
+    retry_after_seconds: int | None = None
 
-    if payload.include_journal_archive:
+    include_india_local = payload.jurisdiction in {"IN", "ALL"}
+
+    if payload.include_journal_archive and include_india_local:
         if payload.asset_type in {"trademark", "patent", "design"}:
             sources_consulted.append("ipindia_public_journal")
             source_buckets.append(
@@ -636,7 +667,42 @@ def live_search_all_india_ip_registry(
                 )
             )
 
-    # Run free official EPO OPS alongside free IP India journals/registers BEFORE paid vendors.
+    # Free official CAPTCHA-free real-time CGPDTM utilities (opt-in via include_live_utilities).
+    if payload.include_live_utilities and include_india_local:
+        if payload.asset_type == "trademark":
+            tmr_res = search_ipindia_tmr_hearings(
+                session,
+                query=payload.query,
+                application_number=payload.application_number,
+                limit=min(payload.limit, 20),
+                live_refresh=payload.live_refresh,
+                transport=utilities_transport,
+            )
+            if tmr_res.skipped_reason:
+                sources_skipped["ipindia_tmr_hearings"] = tmr_res.skipped_reason
+            else:
+                sources_consulted.append("ipindia_tmr_hearings")
+                if tmr_res.provider_calls > 0:
+                    provider_calls_by_source["ipindia_tmr_hearings"] = tmr_res.provider_calls
+                source_buckets.append(tmr_res.hits)
+        elif payload.asset_type == "geographical_indication":
+            gir_res = search_ipindia_gir_live(
+                session,
+                query=payload.query,
+                application_number=payload.application_number,
+                limit=min(payload.limit, 20),
+                live_refresh=payload.live_refresh,
+                transport=utilities_transport,
+            )
+            if gir_res.skipped_reason:
+                sources_skipped["ipindia_gir_live"] = gir_res.skipped_reason
+            else:
+                sources_consulted.append("ipindia_gir_live")
+                if gir_res.provider_calls > 0:
+                    provider_calls_by_source["ipindia_gir_live"] = gir_res.provider_calls
+                source_buckets.append(gir_res.hits)
+
+    # Run free official EPO OPS (Indian IN + Global patents) BEFORE paid vendors.
     if payload.include_epo_ops and payload.asset_type == "patent":
         epo_result = EpoOpsSearchResult()
         try:
@@ -644,6 +710,8 @@ def live_search_all_india_ip_registry(
                 session,
                 query=payload.query,
                 application_number=payload.application_number,
+                jurisdiction=payload.jurisdiction,
+                live_refresh=payload.live_refresh,
                 limit=min(payload.limit, 25),
                 transport=epo_transport,
             )
@@ -659,18 +727,54 @@ def live_search_all_india_ip_registry(
             sources_consulted.append("epo_ops")
             epo_calls = epo_result.provider_calls
             epo_cached = epo_result.from_cache
+            if epo_calls > 0:
+                provider_calls_by_source["epo_ops"] = epo_calls
             source_buckets.append(epo_result.hits)
+
+    # Run free official EUIPO Trademark / TMview API (INR 0) when targeting EU or Global.
+    if (
+        payload.include_global_providers
+        and payload.asset_type == "trademark"
+        and payload.jurisdiction in {"ALL", "EU", "EP"}
+        and (settings.euipo_api_enabled or payload.jurisdiction in {"EU", "EP"})
+    ):
+        eu_result = GlobalIpSearchResult()
+        try:
+            eu_result = search_euipo_trademarks(
+                session,
+                query=payload.query,
+                application_number=payload.application_number,
+                class_number=payload.class_number,
+                limit=min(payload.limit, 25),
+                live_refresh=payload.live_refresh,
+                transport=euipo_transport,
+            )
+        except GlobalIpProviderError as exc:
+            eu_result.skipped_reason = (
+                f"provider_http_{exc.http_status_code}"
+                if exc.http_status_code
+                else "provider_unavailable"
+            )
+        if eu_result.skipped_reason:
+            sources_skipped["euipo_trademarks"] = eu_result.skipped_reason
+        else:
+            sources_consulted.append("euipo_trademarks")
+            if eu_result.provider_calls > 0:
+                provider_calls_by_source["euipo_trademarks"] = eu_result.provider_calls
+            source_buckets.append(eu_result.hits)
 
     direct_hit_count = sum(len(bucket) for bucket in source_buckets)
     vendor_fallback_used = False
+    skip_paid_due_to_direct_hits = (
+        payload.routing_mode == "direct_first" and direct_hit_count > 0 and not payload.live_refresh
+    )
 
-    if payload.include_indiacos and payload.asset_type in {
-        "trademark",
-        "patent",
-        "design",
-        "copyright",
-    }:
-        if payload.routing_mode == "direct_first" and direct_hit_count > 0:
+    if (
+        payload.include_indiacos
+        and include_india_local
+        and payload.asset_type in {"trademark", "patent", "design", "copyright"}
+    ):
+        if skip_paid_due_to_direct_hits:
             sources_skipped["indiacos_api"] = "satisfied_by_direct_official_sources"
         else:
             ic_result = IndiaCosSearchResult()
@@ -683,6 +787,8 @@ def live_search_all_india_ip_registry(
                     class_number=payload.class_number,
                     company_slug=context.company.slug,
                     limit=payload.limit,
+                    live_refresh=payload.live_refresh,
+                    include_litigation=payload.include_litigation,
                     transport=indiacos_transport,
                 )
             except IndiaCosProviderError as exc:
@@ -698,7 +804,85 @@ def live_search_all_india_ip_registry(
                 sources_consulted.append("indiacos_api")
                 indiacos_calls = ic_result.provider_calls
                 indiacos_cached = ic_result.from_cache
+                if indiacos_calls > 0:
+                    provider_calls_by_source["indiacos_api"] = indiacos_calls
+                if ic_result.live_refresh_pending:
+                    live_refresh_pending = True
+                    retry_after_seconds = ic_result.retry_after_seconds
                 source_buckets.append(ic_result.hits)
+
+    # Optional plug-and-play paid commercial real-time trademark APIs (active only when enabled).
+    if (
+        payload.include_global_providers
+        and payload.asset_type == "trademark"
+        and include_india_local
+        and settings.trademark_search_pro_enabled
+    ):
+        if skip_paid_due_to_direct_hits:
+            sources_skipped["trademark_search_pro"] = "satisfied_by_direct_official_sources"
+        else:
+            tm_pro_res = GlobalIpSearchResult()
+            try:
+                tm_pro_res = search_trademark_search_pro(
+                    session,
+                    query=payload.query,
+                    application_number=payload.application_number,
+                    class_number=payload.class_number,
+                    company_slug=context.company.slug,
+                    limit=payload.limit,
+                    live_refresh=payload.live_refresh,
+                    transport=tm_pro_transport,
+                )
+            except GlobalIpProviderError as exc:
+                tm_pro_res.skipped_reason = (
+                    f"provider_http_{exc.http_status_code}"
+                    if exc.http_status_code
+                    else "provider_unavailable"
+                )
+            if tm_pro_res.skipped_reason:
+                sources_skipped["trademark_search_pro"] = tm_pro_res.skipped_reason
+            else:
+                vendor_fallback_used = True
+                sources_consulted.append("trademark_search_pro")
+                if tm_pro_res.provider_calls > 0:
+                    provider_calls_by_source["trademark_search_pro"] = tm_pro_res.provider_calls
+                source_buckets.append(tm_pro_res.hits)
+
+    if (
+        payload.include_global_providers
+        and payload.asset_type == "trademark"
+        and settings.tmsearch_ai_enabled
+    ):
+        if skip_paid_due_to_direct_hits:
+            sources_skipped["tmsearch_ai"] = "satisfied_by_direct_official_sources"
+        else:
+            tms_res = GlobalIpSearchResult()
+            try:
+                tms_res = search_tmsearch_ai(
+                    session,
+                    query=payload.query,
+                    application_number=payload.application_number,
+                    jurisdiction=payload.jurisdiction,
+                    class_number=payload.class_number,
+                    company_slug=context.company.slug,
+                    limit=payload.limit,
+                    live_refresh=payload.live_refresh,
+                    transport=tmsearch_transport,
+                )
+            except GlobalIpProviderError as exc:
+                tms_res.skipped_reason = (
+                    f"provider_http_{exc.http_status_code}"
+                    if exc.http_status_code
+                    else "provider_unavailable"
+                )
+            if tms_res.skipped_reason:
+                sources_skipped["tmsearch_ai"] = tms_res.skipped_reason
+            else:
+                vendor_fallback_used = True
+                sources_consulted.append("tmsearch_ai")
+                if tms_res.provider_calls > 0:
+                    provider_calls_by_source["tmsearch_ai"] = tms_res.provider_calls
+                source_buckets.append(tms_res.hits)
 
     deduped = _interleave_deduped_buckets(source_buckets)
 
@@ -710,10 +894,14 @@ def live_search_all_india_ip_registry(
         target_id=context.company.id,
         metadata={
             "asset_type": payload.asset_type,
+            "jurisdiction": payload.jurisdiction,
             "routing_mode": payload.routing_mode,
+            "live_refresh": payload.live_refresh,
+            "live_refresh_pending": live_refresh_pending,
             "vendor_fallback_used": vendor_fallback_used,
             "sources_consulted": sources_consulted,
             "sources_skipped": sources_skipped,
+            "provider_calls_by_source": provider_calls_by_source,
             "result_count": len(deduped),
             "indiacos_provider_calls": indiacos_calls,
             "indiacos_from_cache": indiacos_cached,
@@ -725,10 +913,15 @@ def live_search_all_india_ip_registry(
 
     return IpLiveRegistrySearchResponse(
         asset_type=payload.asset_type,
+        jurisdiction=payload.jurisdiction,
         routing_mode=payload.routing_mode,
+        live_refresh=payload.live_refresh,
+        live_refresh_pending=live_refresh_pending,
+        retry_after_seconds=retry_after_seconds,
         vendor_fallback_used=vendor_fallback_used,
         sources_consulted=sources_consulted,
         sources_skipped=sources_skipped,
+        provider_calls_by_source=provider_calls_by_source,
         indiacos_provider_calls=indiacos_calls,
         indiacos_from_cache=indiacos_cached,
         epo_ops_provider_calls=epo_calls,

@@ -998,6 +998,11 @@ export function IpRegistryReconciliationPanel({
   const [assetType, setAssetType] = useState<
     "trademark" | "patent" | "design" | "copyright" | "geographical_indication"
   >("trademark");
+  const [jurisdiction, setJurisdiction] = useState<
+    "IN" | "ALL" | "WO" | "EP" | "EU" | "US" | "GB"
+  >("IN");
+  const [routingMode, setRoutingMode] = useState<"direct_first" | "all_sources">("direct_first");
+  const [liveRefresh, setLiveRefresh] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [appNumber, setAppNumber] = useState("");
   const [searching, setSearching] = useState(false);
@@ -1087,11 +1092,16 @@ export function IpRegistryReconciliationPanel({
     }
   };
 
-  const handleLiveSearch = async () => {
+  const handleLiveSearch = async (overrides?: {
+    routing_mode?: "direct_first" | "all_sources";
+    live_refresh?: boolean;
+  }) => {
     if (!searchQuery.trim() && !appNumber.trim()) {
       setSearchErr("Enter a mark/title query or an application number.");
       return;
     }
+    const effectiveRouting = overrides?.routing_mode ?? routingMode;
+    const effectiveLiveRefresh = overrides?.live_refresh ?? liveRefresh;
     setSearching(true);
     setSearchErr(null);
     try {
@@ -1099,6 +1109,12 @@ export function IpRegistryReconciliationPanel({
         asset_type: assetType,
         query: searchQuery.trim() || null,
         application_number: appNumber.trim() || null,
+        jurisdiction,
+        routing_mode: effectiveRouting,
+        live_refresh: effectiveLiveRefresh,
+        include_litigation: assetType === "trademark" && Boolean(appNumber.trim()),
+        include_live_utilities: true,
+        include_global_providers: true,
       });
       setSearchResult(res);
     } catch (err) {
@@ -1126,6 +1142,14 @@ export function IpRegistryReconciliationPanel({
       setSyncingFeeds(false);
     }
   };
+
+  const skippedFullRegistry = Boolean(
+    searchResult &&
+      (searchResult.sources_skipped.indiacos_api === "satisfied_by_direct_official_sources" ||
+        searchResult.sources_skipped.trademark_search_pro ===
+          "satisfied_by_direct_official_sources" ||
+        searchResult.sources_skipped.tmsearch_ai === "satisfied_by_direct_official_sources"),
+  );
 
   return (
     <View style={{ gap: 12 }} testID="ip-module-registry">
@@ -1230,6 +1254,29 @@ export function IpRegistryReconciliationPanel({
             ]}
           />
 
+          <FilterChipRow<"IN" | "ALL" | "WO" | "EP" | "EU" | "US" | "GB">
+            value={jurisdiction}
+            onChange={setJurisdiction}
+            options={[
+              { value: "IN", label: "India (IN)" },
+              { value: "ALL", label: "Global" },
+              { value: "WO", label: "WIPO (WO)" },
+              { value: "EP", label: "EPO (EP)" },
+              { value: "EU", label: "EUIPO" },
+              { value: "US", label: "US" },
+              { value: "GB", label: "UK" },
+            ]}
+          />
+
+          <FilterChipRow<"direct_first" | "all_sources">
+            value={routingMode}
+            onChange={setRoutingMode}
+            options={[
+              { value: "direct_first", label: "Direct official first (₹0)" },
+              { value: "all_sources", label: "All live registries" },
+            ]}
+          />
+
           <SearchBar
             testID="ip-live-registry-query"
             value={searchQuery}
@@ -1243,17 +1290,24 @@ export function IpRegistryReconciliationPanel({
             label="Application / Publication number (optional)"
             value={appNumber}
             onChangeText={setAppNumber}
-            placeholder="e.g. 5432100 or IN202411001234"
+            placeholder="e.g. 5432100 or WO2024123456A1"
             autoCapitalize="characters"
           />
           <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
             <ActionChip
               testID="ip-live-registry-search-btn"
-              label={searching ? "Searching..." : "Search official sources"}
+              label={searching ? "Searching..." : "Search live registries"}
               icon="search-outline"
               variant="primary"
               disabled={searching}
               onPress={() => void handleLiveSearch()}
+            />
+            <ActionChip
+              testID="ip-live-registry-refresh-toggle"
+              label={liveRefresh ? "Live refresh: ON" : "Live refresh (?live=1)"}
+              icon="flash-outline"
+              variant={liveRefresh ? "secondary" : "outline"}
+              onPress={() => setLiveRefresh((prev) => !prev)}
             />
             {canSync ? (
               <ActionChip
@@ -1267,10 +1321,29 @@ export function IpRegistryReconciliationPanel({
             ) : null}
           </View>
           {searchErr ? <InlineBanner tone="danger" message={searchErr} /> : null}
+          {searchResult?.live_refresh_pending ? (
+            <InlineBanner
+              tone="info"
+              message={`Live CGPDTM status check queued (no fee charged). Retry in ${searchResult.retry_after_seconds ?? 10}s.`}
+              actionLabel="Retry now"
+              onAction={() => void handleLiveSearch({ routing_mode: "all_sources", live_refresh: true })}
+            />
+          ) : null}
+          {skippedFullRegistry ? (
+            <InlineBanner
+              tone="info"
+              message="Direct official feeds returned hits, so full 35.3L+ commercial registries were skipped."
+              actionLabel="Search all live registries"
+              onAction={() => {
+                setRoutingMode("all_sources");
+                void handleLiveSearch({ routing_mode: "all_sources" });
+              }}
+            />
+          ) : null}
           {searchResult ? (
             <View style={{ gap: 8 }}>
               <SectionRule
-                title="Official search hits"
+                title={`Live IP hits (${searchResult.jurisdiction || "IN"})`}
                 count={searchResult.total_results}
                 icon="search-outline"
               />
@@ -1278,18 +1351,24 @@ export function IpRegistryReconciliationPanel({
                 <Empty
                   icon="search-outline"
                   title="No official records matched"
-                  message="Checked CAPTCHA-free official journals and registers. Try another mark term or application number."
+                  message="Checked CAPTCHA-free official journals, live utilities, and configured APIs. Try All live registries or another query."
                 />
               ) : (
                 searchResult.results.map((hit, idx) => {
                   const safeUrl = hit.source_url ? safeHttpsUrl(hit.source_url) : null;
                   return (
-                    <SurfaceCard key={`${hit.source_kind}-${hit.application_number ?? idx}`} accentColor={colors.brand}>
+                    <SurfaceCard key={`${hit.source_kind}-${hit.application_number ?? idx}-${idx}`} accentColor={colors.brand}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
                         <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1, minWidth: 0 }}>
                           {hit.title}
                         </Text>
-                        <StatusMarker status="info" label={hit.source_label} />
+                        <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
+                          <StatusMarker status="info" label={hit.source_label} />
+                          <StatusMarker
+                            status={hit.from_cache ? "neutral" : "active"}
+                            label={hit.from_cache ? "Cached" : "Live"}
+                          />
+                        </View>
                       </View>
                       <Text style={styles.muted}>
                         {[
@@ -1301,6 +1380,16 @@ export function IpRegistryReconciliationPanel({
                           .filter(Boolean)
                           .join(" · ")}
                       </Text>
+                      {hit.legal_status_events.length > 0 ? (
+                        <Text style={styles.muted}>
+                          Events: {hit.legal_status_events.slice(0, 3).join(" · ")}
+                        </Text>
+                      ) : null}
+                      {hit.family_members.length > 0 ? (
+                        <Text style={styles.muted}>
+                          Family: {hit.family_members.slice(0, 6).join(", ")}
+                        </Text>
+                      ) : null}
                       {safeUrl ? (
                         <ActionChip
                           label="Open official source"

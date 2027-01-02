@@ -42354,6 +42354,11 @@ export interface components {
              */
             include_epo_ops: boolean;
             /**
+             * Include Global Providers
+             * @default true
+             */
+            include_global_providers: boolean;
+            /**
              * Include Indiacos
              * @default true
              */
@@ -42364,10 +42369,31 @@ export interface components {
              */
             include_journal_archive: boolean;
             /**
+             * Include Litigation
+             * @default false
+             */
+            include_litigation: boolean;
+            /**
+             * Include Live Utilities
+             * @default false
+             */
+            include_live_utilities: boolean;
+            /**
+             * Jurisdiction
+             * @default IN
+             * @enum {string}
+             */
+            jurisdiction: "IN" | "ALL" | "WO" | "EP" | "EU" | "US" | "GB" | "UK" | "CN" | "JP" | "KR" | "AU" | "SG" | "DE";
+            /**
              * Limit
              * @default 20
              */
             limit: number;
+            /**
+             * Live Refresh
+             * @default false
+             */
+            live_refresh: boolean;
             /** Query */
             query?: string | null;
             /**
@@ -42409,8 +42435,30 @@ export interface components {
              * @default 0
              */
             indiacos_provider_calls: number;
+            /**
+             * Jurisdiction
+             * @default IN
+             * @enum {string}
+             */
+            jurisdiction: "IN" | "ALL" | "WO" | "EP" | "EU" | "US" | "GB" | "UK" | "CN" | "JP" | "KR" | "AU" | "SG" | "DE";
+            /**
+             * Live Refresh
+             * @default false
+             */
+            live_refresh: boolean;
+            /**
+             * Live Refresh Pending
+             * @default false
+             */
+            live_refresh_pending: boolean;
+            /** Provider Calls By Source */
+            provider_calls_by_source?: {
+                [key: string]: number;
+            };
             /** Results */
             results?: components["schemas"]["IpLiveRegistryHitRecord"][];
+            /** Retry After Seconds */
+            retry_after_seconds?: number | null;
             /**
              * Routing Mode
              * @default direct_first

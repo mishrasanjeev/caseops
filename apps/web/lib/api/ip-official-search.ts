@@ -151,12 +151,33 @@ export type IpLiveRegistryHitRecord = {
 
 export type IpRegistryRoutingMode = "direct_first" | "all_sources";
 
+export type IpJurisdictionCode =
+  | "IN"
+  | "ALL"
+  | "WO"
+  | "EP"
+  | "EU"
+  | "US"
+  | "GB"
+  | "UK"
+  | "CN"
+  | "JP"
+  | "KR"
+  | "AU"
+  | "SG"
+  | "DE";
+
 export type IpLiveRegistrySearchResponse = {
   asset_type: IpLiveAssetType;
+  jurisdiction?: IpJurisdictionCode;
   routing_mode?: IpRegistryRoutingMode;
+  live_refresh?: boolean;
+  live_refresh_pending?: boolean;
+  retry_after_seconds?: number | null;
   vendor_fallback_used?: boolean;
   sources_consulted: string[];
   sources_skipped: Record<string, string>;
+  provider_calls_by_source?: Record<string, number>;
   indiacos_provider_calls: number;
   indiacos_from_cache: boolean;
   epo_ops_provider_calls: number;
@@ -175,10 +196,15 @@ export async function liveSearchAllIndiaIpRegistry(payload: {
   query?: string | null;
   application_number?: string | null;
   class_number?: number | null;
+  jurisdiction?: IpJurisdictionCode;
   routing_mode?: IpRegistryRoutingMode;
+  live_refresh?: boolean;
+  include_litigation?: boolean;
+  include_live_utilities?: boolean;
   include_journal_archive?: boolean;
   include_indiacos?: boolean;
   include_epo_ops?: boolean;
+  include_global_providers?: boolean;
   limit?: number;
 }): Promise<IpLiveRegistrySearchResponse> {
   return apiRequest("/api/ip/registry/live-search", {
