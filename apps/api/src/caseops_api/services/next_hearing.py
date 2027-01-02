@@ -716,8 +716,10 @@ def build_client_next_hearing_email_html(
         paragraphs=[
             "Dear Client,",
             "We would like to inform you that the next hearing in your matter has been scheduled.",
-            "We will keep you updated on any further developments. "
-            "Please reach out if you have any questions.",
+            (
+                "We will keep you updated on any further developments. "
+                "Please reach out if you have any questions."
+            ),
         ],
         details=[
             ("Case Name", case_name),

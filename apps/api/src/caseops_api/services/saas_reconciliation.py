@@ -482,6 +482,18 @@ def _subscription_renewal_gross_minor(session: Session, sub: BillingSubscription
     return 0
 
 
+def _parse_utc_timestamp(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip())
+            return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+        except ValueError:
+            return None
+    return None
+
+
 def reconcile_mandates_and_pending_invoices(
     session: Session,
     *,
@@ -489,26 +501,32 @@ def reconcile_mandates_and_pending_invoices(
     send_pending_invoice_links: bool = True,
 ) -> dict[str, int]:
     """Sync active/pending UPI AutoPay mandates, trigger NPCI 24h pre-debit
-    notifications/debits, and ensure pending invoices have payment links."""
+    notifications/debits, ensure pending invoices have payment links, and
+    dispatch automated due-soon/overdue payment reminders."""
 
+    from caseops_api.services.matter_billing import format_money_minor
+    from caseops_api.services.notification_delivery import notify_billing_admin_alert
     from caseops_api.services.saas_billing import _dispatch_post_commit_emails, provider_readiness
     from caseops_api.services.saas_wallet_and_invoicing import (
         _finalize_mandate_activation,
+        dispatch_billing_email_best_effort,
         ensure_invoice_payment_link,
     )
+    from caseops_api.services.tenant_time import company_today
 
     counts = {
         "mandates_synced": 0,
         "pre_debit_notified": 0,
         "debits_executed": 0,
         "pending_invoices_notified": 0,
+        "payment_reminders_sent": 0,
         "errors": 0,
     }
     readiness = provider_readiness()
+    now = _now()
 
     if sync_mandates and not readiness["provider_disabled"] and not readiness["mock"]:
         gateway = PineLabsGatewayClient()
-        now = _now()
         subs = list(
             session.scalars(
                 select(BillingSubscription).where(
@@ -551,6 +569,21 @@ def reconcile_mandates_and_pending_invoices(
                         post_commit_emails.append((inv.id, refreshed.company_id))
                 elif res.mandate_status == BillingMandateStatus.HALTED:
                     refreshed.status = BillingSubscriptionStatus.PAST_DUE
+                    if prev_mandate != BillingMandateStatus.HALTED:
+                        notify_billing_admin_alert(
+                            session,
+                            company_id=refreshed.company_id,
+                            event_type="billing_mandate_halted",
+                            source_id=f"mandate_halted:{refreshed.id}:{now.date().isoformat()}",
+                            title="UPI AutoPay mandate halted",
+                            body=(
+                                "Your recurring UPI AutoPay mandate was halted by your bank or "
+                                "UPI app. Open Billing to review your mandate or settle renewal."
+                            ),
+                            action_path="/app/admin/billing?section=mandate",
+                            critical=True,
+                            include_email=True,
+                        )
                 elif res.mandate_status == BillingMandateStatus.CANCELLED:
                     refreshed.cancel_at_period_end = True
                 session.add(refreshed)
@@ -595,6 +628,21 @@ def reconcile_mandates_and_pending_invoices(
                                 meta["pre_debit_notified_at"] = now.isoformat()
                                 refreshed.metadata_json = meta
                                 session.add(refreshed)
+                                notify_billing_admin_alert(
+                                    session,
+                                    company_id=refreshed.company_id,
+                                    event_type="billing_mandate_pre_debit",
+                                    source_id=f"mandate_pre_debit:{refreshed.id}:{cycle_key}",
+                                    title="Upcoming UPI AutoPay renewal",
+                                    body=(
+                                        "Your CaseOps subscription renewal of "
+                                        f"{format_money_minor(renewal_gross, 'INR')} "
+                                        f"is scheduled for UPI AutoPay auto-debit on {cycle_key}."
+                                    ),
+                                    action_path="/app/admin/billing?section=mandate",
+                                    critical=False,
+                                    include_email=True,
+                                )
                                 session.commit()
                                 counts["pre_debit_notified"] += 1
                     elif (
@@ -651,7 +699,7 @@ def reconcile_mandates_and_pending_invoices(
         )
         for inv in pending_invoices:
             company = session.get(Company, inv.company_id)
-            if company is None:
+            if company is None or not company.is_active:
                 continue
             try:
                 out = ensure_invoice_payment_link(
@@ -662,10 +710,117 @@ def reconcile_mandates_and_pending_invoices(
                     send_email=True,
                 )
                 if out.get("payment_link_url"):
+                    amount_fmt = format_money_minor(
+                        int(out.get("amount_due_minor") or 0), inv.currency
+                    )
+                    notify_billing_admin_alert(
+                        session,
+                        company_id=company.id,
+                        event_type="billing_invoice_issued",
+                        source_id=f"invoice_issued:{inv.id}",
+                        title=f"Pending GST invoice {inv.invoice_number}",
+                        body=(
+                            f"GST Tax Invoice {inv.invoice_number} ({amount_fmt}) is ready "
+                            "for online payment via Pine Labs or Prepaid Wallet."
+                        ),
+                        action_path=f"/app/admin/billing?pay_invoice={inv.id}",
+                        critical=False,
+                        include_email=not bool(out.get("emailed")),
+                    )
+                    session.commit()
                     counts["pending_invoices_notified"] += 1
             except Exception as exc:  # pragma: no cover - resilience
                 logger.warning(
                     "Pending invoice link generation failed for %s: %s", inv.id, type(exc).__name__
+                )
+                counts["errors"] += 1
+
+        # Automated due-soon (<= 3 days, 48h debounce) & overdue (72h debounce, max 5) reminders.
+        reminder_candidates = list(
+            session.scalars(
+                select(BillingManualInvoice)
+                .where(
+                    BillingManualInvoice.status.in_(("issued", "partially_paid")),
+                    BillingManualInvoice.invoice_emailed_at.is_not(None),
+                    BillingManualInvoice.due_on.is_not(None),
+                )
+                .order_by(BillingManualInvoice.due_on.asc())
+                .limit(50)
+            )
+        )
+        for inv in reminder_candidates:
+            company = session.get(Company, inv.company_id)
+            if company is None or not company.is_active or inv.due_on is None:
+                continue
+            today_local = company_today(company, at=now)
+            days_until_due = (inv.due_on - today_local).days
+            if days_until_due > 3:
+                continue
+            meta = dict(inv.metadata_json or {})
+            reminder_count = int(meta.get("reminder_count") or 0)
+            if reminder_count >= 5:
+                continue
+            debounce_hours = 72 if days_until_due < 0 else 48
+            last_touch = _parse_utc_timestamp(
+                meta.get("last_reminder_at")
+            ) or _parse_utc_timestamp(inv.invoice_emailed_at)
+            if last_touch is not None and (now - last_touch) < timedelta(hours=debounce_hours):
+                continue
+            try:
+                out = ensure_invoice_payment_link(
+                    session,
+                    invoice=inv,
+                    company=company,
+                    client_platform="web",
+                    send_email=False,
+                )
+                emailed, _err = dispatch_billing_email_best_effort(
+                    session,
+                    invoice=inv,
+                    company=company,
+                    kind="payment_reminder",
+                )
+                amount_fmt = format_money_minor(
+                    int(out.get("amount_due_minor") or 0), inv.currency
+                )
+                is_overdue = days_until_due < 0
+                alerted = notify_billing_admin_alert(
+                    session,
+                    company_id=company.id,
+                    event_type=(
+                        "billing_invoice_overdue" if is_overdue else "billing_invoice_due_soon"
+                    ),
+                    source_id=f"invoice_reminder:{inv.id}:{reminder_count + 1}",
+                    title=(
+                        f"Overdue GST invoice {inv.invoice_number}"
+                        if is_overdue
+                        else f"Payment reminder: GST invoice {inv.invoice_number}"
+                    ),
+                    body=(
+                        f"Invoice {inv.invoice_number} ({amount_fmt}) "
+                        + (
+                            f"was due on {inv.due_on.isoformat()}."
+                            if is_overdue
+                            else f"is due on {inv.due_on.isoformat()}."
+                        )
+                        + " Open Billing to pay online via Pine Labs or Prepaid Wallet."
+                    ),
+                    action_path=f"/app/admin/billing?pay_invoice={inv.id}",
+                    critical=is_overdue,
+                    include_email=not emailed,
+                )
+                if emailed or alerted > 0:
+                    if not emailed:
+                        updated_meta = dict(inv.metadata_json or {})
+                        updated_meta["last_reminder_at"] = now.isoformat()
+                        updated_meta["reminder_count"] = reminder_count + 1
+                        inv.metadata_json = updated_meta
+                        session.add(inv)
+                    session.commit()
+                    counts["payment_reminders_sent"] += 1
+            except Exception as exc:  # pragma: no cover - resilience
+                logger.warning(
+                    "Payment reminder dispatch failed for %s: %s", inv.id, type(exc).__name__
                 )
                 counts["errors"] += 1
 
