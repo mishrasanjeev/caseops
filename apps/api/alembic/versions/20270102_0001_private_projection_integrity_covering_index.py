@@ -27,8 +27,8 @@ MIGRATION-LOCK-RISK: acknowledged. On PostgreSQL the partial covering index is
 built concurrently outside a transaction block; an interrupted invalid build of
 the same shape is dropped concurrently and rebuilt, and any conflicting index
 shape refuses before DDL.
-MIGRATION-ROLLBACK: safe. Downgrade removes only this support index; no column,
-row, generation, tombstone, or audit record changes.
+MIGRATION-ROLLBACK: restore-forward. Downgrade refuses before any DDL so
+concurrent index optimizations are rolled forward rather than dropped in place.
 """
 
 from __future__ import annotations
@@ -130,17 +130,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    if bind.dialect.name == "postgresql":
-        schema = bind.scalar(sa.text("SELECT current_schema()"))
-        if not schema:
-            raise RuntimeError("Private projection live integrity index schema is unavailable.")
-        with op.get_context().autocommit_block():
-            state = _postgres_state(bind)
-            if state is not None:
-                op.drop_index(NAME, table_name=TABLE, schema=schema, postgresql_concurrently=True)
-        return
-
-    existing = {idx["name"] for idx in sa.inspect(bind).get_indexes(TABLE)}
-    if NAME in existing:
-        op.drop_index(NAME, table_name=TABLE)
+    raise RuntimeError("Private projection live integrity index is restore-forward only.")
