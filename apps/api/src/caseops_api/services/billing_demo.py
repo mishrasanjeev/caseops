@@ -218,10 +218,17 @@ def _send_notification(enrollment_id: str, *, claim: str) -> None:
             or state.get("lease_until", "") <= _now().isoformat()
         ):
             raise NotificationFenceClosed
+        settings_for_url = get_settings()
+        raw_public_base = str(settings_for_url.public_app_url or "").strip().rstrip("/")
+        leads_base = (
+            raw_public_base
+            if raw_public_base.startswith("https://")
+            else "https://caseops.ai"
+        )
+        leads_url = f"{leads_base}/platform/leads"
         body = (
             f"Public enquiry {row.id} is saved.\n"
-            "Review its details in the protected administrative dashboard: "
-            "https://caseops.ai/platform/leads\n"
+            f"Review its details in the protected administrative dashboard: {leads_url}\n"
         )
     # Never retain a database session/transaction while calling the provider.
     if not _notification_enabled():
@@ -247,11 +254,33 @@ def _send_notification(enrollment_id: str, *, claim: str) -> None:
     settings = get_settings()
     if not (settings.sendgrid_api_key or "").strip() or not settings.sendgrid_sender_email:
         raise NotificationConfigurationUnavailable
-    accepted, _, error = _send_via_sendgrid(
+    from caseops_api.services.email_branding import (
+        call_with_supported_kwargs,
+        render_branded_email_html,
+    )
+
+    lead_subject = "CaseOps public enquiry saved"
+    lead_html = render_branded_email_html(
+        subject=lead_subject,
+        badge="New Enquiry",
+        tone="brand",
+        heading="A new public enquiry was received",
+        paragraphs=[
+            f"Public enquiry {enrollment_id} has been saved in CaseOps.",
+            "Open the protected administrative dashboard to review its details and respond.",
+        ],
+        details=[("Enquiry Reference", enrollment_id)],
+        action_url=leads_url,
+        action_label="Open Leads Dashboard",
+        show_mobile_hint=False,
+    )
+    accepted, _, error = call_with_supported_kwargs(
+        _send_via_sendgrid,
         to_email=NOTIFICATION_RECIPIENT,
         recipient_name=None,
-        subject="CaseOps public enquiry saved",
+        subject=lead_subject,
         body_text=body,
+        body_html=lead_html,
         custom_args={"public_lead_id": enrollment_id},
     )
     if not accepted:

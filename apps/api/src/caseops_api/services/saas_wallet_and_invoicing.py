@@ -1521,6 +1521,8 @@ def dispatch_billing_email_best_effort(
                 "disposition": "attachment",
             }
         )
+        from caseops_api.services.email_branding import render_branded_email_html
+
         if kind == "payment_receipt" and invoice.status in {"paid", "partially_paid"}:
             rcp_pdf = render_saas_payment_receipt_pdf(session, invoice=invoice, company=company)
             attachments.append(
@@ -1554,6 +1556,29 @@ def dispatch_billing_email_best_effort(
                 f"{app_billing_url}\n\n"
                 f"Regards,\n{seller.legal_name} ({seller.trade_name} Billing)"
             )
+            body_html = render_branded_email_html(
+                subject=subject,
+                badge="Payment Receipt",
+                tone="success",
+                heading=f"Payment received for {invoice.invoice_number}",
+                paragraphs=[
+                    f"Dear {account.billing_name or company.name},",
+                    f"Thank you for your payment of {paid_fmt} towards CaseOps GST Tax Invoice "
+                    f"{invoice.invoice_number}. Both your GST Tax Invoice PDF and official "
+                    "Payment Receipt PDF are attached for your records and GST ITC filings.",
+                ],
+                details=[
+                    ("Invoice Number", invoice.invoice_number),
+                    ("Receipt Number", str(invoice.receipt_number or "")),
+                    ("Amount Paid", paid_fmt),
+                    ("Payment Mode", invoice.payment_mode or "Pine Labs Online"),
+                    ("Reference / UTR", ref_txt),
+                    ("Seller", f"{seller.legal_name} (GSTIN: {seller.gstin})"),
+                ],
+                action_url=app_billing_url,
+                action_label="Open Billing & Receipts",
+                company_name=f"{seller.legal_name} ({seller.trade_name} Billing)",
+            )
         else:
             total_fmt = format_money_minor(total, invoice.currency)
             subject = (
@@ -1566,6 +1591,7 @@ def dispatch_billing_email_best_effort(
                 if invoice.payment_link_url
                 else f"\nPay Online from your billing dashboard:\n{app_billing_url}\n"
             )
+            due_str = format_display_date(invoice.due_on) if invoice.due_on else "Upon receipt"
             body_text = (
                 f"Dear {account.billing_name or company.name},\n\n"
                 f"Your CaseOps GST Tax Invoice {invoice.invoice_number} for "
@@ -1578,12 +1604,43 @@ def dispatch_billing_email_best_effort(
                 "for download in CaseOps.\n\n"
                 f"Regards,\n{seller.legal_name} ({seller.trade_name} Billing)"
             )
+            body_html = render_branded_email_html(
+                subject=subject,
+                badge="GST Tax Invoice",
+                tone="warning",
+                heading=f"Invoice {invoice.invoice_number} — {total_fmt}",
+                paragraphs=[
+                    f"Dear {account.billing_name or company.name},",
+                    f"Your CaseOps GST Tax Invoice {invoice.invoice_number} for {total_fmt} "
+                    "(including GST) is ready. The GST Tax Invoice PDF is attached.",
+                ],
+                details=[
+                    ("Invoice Number", invoice.invoice_number),
+                    ("Amount Due (incl. GST)", total_fmt),
+                    ("Due Date", due_str),
+                    ("Seller", f"{seller.legal_name} (GSTIN: {seller.gstin})"),
+                ],
+                action_url=invoice.payment_link_url or app_billing_url,
+                action_label="Pay Invoice Online"
+                if invoice.payment_link_url
+                else "Open Billing & Invoices",
+                secondary_action_url=app_billing_url if invoice.payment_link_url else None,
+                secondary_action_label="Open Billing Dashboard"
+                if invoice.payment_link_url
+                else None,
+                company_name=f"{seller.legal_name} ({seller.trade_name} Billing)",
+                show_mobile_hint=not bool(invoice.payment_link_url),
+            )
 
-        ok, _msg_id, err = _send_via_sendgrid_with_attachments(
+        from caseops_api.services.email_branding import call_with_supported_kwargs
+
+        ok, _msg_id, err = call_with_supported_kwargs(
+            _send_via_sendgrid_with_attachments,
             to_email=recipient_email,
             recipient_name=account.billing_name or company.name,
             subject=subject,
             body_text=body_text,
+            body_html=body_html,
             custom_args={"invoice_id": invoice.id, "kind": kind},
             attachments=attachments,
         )

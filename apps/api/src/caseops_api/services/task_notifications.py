@@ -117,6 +117,60 @@ def build_task_assignment_email(
     return subject, "\n".join(lines), view_task_url, view_case_url
 
 
+def build_task_assignment_email_html(
+    *,
+    event_type: TaskNotificationEvent,
+    matter: Matter,
+    task: MatterTask,
+    assignee_name: str,
+    company_name: str,
+    subject: str,
+    view_task_url: str,
+    view_case_url: str,
+) -> str:
+    """Build branded HTML for task assignment / reassignment emails."""
+    from caseops_api.services.email_branding import render_branded_email_html
+    from caseops_api.services.notification_links import build_public_action_url
+
+    case_name = (matter.title or "").strip() or matter.matter_code
+    task_name = (task.title or "").strip() or "Matter task"
+    due_label = format_display_date(task.due_on) if task.due_on else "Not specified"
+    priority_label = (task.priority or "medium").replace("_", " ").strip().capitalize()
+    firm_name = (company_name or "").strip() or "CaseOps"
+    display_assignee = (assignee_name or "").strip() or "Team Member"
+
+    intro = (
+        f"A task has been reassigned to you on {case_name}."
+        if event_type == "task_reassigned"
+        else f"A new task has been created and assigned to you on {case_name}."
+    )
+    paragraphs = [f"Hello {display_assignee},", intro]
+    if task.description and task.description.strip():
+        paragraphs.append(task.description.strip()[:600])
+
+    tone = "urgent" if priority_label.lower() in {"urgent", "critical", "high"} else "brand"
+    return render_branded_email_html(
+        subject=subject,
+        badge="Task Reassigned" if event_type == "task_reassigned" else "New Task",
+        tone=tone,  # type: ignore[arg-type]
+        heading=task_name,
+        paragraphs=paragraphs,
+        details=[
+            ("Task", task_name),
+            ("Matter", f"{case_name} ({matter.matter_code})"),
+            ("Due Date", due_label),
+            ("Priority", priority_label),
+            ("Assigned To", display_assignee),
+        ],
+        action_url=view_task_url,
+        action_label="Open Task",
+        secondary_action_url=view_case_url,
+        secondary_action_label="Open Case Overview",
+        company_name=firm_name,
+        preferences_url=build_public_action_url("/app/notification-preferences"),
+    )
+
+
 def _dispatch_pending_task_emails(session: Session) -> None:
     pending = session.info.pop(_PENDING_TASK_EMAILS_KEY, None)
     if not pending:
@@ -144,6 +198,7 @@ def _dispatch_pending_task_emails(session: Session) -> None:
         recipient_name = item["recipient_name"]
         subject = str(item["subject"])
         body_text = str(item["body_text"])
+        body_html = item.get("body_html")
         matter_id = str(item["matter_id"])
         task_id = str(item["task_id"])
         event_type = str(item["event_type"])
@@ -189,11 +244,15 @@ def _dispatch_pending_task_emails(session: Session) -> None:
             continue
 
         try:
-            ok, msg_id, err = sendgrid_transport._send_via_sendgrid(
+            from caseops_api.services.email_branding import call_with_supported_kwargs
+
+            ok, msg_id, err = call_with_supported_kwargs(
+                sendgrid_transport._send_via_sendgrid,
                 to_email=to_email,
                 recipient_name=recipient_name,
                 subject=subject,
                 body_text=body_text,
+                body_html=body_html if isinstance(body_html, str) else None,
                 custom_args={
                     "communication_id": comm_id,
                     "matter_id": matter_id,
@@ -387,6 +446,21 @@ def queue_task_assignment_notification(
     if is_suppressed(session, company_id=matter.company_id, recipient_email=validated_email):
         return None
 
+    from caseops_api.db.models import UserNotificationPreference
+
+    assignee_pref = session.scalar(
+        select(UserNotificationPreference).where(
+            UserNotificationPreference.company_id == matter.company_id,
+            UserNotificationPreference.membership_id == membership.id,
+        )
+    )
+    if (
+        assignee_pref is not None
+        and isinstance(assignee_pref.channels_json, dict)
+        and assignee_pref.channels_json.get("email") is False
+    ):
+        return None
+
     company_name = company.name if company is not None else "CaseOps"
     assignee_name = (membership.user.full_name or "").strip() or validated_email
 
@@ -396,6 +470,16 @@ def queue_task_assignment_notification(
         task=task,
         assignee_name=assignee_name,
         company_name=company_name,
+    )
+    body_html = build_task_assignment_email_html(
+        event_type=event_type,
+        matter=matter,
+        task=task,
+        assignee_name=assignee_name,
+        company_name=company_name,
+        subject=subject,
+        view_task_url=view_task_url,
+        view_case_url=view_case_url,
     )
 
     comm = Communication(
@@ -449,6 +533,7 @@ def queue_task_assignment_notification(
             "recipient_name": assignee_name,
             "subject": subject,
             "body_text": body_text,
+            "body_html": body_html,
             "matter_id": matter.id,
             "task_id": task.id,
             "event_type": event_type,

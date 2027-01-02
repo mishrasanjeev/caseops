@@ -35,10 +35,13 @@ from caseops_api.services.sendgrid_transport import _send_via_sendgrid
 logger = logging.getLogger(__name__)
 
 
-def portal_verify_url(token: str) -> str:
+def portal_verify_url(token: str, *, next_path: str | None = None) -> str:
     settings = get_settings()
     base = str(settings.public_app_url).rstrip("/")
-    return f"{base}/portal/verify?token={quote(token, safe='')}"
+    url = f"{base}/portal/verify?token={quote(token, safe='')}"
+    if next_path and next_path.startswith("/portal") and not next_path.startswith("//"):
+        url = f"{url}&next={quote(next_path, safe='')}"
+    return url
 
 
 def _delivery_enabled() -> bool:
@@ -51,6 +54,7 @@ def send_portal_magic_link(
     full_name: str,
     company_display_name: str,
     token: str,
+    next_path: str | None = None,
 ) -> tuple[bool, str | None]:
     """Send a magic-link email via SendGrid.
 
@@ -70,7 +74,9 @@ def send_portal_magic_link(
     if not _delivery_enabled():
         return False, "non-prod"
 
-    verify_url = portal_verify_url(token)
+    from caseops_api.services.email_branding import render_branded_email_html
+
+    verify_url = portal_verify_url(token, next_path=next_path)
     subject = (
         f"Sign in to your {company_display_name} portal on CaseOps"
     )
@@ -84,6 +90,25 @@ def send_portal_magic_link(
         "this email — no account is created on your side until you "
         "click the link.\n\n"
         "— CaseOps"
+    )
+    body_html = render_branded_email_html(
+        subject=subject,
+        badge="Portal Sign-In",
+        tone="brand",
+        heading=f"Sign in to the {company_display_name} portal",
+        paragraphs=[
+            f"Hi {full_name},",
+            f"Use the secure one-time button below to open your {company_display_name} "
+            "portal on CaseOps.",
+            "This sign-in link is single-use and expires in 30 minutes.",
+        ],
+        action_url=verify_url,
+        action_label="Sign In to Portal",
+        company_name=company_display_name,
+        show_mobile_hint=False,
+        security_note=(
+            "If you did not expect this sign-in link, you can safely ignore this email."
+        ),
     )
 
     try:
@@ -102,7 +127,13 @@ def send_portal_magic_link(
                     "name": settings.sendgrid_sender_name,
                 },
                 "subject": subject,
-                "content": [{"type": "text/plain", "value": body_text}],
+                "content": [
+                    {"type": "text/plain", "value": body_text},
+                    {"type": "text/html", "value": body_html},
+                ],
+                "tracking_settings": {
+                    "click_tracking": {"enable": False, "enable_text": False}
+                },
             },
             timeout=20,
         )
@@ -127,6 +158,7 @@ def _send_via_sendgrid_with_attachments(
     subject: str,
     body_text: str,
     attachments: list[dict[str, str]],
+    body_html: str | None = None,
 ) -> tuple[bool, str | None, str | None]:
     """SendGrid v3 dispatch for issued invoice emails carrying a PDF attachment."""
     settings = get_settings()
@@ -135,6 +167,9 @@ def _send_via_sendgrid_with_attachments(
     to_block: dict[str, str] = {"email": to_email}
     if recipient_name:
         to_block["name"] = recipient_name
+    content: list[dict[str, str]] = [{"type": "text/plain", "value": body_text}]
+    if body_html:
+        content.append({"type": "text/html", "value": body_html})
     payload: dict[str, object] = {
         "personalizations": [{"to": [to_block]}],
         "from": {
@@ -142,8 +177,11 @@ def _send_via_sendgrid_with_attachments(
             "name": settings.sendgrid_sender_name,
         },
         "subject": subject,
-        "content": [{"type": "text/plain", "value": body_text}],
+        "content": content,
         "attachments": attachments,
+        "tracking_settings": {
+            "click_tracking": {"enable": False, "enable_text": False}
+        },
     }
     response = httpx.post(
         "https://api.sendgrid.com/v3/mail/send",
@@ -183,6 +221,8 @@ def send_issued_invoice_email(
     if not _delivery_enabled():
         return False, "non-prod"
 
+    from caseops_api.services.email_branding import render_branded_email_html
+
     formatted_date = format_display_date(issued_on)
     formatted_total = format_money_minor(total_amount_minor, currency)
     greeting = f"Hi {recipient_name}," if recipient_name else "Hello,"
@@ -199,6 +239,28 @@ def send_issued_invoice_email(
         f"{link_line}"
         "— CaseOps"
     )
+    is_oc_url = bool(action_url and "/portal/oc/" in action_url)
+    body_html = render_branded_email_html(
+        subject=subject,
+        badge="Invoice Issued",
+        tone="success",
+        heading=f"Invoice {invoice_number} has been issued",
+        paragraphs=[
+            greeting,
+            f"{company_display_name} has approved and issued invoice {invoice_number}. "
+            "A copy of the issued invoice PDF is attached to this email.",
+        ],
+        details=[
+            ("Invoice Number", invoice_number),
+            ("Matter", matter_title),
+            ("Invoice Date", formatted_date),
+            ("Total Amount", formatted_total),
+        ],
+        action_url=action_url,
+        action_label="Open Outside Counsel Portal" if is_oc_url else "Open Client Portal",
+        company_name=company_display_name,
+        show_mobile_hint=False,
+    )
     attachment_filename = f"invoice-{_safe_attachment_slug(invoice_number)}.pdf"
     attachments = [
         {
@@ -209,11 +271,15 @@ def send_issued_invoice_email(
         }
     ]
     try:
-        delivered, _provider_id, error = _send_via_sendgrid_with_attachments(
+        from caseops_api.services.email_branding import call_with_supported_kwargs
+
+        delivered, _provider_id, error = call_with_supported_kwargs(
+            _send_via_sendgrid_with_attachments,
             to_email=to_email,
             recipient_name=recipient_name,
             subject=subject,
             body_text=body_text,
+            body_html=body_html,
             attachments=attachments,
         )
     except httpx.HTTPError as exc:
@@ -236,17 +302,33 @@ def send_oc_portal_notification_email(
         return False, "sendgrid not configured"
     if not _delivery_enabled():
         return False, "non-prod"
+    from caseops_api.services.email_branding import (
+        call_with_supported_kwargs,
+        render_plain_text_as_branded_html,
+    )
+
     final_body = (
         f"{body_text.rstrip()}\n\nOpen directly in CaseOps: {action_url}"
         if action_url and action_url not in body_text
         else body_text
     )
+    body_html = render_plain_text_as_branded_html(
+        subject=subject,
+        body_text=final_body,
+        badge="Outside Counsel Portal",
+        heading=subject,
+        tone="brand",
+        action_url=action_url,
+        action_label="Open Outside Counsel Portal",
+    )
     try:
-        delivered, _provider_id, error = _send_via_sendgrid(
+        delivered, _provider_id, error = call_with_supported_kwargs(
+            _send_via_sendgrid,
             to_email=to_email,
             recipient_name=recipient_name,
             subject=subject,
             body_text=final_body,
+            body_html=body_html,
         )
     except httpx.HTTPError as exc:
         logger.warning("portal_mailer.oc_notification.failed", exc_info=exc)

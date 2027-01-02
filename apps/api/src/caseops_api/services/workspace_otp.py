@@ -238,17 +238,42 @@ def send_workspace_registration_otp(
     debug_allowed = not is_non_local_env(settings.env)
     sendgrid_ready = bool(settings.sendgrid_api_key and settings.sendgrid_sender_email)
     if sendgrid_ready:
-        delivered, _, error = _send_via_sendgrid(
+        from caseops_api.services.email_branding import render_branded_email_html
+
+        otp_subject = "Your CaseOps workspace verification code"
+        otp_minutes = OTP_TTL_SECONDS // 60
+        otp_html = render_branded_email_html(
+            subject=otp_subject,
+            badge="Email Verification",
+            tone="brand",
+            heading="Verify your email to create your workspace",
+            paragraphs=[
+                f"Hello {payload.owner_full_name},",
+                f"Enter this 6-digit verification code to complete creating the "
+                f"{payload.company_name} workspace on CaseOps.",
+            ],
+            code_box=otp_code,
+            code_caption=f"This code expires in {otp_minutes} minutes.",
+            show_mobile_hint=False,
+            security_note=(
+                "If you did not request this verification code, you can safely ignore this email."
+            ),
+        )
+        from caseops_api.services.email_branding import call_with_supported_kwargs
+
+        delivered, _, error = call_with_supported_kwargs(
+            _send_via_sendgrid,
             to_email=normalized_email,
             recipient_name=payload.owner_full_name,
-            subject="Your CaseOps workspace verification code",
+            subject=otp_subject,
             body_text=(
                 f"Hello {payload.owner_full_name},\n\n"
                 f"Your 6-digit verification code to create the {payload.company_name} "
                 f"CaseOps workspace is: {otp_code}\n\n"
-                f"This code expires in {OTP_TTL_SECONDS // 60} minutes. "
+                f"This code expires in {otp_minutes} minutes. "
                 "If you did not request this code, you can safely ignore this email."
             ),
+            body_html=otp_html,
             custom_args={"purpose": "workspace_registration_otp"},
         )
         if not delivered and not debug_allowed:

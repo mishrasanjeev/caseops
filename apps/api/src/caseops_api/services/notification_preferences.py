@@ -161,10 +161,13 @@ def _user_row(session: Session, *, context: SessionContext) -> UserNotificationP
         )
     )
     if row is None:
+        # Leave ``email`` unset until the user explicitly toggles it so rows
+        # created before SendGrid is enabled inherit tenant email readiness
+        # instead of staying permanently opted out.
         row = UserNotificationPreference(
             company_id=context.company.id,
             membership_id=context.membership.id,
-            channels_json=_default_channels(),
+            channels_json={"in_app": True, "sms": False, "whatsapp": False},
             event_categories_json=_default_categories(),
             digest_frequency=NotificationDigestFrequency.IMMEDIATE,
             quiet_hours_json=NotificationQuietHours().model_dump(),
@@ -371,7 +374,7 @@ def update_user_notification_preferences(
     email_active = bool(
         _email_external_delivery_ready()
         and _tenant_email_enabled(tenant)
-        and bool((row.channels_json or {}).get("email", False))
+        and bool((row.channels_json or {}).get("email", _email_external_delivery_ready()))
     )
     record_from_context(
         session,

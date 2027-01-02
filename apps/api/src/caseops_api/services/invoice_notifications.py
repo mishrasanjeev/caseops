@@ -193,6 +193,141 @@ def build_invoice_client_email(
     return subject, "\n".join(lines)
 
 
+def build_invoice_client_email_html(
+    *,
+    event_type: InvoiceNotificationEvent,
+    matter: Matter,
+    invoice: MatterInvoice,
+    company_name: str,
+    subject: str,
+    payment_amount_minor: int | None = None,
+    payment_date: date | None = None,
+    payment_mode: str | None = None,
+    payment_reference: str | None = None,
+) -> str:
+    """Build branded HTML for client invoice issued / partial / full payment emails."""
+    from caseops_api.services.email_branding import render_branded_email_html
+    from caseops_api.services.notification_links import build_public_action_url
+
+    case_name = (matter.title or "").strip() or matter.matter_code
+    case_number = (matter.case_number or "").strip() or matter.matter_code
+    firm_name = (company_name or "").strip() or "CaseOps"
+    currency = invoice.currency or "INR"
+    total_label = format_money_minor(invoice.total_amount_minor, currency)
+    received_total_label = format_money_minor(invoice.amount_received_minor, currency)
+    balance_label = format_money_minor(invoice.balance_due_minor, currency)
+    due_label = format_display_date(invoice.due_on) if invoice.due_on else "Upon receipt"
+    issued_label = format_display_date(invoice.issued_on) if invoice.issued_on else "Today"
+    portal_url = build_public_action_url(f"/portal/matters/{matter.id}")
+
+    if event_type == "invoice_issued":
+        primary_url = invoice.pine_labs_payment_url or portal_url
+        primary_label = (
+            "Pay Invoice Online" if invoice.pine_labs_payment_url else "Open Client Portal"
+        )
+        secondary_url = portal_url if invoice.pine_labs_payment_url else None
+        secondary_label = "View Matter in Client Portal" if secondary_url else None
+        return render_branded_email_html(
+            subject=subject,
+            badge="Invoice Issued",
+            tone="brand",
+            heading=f"Invoice {invoice.invoice_number} is ready",
+            paragraphs=[
+                "Dear Client,",
+                f"A new invoice ({invoice.invoice_number}) has been issued for your matter. "
+                "A copy of the invoice PDF is attached for your records.",
+            ],
+            details=[
+                ("Invoice Number", invoice.invoice_number),
+                ("Matter", f"{case_name} ({matter.matter_code})"),
+                ("Case Number", case_number),
+                ("Issue Date", issued_label),
+                ("Invoice Amount", total_label),
+                ("Due Date", due_label),
+                ("Balance Due", balance_label),
+            ],
+            action_url=primary_url,
+            action_label=primary_label,
+            secondary_action_url=secondary_url,
+            secondary_action_label=secondary_label,
+            company_name=firm_name,
+            show_mobile_hint=False,
+        )
+
+    paid_minor = (
+        payment_amount_minor
+        if payment_amount_minor is not None
+        else invoice.amount_received_minor
+    )
+    paid_label = format_money_minor(paid_minor, currency)
+    paid_on_label = format_display_date(payment_date or invoice.issued_on)
+    details: list[tuple[str, str]] = [
+        ("Invoice Number", invoice.invoice_number),
+        ("Matter", f"{case_name} ({matter.matter_code})"),
+        ("Payment Received", paid_label),
+        ("Payment Date", paid_on_label),
+    ]
+    if payment_mode:
+        details.append(("Payment Mode", payment_mode))
+    if payment_reference:
+        details.append(("Payment Reference", payment_reference))
+
+    if event_type == "invoice_partial_payment":
+        details.extend(
+            [
+                ("Total Paid to Date", received_total_label),
+                ("Remaining Balance", balance_label),
+                ("Due Date", due_label),
+            ]
+        )
+        return render_branded_email_html(
+            subject=subject,
+            badge="Partial Payment",
+            tone="warning",
+            heading=f"Partial payment received for {invoice.invoice_number}",
+            paragraphs=[
+                "Dear Client,",
+                "We confirm receipt of a partial payment against invoice "
+                f"{invoice.invoice_number}.",
+            ],
+            details=details,
+            action_url=invoice.pine_labs_payment_url or portal_url,
+            action_label="Pay Remaining Balance"
+            if invoice.pine_labs_payment_url
+            else "Open Client Portal",
+            secondary_action_url=portal_url if invoice.pine_labs_payment_url else None,
+            secondary_action_label="View Matter in Client Portal"
+            if invoice.pine_labs_payment_url
+            else None,
+            company_name=firm_name,
+            show_mobile_hint=False,
+        )
+
+    zero_label = format_money_minor(0, currency)
+    details.extend(
+        [
+            ("Total Paid", received_total_label),
+            ("Outstanding Balance", f"{zero_label} (Paid in full)"),
+        ]
+    )
+    return render_branded_email_html(
+        subject=subject,
+        badge="Payment Receipt",
+        tone="success",
+        heading=f"Payment received in full for {invoice.invoice_number}",
+        paragraphs=[
+            "Dear Client,",
+            f"Thank you. Full payment has been received for invoice {invoice.invoice_number}. "
+            "Your payment receipt PDF is attached for your records.",
+        ],
+        details=details,
+        action_url=portal_url,
+        action_label="Open Client Portal",
+        company_name=firm_name,
+        show_mobile_hint=False,
+    )
+
+
 def _dispatch_pending_invoice_emails(session: Session) -> None:
     pending = session.info.pop(_PENDING_INVOICE_EMAILS_KEY, None)
     if not pending:
@@ -212,16 +347,21 @@ def _dispatch_pending_invoice_emails(session: Session) -> None:
         recipient_name = item["recipient_name"]
         subject = str(item["subject"])
         body_text = str(item["body_text"])
+        body_html = item.get("body_html")
         matter_id = str(item["matter_id"])
         invoice_id = str(item["invoice_id"])
         event_type = str(item["event_type"])
         attachments = item.get("attachments")
         try:
-            ok, msg_id, err = sendgrid_transport._send_via_sendgrid_with_attachments(
+            from caseops_api.services.email_branding import call_with_supported_kwargs
+
+            ok, msg_id, err = call_with_supported_kwargs(
+                sendgrid_transport._send_via_sendgrid_with_attachments,
                 to_email=to_email,
                 recipient_name=recipient_name,
                 subject=subject,
                 body_text=body_text,
+                body_html=body_html if isinstance(body_html, str) else None,
                 custom_args={
                     "communication_id": comm_id,
                     "matter_id": matter_id,
@@ -429,6 +569,17 @@ def queue_invoice_client_notifications(
         payment_mode=payment_mode,
         payment_reference=payment_reference,
     )
+    body_html = build_invoice_client_email_html(
+        event_type=event_type,
+        matter=matter,
+        invoice=invoice,
+        company_name=company_name,
+        subject=subject,
+        payment_amount_minor=payment_amount_minor,
+        payment_date=payment_date,
+        payment_mode=payment_mode,
+        payment_reference=payment_reference,
+    )
 
     if event_ref:
         ref_token = event_ref
@@ -547,6 +698,7 @@ def queue_invoice_client_notifications(
                 "recipient_name": recipient_name,
                 "subject": subject,
                 "body_text": body_text,
+                "body_html": body_html,
                 "matter_id": matter.id,
                 "invoice_id": invoice.id,
                 "event_type": event_type,

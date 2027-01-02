@@ -32,6 +32,8 @@ def send_employee_account_link(
     if not is_non_local_env(settings.env):
         return False, "non-prod"
 
+    from caseops_api.services.email_branding import render_branded_email_html
+
     account_url = employee_account_url(token, purpose=purpose)
     if purpose == "password_reset":
         subject = f"Reset your {company_display_name} CaseOps password"
@@ -39,10 +41,18 @@ def send_employee_account_link(
             f"{company_display_name} generated a password reset request for your CaseOps account."
         )
         expiry = "The link is single-use and expires in 60 minutes."
+        badge = "Password Reset"
+        heading = "Reset your CaseOps password"
+        cta_label = "Reset Password"
+        tone = "warning"
     else:
         subject = f"Set up your {company_display_name} CaseOps account"
         intro = f"{company_display_name} created a CaseOps employee account for you."
         expiry = "This link is single-use and expires in 24 hours."
+        badge = "Account Setup"
+        heading = f"Welcome to {company_display_name} on CaseOps"
+        cta_label = "Set Up Your Account"
+        tone = "brand"
 
     code_block = ""
     if purpose == "password_reset" and reset_code:
@@ -60,6 +70,29 @@ def send_employee_account_link(
         "If you did not expect this message, contact your workspace admin.\n\n"
         "- CaseOps"
     )
+    body_html = render_branded_email_html(
+        subject=subject,
+        badge=badge,
+        tone=tone,  # type: ignore[arg-type]
+        heading=heading,
+        paragraphs=[
+            f"Hi {full_name},",
+            intro,
+            expiry,
+        ],
+        code_box=reset_code if purpose == "password_reset" and reset_code else None,
+        code_caption="Expires in 10 minutes — enter this code on the Forgot Password page."
+        if purpose == "password_reset" and reset_code
+        else None,
+        action_url=account_url,
+        action_label=cta_label,
+        company_name=company_display_name,
+        show_mobile_hint=False,
+        security_note=(
+            "CaseOps will never email you a raw password. If you did not expect this message, "
+            "contact your workspace administrator."
+        ),
+    )
 
     try:
         response = httpx.post(
@@ -75,7 +108,13 @@ def send_employee_account_link(
                     "name": settings.sendgrid_sender_name,
                 },
                 "subject": subject,
-                "content": [{"type": "text/plain", "value": body_text}],
+                "content": [
+                    {"type": "text/plain", "value": body_text},
+                    {"type": "text/html", "value": body_html},
+                ],
+                "tracking_settings": {
+                    "click_tracking": {"enable": False, "enable_text": False}
+                },
             },
             timeout=20,
         )

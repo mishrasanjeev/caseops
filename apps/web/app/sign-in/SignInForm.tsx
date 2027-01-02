@@ -10,6 +10,7 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { MobileAppHandoffBanner } from "@/components/app/MobileAppHandoffBanner";
 import { Logo } from "@/components/marketing/Logo";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -109,6 +110,7 @@ export function SignInForm() {
 
   return (
     <main className="flex min-h-screen flex-col bg-[var(--color-bg)]">
+      <MobileAppHandoffBanner explicitTargetPath={nextPath} />
       <header className="flex items-center justify-between px-6 py-5 md:px-10">
         <Logo />
         <Link

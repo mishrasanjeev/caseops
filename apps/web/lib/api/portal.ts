@@ -98,12 +98,17 @@ export type PortalRequestLinkResult = {
 export async function requestPortalMagicLink(input: {
   companySlug: string;
   email: string;
+  nextPath?: string | null;
 }): Promise<PortalRequestLinkResult> {
   return apiRequest<PortalRequestLinkResult>(
     "/api/portal/auth/request-link",
     {
       method: "POST",
-      body: { company_slug: input.companySlug, email: input.email },
+      body: {
+        company_slug: input.companySlug,
+        email: input.email,
+        ...(input.nextPath ? { next_path: input.nextPath } : {}),
+      },
     },
   );
 }

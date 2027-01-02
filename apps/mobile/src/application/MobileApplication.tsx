@@ -157,7 +157,12 @@ type Tab = "today" | "matters" | "calendar" | "work" | "workspace";
 
 type Route =
   | { type: "home" }
-  | { type: "matter"; matterId: string; section: MatterSection }
+  | {
+      type: "matter";
+      matterId: string;
+      section: MatterSection;
+      activitySub?: "feed" | "timeline" | "notices" | "comms";
+    }
   | { type: "note"; matter: Matter }
   | { type: "quick-work"; matter: Matter; target: QuickTarget }
   | { type: "draft"; matterId: string; draftId: string }
@@ -194,7 +199,7 @@ type Route =
       checkoutSessionId?: string;
       returnStatus?: string;
     }
-  | { type: "cause-list"; initialDate?: string }
+  | { type: "cause-list"; initialDate?: string; initialCourt?: string }
   | { type: "case-tracking" }
   | { type: "active-alerts" }
   | { type: "court-cards" }
@@ -227,6 +232,7 @@ function recordLinkToAppRoute(
           type: "matter",
           matterId: target.matterId,
           section: target.section,
+          ...(target.activitySub ? { activitySub: target.activitySub } : {}),
         },
       };
     case "draft":
@@ -271,8 +277,14 @@ function recordLinkToAppRoute(
       return { route: { type: "notices", initialNoticeId: target.noticeId } };
     case "cause-list":
       return {
-        route: { type: "cause-list", initialDate: target.initialDate },
+        route: {
+          type: "cause-list",
+          initialDate: target.initialDate,
+          ...(target.initialCourt ? { initialCourt: target.initialCourt } : {}),
+        },
       };
+    case "court-cards":
+      return { route: { type: "court-cards" } };
     case "assistant":
       return {
         route: { type: "assistant", initialSessionId: target.sessionId },
@@ -2139,6 +2151,7 @@ function ApplicationContent({
                   requestBytes={viewer?.requestBytes}
                   matterId={route.matterId}
                   initialSection={route.section}
+                  initialActivitySub={route.activitySub}
                   canWrite={canWriteMatters}
                   capabilities={identity.capabilities}
                   currentMembershipId={identity.membership.id}
@@ -2616,7 +2629,7 @@ function ApplicationContent({
               />
             ) : route.type === "cause-list" ? (
               <CauseListScreen
-                key={route.initialDate ?? "today"}
+                key={`${route.initialDate ?? "today"}:${route.initialCourt ?? ""}`}
                 parity={parity}
                 dec22={dec22Parity}
                 asyncJobs={asyncJobs}
@@ -2624,6 +2637,7 @@ function ApplicationContent({
                 canWrite={canWriteMatters}
                 cacheScope={cacheScope}
                 initialDate={route.initialDate}
+                initialCourt={route.initialCourt}
                 onOpenMatter={openMatter}
               />
             ) : route.type === "case-tracking" ? (

@@ -798,22 +798,27 @@ def verify_merged_release_manifest(
         )
 
     has_callback_link = False
+    has_app_link = False
     for activity in app.findall("activity"):
         for intent in activity.findall("intent-filter"):
+            auto_verify = (intent.attrib.get(f"{ANDROID_NS}autoVerify") or "").lower() == "true"
+            if not auto_verify:
+                continue
             for data_elem in intent.findall("data"):
                 scheme = data_elem.attrib.get(f"{ANDROID_NS}scheme")
                 host = data_elem.attrib.get(f"{ANDROID_NS}host")
                 path_val = data_elem.attrib.get(f"{ANDROID_NS}path") or data_elem.attrib.get(
                     f"{ANDROID_NS}pathPrefix"
                 )
-                if (
-                    scheme == "https"
-                    and host == expected_callback_host
-                    and path_val == "/native/oauth/callback"
-                ):
-                    has_callback_link = True
+                if scheme == "https" and host == expected_callback_host:
+                    if path_val == "/native/oauth/callback":
+                        has_callback_link = True
+                    elif path_val == "/app/":
+                        has_app_link = True
     if not has_callback_link:
         raise ReleasePipelineError("STORE_AAB_NATIVE_CALLBACK_LINK_MISSING")
+    if not has_app_link:
+        raise ReleasePipelineError("STORE_AAB_APP_DEEP_LINK_MISSING")
 
     return {
         "packageName": package,
@@ -822,6 +827,7 @@ def verify_merged_release_manifest(
         "targetSdk": int(target_sdk_raw),
         "permissionCount": len(permissions),
         "nativeCallbackVerified": True,
+        "appDeepLinkVerified": True,
     }
 
 

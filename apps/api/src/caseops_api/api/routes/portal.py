@@ -141,6 +141,7 @@ PortalInviter = Annotated[
 class PortalRequestLinkPayload(BaseModel):
     company_slug: str = Field(min_length=2, max_length=120)
     email: EmailStr
+    next_path: str | None = Field(default=None, max_length=256)
 
 
 class PortalVerifyLinkPayload(BaseModel):
@@ -451,12 +452,23 @@ def post_portal_request_link(
     )
 
     if token and portal_user is not None:
+        from caseops_api.services.notification_links import sanitize_action_path
+
         company = portal_user.company
+        candidate_next = sanitize_action_path(payload.next_path)
+        safe_next = (
+            candidate_next
+            if candidate_next
+            and candidate_next.startswith("/portal")
+            and not candidate_next.startswith(("/portal/sign-in", "/portal/verify"))
+            else None
+        )
         delivered, error = send_portal_magic_link(
             to_email=portal_user.email,
             full_name=portal_user.full_name,
             company_display_name=company.name if company else "your firm",
             token=token,
+            next_path=safe_next,
         )
         # Always record what happened — both prod sends and non-prod
         # no-ops — so the audit trail explains why a sign-in worked

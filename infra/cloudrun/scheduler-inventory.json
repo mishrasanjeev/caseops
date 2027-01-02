@@ -94,6 +94,7 @@
         "environment": {
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
+          "CASEOPS_PUBLIC_APP_URL": "https://caseops.ai",
           "CASEOPS_SENDGRID_SENDER_EMAIL": "hearings@caseops.ai",
           "CASEOPS_SENDGRID_SENDER_NAME": "CaseOps",
           "CASEOPS_ACTIVITY_REPORT_RECIPIENT_EMAIL": "mishra.sanjeev@gmail.com;sanjeev@orchestrum.in;ram.gupta@edumatica.io;uday.chauhan@edumatica.io",
@@ -126,6 +127,7 @@
         "environment": {
           "CASEOPS_ENV": "production",
           "CASEOPS_AUTO_MIGRATE": "false",
+          "CASEOPS_PUBLIC_APP_URL": "https://caseops.ai",
           "CASEOPS_HEARING_REMINDERS_ENABLED": "true",
           "CASEOPS_DEMO_NOTIFICATION_ENABLED": "true",
           "CASEOPS_DEMO_RETENTION_ENABLED": "false",
@@ -507,6 +509,7 @@
         "environment": {
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
+          "CASEOPS_PUBLIC_APP_URL": "https://caseops.ai",
           "CASEOPS_CAUSE_LIST_LIVE_SYNC_ENABLED": "true",
           "CASEOPS_CAUSE_LIST_ECOURTSINDIA_BATCH_ENABLED": "true",
           "CASEOPS_CAUSE_LIST_PUBLIC_FEED_ENABLED": "true",
@@ -546,6 +549,7 @@
         "environment": {
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
+          "CASEOPS_PUBLIC_APP_URL": "https://caseops.ai",
           "CASEOPS_CAUSE_LIST_LIVE_SYNC_ENABLED": "true",
           "CASEOPS_CAUSE_LIST_ECOURTSINDIA_BATCH_ENABLED": "true",
           "CASEOPS_CAUSE_LIST_PUBLIC_FEED_ENABLED": "true",
@@ -585,6 +589,7 @@
         "environment": {
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
+          "CASEOPS_PUBLIC_APP_URL": "https://caseops.ai",
           "CASEOPS_SENDGRID_SENDER_EMAIL": "hearings@caseops.ai",
           "CASEOPS_SENDGRID_SENDER_NAME": "CaseOps",
           "CASEOPS_NOTIFICATION_EXTERNAL_DELIVERY_ENABLED": "true",
@@ -617,6 +622,7 @@
         "environment": {
           "CASEOPS_ENV": "cloud",
           "CASEOPS_AUTO_MIGRATE": "false",
+          "CASEOPS_PUBLIC_APP_URL": "https://caseops.ai",
           "CASEOPS_CAUSE_LIST_LIVE_SYNC_ENABLED": "true",
           "CASEOPS_CAUSE_LIST_INSTANT_NOTIFY_ENABLED": "true",
           "CASEOPS_SENDGRID_SENDER_EMAIL": "hearings@caseops.ai",
@@ -739,7 +745,9 @@
           "CASEOPS_PUBLIC_APP_URL": "https://caseops.ai",
           "CASEOPS_PUBLIC_API_URL": "https://api.caseops.ai",
           "CASEOPS_SENDGRID_SENDER_EMAIL": "billing@caseops.ai",
-          "CASEOPS_SENDGRID_SENDER_NAME": "CaseOps Billing"
+          "CASEOPS_SENDGRID_SENDER_NAME": "CaseOps Billing",
+          "CASEOPS_NOTIFICATION_EXTERNAL_DELIVERY_ENABLED": "true",
+          "CASEOPS_NOTIFICATION_EXTERNAL_DELIVERY_PROVIDER": "sendgrid"
         },
         "secrets": {
           "CASEOPS_DATABASE_URL": "caseops-database-url:latest",

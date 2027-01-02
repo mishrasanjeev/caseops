@@ -767,12 +767,32 @@ def _send_claim(
     url = f"{app_url}/platform/{page}#token={quote(raw_token, safe='')}"
     settings = get_settings()
     adapter = os.environ.get("CASEOPS_CONSOLE_TEST_MAIL_URL", "").strip()
+    from caseops_api.services.email_branding import render_branded_email_html
+
     subject = (
         "CaseOps reports console setup" if purpose == "invite" else "CaseOps reports password reset"
     )
     body = (
         f"Use this one-time link within 30 minutes:\n{url}\n"
         "Ignore it if you did not expect this request."
+    )
+    body_html = render_branded_email_html(
+        subject=subject,
+        badge="Platform Console",
+        tone="brand" if purpose == "invite" else "warning",
+        heading=(
+            "Complete your CaseOps reports console setup"
+            if purpose == "invite"
+            else "Reset your CaseOps reports console password"
+        ),
+        paragraphs=[
+            f"Hi {full_name},",
+            "Use the secure one-time button below within 30 minutes to continue.",
+        ],
+        action_url=url,
+        action_label="Set Up Console Access" if purpose == "invite" else "Reset Console Password",
+        show_mobile_hint=False,
+        security_note="Ignore this email if you did not expect this request.",
     )
     try:
         if adapter:
@@ -798,11 +818,15 @@ def _send_claim(
         else:
             # Auth mail deliberately does not consult tenant notification
             # suppressions (see services.email_suppression's explicit contract).
-            accepted, message_id, _ = _send_via_sendgrid(
+            from caseops_api.services.email_branding import call_with_supported_kwargs
+
+            accepted, message_id, _ = call_with_supported_kwargs(
+                _send_via_sendgrid,
                 to_email=email,
                 recipient_name=full_name,
                 subject=subject,
                 body_text=body,
+                body_html=body_html,
             )
             status = "accepted" if accepted else "failed"
             error = None if accepted else "provider_rejected"

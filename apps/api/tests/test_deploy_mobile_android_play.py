@@ -231,6 +231,8 @@ def test_merged_release_manifest_validation_positive_and_negatives(tmp_path: Pat
         backup: str = "false",
         extra_perm: str = "",
         callback_path: str = "/native/oauth/callback",
+        app_prefix: str = "/app/",
+        auto_verify: str = "true",
     ) -> str:
         return f"""<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -254,8 +256,9 @@ def test_merged_release_manifest_validation_positive_and_negatives(tmp_path: Pat
       android:name="ai.caseops.mobile.PRIVACY_POLICY_SHA256"
       android:value="{policy_sha}" />
     <activity android:name=".MainActivity">
-      <intent-filter android:autoVerify="true">
+      <intent-filter android:autoVerify="{auto_verify}">
         <data android:scheme="https" android:host="caseops.ai" android:path="{callback_path}" />
+        <data android:scheme="https" android:host="caseops.ai" android:pathPrefix="{app_prefix}" />
       </intent-filter>
     </activity>
   </application>
@@ -275,6 +278,7 @@ def test_merged_release_manifest_validation_positive_and_negatives(tmp_path: Pat
     )
     assert res["targetSdk"] == 36
     assert res["nativeCallbackVerified"] is True
+    assert res["appDeepLinkVerified"] is True
 
     ad_id_perm = '<uses-permission android:name="com.google.android.gms.permission.AD_ID" />'
     for label, kwargs, err in [
@@ -283,6 +287,8 @@ def test_merged_release_manifest_validation_positive_and_negatives(tmp_path: Pat
         ("backup", {"backup": "true"}, "STORE_AAB_BACKUP_FORBIDDEN"),
         ("ad_id", {"extra_perm": ad_id_perm}, "STORE_AAB_FORBIDDEN_PERMISSIONS"),
         ("callback", {"callback_path": "/wrong"}, "STORE_AAB_NATIVE_CALLBACK_LINK_MISSING"),
+        ("app_link", {"app_prefix": "/other/"}, "STORE_AAB_APP_DEEP_LINK_MISSING"),
+        ("no_autoverify", {"auto_verify": "false"}, "STORE_AAB_NATIVE_CALLBACK_LINK_MISSING"),
     ]:
         bad = tmp_path / f"bad-{label}.xml"
         bad.write_text(_xml(**kwargs), encoding="utf-8")

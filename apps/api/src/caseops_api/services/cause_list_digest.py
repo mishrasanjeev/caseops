@@ -163,7 +163,7 @@ def build_firm_causelist_digest(
             matter_id=matter.id,
             matter_code=matter.matter_code,
             case_number=(entry.case_number or matter.case_number or "TBD").strip(),
-            case_title=(entry.case_title or matter.title or matter.matter_code).strip()[:240],
+            case_title=(entry.case_title or entry.case_number or matter.matter_code).strip()[:240],
             court_number=eff_court,
             item_number=eff_item,
             judge_name=eff_judge,
@@ -185,7 +185,7 @@ def build_firm_causelist_digest(
             matter_id=matter.id,
             matter_code=matter.matter_code,
             case_number=(matter.case_number or "TBD").strip(),
-            case_title=(matter.title or matter.matter_code).strip()[:240],
+            case_title=(matter.case_number or matter.matter_code).strip()[:240],
             court_number=hearing.court_number or matter.court_forum_number,
             item_number=hearing.item_number or matter.item_number,
             judge_name=hearing.judge_name or matter.judge_name,
@@ -345,7 +345,41 @@ def dispatch_firm_causelist_digests(
         if mode == "dry_run":
             continue
 
+        from caseops_api.db.models import UserNotificationPreference
+        from caseops_api.services.alert_dispatcher import _user_channel_allowed
+
+        user_prefs_by_member = {
+            pref.membership_id: pref
+            for pref in session.scalars(
+                select(UserNotificationPreference).where(
+                    UserNotificationPreference.company_id == company.id,
+                    UserNotificationPreference.membership_id.in_(
+                        [m.id for m in active_memberships]
+                    ),
+                )
+            ).all()
+        }
+
+        import inspect
+
+        try:
+            sender_params = inspect.signature(sender).parameters
+            accepts_body_html = (
+                "body_html" in sender_params
+                or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sender_params.values())
+            )
+        except (TypeError, ValueError):
+            accepts_body_html = False
+
         for membership in active_memberships:
+            user_pref = user_prefs_by_member.get(membership.id)
+            if not _user_channel_allowed(
+                user_pref,
+                channel=NotificationDeliveryChannel.EMAIL.value,
+                category="hearing_updates",
+            ):
+                continue
+
             # Build recipient-scoped digest honoring ethical walls / ACL visibility!
             recipient_ctx = SessionContext(
                 company=company,
@@ -385,9 +419,14 @@ def dispatch_firm_causelist_digests(
                 report["emails_skipped_dedup"] = int(report["emails_skipped_dedup"]) + 1
                 continue
 
+            from caseops_api.services.email_branding import (
+                EmailDigestItem,
+                render_branded_email_html,
+            )
             from caseops_api.services.notification_delivery import (
                 maybe_notify_low_wallet_balance,
             )
+            from caseops_api.services.notification_links import build_public_action_url
             from caseops_api.services.saas_wallet_and_invoicing import (
                 charge_wallet_for_alert,
                 refund_wallet_for_failed_usage,
@@ -415,17 +454,70 @@ def dispatch_firm_causelist_digests(
                 continue
             session.commit()
 
+            digest_items: list[EmailDigestItem] = []
+            for group in member_digest.groups:
+                for entry in group.entries:
+                    coords: list[str] = []
+                    if entry.court_number:
+                        coords.append(f"Court {entry.court_number}")
+                    if entry.item_number:
+                        coords.append(f"Item {entry.item_number}")
+                    if entry.list_type and entry.list_type != "daily":
+                        coords.append(entry.list_type.title())
+                    meta_parts = [group.court_name]
+                    if entry.judge_name:
+                        meta_parts.append(entry.judge_name)
+                    digest_items.append(
+                        EmailDigestItem(
+                            badge=" · ".join(coords) if coords else "Court/Item TBD",
+                            title=f"{entry.matter_code} · {entry.case_number}",
+                            subtitle=entry.case_title,
+                            meta=" · ".join(meta_parts),
+                            action_url=build_public_action_url(
+                                f"/app/matters/{entry.matter_id}/hearings"
+                            ),
+                            action_label="Open",
+                        )
+                    )
+            slot_label = (
+                "Morning Final Board" if resolved_slot == "morning" else "Next-Day Cause List"
+            )
+            board_url = build_public_action_url(
+                f"/app/cause-list?date={listing_date.isoformat()}"
+            )
+            member_html = render_branded_email_html(
+                subject=member_digest.subject,
+                badge=slot_label,
+                tone="brand",
+                heading=f"{slot_label} — {listing_date.strftime('%d %b %Y (%a)')}",
+                paragraphs=[
+                    f"{member_digest.total_matters} listed matter"
+                    f"{'' if member_digest.total_matters == 1 else 's'} across "
+                    f"{len(member_digest.groups)} court"
+                    f"{'' if len(member_digest.groups) == 1 else 's'} for {company.name}.",
+                ],
+                items=digest_items,
+                action_url=board_url,
+                action_label="Open Live Cause-List Board",
+                company_name=company.name,
+                preferences_url=build_public_action_url("/app/notification-preferences"),
+            )
+
+            send_kwargs: dict[str, object] = {
+                "to_email": to_email,
+                "recipient_name": str(membership.user.full_name or "Counsel"),
+                "subject": member_digest.subject,
+                "body_text": member_digest.plain_text_body,
+                "custom_args": {
+                    "caseops_digest_slot": resolved_slot,
+                    "caseops_digest_date": listing_date.isoformat(),
+                },
+            }
+            if accepts_body_html:
+                send_kwargs["body_html"] = member_html
+
             try:
-                ok, provider_id, _err = sender(
-                    to_email=to_email,
-                    recipient_name=str(membership.user.full_name or "Counsel"),
-                    subject=member_digest.subject,
-                    body_text=member_digest.plain_text_body,
-                    custom_args={
-                        "caseops_digest_slot": resolved_slot,
-                        "caseops_digest_date": listing_date.isoformat(),
-                    },
-                )
+                ok, provider_id, _err = sender(**send_kwargs)
             except Exception:  # noqa: BLE001 - isolate provider error per recipient
                 ok, provider_id = False, None
 

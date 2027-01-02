@@ -15,6 +15,11 @@ import {
 } from "@/components/ui/Card";
 import { apiErrorMessage } from "@/lib/api/config";
 import { verifyPortalMagicLink } from "@/lib/api/portal";
+import {
+  clearStoredPortalNextPath,
+  readStoredPortalNextPath,
+  safePortalNextPath,
+} from "@/lib/safe-next-path";
 
 // Next.js requires useSearchParams() to be inside a Suspense boundary
 // so the page can statically render the shell while the client reads
@@ -28,9 +33,29 @@ export default function PortalVerifyPage() {
   );
 }
 
+function resolvePortalLandingPath(
+  role: string,
+  candidate: string | null | undefined,
+): string {
+  const safe = safePortalNextPath(candidate);
+  if (role === "outside_counsel") {
+    if (safe && (safe === "/portal/oc" || safe.startsWith("/portal/oc/"))) {
+      return safe;
+    }
+    return "/portal/oc";
+  }
+  if (safe && !safe.startsWith("/portal/oc/") && safe !== "/portal/oc") {
+    return safe;
+  }
+  return "/portal";
+}
+
 function PortalVerifyInner() {
   const params = useSearchParams();
   const [token] = useState(() => (params?.get("token") ?? "").trim());
+  const [requestedNext] = useState(
+    () => safePortalNextPath(params?.get("next")) ?? readStoredPortalNextPath(),
+  );
   const router = useRouter();
   const queryClient = useQueryClient();
   const triggered = useRef(false);
@@ -39,10 +64,9 @@ function PortalVerifyInner() {
     mutationFn: () => verifyPortalMagicLink(token),
     onSuccess: (session) => {
       queryClient.clear();
+      clearStoredPortalNextPath();
       router.replace(
-        session.portal_user.role === "outside_counsel"
-          ? "/portal/oc"
-          : "/portal",
+        resolvePortalLandingPath(session.portal_user.role, requestedNext),
       );
     },
   });

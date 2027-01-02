@@ -38,3 +38,113 @@ export function safePostLoginPath(candidate: string | null | undefined): string 
     return POST_LOGIN_FALLBACK;
   }
 }
+
+const PORTAL_NEXT_STORAGE_KEY = "caseops_portal_next_path";
+
+/**
+ * Validate a portal deep-link path (e.g. /portal/matters/<uuid> or
+ * /portal/oc/matters/<uuid>). Rejects /portal/sign-in and /portal/verify so
+ * single-use magic-link tokens can never be reflected into a next parameter.
+ */
+export function safePortalNextPath(
+  candidate: string | null | undefined,
+): string | null {
+  if (!candidate || candidate !== candidate.trim()) {
+    return null;
+  }
+  if (
+    !candidate.startsWith("/") ||
+    candidate.startsWith("//") ||
+    RAW_UNSAFE_CHARACTERS.test(candidate)
+  ) {
+    return null;
+  }
+  try {
+    const parsed = new URL(candidate, POST_LOGIN_ORIGIN);
+    if (parsed.origin !== POST_LOGIN_ORIGIN.origin) {
+      return null;
+    }
+    const path = parsed.pathname.replace(/\/+$/, "") || "/";
+    if (
+      ENCODED_UNSAFE_PATH_CHARACTERS.test(parsed.pathname) ||
+      (path !== "/portal" && !path.startsWith("/portal/")) ||
+      path === "/portal/sign-in" ||
+      path.startsWith("/portal/sign-in/") ||
+      path === "/portal/verify" ||
+      path.startsWith("/portal/verify/")
+    ) {
+      return null;
+    }
+    return path;
+  } catch {
+    return null;
+  }
+}
+
+export function storePortalNextPath(candidate: string | null | undefined): void {
+  if (typeof window === "undefined") return;
+  const safe = safePortalNextPath(candidate);
+  if (!safe || safe === "/portal" || safe === "/portal/oc") return;
+  try {
+    window.sessionStorage.setItem(PORTAL_NEXT_STORAGE_KEY, safe);
+  } catch {
+    /* ignore storage quota / private mode */
+  }
+}
+
+export function readStoredPortalNextPath(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return safePortalNextPath(window.sessionStorage.getItem(PORTAL_NEXT_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredPortalNextPath(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PORTAL_NEXT_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Validate a post-authentication redirect inside the Platform Console
+ * (/platform/leads, /platform/reports, /platform/admins, etc.).
+ */
+export function safePlatformNextPath(
+  candidate: string | null | undefined,
+  fallback = "/platform/reports",
+): string {
+  if (!candidate || candidate !== candidate.trim()) {
+    return fallback;
+  }
+  if (
+    !candidate.startsWith("/") ||
+    candidate.startsWith("//") ||
+    RAW_UNSAFE_CHARACTERS.test(candidate)
+  ) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(candidate, POST_LOGIN_ORIGIN);
+    if (parsed.origin !== POST_LOGIN_ORIGIN.origin) {
+      return fallback;
+    }
+    const path = parsed.pathname.replace(/\/+$/, "") || "/";
+    if (
+      ENCODED_UNSAFE_PATH_CHARACTERS.test(parsed.pathname) ||
+      !path.startsWith("/platform/") ||
+      path === "/platform/sign-in" ||
+      path === "/platform/setup" ||
+      path === "/platform/reset-password"
+    ) {
+      return fallback;
+    }
+    return `${path}${parsed.search}`;
+  } catch {
+    return fallback;
+  }
+}

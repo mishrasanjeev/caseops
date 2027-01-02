@@ -14,11 +14,14 @@ export type MatterRecordLinkSection =
   | "Billing"
   | "Insights";
 
+export type MatterActivitySubView = "feed" | "timeline" | "notices" | "comms";
+
 export type RecordLinkRoute =
   | Readonly<{
       type: "matter";
       matterId: string;
       section: MatterRecordLinkSection;
+      activitySub?: MatterActivitySubView;
     }>
   | Readonly<{ type: "draft"; matterId: string; draftId: string }>
   | Readonly<{ type: "counsel"; matterId: string }>
@@ -31,7 +34,8 @@ export type RecordLinkRoute =
   | Readonly<{ type: "workflows"; workflowId?: string }>
   | Readonly<{ type: "shared-spaces"; spaceId?: string }>
   | Readonly<{ type: "notices"; noticeId?: string }>
-  | Readonly<{ type: "cause-list"; initialDate?: string }>
+  | Readonly<{ type: "cause-list"; initialDate?: string; initialCourt?: string }>
+  | Readonly<{ type: "court-cards" }>
   | Readonly<{ type: "assistant"; sessionId?: string }>
   | Readonly<{ type: "clients"; clientId?: string }>
   | Readonly<{ type: "contracts-hub"; contractId?: string }>
@@ -178,12 +182,29 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
       if (parts[2] === "recommendations" || parts[2] === "strategy") {
         return Object.freeze({ type: "matter", matterId, section: "Insights" });
       }
-      if (
-        parts[2] === "timeline" ||
-        parts[2] === "notices" ||
-        parts[2] === "communications"
-      ) {
-        return Object.freeze({ type: "matter", matterId, section: "Activity" });
+      if (parts[2] === "timeline") {
+        return Object.freeze({
+          type: "matter",
+          matterId,
+          section: "Activity",
+          activitySub: "timeline",
+        });
+      }
+      if (parts[2] === "notices") {
+        return Object.freeze({
+          type: "matter",
+          matterId,
+          section: "Activity",
+          activitySub: "notices",
+        });
+      }
+      if (parts[2] === "communications") {
+        return Object.freeze({
+          type: "matter",
+          matterId,
+          section: "Activity",
+          activitySub: "comms",
+        });
       }
       if (parts[2] === "outside-counsel") {
         return Object.freeze({ type: "counsel", matterId });
@@ -207,11 +228,19 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
 
   if (parts[0] === "cause-list") {
     const dateParam = (search.get("date") ?? "").trim();
-    return Object.freeze(
-      isoDateRe.test(dateParam)
-        ? { type: "cause-list", initialDate: dateParam }
-        : { type: "cause-list" },
-    );
+    const rawCourt = (search.get("court") ?? "").trim();
+    const initialCourt =
+      rawCourt.length > 0 && rawCourt.length <= 80 && !/[\x00-\x1f\x7f]/.test(rawCourt)
+        ? rawCourt
+        : undefined;
+    return Object.freeze({
+      type: "cause-list",
+      ...(isoDateRe.test(dateParam) ? { initialDate: dateParam } : {}),
+      ...(initialCourt ? { initialCourt } : {}),
+    });
+  }
+  if (parts[0] === "court-reports") {
+    return Object.freeze({ type: "court-cards" });
   }
   if (parts[0] === "calendar" || parts[0] === "hearings") {
     return Object.freeze({ type: "calendar" });
@@ -237,16 +266,21 @@ export function parseAppActionPath(raw: unknown): RecordLinkRoute | null {
       return Object.freeze({ type: "ip-hub", docketId });
     }
     const ipTabMap: Record<string, string> = {
+      portfolio: "portfolio",
+      reports: "portfolio",
       renewals: "renewals",
       docket: "docket",
       patents: "patents",
       watch: "watch",
       "foreign-associates": "foreign_associates",
+      madrid: "madrid",
       international: "madrid",
+      recordals: "post_registration",
       "post-registration": "post_registration",
       registry: "registry",
       "official-search": "registry",
       "journal-search": "watch",
+      "client-portal": "client_portal",
       portal: "client_portal",
     };
     const mappedTab = parts[1] ? ipTabMap[parts[1]] : undefined;
