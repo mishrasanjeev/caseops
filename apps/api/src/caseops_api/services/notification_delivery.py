@@ -2749,6 +2749,78 @@ def notify_billing_payment_failed(
     return enqueued
 
 
+def notify_billing_admin_alert(
+    session: Session,
+    *,
+    company_id: str,
+    event_type: str,
+    source_id: str,
+    title: str,
+    body: str,
+    action_path: str = "/app/admin/billing",
+    critical: bool = False,
+    include_email: bool = True,
+) -> int:
+    """Queue free in-app (and optionally email) billing alerts for active owners/admins."""
+
+    company = session.get(Company, company_id)
+    if company is None or not company.is_active:
+        return 0
+    admins = list(
+        session.scalars(
+            select(CompanyMembership)
+            .options(selectinload(CompanyMembership.user))
+            .where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.is_active.is_(True),
+                CompanyMembership.role.in_(("owner", "admin")),
+            )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
+            .limit(10)
+        ).all()
+    )
+    active_admins = [m for m in admins if m.user is not None and m.user.is_active]
+    if not active_admins:
+        return 0
+    trigger_context = SessionContext(
+        company=company,
+        membership=active_admins[0],
+        user=active_admins[0].user,
+    )
+    channels = (
+        (NotificationDeliveryChannel.IN_APP.value, NotificationDeliveryChannel.EMAIL.value)
+        if include_email
+        else (NotificationDeliveryChannel.IN_APP.value,)
+    )
+    enqueued = 0
+    for admin in active_admins:
+        for ch in channels:
+            intent = enqueue_notification_delivery_intent(
+                session,
+                context=trigger_context,
+                recipient_membership=admin,
+                channel=ch,
+                event_type=event_type,
+                source_type="saas_billing",
+                source_id=source_id,
+                title=title,
+                body=body,
+                action_path=action_path,
+                critical=critical,
+                confidentiality_mode="minimal",
+            )
+            if intent is not None:
+                enqueued += 1
+                if ch == NotificationDeliveryChannel.IN_APP.value:
+                    process_notification_delivery_intent(
+                        session,
+                        intent_id=intent.id,
+                        company_id=company_id,
+                        context=trigger_context,
+                    )
+    return enqueued
+
+
 def _block_phone_intent(
     session: Session,
     *,
@@ -3191,6 +3263,7 @@ __all__ = [
     "dispatch_phone_intent",
     "enqueue_notification_delivery_intent",
     "maybe_notify_low_wallet_balance",
+    "notify_billing_admin_alert",
     "notify_billing_payment_failed",
     "apply_notification_provider_event",
     "cancel_linked_hearing_reminder_intent_for_inactive_recipient",

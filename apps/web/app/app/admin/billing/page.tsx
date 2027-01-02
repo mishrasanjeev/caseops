@@ -250,7 +250,12 @@ export default function TenantBillingPage() {
     searchParams.get("checkout_session") ??
     searchParams.get("session_id") ??
     searchParams.get("checkout");
+  const payInvoiceId = searchParams.get("pay_invoice");
+  const billingAction = searchParams.get("action");
+  const billingSection = searchParams.get("section");
   const autoSyncedCheckoutIdsRef = useRef<Set<string>>(new Set());
+  const directPayBannerRef = useRef<HTMLDivElement | null>(null);
+  const handledDeepLinkRef = useRef<string | null>(null);
   const [lastCheckout, setLastCheckout] = useState<BillingCheckoutResponse | null>(null);
   const [selectedPlan, setSelectedPlan] = useState("solo_pro");
   const [interval, setInterval] = useState<"month" | "year">("month");
@@ -523,6 +528,75 @@ export default function TenantBillingPage() {
     ledgerQuery.isPending ||
     (Boolean(checkoutId) && checkoutQuery.isPending);
 
+  const highlightedInvoice = useMemo(
+    () =>
+      payInvoiceId
+        ? (invoicesQuery.data?.invoices ?? []).find((inv) => inv.id === payInvoiceId) ?? null
+        : null,
+    [payInvoiceId, invoicesQuery.data],
+  );
+
+  function focusElement(el: HTMLElement | null) {
+    if (!el) return;
+    if (typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    el.focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    if (isPending || typeof window === "undefined") return;
+    const hashId = window.location.hash.replace(/^#/, "").trim().toLowerCase();
+    const sectionKey = (billingSection ?? "").trim().toLowerCase();
+    const actionKey = (billingAction ?? "").trim().toLowerCase();
+    const navKey = `${payInvoiceId ?? ""}|${actionKey}|${sectionKey}|${hashId}`;
+    if (navKey === "|||" || handledDeepLinkRef.current === navKey) return;
+
+    if (payInvoiceId && highlightedInvoice && directPayBannerRef.current) {
+      handledDeepLinkRef.current = navKey;
+      focusElement(directPayBannerRef.current);
+      return;
+    }
+    if (actionKey === "topup" || sectionKey === "wallet" || hashId === "wallet") {
+      const walletCard = document.getElementById("wallet");
+      const topupInput = document.getElementById("wallet-topup-amount");
+      if (walletCard) {
+        handledDeepLinkRef.current = navKey;
+        if (typeof walletCard.scrollIntoView === "function") {
+          walletCard.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        if (actionKey === "topup" && topupInput instanceof HTMLElement) {
+          topupInput.focus({ preventScroll: true });
+        } else {
+          walletCard.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
+    const targetSection = sectionKey || hashId;
+    if (["mandate", "plans", "invoices", "tax"].includes(targetSection)) {
+      const el = document.getElementById(targetSection);
+      if (el) {
+        handledDeepLinkRef.current = navKey;
+        focusElement(el);
+      }
+    }
+  }, [isPending, payInvoiceId, highlightedInvoice, billingAction, billingSection]);
+
+  const highlightedRemainingDue = highlightedInvoice
+    ? Math.max(
+        0,
+        highlightedInvoice.total_amount_minor -
+          highlightedInvoice.amount_received_minor -
+          (highlightedInvoice.tds_deducted_minor ?? 0),
+      )
+    : 0;
+  const highlightedIsPayable =
+    highlightedInvoice !== null &&
+    highlightedInvoice.status !== "paid" &&
+    highlightedInvoice.status !== "void";
+  const highlightedInsufficientWallet = walletBalanceMinor < highlightedRemainingDue;
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -552,9 +626,129 @@ export default function TenantBillingPage() {
         <BillingPageLoading />
       ) : (
         <>
+          {highlightedInvoice ? (
+            <div
+              ref={directPayBannerRef}
+              tabIndex={-1}
+              className="rounded-[var(--radius-lg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]"
+              data-testid={
+                highlightedIsPayable
+                  ? "direct-pay-invoice-banner"
+                  : "direct-pay-invoice-paid-banner"
+              }
+            >
+            <Card boxed className="border-[var(--color-brand-700)]">
+              <CardHeader className="flex-row flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle as="h2">
+                      {highlightedIsPayable
+                        ? `Pending invoice ready to pay: ${highlightedInvoice.invoice_number}`
+                        : `Invoice settled: ${highlightedInvoice.invoice_number}`}
+                    </CardTitle>
+                    <Badge tone={statusTone(highlightedInvoice.status)}>
+                      {codeLabel(highlightedInvoice.status, INVOICE_STATUS_LABELS)}
+                    </Badge>
+                  </div>
+                  <CardDescription>
+                    {highlightedIsPayable
+                      ? `Remaining due: ${formatMoneyExactMinor(highlightedRemainingDue, highlightedInvoice.currency)} (incl. GST)${highlightedInvoice.due_on ? ` · Due ${formatLegalDate(highlightedInvoice.due_on)}` : ""}. Pay directly via Pine Labs (UPI, Cards, NetBanking, Wallets) or Prepaid Wallet.`
+                      : `Paid in full${highlightedInvoice.receipt_number ? ` · Receipt ${highlightedInvoice.receipt_number}` : ""}. Download your GST Tax Invoice and official Payment Receipt PDF below.`}
+                  </CardDescription>
+                </div>
+                {highlightedIsPayable ? (
+                  <CreditCard className="h-5 w-5 text-[var(--color-brand-700)]" aria-hidden />
+                ) : (
+                  <CheckCircle2 className="h-5 w-5 text-[var(--color-success-700)]" aria-hidden />
+                )}
+              </CardHeader>
+              <CardContent className="flex flex-wrap items-center gap-2">
+                {highlightedIsPayable ? (
+                  <>
+                    <Button
+                      type="button"
+                      disabled={!canAdmin || payInvoiceLinkMutation.isPending}
+                      onClick={() => payInvoiceLinkMutation.mutate(highlightedInvoice.id)}
+                      data-testid="direct-pay-invoice-online"
+                    >
+                      <ExternalLink className="h-4 w-4" aria-hidden />
+                      Pay Online Now (Pine Labs)
+                    </Button>
+                    {canAdmin ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={
+                          payInvoiceWithWalletMutation.isPending ||
+                          highlightedRemainingDue <= 0 ||
+                          highlightedInsufficientWallet
+                        }
+                        title={
+                          highlightedInsufficientWallet
+                            ? `Wallet balance (${formatMoneyExactMinor(walletBalanceMinor, highlightedInvoice.currency)}) is lower than remaining due (${formatMoneyExactMinor(highlightedRemainingDue, highlightedInvoice.currency)}). Load wallet first.`
+                            : "Pay this invoice using your prepaid INR wallet"
+                        }
+                        onClick={() => payInvoiceWithWalletMutation.mutate(highlightedInvoice.id)}
+                        data-testid="direct-pay-invoice-wallet"
+                      >
+                        <Wallet className="h-4 w-4" aria-hidden />
+                        Pay with Prepaid Wallet
+                      </Button>
+                    ) : null}
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    disabled={
+                      !canAdmin ||
+                      downloading ===
+                        `/api/billing/invoices/${encodeURIComponent(highlightedInvoice.id)}/receipt`
+                    }
+                    onClick={() =>
+                      runDownload(
+                        `/api/billing/invoices/${encodeURIComponent(highlightedInvoice.id)}/receipt`,
+                        `caseops-receipt-${highlightedInvoice.receipt_number || highlightedInvoice.id}.pdf`,
+                      )
+                    }
+                    data-testid="direct-pay-invoice-receipt"
+                  >
+                    <Receipt className="h-4 w-4" aria-hidden />
+                    Download Receipt PDF
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setViewingInvoice({
+                      id: highlightedInvoice.id,
+                      invoice_number: highlightedInvoice.invoice_number,
+                    })
+                  }
+                  data-testid="direct-pay-invoice-view"
+                >
+                  <Eye className="h-4 w-4" aria-hidden />
+                  View Invoice PDF
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => focusElement(document.getElementById("invoices"))}
+                >
+                  Jump to Invoices
+                </Button>
+              </CardContent>
+            </Card>
+            </div>
+          ) : null}
+
           {current ? (
         <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-          <Card>
+          <Card
+            id="mandate"
+            tabIndex={-1}
+            className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]"
+          >
             <CardHeader className="flex-row items-start justify-between gap-4">
               <div>
                 <CardTitle as="h2">Current plan &amp; UPI AutoPay</CardTitle>
@@ -728,7 +922,11 @@ export default function TenantBillingPage() {
       ) : null}
 
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        <Card>
+        <Card
+          id="plans"
+          tabIndex={-1}
+          className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]"
+        >
           <CardHeader>
             <CardTitle as="h2">Change plan (Cards, UPI &amp; UPI AutoPay Mandate)</CardTitle>
             <CardDescription>
@@ -864,7 +1062,11 @@ export default function TenantBillingPage() {
 
       <WalletAndPassbookPanel canAdmin={canAdmin} onCheckoutCreated={setLastCheckout} />
 
-      <Card>
+      <Card
+        id="invoices"
+        tabIndex={-1}
+        className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)]"
+      >
         <CardHeader className="flex-row flex-wrap items-start justify-between gap-4">
           <div>
             <CardTitle as="h2">Invoices, Receipts and downloads</CardTitle>
@@ -939,6 +1141,7 @@ export default function TenantBillingPage() {
                 {(invoicesQuery.data?.invoices ?? []).map((invoice) => {
                   const isPaid = invoice.status === "paid";
                   const isPayable = invoice.status !== "paid" && invoice.status !== "void";
+                  const isDeepLinked = payInvoiceId === invoice.id;
                   const remainingDue = Math.max(
                     0,
                     invoice.total_amount_minor -
@@ -950,7 +1153,15 @@ export default function TenantBillingPage() {
                   const receiptPdfPath = `/api/billing/invoices/${encodeURIComponent(invoice.id)}/receipt`;
                   const invoiceJsonPath = `/api/billing/invoices/${encodeURIComponent(invoice.id)}/download?format=json`;
                   return (
-                  <tr key={invoice.id} className="border-b border-[var(--color-line-2)]">
+                  <tr
+                    key={invoice.id}
+                    data-highlighted-invoice={isDeepLinked ? "true" : undefined}
+                    className={
+                      isDeepLinked
+                        ? "border-b border-[var(--color-brand-700)] bg-[var(--color-bg-2)]"
+                        : "border-b border-[var(--color-line-2)]"
+                    }
+                  >
                     <td data-label="Invoice" className="py-3 pr-4">
                       <div className="font-medium">{invoice.invoice_number}</div>
                       {invoice.receipt_number ? (

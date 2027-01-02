@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
             "pre_debit_notified": _int_counter(mandates, "pre_debit_notified"),
             "debits_executed": _int_counter(mandates, "debits_executed"),
             "pending_invoices_notified": _int_counter(mandates, "pending_invoices_notified"),
+            "payment_reminders_sent": _int_counter(mandates, "payment_reminders_sent"),
             "errors": _int_counter(mandates, "errors"),
         },
     }

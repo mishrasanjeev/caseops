@@ -668,4 +668,105 @@ describe("TenantBillingPage", () => {
     expect(await screen.findByRole("button", { name: /^Invoice$/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /^JSON$/i })).toBeDisabled();
   });
+
+  it("deep-links ?pay_invoice to a 1-click payment banner with keyboard focus and row highlight", async () => {
+    const user = userEvent.setup();
+    const baseFetch = fetchMock.getMockImplementation()!;
+    searchParamsMock.mockReturnValue(new URLSearchParams("pay_invoice=inv-direct-1"));
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/billing/current")) {
+        return Promise.resolve(
+          jsonResponse({
+            ...currentBilling,
+            billing_account: {
+              ...currentBilling.billing_account,
+              wallet_balance_minor: 500000,
+            },
+          }),
+        );
+      }
+      if (
+        url.endsWith("/api/billing/invoices") &&
+        (!init?.method || init.method === "GET")
+      ) {
+        return Promise.resolve(
+          jsonResponse({
+            invoices: [
+              {
+                id: "inv-direct-1",
+                invoice_number: "CO-INV-2027-001",
+                invoice_type: "manual",
+                receipt_number: null,
+                amount_minor: 100000,
+                tax_amount_minor: 18000,
+                total_amount_minor: 118000,
+                amount_received_minor: 0,
+                currency: "INR",
+                status: "issued",
+                issued_on: "2027-01-01",
+                due_on: "2027-01-05",
+                paid_on: null,
+              },
+            ],
+          }),
+        );
+      }
+      return baseFetch(input, init);
+    });
+
+    renderWithQuery(<TenantBillingPage />);
+
+    const banner = await screen.findByTestId("direct-pay-invoice-banner");
+    expect(banner).toHaveTextContent("Pending invoice ready to pay: CO-INV-2027-001");
+    expect(banner).toHaveTextContent("₹1,180");
+    await waitFor(() => expect(banner).toHaveFocus());
+
+    const table = screen.getByTestId("saas-invoices-table");
+    expect(table.querySelector('tr[data-highlighted-invoice="true"]')).not.toBeNull();
+
+    await user.click(screen.getByTestId("direct-pay-invoice-wallet"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/invoices/inv-direct-1/pay-with-wallet") &&
+            init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(screen.getByTestId("direct-pay-invoice-online"));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes("/api/billing/invoices/inv-direct-1/pay-link") &&
+            init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("deep-links ?pay_invoice on an already paid invoice to receipt download, and transfers focus for ?action=topup and ?section=mandate", async () => {
+    searchParamsMock.mockReturnValue(new URLSearchParams("pay_invoice=inv-1"));
+    const { unmount } = renderWithQuery(<TenantBillingPage />);
+
+    const paidBanner = await screen.findByTestId("direct-pay-invoice-paid-banner");
+    expect(paidBanner).toHaveTextContent("Invoice settled:");
+    expect(screen.getByTestId("direct-pay-invoice-receipt")).toBeInTheDocument();
+    await waitFor(() => expect(paidBanner).toHaveFocus());
+    unmount();
+
+    searchParamsMock.mockReturnValue(new URLSearchParams("action=topup"));
+    const topupView = renderWithQuery(<TenantBillingPage />);
+    const topupInput = await screen.findByLabelText(/Wallet credit amount/i);
+    await waitFor(() => expect(topupInput).toHaveFocus());
+    topupView.unmount();
+
+    searchParamsMock.mockReturnValue(new URLSearchParams("section=mandate"));
+    renderWithQuery(<TenantBillingPage />);
+    await screen.findByText(/Current plan & UPI AutoPay/i);
+    await waitFor(() => expect(document.getElementById("mandate")).toHaveFocus());
+  });
 });
