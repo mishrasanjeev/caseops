@@ -2433,13 +2433,19 @@ export type IpLiveRegistryHit = {
   publication_date: string | null;
   classes_or_ipc: string[];
   journal_number: string | null;
+  legal_status_events: string[];
+  family_members: string[];
   source_url: string | null;
   from_cache: boolean;
 };
 
 export type IpLiveRegistrySearchResult = {
   asset_type: string;
+  jurisdiction: string;
   routing_mode: string;
+  live_refresh: boolean;
+  live_refresh_pending: boolean;
+  retry_after_seconds: number | null;
   vendor_fallback_used: boolean;
   sources_consulted: string[];
   sources_skipped: Record<string, string>;
@@ -6390,7 +6396,12 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       query?: string | null;
       application_number?: string | null;
       class_number?: number | null;
+      jurisdiction?: string;
       routing_mode?: "direct_first" | "all_sources";
+      live_refresh?: boolean;
+      include_litigation?: boolean;
+      include_live_utilities?: boolean;
+      include_global_providers?: boolean;
       limit?: number;
     }): Promise<IpLiveRegistrySearchResult> {
       const raw = asObj(
@@ -6401,10 +6412,15 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
             query: payload.query?.trim() || null,
             application_number: payload.application_number?.trim() || null,
             class_number: payload.class_number ?? null,
+            jurisdiction: payload.jurisdiction ?? "IN",
             routing_mode: payload.routing_mode ?? "direct_first",
+            live_refresh: payload.live_refresh ?? false,
+            include_litigation: payload.include_litigation ?? false,
+            include_live_utilities: payload.include_live_utilities ?? true,
             include_journal_archive: true,
             include_indiacos: true,
             include_epo_ops: true,
+            include_global_providers: payload.include_global_providers ?? true,
             limit: payload.limit ?? 20,
           }),
         ),
@@ -6417,7 +6433,11 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       }
       return {
         asset_type: optStr(raw.asset_type) ?? payload.asset_type,
+        jurisdiction: optStr(raw.jurisdiction) ?? payload.jurisdiction ?? "IN",
         routing_mode: optStr(raw.routing_mode) ?? "direct_first",
+        live_refresh: asBool(raw.live_refresh, false),
+        live_refresh_pending: asBool(raw.live_refresh_pending, false),
+        retry_after_seconds: optNum(raw.retry_after_seconds),
         vendor_fallback_used: asBool(raw.vendor_fallback_used, false),
         sources_consulted: asStrArr(raw.sources_consulted),
         sources_skipped,
@@ -6436,6 +6456,8 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
             publication_date: optStr(ro.publication_date),
             classes_or_ipc: asStrArr(ro.classes_or_ipc),
             journal_number: optStr(ro.journal_number),
+            legal_status_events: asStrArr(ro.legal_status_events),
+            family_members: asStrArr(ro.family_members),
             source_url: optStr(ro.source_url),
             from_cache: asBool(ro.from_cache, false),
           };

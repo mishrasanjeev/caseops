@@ -17,8 +17,10 @@ import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchAllIndiaIpRegistryProviders,
   liveSearchAllIndiaIpRegistry,
+  type IpJurisdictionCode,
   type IpLiveAssetType,
   type IpLiveRegistrySearchResponse,
+  type IpRegistryRoutingMode,
 } from "@/lib/api/ip-official-search";
 import { useCapability } from "@/lib/capabilities";
 import { enumLabel } from "@/lib/display-labels";
@@ -33,18 +35,62 @@ const ASSET_OPTIONS: Array<{ value: IpLiveAssetType; label: string }> = [
   { value: "copyright", label: "Copyrights" },
 ];
 
+const JURISDICTION_OPTIONS: Array<{ value: IpJurisdictionCode; label: string }> = [
+  { value: "IN", label: "India (IN)" },
+  { value: "ALL", label: "Global / All Offices" },
+  { value: "WO", label: "WIPO / PCT (WO)" },
+  { value: "EP", label: "Europe / EPO (EP)" },
+  { value: "EU", label: "European Union (EUIPO)" },
+  { value: "US", label: "United States (US)" },
+  { value: "GB", label: "United Kingdom (GB)" },
+  { value: "CN", label: "China (CN)" },
+  { value: "JP", label: "Japan (JP)" },
+  { value: "KR", label: "South Korea (KR)" },
+  { value: "AU", label: "Australia (AU)" },
+  { value: "SG", label: "Singapore (SG)" },
+  { value: "DE", label: "Germany (DE)" },
+];
+
+const ROUTING_MODE_OPTIONS: Array<{ value: IpRegistryRoutingMode; label: string }> = [
+  { value: "direct_first", label: "Direct official first (₹0)" },
+  { value: "all_sources", label: "All live registries (comprehensive)" },
+];
+
+const SOURCE_LABELS: Record<string, string> = {
+  ipindia_public_journal: "IP India Journals",
+  ipindia_well_known_tm: "Well-Known Trade Marks",
+  ipindia_gi_register: "GI Register (Part A)",
+  ipindia_gi_journal_archive: "GI Journal Archive",
+  ipindia_tmr_hearings: "TMR Live Hearings",
+  ipindia_gir_live: "Live GI Public Search",
+  epo_ops: "EPO OPS",
+  euipo_trademarks: "EUIPO / TMview",
+  indiacos_api: "IndiaCos API",
+  trademark_search_pro: "Trademark Search Pro",
+  tmsearch_ai: "TMSearch.ai",
+};
+
+function formatSourceName(key: string): string {
+  return SOURCE_LABELS[key] ?? enumLabel(key);
+}
+
 /**
- * Secondary All-India Live IP Registry Search panel (placed below the primary
- * assisted official search workflow so established desktop controls stay above
- * the fold). Searches lawful, CAPTCHA-free sources: CaseOps's free IP India
- * Weekly Journal archive, official Well-Known TM / GI registers, licensed
- * IndiaCos API, and free official EPO OPS.
+ * Secondary All-India & Global Live IP Registry Search panel (placed below the
+ * primary assisted official search workflow so established desktop controls stay
+ * above the fold). Searches lawful, CAPTCHA-free sources: CaseOps's free IP India
+ * Weekly Journal archive, official Well-Known TM / GI registers, real-time CGPDTM
+ * TMR Hearings & GI Public Search utilities, free official EPO OPS (Indian +
+ * Global patents), EUIPO/TMview, and licensed real-time trademark/IP APIs.
  */
 export function AllIndiaIpLiveRegistryCard() {
   const id = useId();
   const queryClient = useQueryClient();
   const canSyncFeeds = useCapability("ip:registry_sync");
   const [assetType, setAssetType] = useState<IpLiveAssetType>("trademark");
+  const [jurisdiction, setJurisdiction] = useState<IpJurisdictionCode>("IN");
+  const [routingMode, setRoutingMode] = useState<IpRegistryRoutingMode>("direct_first");
+  const [liveRefresh, setLiveRefresh] = useState(false);
+  const [includeLitigation, setIncludeLitigation] = useState(false);
   const [queryText, setQueryText] = useState("");
   const [applicationNumber, setApplicationNumber] = useState("");
   const [classNumber, setClassNumber] = useState("");
@@ -84,19 +130,27 @@ export function AllIndiaIpLiveRegistryCard() {
   };
 
   const searchMutation = useMutation({
-    mutationFn: () =>
-      liveSearchAllIndiaIpRegistry({
+    mutationFn: (overrides?: { routing_mode?: IpRegistryRoutingMode; live_refresh?: boolean }) => {
+      const effectiveRouting = overrides?.routing_mode ?? routingMode;
+      const effectiveLiveRefresh = overrides?.live_refresh ?? liveRefresh;
+      return liveSearchAllIndiaIpRegistry({
         asset_type: assetType,
         query: queryText.trim() || null,
         application_number: applicationNumber.trim() || null,
         class_number:
           assetType === "trademark" && classNumber.trim() ? Number(classNumber.trim()) : null,
-        routing_mode: "direct_first",
+        jurisdiction,
+        routing_mode: effectiveRouting,
+        live_refresh: effectiveLiveRefresh,
+        include_litigation: assetType === "trademark" && includeLitigation,
+        include_live_utilities: true,
         include_journal_archive: true,
         include_indiacos: true,
         include_epo_ops: assetType === "patent",
+        include_global_providers: true,
         limit: 20,
-      }),
+      });
+    },
     onSuccess: (res) => {
       setLastResult(res);
       toast.success(
@@ -104,7 +158,7 @@ export function AllIndiaIpLiveRegistryCard() {
       );
     },
     onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not search All-India IP registries."));
+      toast.error(apiErrorMessage(err, "Could not search All-India & Global IP registries."));
     },
   });
 
@@ -114,16 +168,34 @@ export function AllIndiaIpLiveRegistryCard() {
       toast.error("Enter a keyword/title or application number to search.");
       return;
     }
-    searchMutation.mutate();
+    searchMutation.mutate(undefined);
+  }
+
+  function handleEscalateAllSources() {
+    setRoutingMode("all_sources");
+    searchMutation.mutate({ routing_mode: "all_sources" });
+  }
+
+  function handleRetryLiveRefresh() {
+    setLiveRefresh(true);
+    searchMutation.mutate({ routing_mode: "all_sources", live_refresh: true });
   }
 
   const providers = providersQuery.data?.providers ?? [];
+  const skippedFullRegistry = Boolean(
+    lastResult &&
+      (lastResult.sources_skipped.indiacos_api === "satisfied_by_direct_official_sources" ||
+        lastResult.sources_skipped.trademark_search_pro ===
+          "satisfied_by_direct_official_sources" ||
+        lastResult.sources_skipped.tmsearch_ai === "satisfied_by_direct_official_sources"),
+  );
 
   return (
     <Card data-testid="all-india-ip-live-registry-card">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle as="h2">
-          All-India IP Registry (Trademarks, Patents, Designs, GI &amp; Copyrights)
+          Real-Time India &amp; Global IP Registry (Trademarks, Patents, Designs, GI &amp;
+          Copyrights)
         </CardTitle>
         {canSyncFeeds ? (
           <Button
@@ -159,9 +231,10 @@ export function AllIndiaIpLiveRegistryCard() {
           />
         ) : null}
         <p className="max-w-[75ch] text-sm text-[var(--color-ink-2)]">
-          Direct-first search across free official IP India journals, Well-Known Trade Marks,
-          Geographical Indications, and EPO Open Patent Services (IN patents &amp; INPADOC).
-          Optional paid vendor APIs are consulted only as a fallback when direct official feeds miss.
+          Searches free official IP India journals, Well-Known Trade Marks, live TMR Hearing Cause
+          List, live GI Public Search, and free EPO Open Patent Services (Indian &amp; Global
+          patents + INPADOC). Switch scope to All live registries or enable Live refresh to query
+          full 35.3L+ commercial/global trademark registries in real time.
         </p>
 
         {providers.length > 0 ? (
@@ -181,58 +254,120 @@ export function AllIndiaIpLiveRegistryCard() {
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-4">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-asset`}>IP type</Label>
-            <select
-              id={`${id}-asset`}
-              className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
-              value={assetType}
-              onChange={(e) => setAssetType(e.target.value as IpLiveAssetType)}
-              data-testid="ip-live-asset-type"
-            >
-              {ASSET_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${id}-asset`}>IP type</Label>
+              <select
+                id={`${id}-asset`}
+                className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
+                value={assetType}
+                onChange={(e) => setAssetType(e.target.value as IpLiveAssetType)}
+                data-testid="ip-live-asset-type"
+              >
+                {ASSET_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${id}-jurisdiction`}>Jurisdiction</Label>
+              <select
+                id={`${id}-jurisdiction`}
+                className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
+                value={jurisdiction}
+                onChange={(e) => setJurisdiction(e.target.value as IpJurisdictionCode)}
+                data-testid="ip-live-jurisdiction"
+              >
+                {JURISDICTION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${id}-scope`}>Search scope</Label>
+              <select
+                id={`${id}-scope`}
+                className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
+                value={routingMode}
+                onChange={(e) => setRoutingMode(e.target.value as IpRegistryRoutingMode)}
+                data-testid="ip-live-routing-mode"
+              >
+                {ROUTING_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label htmlFor={`${id}-query`}>Mark / invention / work title</Label>
+              <Input
+                id={`${id}-query`}
+                value={queryText}
+                onChange={(e) => setQueryText(e.target.value)}
+                placeholder="e.g. CaseOps, solar inverter..."
+                data-testid="ip-live-query-input"
+              />
+            </div>
+            <div>
+              <Label htmlFor={`${id}-app-no`}>Application / publication no.</Label>
+              <Input
+                id={`${id}-app-no`}
+                value={applicationNumber}
+                onChange={(e) => setApplicationNumber(e.target.value)}
+                placeholder="e.g. 5432109 or WO2024123456A1"
+                data-testid="ip-live-app-no-input"
+              />
+            </div>
           </div>
-          <div>
-            <Label htmlFor={`${id}-query`}>Mark / invention / work title</Label>
-            <Input
-              id={`${id}-query`}
-              value={queryText}
-              onChange={(e) => setQueryText(e.target.value)}
-              placeholder="e.g. CaseOps, solar inverter..."
-              data-testid="ip-live-query-input"
-            />
-          </div>
-          <div>
-            <Label htmlFor={`${id}-app-no`}>Application / publication no.</Label>
-            <Input
-              id={`${id}-app-no`}
-              value={applicationNumber}
-              onChange={(e) => setApplicationNumber(e.target.value)}
-              placeholder="e.g. 5432109 or IN202411001234"
-              data-testid="ip-live-app-no-input"
-            />
-          </div>
-          <div className="flex items-end gap-2">
-            {assetType === "trademark" ? (
-              <div className="w-24">
-                <Label htmlFor={`${id}-class`}>Nice class</Label>
-                <Input
-                  id={`${id}-class`}
-                  type="number"
-                  min={1}
-                  max={45}
-                  value={classNumber}
-                  onChange={(e) => setClassNumber(e.target.value)}
-                  placeholder="9"
+
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--color-ink-2)]">
+              {assetType === "trademark" ? (
+                <div className="flex items-center gap-2">
+                  <Label htmlFor={`${id}-class`} className="whitespace-nowrap">
+                    Nice class
+                  </Label>
+                  <Input
+                    id={`${id}-class`}
+                    type="number"
+                    min={1}
+                    max={45}
+                    value={classNumber}
+                    onChange={(e) => setClassNumber(e.target.value)}
+                    placeholder="9"
+                    className="h-8 w-20"
+                  />
+                </div>
+              ) : null}
+              <label className="inline-flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={liveRefresh}
+                  onChange={(e) => setLiveRefresh(e.target.checked)}
+                  data-testid="ip-live-refresh-toggle"
+                  className="h-3.5 w-3.5 rounded border-[var(--color-line)]"
                 />
-              </div>
-            ) : null}
+                <span>Live refresh (bypass cache / CGPDTM ?live=1)</span>
+              </label>
+              {assetType === "trademark" ? (
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={includeLitigation}
+                    onChange={(e) => setIncludeLitigation(e.target.checked)}
+                    data-testid="ip-live-litigation-toggle"
+                    className="h-3.5 w-3.5 rounded border-[var(--color-line)]"
+                  />
+                  <span>Include court litigation history</span>
+                </label>
+              ) : null}
+            </div>
             <Button
               type="submit"
               size="sm"
@@ -253,16 +388,57 @@ export function AllIndiaIpLiveRegistryCard() {
           <div className="space-y-2" data-testid="ip-live-search-results">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
               <span>{lastResult.total_results} result(s)</span>
-              <span>Consulted: {lastResult.sources_consulted.join(", ") || "none"}</span>
+              <span>
+                Consulted:{" "}
+                {lastResult.sources_consulted.map(formatSourceName).join(", ") || "none"}
+              </span>
+              {lastResult.jurisdiction && lastResult.jurisdiction !== "IN" ? (
+                <Badge tone="brand">Jurisdiction: {lastResult.jurisdiction}</Badge>
+              ) : null}
               {lastResult.total_results > 0 && lastResult.vendor_fallback_used === false ? (
                 <Badge tone="success">Direct official (0 vendor calls)</Badge>
               ) : null}
               {lastResult.vendor_fallback_used ? (
-                <Badge tone="neutral">Vendor fallback used</Badge>
+                <Badge tone="neutral">Live registry API consulted</Badge>
               ) : null}
+              {lastResult.live_refresh ? <Badge tone="brand">Live refresh</Badge> : null}
               {lastResult.indiacos_from_cache ? <Badge tone="neutral">IndiaCos cached</Badge> : null}
               {lastResult.epo_ops_from_cache ? <Badge tone="neutral">EPO OPS cached</Badge> : null}
+              {skippedFullRegistry ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={searchMutation.isPending}
+                  onClick={handleEscalateAllSources}
+                  data-testid="ip-live-escalate-all-sources"
+                >
+                  Search full 35.3L+ live registry
+                </Button>
+              ) : null}
             </div>
+
+            {lastResult.live_refresh_pending ? (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)]/60 px-3 py-2 text-xs text-[var(--color-ink-2)]"
+                data-testid="ip-live-refresh-pending-banner"
+              >
+                <span>
+                  Live CGPDTM status refresh is queued (HTTP 202 — zero fee charged). Retry in{" "}
+                  {lastResult.retry_after_seconds ?? 10}s to fetch the updated record.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={searchMutation.isPending}
+                  onClick={handleRetryLiveRefresh}
+                >
+                  Retry live check
+                </Button>
+              </div>
+            ) : null}
+
             {lastResult.results.length === 0 ? (
               <p className="text-xs text-[var(--color-mute)]">
                 No matching records found in active lawful sources for this query.
@@ -271,6 +447,10 @@ export function AllIndiaIpLiveRegistryCard() {
               <ul className="divide-y divide-[var(--color-line-2)] rounded-lg border border-[var(--color-line)] bg-white">
                 {lastResult.results.map((hit, idx) => {
                   const href = externalHref(safeExternalHttpsUrl(hit.source_url));
+                  const hitJurisdiction =
+                    typeof hit.raw_fields?.jurisdiction === "string"
+                      ? hit.raw_fields.jurisdiction
+                      : null;
                   return (
                     <li
                       key={`${hit.source_kind}-${hit.application_number ?? idx}-${idx}`}
@@ -282,8 +462,14 @@ export function AllIndiaIpLiveRegistryCard() {
                           {hit.application_number ? (
                             <Badge tone="brand">{hit.application_number}</Badge>
                           ) : null}
+                          {hitJurisdiction && hitJurisdiction !== "IN" ? (
+                            <Badge tone="neutral">{hitJurisdiction}</Badge>
+                          ) : null}
                           <Badge tone="neutral">{hit.source_label}</Badge>
                           {hit.status ? <Badge tone="success">{enumLabel(hit.status)}</Badge> : null}
+                          <Badge tone={hit.from_cache ? "neutral" : "success"}>
+                            {hit.from_cache ? "Cached" : "Live"}
+                          </Badge>
                         </div>
                         {href ? (
                           <a
@@ -307,6 +493,11 @@ export function AllIndiaIpLiveRegistryCard() {
                         {hit.filing_date ? <span>Filed: {hit.filing_date}</span> : null}
                         {hit.publication_date ? <span>Published: {hit.publication_date}</span> : null}
                       </div>
+                      {hit.legal_status_events.length > 0 ? (
+                        <p className="text-xs text-[var(--color-ink-2)]">
+                          Events: {hit.legal_status_events.slice(0, 4).join(" · ")}
+                        </p>
+                      ) : null}
                       {hit.family_members.length > 0 ? (
                         <p className="text-xs text-[var(--color-ink-2)]">
                           Patent family: {hit.family_members.slice(0, 8).join(", ")}

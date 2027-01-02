@@ -370,6 +370,22 @@ class IpOfficialFeedsSyncResponse(BaseModel):
 
 
 IpRegistryRoutingModeLiteral = Literal["direct_first", "all_sources"]
+IpJurisdictionLiteral = Literal[
+    "IN",
+    "ALL",
+    "WO",
+    "EP",
+    "EU",
+    "US",
+    "GB",
+    "UK",
+    "CN",
+    "JP",
+    "KR",
+    "AU",
+    "SG",
+    "DE",
+]
 
 
 class IpLiveRegistrySearchRequest(BaseModel):
@@ -377,10 +393,15 @@ class IpLiveRegistrySearchRequest(BaseModel):
     query: str | None = Field(default=None, max_length=250)
     application_number: str | None = Field(default=None, max_length=80)
     class_number: int | None = Field(default=None, ge=1, le=45)
+    jurisdiction: IpJurisdictionLiteral = "IN"
     routing_mode: IpRegistryRoutingModeLiteral = "direct_first"
+    live_refresh: bool = False
+    include_litigation: bool = False
+    include_live_utilities: bool = False
     include_journal_archive: bool = True
     include_indiacos: bool = True
     include_epo_ops: bool = True
+    include_global_providers: bool = True
     limit: int = Field(default=20, ge=1, le=50)
 
     @model_validator(mode="after")
@@ -413,10 +434,15 @@ class IpLiveRegistryHitRecord(BaseModel):
 
 class IpLiveRegistrySearchResponse(BaseModel):
     asset_type: IpLiveAssetTypeLiteral
+    jurisdiction: IpJurisdictionLiteral = "IN"
     routing_mode: IpRegistryRoutingModeLiteral = "direct_first"
+    live_refresh: bool = False
+    live_refresh_pending: bool = False
+    retry_after_seconds: int | None = None
     vendor_fallback_used: bool = False
     sources_consulted: list[str] = Field(default_factory=list)
     sources_skipped: dict[str, str] = Field(default_factory=dict)
+    provider_calls_by_source: dict[str, int] = Field(default_factory=dict)
     indiacos_provider_calls: int = 0
     indiacos_from_cache: bool = False
     epo_ops_provider_calls: int = 0
@@ -424,4 +450,3 @@ class IpLiveRegistrySearchResponse(BaseModel):
     total_results: int = 0
     results: list[IpLiveRegistryHitRecord] = Field(default_factory=list)
     checked_at: datetime
-
