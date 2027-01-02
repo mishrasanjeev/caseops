@@ -3990,67 +3990,107 @@ def create_upi_mandate_subscription_checkout(
     )
     session.commit()
 
+    env_tag = "prod" if (settings.pine_labs_env or "").strip().lower() == "production" else "uat"
+    reused_cached_customer = bool(customer_id)
+    reused_cached_plan = bool(existing_provider_plan_id)
+
     gateway = PineLabsGatewayClient()
+
+    def _provision_mandate_customer(*, force_new: bool) -> str:
+        cust_ref = (
+            f"co-{env_tag}-{company_slug[:24]}-{uuid.uuid4().hex[:6]}"[:50]
+            if force_new
+            else f"co-{company_slug}"[:50]
+        )
+        cust_res = gateway.create_customer(
+            merchant_customer_reference=cust_ref,
+            customer_name=customer_name,
+            customer_email=customer_email,
+            customer_phone=customer_phone,
+            gstin=customer_gstin,
+        )
+        new_customer_id = cust_res.customer_id
+        # Persist provider_customer_id immediately so subsequent retries reuse it.
+        acct_row = session.get(BillingAccount, account_id)
+        if acct_row is not None:
+            acct_row.provider_customer_id = new_customer_id
+            session.add(acct_row)
+            session.commit()
+        return new_customer_id
+
+    def _provision_mandate_plan(*, force_new: bool) -> str:
+        safe_plan_slug = plan_code_val.replace("_", "-")[:14]
+        created_plan_ref = (
+            f"co-{env_tag}-{safe_plan_slug}-{interval[:1]}-{total}-{uuid.uuid4().hex[:6]}"[:50]
+        )
+        interval_label = "Monthly" if interval == "month" else "Annual"
+        plan_desc = (
+            f"Recurring {interval_label.lower()} subscription for CaseOps {plan_display} "
+            "including 18 percent GST"
+        )
+        plan_res = gateway.create_subscription_plan(
+            merchant_plan_reference=created_plan_ref,
+            plan_name=f"CaseOps {plan_display} {interval_label}",
+            plan_description=plan_desc,
+            frequency="Month" if interval == "month" else "Year",
+            amount_minor=total,
+            max_limit_amount_minor=max(total, total * 2),
+            currency=currency_val,
+        )
+        new_plan_id = plan_res.plan_id
+        if discount_minor == 0:
+            price_row = session.get(BillingPlanPrice, price_id)
+            if price_row is not None and (force_new or not price_row.provider_plan_id):
+                price_row.provider_plan_id = new_plan_id
+                price_row.provider_plan_reference = created_plan_ref
+                session.add(price_row)
+                session.commit()
+        return new_plan_id
+
     try:
         if not customer_id:
-            cust_res = gateway.create_customer(
-                merchant_customer_reference=f"co-{company_slug}"[:50],
-                customer_name=customer_name,
-                customer_email=customer_email,
-                customer_phone=customer_phone,
-                gstin=customer_gstin,
-            )
-            customer_id = cust_res.customer_id
-            # Persist provider_customer_id immediately so subsequent retries reuse it.
-            acct_row = session.get(BillingAccount, account_id)
-            if acct_row is not None:
-                acct_row.provider_customer_id = customer_id
-                session.add(acct_row)
-                session.commit()
+            customer_id = _provision_mandate_customer(force_new=False)
 
         resolved_plan_id = existing_provider_plan_id
-        created_plan_ref: str | None = None
         if not resolved_plan_id:
-            safe_plan_slug = plan_code_val.replace("_", "-")[:14]
-            created_plan_ref = (
-                f"co-{safe_plan_slug}-{interval[:1]}-{total}-{uuid.uuid4().hex[:6]}"[:50]
-            )
-            interval_label = "Monthly" if interval == "month" else "Annual"
-            plan_desc = (
-                f"Recurring {interval_label.lower()} subscription for CaseOps {plan_display} "
-                "including 18 percent GST"
-            )
-            plan_res = gateway.create_subscription_plan(
-                merchant_plan_reference=created_plan_ref,
-                plan_name=f"CaseOps {plan_display} {interval_label}",
-                plan_description=plan_desc,
-                frequency="Month" if interval == "month" else "Year",
-                amount_minor=total,
-                max_limit_amount_minor=max(total, total * 2),
-                currency=currency_val,
-            )
-            resolved_plan_id = plan_res.plan_id
-            if discount_minor == 0:
-                price_row = session.get(BillingPlanPrice, price_id)
-                if price_row is not None and not price_row.provider_plan_id:
-                    price_row.provider_plan_id = resolved_plan_id
-                    price_row.provider_plan_reference = created_plan_ref
-                    session.add(price_row)
-                    session.commit()
+            resolved_plan_id = _provision_mandate_plan(force_new=False)
 
-        sub_res = gateway.create_subscription(
-            merchant_subscription_reference=merchant_ref,
-            plan_id=resolved_plan_id,
-            customer_id=customer_id,
-            callback_url=return_url,
-            failure_callback_url=failure_url,
-            allowed_payment_methods=["UPI"],
-            merchant_metadata={
-                "checkoutSessionId": checkout_id,
-                "planCode": plan_code_val.replace("_", "-"),
-                "interval": interval,
-            },
-        )
+        sub_res = None
+        for attempt_idx in range(3):
+            try:
+                sub_res = gateway.create_subscription(
+                    merchant_subscription_reference=merchant_ref,
+                    plan_id=resolved_plan_id,
+                    customer_id=customer_id,
+                    callback_url=return_url,
+                    failure_callback_url=failure_url,
+                    allowed_payment_methods=["UPI"],
+                    merchant_metadata={
+                        "checkoutSessionId": checkout_id,
+                        "planCode": plan_code_val.replace("_", "-"),
+                        "interval": interval,
+                    },
+                )
+                break
+            except HTTPException as sub_exc:
+                detail_l = str(sub_exc.detail or "").lower()
+                is_stale_ref = any(
+                    token in detail_l
+                    for token in ("not available", "not found", "does not exist", "invalid")
+                )
+                healed = False
+                if is_stale_ref and "plan" in detail_l and reused_cached_plan:
+                    resolved_plan_id = _provision_mandate_plan(force_new=True)
+                    reused_cached_plan = False
+                    healed = True
+                elif is_stale_ref and "customer" in detail_l and reused_cached_customer:
+                    customer_id = _provision_mandate_customer(force_new=True)
+                    reused_cached_customer = False
+                    healed = True
+                if not healed:
+                    raise
+                merchant_ref = f"{merchant_ref[:43]}-r{attempt_idx + 1}"[:50]
+        assert sub_res is not None
     except Exception as exc:
         failed_chk = session.get(BillingCheckoutSession, checkout_id)
         failed_ord = session.get(BillingPaymentOrder, order_id)
@@ -4101,6 +4141,7 @@ def create_upi_mandate_subscription_checkout(
     checkout.provider_checkout_url = sub_res.redirect_url
     if order.status == BillingPaymentOrderStatus.CREATED:
         order.status = BillingPaymentOrderStatus.PENDING
+    order.merchant_reference = merchant_ref
     order.provider_subscription_id = sub_res.subscription_id
     order.provider_order_id = sub_res.order_id or sub_res.subscription_id
     order.payment_url = sub_res.redirect_url
