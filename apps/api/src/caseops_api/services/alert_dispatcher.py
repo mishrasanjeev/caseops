@@ -70,6 +70,53 @@ def enabled_tenant_channels(session: Session, *, company_id: str) -> set[str]:
     }
 
 
+_CATEGORY_ALIASES: dict[str, str] = {
+    "hearings": "hearing_updates",
+    "hearing": "hearing_updates",
+    "cause_lists": "hearing_updates",
+    "cause_list": "hearing_updates",
+    "deadlines": "compliance_deadlines",
+    "deadline": "compliance_deadlines",
+    "notices": "compliance_deadlines",
+    "notice": "compliance_deadlines",
+    "compliance": "compliance_deadlines",
+    "ip_deadlines": "compliance_deadlines",
+    "court_orders": "tracked_case_changes",
+    "court_updates": "tracked_case_changes",
+    "case_tracking": "tracked_case_changes",
+    "stay_orders": "tracked_case_changes",
+    "billing": "billing_credit_warnings",
+    "wallet": "billing_credit_warnings",
+    "invoices": "billing_credit_warnings",
+    "connectors": "connector_failures",
+    "documents": "document_processing_failures",
+    "providers": "provider_operation_failures",
+}
+
+
+def _category_keys(category: str | None) -> tuple[str, ...]:
+    if not category:
+        return ()
+    cleaned = category.strip().lower()
+    if not cleaned:
+        return ()
+    canonical = _CATEGORY_ALIASES.get(cleaned, cleaned)
+    return (cleaned,) if canonical == cleaned else (cleaned, canonical)
+
+
+def _tenant_category_allowed(
+    pref: TenantNotificationPreference | None,
+    *,
+    category: str | None = None,
+) -> bool:
+    if pref is None or not category or not isinstance(pref.event_categories_json, dict):
+        return True
+    for key in _category_keys(category):
+        if pref.event_categories_json.get(key) is False:
+            return False
+    return True
+
+
 def _user_channel_allowed(
     pref: UserNotificationPreference | None,
     *,
@@ -78,9 +125,15 @@ def _user_channel_allowed(
 ) -> bool:
     if pref is None:
         return True
-    if category and isinstance(pref.opt_out_categories_json, list):
-        if category in pref.opt_out_categories_json:
-            return False
+    keys = _category_keys(category)
+    if keys:
+        if isinstance(pref.opt_out_categories_json, list):
+            opt_outs = {str(item).strip().lower() for item in pref.opt_out_categories_json}
+            if any(key in opt_outs for key in keys):
+                return False
+        if isinstance(pref.event_categories_json, dict):
+            if any(pref.event_categories_json.get(key) is False for key in keys):
+                return False
     if isinstance(pref.channels_json, dict) and channel in pref.channels_json:
         return bool(pref.channels_json[channel])
     return True
@@ -202,6 +255,13 @@ def emit_workspace_alert(
     if not recipients:
         return []
 
+    tenant_pref = session.scalar(
+        select(TenantNotificationPreference).where(
+            TenantNotificationPreference.company_id == context.company.id
+        )
+    )
+    if not _tenant_category_allowed(tenant_pref, category=category):
+        return []
     tenant_channels = enabled_tenant_channels(session, company_id=context.company.id)
     prefs_by_member = {
         pref.membership_id: pref

@@ -1548,7 +1548,7 @@ def _render_billing_email_html(
     if safe_primary:
         cta_blocks.append(
             f'<a href="{html.escape(safe_primary, quote=True)}" '
-            'style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;'
+            'style="display:inline-block;background:#2E3B8E;color:#ffffff;text-decoration:none;'
             "font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px;"
             f'margin:4px 8px 4px 0;">{html.escape(primary_cta_label)}</a>'
         )
@@ -1556,7 +1556,7 @@ def _render_billing_email_html(
     if secondary_cta_label and safe_secondary and safe_secondary != safe_primary:
         cta_blocks.append(
             f'<a href="{html.escape(safe_secondary, quote=True)}" '
-            'style="display:inline-block;background:#ffffff;color:#0f172a;text-decoration:none;'
+            'style="display:inline-block;background:#ffffff;color:#1A2036;text-decoration:none;'
             "font-weight:600;font-size:14px;padding:11px 18px;border-radius:8px;"
             f'border:1px solid #cbd5e1;margin:4px 0;">{html.escape(secondary_cta_label)}</a>'
         )
@@ -1564,16 +1564,18 @@ def _render_billing_email_html(
         f'<div style="margin:22px 0 18px 0;">{"".join(cta_blocks)}</div>' if cta_blocks else ""
     )
     return (
-        '<!doctype html><html><body style="margin:0;padding:24px;background:#f8fafc;'
+        '<!doctype html><html><body style="margin:0;padding:24px;background:#F9F8F5;'
         "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
-        'color:#0f172a;">'
+        'color:#1A2036;">'
         '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;'
         'border-radius:12px;overflow:hidden;">'
+        '<div style="padding:14px 24px;background:#1A2036;color:#ffffff;'
+        'font-size:13px;font-weight:700;letter-spacing:0.04em;">CaseOps Billing</div>'
         '<div style="padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#ffffff;">'
         f'<span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;'
         f'font-weight:700;letter-spacing:0.04em;background:{badge_bg};color:{badge_fg};">'
         f"{html.escape(badge_text)}</span>"
-        f'<h1 style="margin:12px 0 0 0;font-size:20px;line-height:1.3;color:#0f172a;">'
+        f'<h1 style="margin:12px 0 0 0;font-size:20px;line-height:1.3;color:#1A2036;">'
         f"{html.escape(heading)}</h1>"
         "</div>"
         '<div style="padding:22px 24px;">'
@@ -1658,6 +1660,7 @@ def dispatch_billing_email_best_effort(
                 "disposition": "attachment",
             }
         )
+
         if kind == "payment_receipt" and invoice.status in {"paid", "partially_paid"}:
             rcp_pdf = render_saas_payment_receipt_pdf(session, invoice=invoice, company=company)
             attachments.append(
@@ -1813,7 +1816,10 @@ def dispatch_billing_email_best_effort(
                 seller_gstin=seller.gstin,
             )
 
-        ok, _msg_id, err = _send_via_sendgrid_with_attachments(
+        from caseops_api.services.email_branding import call_with_supported_kwargs
+
+        ok, _msg_id, err = call_with_supported_kwargs(
+            _send_via_sendgrid_with_attachments,
             to_email=recipient_email,
             recipient_name=greeting_name,
             subject=subject,

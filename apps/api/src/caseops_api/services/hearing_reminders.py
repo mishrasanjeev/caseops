@@ -582,6 +582,11 @@ def _render_email(
     """Render (subject, html, plaintext). Keep the body short and
     factual — lawyers skim reminder emails. Link back to the matter
     cockpit so the reader can open the hearing page in one click."""
+    from caseops_api.services.email_branding import render_branded_email_html
+    from caseops_api.services.notification_links import build_public_action_url
+
+    base_url = str(get_settings().public_app_url).rstrip("/")
+    prefs_url = build_public_action_url("/app/notification-preferences")
     matter = hearing.matter
     if matter is None:
         if ip_docket is None:
@@ -590,7 +595,7 @@ def _render_email(
         when = format_display_date(hearing.hearing_on)
         target_label = ip_docket.title or "IP docket"
         subject = f"Hearing in ~{int(round(offset_hours))}h - {target_label} - {when}"
-        target_url = "https://caseops.ai/app/ip"
+        target_url = f"{base_url}/app/ip?docket={ip_docket.id}"
         purpose = hearing.purpose or "Hearing"
         judge = f" (before {hearing.judge_name})" if hearing.judge_name else ""
         plaintext = (
@@ -600,11 +605,24 @@ def _render_email(
             f"CaseOps: {target_url}\n\n"
             f"- CaseOps"
         )
-        html = (
-            f"<p>Reminder: <strong>{purpose}</strong> on <strong>{when}</strong> "
-            f"at <strong>{forum}</strong>{judge}.</p>"
-            f"<p>Docket: <a href='{target_url}'>{target_label}</a></p>"
-            f"<p style='color:#6d727a;font-size:12px'>- CaseOps</p>"
+        details: list[tuple[str, str]] = [
+            ("Docket", target_label),
+            ("Purpose", purpose),
+            ("Date", when),
+            ("Forum", forum),
+        ]
+        if hearing.judge_name:
+            details.append(("Bench / Officer", hearing.judge_name))
+        html = render_branded_email_html(
+            subject=subject,
+            badge="IP Hearing Reminder",
+            tone="warning" if offset_hours <= 24 else "brand",
+            heading=f"{purpose} on {when}",
+            paragraphs=[f"Reminder: {purpose} on {when} at {forum}{judge}."],
+            details=details,
+            action_url=target_url,
+            action_label="Open IP Docket",
+            preferences_url=prefs_url,
         )
         _ = recipient_email
         return subject, html, plaintext
@@ -614,7 +632,7 @@ def _render_email(
         f"Hearing in ~{int(round(offset_hours))}h · "
         f"{matter.matter_code} · {when}"
     )
-    matter_url = f"https://caseops.ai/app/matters/{matter.id}/hearings"
+    matter_url = f"{base_url}/app/matters/{matter.id}/hearings"
     purpose = hearing.purpose or "Hearing"
     judge = f" (before {hearing.judge_name})" if hearing.judge_name else ""
     plaintext = (
@@ -624,12 +642,24 @@ def _render_email(
         f"Cockpit: {matter_url}\n\n"
         f"— CaseOps"
     )
-    html = (
-        f"<p>Reminder: <strong>{purpose}</strong> on <strong>{when}</strong> "
-        f"at <strong>{forum}</strong>{judge}.</p>"
-        f"<p>Matter: <a href='{matter_url}'>{matter.title} "
-        f"({matter.matter_code})</a></p>"
-        f"<p style='color:#6d727a;font-size:12px'>— CaseOps</p>"
+    details = [
+        ("Matter", f"{matter.title} ({matter.matter_code})"),
+        ("Purpose", purpose),
+        ("Date", when),
+        ("Forum", forum),
+    ]
+    if hearing.judge_name:
+        details.append(("Judge / Bench", hearing.judge_name))
+    html = render_branded_email_html(
+        subject=subject,
+        badge="Hearing Reminder",
+        tone="warning" if offset_hours <= 24 else "brand",
+        heading=f"{purpose} on {when}",
+        paragraphs=[f"Reminder: {purpose} on {when} at {forum}{judge}."],
+        details=details,
+        action_url=matter_url,
+        action_label="Open Hearings",
+        preferences_url=prefs_url,
     )
     _ = recipient_email  # reserved for per-recipient personalisation later
     return subject, html, plaintext
@@ -667,6 +697,9 @@ def _send_via_sendgrid(
                 {"type": "text/plain", "value": plaintext},
                 {"type": "text/html", "value": html},
             ],
+            "tracking_settings": {
+                "click_tracking": {"enable": False, "enable_text": False}
+            },
         },
         timeout=20,
     )

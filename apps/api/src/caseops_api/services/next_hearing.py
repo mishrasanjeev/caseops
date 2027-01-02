@@ -690,6 +690,50 @@ def build_client_next_hearing_email(
     return subject, body
 
 
+def build_client_next_hearing_email_html(
+    *,
+    matter: Matter,
+    company_name: str,
+    new_date: date,
+    subject: str,
+) -> str:
+    """Build branded HTML for automatic client next-hearing notifications."""
+    from caseops_api.services.email_branding import render_branded_email_html
+    from caseops_api.services.notification_links import build_public_action_url
+
+    case_name = (matter.title or "").strip() or matter.matter_code
+    case_number = (matter.case_number or "").strip() or matter.matter_code
+    court = (matter.court_name or "").strip() or "To be notified"
+    formatted_date = format_display_date(new_date)
+    firm_name = (company_name or "").strip() or "CaseOps"
+    portal_url = build_public_action_url(f"/portal/matters/{matter.id}")
+
+    return render_branded_email_html(
+        subject=subject,
+        badge="Hearing Scheduled",
+        tone="brand",
+        heading=f"Next hearing scheduled for {formatted_date}",
+        paragraphs=[
+            "Dear Client,",
+            "We would like to inform you that the next hearing in your matter has been scheduled.",
+            (
+                "We will keep you updated on any further developments. "
+                "Please reach out if you have any questions."
+            ),
+        ],
+        details=[
+            ("Case Name", case_name),
+            ("Case Number", case_number),
+            ("Court", court),
+            ("Next Hearing Date", formatted_date),
+        ],
+        action_url=portal_url,
+        action_label="View Matter in Client Portal",
+        company_name=firm_name,
+        show_mobile_hint=False,
+    )
+
+
 def _dispatch_pending_client_next_hearing_emails(session: Session) -> None:
     pending = session.info.pop(_PENDING_CLIENT_EMAILS_KEY, None)
     if not pending:
@@ -709,13 +753,18 @@ def _dispatch_pending_client_next_hearing_emails(session: Session) -> None:
         recipient_name = item["recipient_name"]
         subject = item["subject"]
         body_text = item["body_text"]
+        body_html = item.get("body_html")
         matter_id = item["matter_id"]
         try:
-            ok, msg_id, err = sendgrid_transport._send_via_sendgrid(
+            from caseops_api.services.email_branding import call_with_supported_kwargs
+
+            ok, msg_id, err = call_with_supported_kwargs(
+                sendgrid_transport._send_via_sendgrid,
                 to_email=to_email,
                 recipient_name=recipient_name,
                 subject=subject,
                 body_text=body_text,
+                body_html=body_html if isinstance(body_html, str) else None,
                 custom_args={
                     "communication_id": comm_id,
                     "matter_id": matter_id,
@@ -784,6 +833,7 @@ def _queue_client_next_hearing_notifications(
             .where(
                 MatterClientAssignment.matter_id == matter.id,
                 Client.company_id == matter.company_id,
+                Client.is_active.is_(True),
                 Client.primary_contact_email.is_not(None),
             )
             .order_by(
@@ -802,6 +852,12 @@ def _queue_client_next_hearing_notifications(
         matter=matter,
         company_name=company_name,
         new_date=new_date,
+    )
+    body_html = build_client_next_hearing_email_html(
+        matter=matter,
+        company_name=company_name,
+        new_date=new_date,
+        subject=subject,
     )
 
     queued: list[Communication] = []
@@ -870,6 +926,7 @@ def _queue_client_next_hearing_notifications(
                 "recipient_name": recipient_name,
                 "subject": subject,
                 "body_text": body_text,
+                "body_html": body_html,
                 "matter_id": matter.id,
             }
         )

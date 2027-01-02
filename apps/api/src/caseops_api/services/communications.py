@@ -1526,6 +1526,7 @@ def _send_via_sendgrid_with_attachments(
     body_text: str,
     attachments: list[dict[str, str]],
     custom_args: dict[str, str] | None = None,
+    body_html: str | None = None,
 ) -> tuple[bool, str | None, str | None]:
     """SendGrid v3 dispatch for matter compose emails carrying explicit attachments (BUG-074)."""
     settings = get_settings()
@@ -1535,6 +1536,9 @@ def _send_via_sendgrid_with_attachments(
     to_block: dict[str, str] = {"email": to_email}
     if recipient_name:
         to_block["name"] = recipient_name
+    content: list[dict[str, str]] = [{"type": "text/plain", "value": body_text}]
+    if body_html:
+        content.append({"type": "text/html", "value": body_html})
     payload: dict[str, object] = {
         "personalizations": [
             {
@@ -1547,10 +1551,11 @@ def _send_via_sendgrid_with_attachments(
             "name": settings.sendgrid_sender_name,
         },
         "subject": subject,
-        "content": [
-            {"type": "text/plain", "value": body_text},
-        ],
+        "content": content,
         "attachments": attachments,
+        "tracking_settings": {
+            "click_tracking": {"enable": False, "enable_text": False}
+        },
     }
     response = httpx.post(
         "https://api.sendgrid.com/v3/mail/send",
@@ -1665,6 +1670,7 @@ def send_matter_email(
         )
 
     company_id = context.company.id
+    company_name = context.company.name
     actor_membership_id = context.membership.id
     resolved_matter_id = matter.id
     template_id = template.id if template else None
@@ -1674,6 +1680,17 @@ def send_matter_email(
     recipient_name = payload.recipient_name
     rendered_subject = rendered.subject
     rendered_body = rendered.body
+
+    from caseops_api.services.email_branding import render_plain_text_as_branded_html
+
+    rendered_html = render_plain_text_as_branded_html(
+        subject=rendered_subject,
+        body_text=rendered_body,
+        badge="Matter Correspondence",
+        heading=rendered_subject,
+        tone="brand",
+        company_name=company_name,
+    )
 
     # Release the read-only preflight transaction so neither a DB connection nor
     # any Matter/EmailTemplate row lock is held across external SendGrid HTTP.
@@ -1688,21 +1705,30 @@ def send_matter_email(
     if session.in_transaction():
         session.rollback()
 
-    if sendgrid_attachments:
-        success, message_id, error = _send_via_sendgrid_with_attachments(
-            to_email=recipient_email,
-            recipient_name=recipient_name,
-            subject=rendered_subject,
-            body_text=rendered_body,
-            attachments=sendgrid_attachments,
-        )
-    else:
-        success, message_id, error = _send_via_sendgrid(
-            to_email=recipient_email,
-            recipient_name=recipient_name,
-            subject=rendered_subject,
-            body_text=rendered_body,
-        )
+    try:
+        from caseops_api.services.email_branding import call_with_supported_kwargs
+
+        if sendgrid_attachments:
+            success, message_id, error = call_with_supported_kwargs(
+                _send_via_sendgrid_with_attachments,
+                to_email=recipient_email,
+                recipient_name=recipient_name,
+                subject=rendered_subject,
+                body_text=rendered_body,
+                body_html=rendered_html,
+                attachments=sendgrid_attachments,
+            )
+        else:
+            success, message_id, error = call_with_supported_kwargs(
+                _send_via_sendgrid,
+                to_email=recipient_email,
+                recipient_name=recipient_name,
+                subject=rendered_subject,
+                body_text=rendered_body,
+                body_html=rendered_html,
+            )
+    except httpx.HTTPError as exc:
+        success, message_id, error = False, None, f"sendgrid_network_error: {type(exc).__name__}"
 
     # Phase 2: re-load/lock the matter in a short write transaction and always
     # persist the delivery receipt so an already-dispatched email is never lost

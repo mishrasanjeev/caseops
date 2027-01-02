@@ -189,11 +189,18 @@ def test_reference_only_mail_uses_real_sendgrid_seam(client, clock, offline_mail
     assert wire["json"]["personalizations"] == [{
         "to": [{"email": "sanjeev@orchestrum.in"}], "custom_args": {"public_lead_id": identity},
     }]
-    assert wire["json"]["content"] == [{"type": "text/plain", "value": (
+    assert len(wire["json"]["content"]) == 2
+    assert wire["json"]["content"][0] == {"type": "text/plain", "value": (
         f"Public enquiry {identity} is saved.\n"
         "Review its details in the protected administrative dashboard: "
         "https://caseops.ai/platform/leads\n"
-    )}]
+    )}
+    assert wire["json"]["content"][1]["type"] == "text/html"
+    assert "https://caseops.ai/platform/leads" in wire["json"]["content"][1]["value"]
+    assert identity in wire["json"]["content"][1]["value"]
+    assert wire["json"]["tracking_settings"] == {
+        "click_tracking": {"enable": False, "enable_text": False}
+    }
     rendered = json.dumps(wire["json"])
     for secret in [payload.contact_name, str(payload.contact_email), payload.contact_mobile,
                    payload.company_name, payload.notes]:

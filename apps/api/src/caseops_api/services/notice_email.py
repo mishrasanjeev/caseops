@@ -174,7 +174,9 @@ def _default_subject_and_body(
     if authority:
         lines.append(f"Counterparty / Authority: {authority}")
     if due_on is not None:
-        lines.append(f"Reply due on: {due_on.isoformat()}")
+        from caseops_api.services.display_dates import format_display_date
+
+        lines.append(f"Reply due on: {format_display_date(due_on)}")
     if summary:
         lines.append("")
         lines.append(summary)
@@ -591,11 +593,23 @@ def send_notice_email(
         )
 
     company_id = context.company.id
+    company_name = context.company.name
     actor_membership_id = context.membership.id
     resolved_matter_id = matter.id if matter is not None else None
     standalone_id = standalone.id if standalone is not None else None
     legacy_id = legacy.id if legacy is not None else None
     today = company_today(context.company)
+
+    from caseops_api.services.email_branding import render_plain_text_as_branded_html
+
+    body_html = render_plain_text_as_branded_html(
+        subject=subject,
+        body_text=body,
+        badge="Legal Notice",
+        heading=subject,
+        tone="warning",
+        company_name=company_name,
+    )
 
     # Release DB transaction before reading storage and calling SendGrid.
     if session.in_transaction():
@@ -649,23 +663,34 @@ def send_notice_email(
     if resolved_matter_id:
         custom_args["matter_id"] = resolved_matter_id
 
-    if sendgrid_attachments:
-        success, message_id, error = _send_via_sendgrid_with_attachments(
-            to_email=payload.recipient_email,
-            recipient_name=payload.recipient_name,
-            subject=subject,
-            body_text=body,
-            attachments=sendgrid_attachments,
-            custom_args=custom_args,
-        )
-    else:
-        success, message_id, error = _send_via_sendgrid(
-            to_email=payload.recipient_email,
-            recipient_name=payload.recipient_name,
-            subject=subject,
-            body_text=body,
-            custom_args=custom_args,
-        )
+    import httpx
+
+    try:
+        from caseops_api.services.email_branding import call_with_supported_kwargs
+
+        if sendgrid_attachments:
+            success, message_id, error = call_with_supported_kwargs(
+                _send_via_sendgrid_with_attachments,
+                to_email=payload.recipient_email,
+                recipient_name=payload.recipient_name,
+                subject=subject,
+                body_text=body,
+                body_html=body_html,
+                attachments=sendgrid_attachments,
+                custom_args=custom_args,
+            )
+        else:
+            success, message_id, error = call_with_supported_kwargs(
+                _send_via_sendgrid,
+                to_email=payload.recipient_email,
+                recipient_name=payload.recipient_name,
+                subject=subject,
+                body_text=body,
+                body_html=body_html,
+                custom_args=custom_args,
+            )
+    except httpx.HTTPError as exc:
+        success, message_id, error = False, None, f"sendgrid_network_error: {type(exc).__name__}"
 
     now = datetime.now(UTC)
     comm_id: str | None = None

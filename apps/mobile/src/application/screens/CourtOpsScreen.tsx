@@ -54,6 +54,7 @@ export function CauseListScreen({
   requestBytes,
   canWrite = true,
   initialDate,
+  initialCourt,
   cacheScope,
   onOpenMatter,
 }: {
@@ -63,13 +64,14 @@ export function CauseListScreen({
   requestBytes?: RequestBytes;
   canWrite?: boolean;
   initialDate?: string;
+  initialCourt?: string;
   cacheScope?: string;
   onOpenMatter?: (matter: { id: string; matter_code: string; title: string }) => void;
 }) {
   const toast = useToast();
   const [date, setDate] = useState(initialDate ?? localDay());
-  const [courtQuery, setCourtQuery] = useState("");
-  const [appliedCourt, setAppliedCourt] = useState("");
+  const [courtQuery, setCourtQuery] = useState(initialCourt ?? "");
+  const [appliedCourt, setAppliedCourt] = useState(initialCourt ?? "");
   const [resolvingRow, setResolvingRow] = useState<string | null>(null);
   const resolvingRowRef = useRef(false);
   const [officialOpen, setOfficialOpen] = useState(false);

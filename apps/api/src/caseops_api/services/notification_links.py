@@ -214,13 +214,17 @@ def resolve_notification_action_path(
         return f"/app/ip?docket={d_id}" if d_id else "/app/ip/renewals"
 
     if src_type in {"ip_deadline", "ip_rule_version"}:
-        return f"/app/ip?docket={d_id}" if d_id else "/app/ip/docket"
+        if d_id:
+            return f"/app/ip?docket={d_id}"
+        if m_id:
+            return f"/app/matters/{m_id}"
+        return "/app/ip/docket"
 
     if src_type == "ip_watch_hit":
         return f"/app/ip?docket={d_id}" if d_id else "/app/ip/watch"
 
     if src_type == "ip_foreign_associate_instruction":
-        return "/app/ip/foreign-associates"
+        return f"/app/ip/foreign-associates?docket={d_id}" if d_id else "/app/ip/foreign-associates"
 
     if src_type in {"billing_wallet", "saas_billing"} or ev_type.startswith(
         ("wallet_", "billing_", "subscription_")

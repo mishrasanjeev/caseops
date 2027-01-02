@@ -906,35 +906,41 @@ def render_report(report: dict) -> tuple[str, str]:
         for key, data in report["segments"].items()
     )
     sections = "".join(_segment_html(report, key, data) for key, data in report["segments"].items())
+    reports_url = f"{str(get_settings().public_app_url).rstrip('/')}/platform/reports"
     styles = """
 <style>
-body{margin:0;padding:0;background:#f1f5f9;color:#0f172a;font-family:Arial,sans-serif}
-.outer{width:100%;background:#f1f5f9}.shell{max-width:920px;background:#fff;border-radius:12px}
-.header{padding:26px 28px;background:#0f172a;color:#fff}.brand{color:#93c5fd;font-size:12px;
-font-weight:700;letter-spacing:1.4px;text-transform:uppercase}.header h1{margin:3px 0 0;
-font-size:26px;line-height:34px}.generated{margin-top:5px;color:#cbd5e1;font-size:13px}
+body{margin:0;padding:0;background:#F9F8F5;color:#1A2036;
+font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}
+.outer{width:100%;background:#F9F8F5}.shell{max-width:920px;background:#fff;
+border:1px solid #E3E0DA;border-radius:10px;overflow:hidden}
+.header{padding:24px 28px;background:#1A2036;color:#fff}.brand{color:#CBD2E8;font-size:12px;
+font-weight:700;letter-spacing:1.4px;text-transform:uppercase}.header h1{margin:4px 0 0;
+font-size:24px;line-height:32px}.generated{margin-top:6px;color:#CBD2E8;font-size:13px}
 .content{padding:22px 28px 28px}.summary{table-layout:fixed;margin-bottom:22px}.summary td{
-padding:14px 6px;text-align:center;background:#f8fafc;border:1px solid #e2e8f0}
-.summary strong{display:block;font-size:24px}.summary span{font-size:12px;color:#64748b}
-.segment{margin-bottom:24px;border:1px solid #cbd5e1;border-collapse:collapse;
-table-layout:fixed}.segment th,.segment td{padding:9px;border-bottom:1px solid #e2e8f0;
-font-size:12px}.segment th{text-align:left}.segment-title{background:#dbeafe;
-font-size:18px!important}
-.segment-title span,.account-title span{float:right;color:#475569;font-size:12px;font-weight:400}
-.account-title{background:#eff6ff;font-size:16px!important}.column-head th{background:#f8fafc;
-color:#334155;text-align:center;font-size:11px}.column-head th:first-child{text-align:left;
-width:24%}
-.period{display:block;margin-top:3px;color:#64748b;font-size:9px;font-weight:400;line-height:13px}
-.number{text-align:center;font-size:13px!important;font-weight:700}.snapshot-cell{padding:5px!important}
-.snapshot{table-layout:fixed}.snapshot-item{background:#f8fafc;border:1px solid #e2e8f0!important;
-vertical-align:top}.snapshot-item span{display:block;color:#64748b;font-size:10px}
-.snapshot-item strong{display:block;margin-top:3px;font-size:13px}.empty{color:#64748b!important}
+padding:14px 6px;text-align:center;background:#F9F8F5;border:1px solid #E3E0DA;border-radius:8px}
+.summary strong{display:block;font-size:24px;color:#1A2036}.summary span{font-size:12px;
+color:#5A6072}.segment{margin-bottom:24px;border:1px solid #E3E0DA;border-collapse:collapse;
+table-layout:fixed}.segment th,.segment td{padding:9px;border-bottom:1px solid #E3E0DA;
+font-size:12px}.segment th{text-align:left}.segment-title{background:#EEF0FB;color:#2E3B8E;
+font-size:17px!important}
+.segment-title span,.account-title span{float:right;color:#5A6072;font-size:12px;font-weight:400}
+.account-title{background:#F9F8F5;color:#1A2036;font-size:15px!important}
+.column-head th{background:#FAF9F6;color:#4B5263;text-align:center;font-size:12px}
+.column-head th:first-child{text-align:left;width:24%}
+.period{display:block;margin-top:3px;color:#5A6072;font-size:10px;font-weight:400;line-height:14px}
+.number{text-align:center;font-size:13px!important;font-weight:700;
+font-variant-numeric:tabular-nums}.snapshot-cell{padding:6px!important}
+.snapshot{table-layout:fixed}.snapshot-item{background:#F9F8F5;border:1px solid #E3E0DA!important;
+vertical-align:top}.snapshot-item span{display:block;color:#5A6072;font-size:11px}
+.snapshot-item strong{display:block;margin-top:3px;font-size:13px;color:#1A2036}
+.empty{color:#5A6072!important}
 .inactive-accounts{margin-bottom:24px}.inactive-accounts summary{padding:12px;font-weight:700}
-.footer{padding:16px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;color:#64748b;
+.footer{padding:16px 28px;background:#FAF9F6;border-top:1px solid #E3E0DA;color:#5A6072;
 font-size:12px;line-height:18px}
-@media(max-width:680px){.content,.header,.footer{padding-left:10px!important;padding-right:10px!important}
-.segment th,.segment td{padding:6px 3px!important;font-size:9px!important}.period{
-font-size:7px!important}.snapshot-item{display:block;width:auto!important}.segment-title span,
+@media(max-width:680px){.content,.header,.footer{padding-left:12px!important;
+padding-right:12px!important}
+.segment th,.segment td{padding:7px 4px!important;font-size:11px!important}.period{
+font-size:10px!important}.snapshot-item{display:block;width:auto!important}.segment-title span,
 .account-title span{float:none;
 display:block;margin-top:4px}}
 </style>
@@ -942,13 +948,26 @@ display:block;margin-top:4px}}
     html = (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>CaseOps Account Activity Dashboard</title>{styles}</head><body>"
-        '<table role="presentation" class="outer" cellspacing="0" cellpadding="0">'
+        f"<title>CaseOps Account Activity Dashboard</title>{styles}</head>"
+        '<body style="margin:0;padding:0;background:#F9F8F5;color:#1A2036;">'
+        '<table role="presentation" class="outer" width="100%" cellspacing="0" cellpadding="0" '
+        'bgcolor="#F9F8F5" style="background:#F9F8F5;">'
         '<tr><td align="center" style="padding:24px 12px">'
-        '<table role="presentation" class="shell" width="100%" cellspacing="0" cellpadding="0">'
-        '<tr><td class="header"><div class="brand">CaseOps</div>'
-        "<h1>Account Activity Dashboard</h1>"
-        f'<div class="generated">Generated {escape(generated_label)}</div></td></tr>'
+        '<table role="presentation" class="shell" width="100%" cellspacing="0" cellpadding="0" '
+        'style="max-width:920px;background:#FFFFFF;border:1px solid #E3E0DA;border-radius:10px;">'
+        '<tr><td class="header" bgcolor="#1A2036" '
+        'style="padding:24px 28px;background:#1A2036;color:#FFFFFF;">'
+        '<div class="brand" style="color:#CBD2E8;font-size:12px;font-weight:700;'
+        'letter-spacing:1.4px;text-transform:uppercase;">CaseOps</div>'
+        '<h1 style="margin:4px 0 0;font-size:24px;line-height:32px;color:#FFFFFF;">'
+        "Account Activity Dashboard</h1>"
+        f'<div class="generated" style="margin-top:6px;color:#CBD2E8;font-size:13px;">'
+        f"Generated {escape(generated_label)}</div>"
+        '<div style="margin-top:14px;">'
+        f'<a href="{escape(reports_url, quote=True)}" target="_blank" rel="noopener noreferrer" '
+        'style="display:inline-block;padding:9px 16px;border-radius:8px;background:#2E3B8E;'
+        'color:#FFFFFF;font-size:13px;font-weight:600;text-decoration:none;">'
+        "Open Reports Console &rarr;</a></div></td></tr>"
         '<tr><td class="content"><table role="presentation" class="summary" width="100%" '
         'cellspacing="6" cellpadding="0"><tr>'
         f"<td><strong>{total:,}</strong><span>Total accounts</span></td>"
@@ -987,6 +1006,9 @@ def send_activity_report(report: dict) -> str:
             {"type": "text/plain", "value": text},
             {"type": "text/html", "value": html},
         ],
+        "tracking_settings": {
+            "click_tracking": {"enable": False, "enable_text": False}
+        },
     }
     response = httpx.post(
         "https://api.sendgrid.com/v3/mail/send",

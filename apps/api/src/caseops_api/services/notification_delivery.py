@@ -1740,6 +1740,26 @@ def process_notification_delivery_intent(
                 **({"action_path": action_path, "action_url": action_url} if action_path else {}),
             },
         )
+        from caseops_api.services.email_branding import (
+            render_branded_email_html,
+            render_plain_text_as_branded_html,
+            safe_private_alert_presentation,
+        )
+
+        company_name = (
+            str(intent_row[1].name or "CaseOps").strip()
+            if intent_row[1] is not None
+            else "CaseOps"
+        )
+        is_portal_recipient = intent.recipient_portal_user_id is not None or (
+            isinstance(action_path, str) and action_path.startswith("/portal")
+        )
+        preferences_url = (
+            None
+            if is_portal_recipient
+            else build_public_action_url("/app/notification-preferences")
+        )
+
         if intent.source_type in _PUBLIC_COURT_COORDINATE_SOURCE_TYPES:
             email_subject = (intent.title or "CaseOps cause-list alert").strip()[:200]
             body_detail = (intent.body or "").strip()
@@ -1753,6 +1773,18 @@ def process_notification_delivery_intent(
                     else "Open CaseOps to review this cause-list update."
                 )
             )
+            is_display_board = intent.source_type == "display_board_alert"
+            email_body_html = render_plain_text_as_branded_html(
+                subject=email_subject,
+                body_text=body_detail or "Open CaseOps to review this cause-list update.",
+                badge="Live Court Board" if is_display_board else "Cause List Alert",
+                heading=email_subject,
+                tone="urgent" if is_display_board else "brand",
+                action_url=target_url,
+                action_label="Open Live Board" if is_display_board else "Open Cause List",
+                company_name=company_name,
+                preferences_url=preferences_url,
+            )
         elif intent.source_type in _FREE_SYSTEM_EMAIL_SOURCE_TYPES:
             email_subject = (intent.title or "CaseOps account alert").strip()[:200]
             body_detail = (intent.body or "").strip()
@@ -1762,6 +1794,26 @@ def process_notification_delivery_intent(
                 email_body_text = f"Open directly in CaseOps: {action_url}"
             else:
                 email_body_text = body_detail or "Open CaseOps to review this notification."
+            sys_tone = (
+                "urgent"
+                if "depleted" in (intent.event_type or "").lower()
+                or "blocked" in (intent.event_type or "").lower()
+                or "failed" in (intent.event_type or "").lower()
+                else "warning"
+            )
+            email_body_html = render_plain_text_as_branded_html(
+                subject=email_subject,
+                body_text=body_detail or "Open CaseOps to review this account alert.",
+                badge="Account & Billing Alert",
+                heading=email_subject,
+                tone=sys_tone,
+                action_url=action_url,
+                action_label="Open Billing & Wallet"
+                if (action_path or "").startswith("/app/admin/billing")
+                else "Open in CaseOps",
+                company_name=company_name,
+                preferences_url=preferences_url,
+            )
         else:
             email_subject = "CaseOps notification"
             email_body_text = (
@@ -1770,22 +1822,49 @@ def process_notification_delivery_intent(
                 if action_url
                 else "Open CaseOps to review this notification securely."
             )
+            presentation = safe_private_alert_presentation(
+                event_type=intent.event_type,
+                source_type=intent.source_type,
+            )
+            email_body_html = render_branded_email_html(
+                subject=email_subject,
+                badge=presentation.badge,
+                tone=presentation.tone,
+                heading=presentation.heading,
+                paragraphs=[
+                    presentation.summary,
+                    "For client confidentiality, sensitive matter details are kept inside CaseOps.",
+                ],
+                action_url=action_url,
+                action_label=presentation.cta_label,
+                company_name=company_name,
+                preferences_url=preferences_url,
+                security_note=(
+                    "Sign in may be required before viewing confidential workspace records."
+                ),
+            )
         # This commit is the winner point against deactivation/access revoke.
         # A writer that commits first blocks the claim; a claim that commits
         # first is an authorized disclosure and cannot later be cancelled as
         # merely queued work. No SQL transaction remains over SendGrid I/O.
         session.commit()
+        provider_outcome_unknown = False
         try:
-            success, provider_event_id, error = _send_via_sendgrid(
+            from caseops_api.services.email_branding import call_with_supported_kwargs
+
+            success, provider_event_id, error = call_with_supported_kwargs(
+                _send_via_sendgrid,
                 to_email=recipient_email,
                 recipient_name=recipient_name,
                 subject=email_subject,
                 body_text=email_body_text,
+                body_html=email_body_html,
                 custom_args={
                     "notification_intent_id": intent.id,
                 },
             )
         except Exception as exc:  # noqa: BLE001 - provider/network boundary
+            provider_outcome_unknown = True
             success, provider_event_id, error = False, None, str(exc)
 
         intent = session.scalar(
@@ -1822,7 +1901,7 @@ def process_notification_delivery_intent(
             intent.provider_event_id = None
             intent.dispatch_owner = "durable_intent"
             intent.next_attempt_at = None
-            if _is_retryable_provider_error(error):
+            if provider_outcome_unknown:
                 # A transport exception after dispatch has an ambiguous
                 # provider outcome: SendGrid may have accepted the message
                 # before the response was lost. Automatic retry would risk a

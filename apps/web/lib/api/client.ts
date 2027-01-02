@@ -1,3 +1,4 @@
+import { storePortalNextPath } from "@/lib/safe-next-path";
 import { clearSession, getStoredContext, storeSession } from "@/lib/session";
 import type { AuthSession } from "@/lib/api/schemas";
 
@@ -394,7 +395,9 @@ export async function apiRequest<TResponse>(
           window.location.pathname.startsWith("/portal/sign-in/");
         if (!onPortalSignIn) {
           // Portal cookies have a separate authentication boundary.
-          // Do not leak a magic-link query into a next parameter.
+          // Preserve only a validated pathname in sessionStorage so a
+          // magic-link query string never leaks into a next parameter.
+          storePortalNextPath(window.location.pathname);
           window.location.assign("/portal/sign-in");
         }
       } else if (
@@ -636,7 +639,10 @@ async function authenticatedBinaryRequest<T>(
       const onPortalSignIn =
         window.location.pathname === "/portal/sign-in" ||
         window.location.pathname.startsWith("/portal/sign-in/");
-      if (!onPortalSignIn) window.location.assign("/portal/sign-in");
+      if (!onPortalSignIn) {
+        storePortalNextPath(window.location.pathname);
+        window.location.assign("/portal/sign-in");
+      }
     } else if (
       cookieCaller &&
       !window.location.pathname.startsWith("/sign-in")

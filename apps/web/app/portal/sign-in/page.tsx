@@ -3,7 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, MailCheck, Send } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -18,17 +18,34 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { apiErrorMessage } from "@/lib/api/config";
 import { requestPortalMagicLink } from "@/lib/api/portal";
+import {
+  readStoredPortalNextPath,
+  safePortalNextPath,
+  storePortalNextPath,
+} from "@/lib/safe-next-path";
 
 export default function PortalSignInPage() {
   const [companySlug, setCompanySlug] = useState("");
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [nextPath, setNextPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const rawQueryNext = new URLSearchParams(window.location.search).get("next");
+    const resolved = safePortalNextPath(rawQueryNext) ?? readStoredPortalNextPath();
+    if (resolved && resolved !== "/portal" && resolved !== "/portal/oc") {
+      setNextPath(resolved);
+      storePortalNextPath(resolved);
+    }
+  }, []);
 
   const mutation = useMutation({
     mutationFn: () =>
       requestPortalMagicLink({
         companySlug: companySlug.trim().toLowerCase(),
         email: email.trim().toLowerCase(),
+        ...(nextPath ? { nextPath } : {}),
       }),
     onSuccess: (result) => {
       setSubmitted(true);
@@ -38,7 +55,8 @@ export default function PortalSignInPage() {
       if (result.debug_token) {
         toast.success("Sign-in link generated. Redirecting…");
         const t = encodeURIComponent(result.debug_token);
-        window.location.href = `/portal/verify?token=${t}`;
+        const nextSuffix = nextPath ? `&next=${encodeURIComponent(nextPath)}` : "";
+        window.location.href = `/portal/verify?token=${t}${nextSuffix}`;
         return;
       }
       toast.success("Check your inbox for a sign-in link.");

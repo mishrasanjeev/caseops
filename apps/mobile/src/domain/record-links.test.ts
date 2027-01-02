@@ -615,9 +615,24 @@ test("universal /app/* action links open exact native screens and reject unsafe 
   assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/documents`), { type: "matter", matterId: matter, section: "Files" });
   assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/recommendations`), { type: "matter", matterId: matter, section: "Insights" });
   assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/strategy`), { type: "matter", matterId: matter, section: "Insights" });
-  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/timeline`), { type: "matter", matterId: matter, section: "Activity" });
-  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/notices`), { type: "matter", matterId: matter, section: "Activity" });
-  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/communications`), { type: "matter", matterId: matter, section: "Activity" });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/timeline`), {
+    type: "matter",
+    matterId: matter,
+    section: "Activity",
+    activitySub: "timeline",
+  });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/notices`), {
+    type: "matter",
+    matterId: matter,
+    section: "Activity",
+    activitySub: "notices",
+  });
+  assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/communications`), {
+    type: "matter",
+    matterId: matter,
+    section: "Activity",
+    activitySub: "comms",
+  });
   assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/unknown-tab`), { type: "matter", matterId: matter, section: "Summary" });
   assert.deepEqual(parseAppActionPath(`/app/matters/${matter}/drafts/not-a-uuid`), { type: "matter", matterId: matter, section: "Summary" });
   assert.deepEqual(parseAppActionPath("/app/cause-list"), { type: "cause-list" });
@@ -726,6 +741,39 @@ test("universal /app/* action links open exact native screens and reject unsafe 
   assert.deepEqual(parseAppActionPath("/app/research?doc=not-a-uuid"), {
     type: "research",
     tab: "search",
+  });
+
+  // Cause-list court filter, court-reports route, and web IP sub-tab parity
+  assert.deepEqual(
+    parseAppActionPath("/app/cause-list?date=2027-01-05&court=Delhi+High+Court"),
+    {
+      type: "cause-list",
+      initialDate: "2027-01-05",
+      initialCourt: "Delhi High Court",
+    },
+  );
+  assert.deepEqual(parseAppActionPath("/app/court-reports"), {
+    type: "court-cards",
+  });
+  assert.deepEqual(parseAppActionPath("/app/ip/madrid"), {
+    type: "ip-hub",
+    initialTab: "madrid",
+  });
+  assert.deepEqual(parseAppActionPath("/app/ip/recordals"), {
+    type: "ip-hub",
+    initialTab: "post_registration",
+  });
+  assert.deepEqual(parseAppActionPath("/app/ip/client-portal"), {
+    type: "ip-hub",
+    initialTab: "client_portal",
+  });
+  assert.deepEqual(parseAppActionPath("/app/ip/portfolio"), {
+    type: "ip-hub",
+    initialTab: "portfolio",
+  });
+  assert.deepEqual(parseAppActionPath("/app/ip/reports"), {
+    type: "ip-hub",
+    initialTab: "portfolio",
   });
 });
 

@@ -16,7 +16,7 @@ from tests.test_ip_service_dependencies_20261014 import dependency_graph as _dep
 dependency_graph = _dependency_graph
 SRC = Path(__file__).resolve().parents[1] / "src"
 LEAF = "caseops_api.services.sendgrid_transport"
-SENDER_AST_SHA256 = "d73d161ff30a6e73191488315213ca83e616ddaaa810446e931b47dc4e210c8a"
+SENDER_AST_SHA256 = "e50265ed5e4096b7f418dd513b6b36b14ccde4ef9f6b283e2a560ec5aa289443"
 
 
 @pytest.fixture(autouse=True)
@@ -142,6 +142,9 @@ def test_exact_request_payload_and_timeout_without_network(
                     },
                     "subject": "Offline subject",
                     "content": [{"type": "text/plain", "value": "Offline body"}],
+                    "tracking_settings": {
+                        "click_tracking": {"enable": False, "enable_text": False}
+                    },
                 },
                 "timeout": 20,
             },
@@ -278,4 +281,9 @@ def test_notification_dispatch_uses_leaf_fake_with_no_open_transaction(client, m
         assert "/app/hearings" in calls[0]["body_text"]
         assert "Private title" not in calls[0]["body_text"]
         assert "Private body" not in calls[0]["body_text"]
+        assert isinstance(calls[0]["body_html"], str)
+        assert "<!DOCTYPE html>" in calls[0]["body_html"]
+        assert "/app/hearings" in calls[0]["body_html"]
+        assert "Private title" not in calls[0]["body_html"]
+        assert "Private body" not in calls[0]["body_html"]
         assert calls[0]["custom_args"] == {"notification_intent_id": intent.id}

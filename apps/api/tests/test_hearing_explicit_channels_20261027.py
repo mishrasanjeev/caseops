@@ -84,13 +84,19 @@ def offline_wire(monkeypatch, *, on_call=None, session=None):
                 assert not session.in_transaction()
             body = json.loads(request.content)
             assert body["subject"] == "CaseOps notification"
-            assert len(body["content"]) == 1
+            assert len(body["content"]) == 2
             assert body["content"][0]["type"] == "text/plain"
+            assert body["content"][1]["type"] == "text/html"
+            assert body["tracking_settings"] == {
+                "click_tracking": {"enable": False, "enable_text": False}
+            }
             assert body["content"][0]["value"].startswith(
                 "Open CaseOps to review this notification securely."
             )
-            assert "Synthetic channel boundary" not in body["content"][0]["value"]
-            assert "Synthetic hearing" not in body["content"][0]["value"]
+            assert "<!DOCTYPE html>" in body["content"][1]["value"]
+            for part in body["content"]:
+                assert "Synthetic channel boundary" not in part["value"]
+                assert "Synthetic hearing" not in part["value"]
             calls.append(body)
             if on_call is not None:
                 on_call()

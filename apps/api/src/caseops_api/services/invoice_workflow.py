@@ -953,7 +953,7 @@ def issue_oc_or_draft_invoice(
         queue_invoice_client_notifications,
     )
 
-    queue_invoice_client_notifications(
+    queued_client_comms = queue_invoice_client_notifications(
         session,
         matter=matter,
         invoice=invoice,
@@ -961,6 +961,12 @@ def issue_oc_or_draft_invoice(
         actor_membership_id=context.membership.id,
         context=context,
     )
+    queued_client_by_email = {
+        (comm.recipient_email or "").strip().lower(): comm.id
+        for comm in queued_client_comms
+        if comm.recipient_email
+    }
+    is_oc_invoice = bool(invoice.submitted_by_portal_user_id or invoice.outside_counsel_id)
     session.commit()
 
     # Reload with matter + line_items for PDF rendering (no DB lock held across SendGrid I/O).
@@ -977,9 +983,34 @@ def issue_oc_or_draft_invoice(
     delivery = InvoiceEmailDeliveryStatus(
         attempted=False, delivered=False, recipient_email=recipient_email, error=None
     )
-    if recipient_email:
+    normalized_recipient = recipient_email.strip().lower() if recipient_email else ""
+    if (
+        not is_oc_invoice
+        and normalized_recipient
+        and normalized_recipient in queued_client_by_email
+    ):
+        from caseops_api.db.models import Communication, CommunicationStatus
+
+        queued_comm = session.get(Communication, queued_client_by_email[normalized_recipient])
+        meta = (
+            queued_comm.metadata_json
+            if queued_comm and isinstance(queued_comm.metadata_json, dict)
+            else {}
+        )
+        delivery = InvoiceEmailDeliveryStatus(
+            attempted=True,
+            delivered=bool(
+                queued_comm is not None and queued_comm.status == CommunicationStatus.SENT
+            ),
+            recipient_email=recipient_email,
+            error=str(meta["dispatch_error"]) if meta.get("dispatch_error") else None,
+        )
+    elif recipient_email:
         from caseops_api.services.notification_links import build_public_action_url
 
+        portal_path = (
+            f"/portal/oc/matters/{matter.id}" if is_oc_invoice else f"/portal/matters/{matter.id}"
+        )
         delivered, error = send_issued_invoice_email(
             to_email=recipient_email,
             recipient_name=recipient_name,
@@ -990,7 +1021,7 @@ def issue_oc_or_draft_invoice(
             total_amount_minor=refreshed.total_amount_minor,
             currency=refreshed.currency,
             pdf_bytes=pdf_bytes,
-            action_url=build_public_action_url(f"/portal/matters/{matter.id}"),
+            action_url=build_public_action_url(portal_path),
         )
         delivery = InvoiceEmailDeliveryStatus(
             attempted=True,

@@ -69,6 +69,7 @@ export function MatterScreen({
   requestBytes,
   matterId,
   initialSection,
+  initialActivitySub,
   canWrite,
   capabilities,
   addNote,
@@ -94,6 +95,7 @@ export function MatterScreen({
   requestBytes?: RequestBytes;
   matterId: string;
   initialSection: MatterSection;
+  initialActivitySub?: ActivitySubView;
   canWrite: boolean;
   capabilities?: string[];
   addNote: (matter: Matter) => void;
@@ -116,9 +118,22 @@ export function MatterScreen({
     normalizeMatterSection(initialSection),
   );
   const [statutesOpen, setStatutesOpen] = useState(false);
-  const [activitySub, setActivitySub] = useState<ActivitySubView>("feed");
+  const [activitySub, setActivitySub] = useState<ActivitySubView>(
+    initialActivitySub ?? "feed",
+  );
   const [limit, setLimit] = useState(50);
   const [reloadNonce, setReloadNonce] = useState(0);
+
+  useEffect(() => {
+    setSection(normalizeMatterSection(initialSection));
+    setStatutesOpen(false);
+  }, [initialSection]);
+
+  useEffect(() => {
+    if (initialActivitySub) {
+      setActivitySub(initialActivitySub);
+    }
+  }, [initialActivitySub]);
 
   const backState = useRef({ statutesOpen, section });
   backState.current = { statutesOpen, section };

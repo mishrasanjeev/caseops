@@ -185,16 +185,21 @@ def test_seo_demo_20261009_sendgrid_tls_verifies_peer(client, monkeypatch, accep
         }
     ]
     assert messages[0]["subject"] == "CaseOps public enquiry saved"
-    assert messages[0]["content"] == [
-        {
-            "type": "text/plain",
-            "value": (
-                f"Public enquiry {identity} is saved.\n"
-                "Review its details in the protected administrative dashboard: "
-                "https://caseops.ai/platform/leads\n"
-            ),
-        }
-    ]
+    assert len(messages[0]["content"]) == 2
+    assert messages[0]["content"][0] == {
+        "type": "text/plain",
+        "value": (
+            f"Public enquiry {identity} is saved.\n"
+            "Review its details in the protected administrative dashboard: "
+            "https://caseops.ai/platform/leads\n"
+        ),
+    }
+    assert messages[0]["content"][1]["type"] == "text/html"
+    assert "https://caseops.ai/platform/leads" in messages[0]["content"][1]["value"]
+    assert identity in messages[0]["content"][1]["value"]
+    assert messages[0]["tracking_settings"] == {
+        "click_tracking": {"enable": False, "enable_text": False}
+    }
     assert "offline-fixture" not in json.dumps(messages[0])
     assert "demo@example.com" not in json.dumps(messages[0])
 
