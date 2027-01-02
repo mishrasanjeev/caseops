@@ -60968,6 +60968,8 @@ export interface components {
              * Format: email
              */
             email: string;
+            /** Next Path */
+            next_path?: string | null;
         };
         /**
          * PortalRequestLinkResponse
